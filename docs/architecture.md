@@ -626,7 +626,7 @@ Read-model текста страниц (ADR-010): `doc_id`, `page_number`,
 `stage`, `duration_ms`, `files`, `errors`, `bytes`, `avg_file_ms`,
 `p50/p95/p99/max_file_ms`, `processed_files`, `indexed_files`,
 `skipped_files`, `duplicate_files`, `bytes_read`, `bytes_written`,
-`config`, `details`, `created_at`. Этапы: `directory_scan`,
+`config`, `details` (queue wait и process overhead), `created_at`. Этапы: `directory_scan`,
 `hashing`, `extracting`, `writing`, `total`. `errors` привязаны к
 этапу; `config` — JSON-снимок workers/лимитов/commit interval.
 Читается через admin-API.
