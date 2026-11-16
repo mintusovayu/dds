@@ -273,3 +273,118 @@ def test_too_big_by_pages(tmp_path: Path, extractor: PyMuPDFTextExtractor) -> No
     doc.close()
 
     assert _result_for(path, extractor).error_code == ScanErrorCode.TOO_BIG
+
+
+class _FlakyDocument:
+    """Документ, у которого одна страница падает."""
+
+    def __init__(self, total: int = 3, bad_page: int = 1) -> None:
+        self._total = total
+        self._bad_page = bad_page
+        self.closed = False
+
+    def page_count(self) -> int:
+        return self._total
+
+    def is_encrypted(self) -> bool:
+        return False
+
+    def get_page_text(self, page_index: int) -> str:
+        if page_index == self._bad_page:
+            raise RuntimeError("bad page")
+        return f"page {page_index}"
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakeExtractor:
+    """Экстрактор, возвращающий заданный документ."""
+
+    def __init__(self, document: _FlakyDocument) -> None:
+        self._document = document
+
+    def open_document(self, file_path: str) -> _FlakyDocument:
+        return self._document
+
+
+def test_bad_page_does_not_drop_document(tmp_path: Path) -> None:
+    """Ошибка одной страницы не отменяет извлечение остальных."""
+    document = _FlakyDocument(total=3, bad_page=1)
+    path = tmp_path / "flaky.pdf"
+    path.write_bytes(b"%PDF-1.4 fake")
+
+    result = build_index_plan_result(
+        doc_id="doc-1",
+        file_path="flaky.pdf",
+        file_hash="hash",
+        file_size=path.stat().st_size,
+        last_modified="2026-01-01T00:00:00+00:00",
+        abs_file_path=str(path),
+        text_extractor=_FakeExtractor(document),
+    )
+
+    assert result.plan is not None
+    assert [page.page_number for page in result.plan.pages] == [0, 2]
+    assert document.closed is True
+
+
+def test_all_pages_bad_returns_error(tmp_path: Path) -> None:
+    """Если упали все страницы — документ непрочитан."""
+    document = _FlakyDocument(total=2, bad_page=0)
+
+    # Делаем все страницы сбойными.
+    def _bad_page(_index: int) -> str:
+        raise RuntimeError("bad page")
+
+    document.get_page_text = _bad_page  # type: ignore[method-assign]
+    path = tmp_path / "bad.pdf"
+    path.write_bytes(b"%PDF-1.4 fake")
+
+    result = build_index_plan_result(
+        doc_id="doc-1",
+        file_path="bad.pdf",
+        file_hash="hash",
+        file_size=path.stat().st_size,
+        last_modified="2026-01-01T00:00:00+00:00",
+        abs_file_path=str(path),
+        text_extractor=_FakeExtractor(document),
+    )
+
+    assert result.plan is None
+    assert result.error_code == ScanErrorCode.INDEX_PLAN_ERROR
+
+
+class _FlakyOpenExtractor:
+    """Экстрактор с одной транзиентной ошибкой открытия."""
+
+    def __init__(self, document: _FlakyDocument) -> None:
+        self._document = document
+        self.calls = 0
+
+    def open_document(self, file_path: str) -> _FlakyDocument:
+        self.calls += 1
+        if self.calls == 1:
+            raise OSError("transient I/O error")
+        return self._document
+
+
+def test_transient_io_error_is_retried(tmp_path: Path) -> None:
+    """Однократная OSError при открытии повторяется."""
+    document = _FlakyDocument(total=1, bad_page=-1)
+    extractor = _FlakyOpenExtractor(document)
+    path = tmp_path / "retry.pdf"
+    path.write_bytes(b"%PDF-1.4 fake")
+
+    result = build_index_plan_result(
+        doc_id="doc-1",
+        file_path="retry.pdf",
+        file_hash="hash",
+        file_size=path.stat().st_size,
+        last_modified="2026-01-01T00:00:00+00:00",
+        abs_file_path=str(path),
+        text_extractor=extractor,
+    )
+
+    assert result.plan is not None
+    assert extractor.calls == 2
