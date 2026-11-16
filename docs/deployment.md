@@ -132,10 +132,10 @@ cp config.json.example config.json
 | `LOG_MAX_FILE_SIZE_MB` | Максимальный размер лог-файла до ротации | `10` |
 | `LOG_BACKUP_COUNT` | Количество резервных лог-файлов | `5` |
 | `API_EXECUTOR_MAX_WORKERS` | Потоков в пуле для веб-запросов | `4` |
-| `SCAN_EXECUTOR_MAX_WORKERS` | Потоков в пуле для операций сканирования | `12` |
+| `SCAN_EXECUTOR_MAX_WORKERS` | Потоков в пуле для операций сканирования | `16` |
 | `SCAN_HASH_WORKERS` | Потоков для параллельного хеширования | `8` |
 | `HASH_CHUNK_SIZE` | Размер блока чтения при хешировании, байт | `1048576` |
-| `SCAN_EXTRACT_WORKERS` | **Процессов** для извлечения текста (`ProcessPoolExecutor`) | **`6`** |
+| `SCAN_EXTRACT_WORKERS` | **Процессов** для извлечения текста (`ProcessPoolExecutor`) | **`10`** |
 | `SLOW_QUERY_THRESHOLD_MS` | Порог медленного SQL-запроса | `1000.0` |
 | `EXPLAIN_SLOW_QUERIES` | Включать `EXPLAIN QUERY PLAN` | `True` |
 | `EVENT_BUS_QUEUE_SIZE` | Размер очереди шины событий | `1000` |
