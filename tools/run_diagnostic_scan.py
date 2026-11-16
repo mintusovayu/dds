@@ -83,6 +83,11 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Каталог РД (по умолчанию — dds.rd_directory из config.json)",
     )
+    parser.add_argument("--hash-workers", type=int, default=None)
+    parser.add_argument("--extract-workers", type=int, default=None)
+    parser.add_argument("--executor-workers", type=int, default=None)
+    parser.add_argument("--chunk-size", type=int, default=None)
+    parser.add_argument("--commit-interval", type=int, default=None)
     return parser.parse_args()
 
 
@@ -101,6 +106,17 @@ async def run(args: argparse.Namespace) -> int:
     dds_config["db_path"] = args.db
     dds_config["modules_directory"] = "dds_modules"
     config["dds"] = dds_config
+
+    overrides = {
+        "SCAN_HASH_WORKERS": args.hash_workers,
+        "SCAN_EXTRACT_WORKERS": args.extract_workers,
+        "SCAN_EXECUTOR_MAX_WORKERS": args.executor_workers,
+        "HASH_CHUNK_SIZE": args.chunk_size,
+        "SCAN_COMMIT_INTERVAL": args.commit_interval,
+    }
+    for name, value in overrides.items():
+        if value is not None:
+            setattr(core_config, name, value)
 
     configure_dds_logging(
         args.log,
