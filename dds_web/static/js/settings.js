@@ -369,6 +369,32 @@
                         DocumentUtils.escapeHtml(data.current_file) + '</span>' +
                         '</div>';
                 }
+                if (data.stage) {
+                    html +=
+                        '<div class="settings-scan-status-row">' +
+                        '<span class="settings-label">Этап:</span>' +
+                        '<span class="settings-value">' +
+                        DocumentUtils.escapeHtml(getScanStageText(data.stage)) +
+                        '</span>' +
+                        '</div>';
+                }
+                var timeText = "Время: " +
+                    formatDuration(data.elapsed_seconds || 0);
+                if (data.eta_seconds !== null &&
+                    typeof data.eta_seconds !== "undefined") {
+                    timeText += " · осталось ~" +
+                        formatDuration(data.eta_seconds);
+                }
+                if (data.rate_files_per_second) {
+                    timeText += " · " + data.rate_files_per_second.toFixed(2) +
+                        " ф/с";
+                }
+                html +=
+                    '<div class="settings-scan-status-row">' +
+                    '<span class="settings-label">Время:</span>' +
+                    '<span class="settings-value">' +
+                    DocumentUtils.escapeHtml(timeText) + '</span>' +
+                    '</div>';
                 html +=
                     '<div class="settings-scan-counters">' +
                     '<span>Проиндексировано: <b>' + data.indexed_files + '</b></span>' +
@@ -1243,6 +1269,35 @@
     /* ==============================================================
        5. Вспомогательные функции
        ============================================================== */
+
+    function formatDuration(seconds) {
+        var total = Math.max(0, Math.round(seconds || 0));
+        var minutes = Math.floor(total / 60);
+        var rest = total % 60;
+        if (minutes >= 60) {
+            var hours = Math.floor(minutes / 60);
+            minutes = minutes % 60;
+            return hours + " ч " + (minutes < 10 ? "0" : "") + minutes + " мин";
+        }
+        return minutes + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+
+    function getScanStageText(stage) {
+        switch (stage) {
+            case "directory_scan":
+                return "обход каталога";
+            case "hashing":
+                return "хеширование";
+            case "extracting":
+                return "извлечение текста";
+            case "finalizing":
+                return "завершение";
+            case "done":
+                return "завершено";
+            default:
+                return stage || "—";
+        }
+    }
 
     function getScanStatusText(status) {
         switch (status) {
