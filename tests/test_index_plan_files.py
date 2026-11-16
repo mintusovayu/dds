@@ -29,7 +29,11 @@ from pathlib import Path
 
 import pymupdf as fitz
 import pytest
-from dds_core.application.index_plan_builder import build_index_plan
+from dds_core.application.index_plan_builder import (
+    build_index_plan,
+    build_index_plan_result,
+)
+from dds_core.domain.models import ScanErrorCode
 from dds_core.infrastructure.pymupdf_text_extractor import PyMuPDFTextExtractor
 from dds_core.subprocess_tasks.pdf_workers import build_index_plan_in_subprocess
 
@@ -188,5 +192,48 @@ def test_subprocess_worker_valid_and_garbage(tmp_path: Path) -> None:
             abs_file_path=str(path),
         )
 
-    assert _worker(valid) is not None
-    assert _worker(garbage) is None
+    valid_result = _worker(valid)
+    assert valid_result.plan is not None
+
+    garbage_result = _worker(garbage)
+    assert garbage_result.plan is None
+    assert garbage_result.error_code == ScanErrorCode.CORRUPT
+
+
+def test_result_classifies_empty_corrupt_encrypted(
+    tmp_path: Path,
+    extractor: PyMuPDFTextExtractor,
+) -> None:
+    """``build_index_plan_result`` различает пустой/битый/зашифрованный."""
+    empty = tmp_path / "empty.pdf"
+    empty.write_bytes(b"")
+    garbage = tmp_path / "garbage.pdf"
+    garbage.write_bytes(b"not a pdf")
+
+    encrypted = tmp_path / "encrypted.pdf"
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "secret")
+    doc.save(
+        str(encrypted),
+        encryption=fitz.PDF_ENCRYPT_AES_256,
+        owner_pw="owner",
+        user_pw="user",
+    )
+    doc.close()
+
+    def _result(path: Path):
+        stat = path.stat()
+        return build_index_plan_result(
+            doc_id="doc-1",
+            file_path=path.name,
+            file_hash="hash",
+            file_size=stat.st_size,
+            last_modified="2026-01-01T00:00:00+00:00",
+            abs_file_path=str(path),
+            text_extractor=extractor,
+        )
+
+    assert _result(empty).error_code == ScanErrorCode.EMPTY_FILE
+    assert _result(garbage).error_code == ScanErrorCode.CORRUPT
+    assert _result(encrypted).error_code == ScanErrorCode.ENCRYPTED
