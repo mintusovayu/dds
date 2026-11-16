@@ -612,16 +612,26 @@ Read-model текста страниц (ADR-010): `doc_id`, `page_number`,
 
 ### Таблица `scan_errors`
 
-Долговременный отчёт об ошибках обработки файлов (ADR-009).
-Колонки: `error_id`, `scan_id`, `doc_id`, `file_path`, `stage`,
-`error_code`, `message`, `occurred_at`. Внешний ключ
-`scan_id → scan_state(scan_id)` с `ON DELETE CASCADE`; индекс по
-`scan_id`. Ошибки читаются/удаляются через API (только
+Долговременный отчёт об ошибках обработки файлов (ADR-009,
+расширен в ADR-011). Колонки: `error_id`, `scan_id`, `doc_id`,
+`file_path`, `stage`, `error_code`, `message`, `occurred_at`,
+`page_number`, `error_type`, `attempt`, `duration_ms`, `file_size`.
+Внешний ключ `scan_id → scan_state(scan_id)` с `ON DELETE CASCADE`;
+индекс по `scan_id`. Ошибки читаются/удаляются через API (только
 администратор) и отображаются в панели «Сканирование».
+
+### Таблица `scan_metrics`
+
+Метрики этапов сканирования (ADR-011): `scan_id`, `stage`,
+`duration_ms`, `files`, `errors`, `bytes`, `avg_file_ms`,
+`p50_file_ms`, `p95_file_ms`, `details`, `created_at`. Этапы:
+`directory_scan`, `hashing`, `extracting`, `writing`, `total`.
+Используется для анализа производительности на больших выборках;
+читается через admin-API.
 
 ### Таблица `schema_version`
 
-Версия схемы БД (текущая — **8**).
+Версия схемы БД (текущая — **9**).
 
 ## Управление соединениями и потокобезопасность
 
@@ -1259,6 +1269,7 @@ search.js::_loadFirstPagesBatch (при пустом запросе):
 | GET | /api/filters/metadata | Получение справочников с разделением языков |
 | POST | /api/scan/refresh-metadata | Повторное обновление метаданных документов (админ) |
 | GET | /api/scan/errors/stats | Статистика отчёта об ошибках (админ) |
+| GET | /api/scan/{scan_id}/metrics | Метрики этапов сканирования (админ) |
 | GET | /api/scan/{scan_id}/errors | Ошибки сканирования постранично (админ) |
 | DELETE | /api/scan/{scan_id}/errors | Удаление ошибок сканирования (админ) |
 | GET | /api/modules | Список модулей |
