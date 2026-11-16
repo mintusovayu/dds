@@ -302,6 +302,70 @@ def load_config(config_path: str) -> dict:
         return json.load(f)
 
 
+def resolve_log_level(value: object) -> int:
+    """Преобразует уровень логирования в числовой.
+
+    Поддерживаются имена (``"INFO"``, ``"debug"``) и числа. При
+    неизвестном значении используется ``INFO``: потеря логов
+    опаснее, чем чуть более подробный вывод.
+
+    Args:
+        value: Имя уровня или число.
+
+    Returns:
+        Числовой уровень ``logging``.
+    """
+    if isinstance(value, int):
+        return value
+    name = str(value).strip().upper()
+    return logging.getLevelNamesMapping().get(name, logging.INFO)
+
+
+def configure_dds_logging(log_file_path: str, level: int) -> logging.Logger:
+    """Настраивает файловое логирование иерархии ``dds``.
+
+    Единый handler на родительском логгере ``dds`` покрывает все
+    дочерние логгеры (``dds.events``, ``dds.scan_pipeline``,
+    ``dds.auto_login`` и т.д.), поэтому предупреждения модулей
+    больше не теряются. Ротация — по константам ``config``.
+
+    Идемпотентность: ранее установленный этим же helper'ом handler
+    удаляется и закрывается, повторный вызов не дублирует записи.
+
+    Args:
+        log_file_path: Путь к файлу лога.
+        level: Числовой уровень логирования.
+
+    Returns:
+        Настроенный логгер ``dds``.
+    """
+    log_dir = os.path.dirname(os.path.abspath(log_file_path))
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
+
+    logger = logging.getLogger("dds")
+    for existing in list(logger.handlers):
+        if getattr(existing, "_dds_file_handler", False):
+            logger.removeHandler(existing)
+            existing.close()
+
+    handler = RotatingFileHandler(
+        log_file_path,
+        maxBytes=core_config.LOG_MAX_FILE_SIZE_MB * 1024 * 1024,
+        backupCount=core_config.LOG_BACKUP_COUNT,
+        encoding="utf-8",
+    )
+    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s"))
+    handler.setLevel(level)
+    setattr(handler, "_dds_file_handler", True)  # noqa: B010 — маркер handler'а
+
+    logger.addHandler(handler)
+    logger.setLevel(level)
+    # Записи попадают в файл один раз (без дублирования в root).
+    logger.propagate = False
+    return logger
+
+
 def create_components(
     config: dict,
     event_bus: IEventBus,
@@ -835,22 +899,24 @@ def create_app_with_lifespan(config_path: str) -> FastAPI:
         # Шаг 1: Загрузка конфигурации
         config = load_config(config_path)
 
-        # Шаг 2: Настройка файлового логирования с ротацией
-        log_file_path = core_config.DEFAULT_LOG_FILE_PATH
-        log_dir = os.path.dirname(os.path.abspath(log_file_path))
-        if log_dir:
-            os.makedirs(log_dir, exist_ok=True)
-        log_handler = RotatingFileHandler(
-            log_file_path,
-            maxBytes=core_config.LOG_MAX_FILE_SIZE_MB * 1024 * 1024,
-            backupCount=core_config.LOG_BACKUP_COUNT,
-            encoding="utf-8",
+        # Шаг 2: Настройка файлового логирования (иерархия dds).
+        # Уровень: DDS_LOG_LEVEL → dds.log_level в config.json →
+        # DEFAULT_LOG_LEVEL. Handler на родителе "dds" покрывает
+        # все дочерние логгеры (events, scan_pipeline, auto_login).
+        configured_level = os.environ.get(
+            "DDS_LOG_LEVEL",
+            str(
+                config.get("dds", {}).get(
+                    "log_level",
+                    core_config.DEFAULT_LOG_LEVEL,
+                )
+            ),
         )
-        log_formatter = logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s")
-        log_handler.setFormatter(log_formatter)
-        events_logger = logging.getLogger("dds.events")
-        events_logger.addHandler(log_handler)
-        print("INFO:     Файловое логирование настроено")
+        log_level = resolve_log_level(configured_level)
+        configure_dds_logging(core_config.DEFAULT_LOG_FILE_PATH, log_level)
+        print(
+            f"INFO:     Файловое логирование настроено (уровень: {logging.getLevelName(log_level)})"
+        )
 
         # Шаг 3: Создание и запуск шины событий
         event_bus = AsyncEventBus(
@@ -863,7 +929,7 @@ def create_app_with_lifespan(config_path: str) -> FastAPI:
         # Уровень логгера и набор типов событий для подписки
         # вычисляются автоматически внутри LoggingSubscriber на
         # основе config.DEFAULT_LOG_LEVEL.
-        logging_subscriber = LoggingSubscriber()
+        logging_subscriber = LoggingSubscriber(level=log_level)
         await logging_subscriber.start(event_bus)
         print("INFO:     Подписчик логирования запущен")
 
