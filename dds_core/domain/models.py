@@ -16,6 +16,8 @@
 Перечисления:
     ScanPhase — фаза сканирования (primary/secondary).
     ScanStatus — статус сканирования.
+    ScanErrorCode — код ошибки обработки файла при сканировании.
+    ScanError — запись об ошибке сканирования для отчёта.
     ModuleStatus — статус модуля.
     IndexState — состояние индексации системы.
     HashOutcome — результат операции ленивого хеширования.
@@ -146,6 +148,68 @@ class ScanStatus(StrEnum):
     COMPLETED_WITH_ERRORS = "completed_with_errors"
     INTERRUPTED = "interrupted"
     ERROR = "error"
+
+
+class ScanErrorCode(StrEnum):
+    """Код ошибки обработки файла при сканировании.
+
+    Используется в отчёте ``scan_errors`` (ADR-009) для
+    классификации причин, по которым файл не был проиндексирован.
+
+    Attributes:
+        EMPTY_FILE: Файл нулевого размера.
+        CORRUPT: Повреждённый или неоткрываемый PDF.
+        ENCRYPTED: PDF защищён паролем.
+        TOO_BIG: Файл превышает допустимые размеры/объём страниц.
+        TIMEOUT: Извлечение не уложилось в таймаут.
+        IO_ERROR: Ошибка файловой системы (нет доступа, удалён и т.п.).
+        INDEX_PLAN_ERROR: Не удалось построить план индексации
+            (причина не классифицирована worker'ом).
+        FLUSH_LOSS: Буфер планов потерян при записи.
+        WRITE_ERROR: Ошибка записи батча в БД (агрегированная).
+    """
+
+    EMPTY_FILE = "empty_file"
+    CORRUPT = "corrupt"
+    ENCRYPTED = "encrypted"
+    TOO_BIG = "too_big"
+    TIMEOUT = "timeout"
+    IO_ERROR = "io_error"
+    INDEX_PLAN_ERROR = "index_plan_error"
+    FLUSH_LOSS = "flush_loss"
+    WRITE_ERROR = "write_error"
+
+
+@dataclass(frozen=True)
+class ScanError:
+    """Запись об ошибке обработки файла при сканировании.
+
+    Используется репозиторием ``IScanErrorRepository`` для
+    долговременного отчёта (таблица ``scan_errors``, ADR-009).
+    Модель иммутабельна и не зависит от инфраструктуры.
+
+    Attributes:
+        scan_id: Идентификатор сканирования (``scan_state.scan_id``).
+        file_path: Относительный путь файла (от каталога РД).
+            Для агрегированных ошибок записи может быть пустым.
+        stage: Этап обработки: ``hashing``, ``indexing``, ``writing``.
+        error_code: Классифицированная причина (``ScanErrorCode``).
+        message: Человекочитаемое описание ошибки.
+        doc_id: Идентификатор документа, если известен.
+        occurred_at: Время возникновения в ISO 8601. Пустая строка —
+            репозиторий подставляет ``datetime('now')``.
+        error_id: Идентификатор записи в БД. ``0`` для новых записей
+            (присваивается при вставке).
+    """
+
+    scan_id: int
+    file_path: str
+    stage: str
+    error_code: ScanErrorCode
+    message: str = ""
+    doc_id: str | None = None
+    occurred_at: str = ""
+    error_id: int = 0
 
 
 class ModuleStatus(StrEnum):
