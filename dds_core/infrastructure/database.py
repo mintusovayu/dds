@@ -271,6 +271,36 @@ CREATE INDEX IF NOT EXISTS idx_scan_metrics_scan_id
 ON scan_metrics (scan_id)
 """
 
+_SCHEMA_DOCUMENT_IDENTIFIERS = """
+CREATE TABLE IF NOT EXISTS document_identifiers (
+    identifier_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL,
+    start_offset INTEGER NOT NULL,
+    end_offset INTEGER NOT NULL,
+    original TEXT NOT NULL,
+    skeleton TEXT NOT NULL,
+    features TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY (doc_id) REFERENCES documents(doc_id) ON DELETE CASCADE,
+    UNIQUE (doc_id, page_number, start_offset)
+)
+"""
+
+_SCHEMA_DOCUMENT_IDENTIFIERS_SKELETON_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_document_identifiers_skeleton
+ON document_identifiers (skeleton)
+"""
+
+_SCHEMA_IDENTIFIER_FTS = """
+CREATE VIRTUAL TABLE IF NOT EXISTS identifier_fts USING fts5(
+    skeleton,
+    identifier_id UNINDEXED,
+    doc_id UNINDEXED,
+    page_number UNINDEXED,
+    tokenize='trigram'
+)
+"""
+
 # ----------------------------------------------------------------------
 # Схемы справочников (коды и псевдонимы с языком)
 # ----------------------------------------------------------------------
@@ -382,7 +412,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #       разделения псевдонимов по языкам (en, ru, NULL).
 #   6 — в таблицу text_index_fts добавлена колонка normalized_text
 #       для нечувствительного к раскладке поиска. Индекс пересоздаётся.
-CURRENT_SCHEMA_VERSION: int = 10
+CURRENT_SCHEMA_VERSION: int = 11
 
 # Минимальная версия SQLite. Начиная с 3.9 доступен FTS5, который
 # используется для полнотекстового поиска. Двухзапросный подход в
@@ -580,6 +610,12 @@ class DatabaseManager:
         if current_version == 0 or current_version >= 9:
             self._db.ensure_table("scan_metrics", _SCHEMA_SCAN_METRICS)
             self._db.execute_write(_SCHEMA_SCAN_METRICS_SCAN_ID_INDEX)
+        if current_version == 0 or current_version >= 11:
+            self._db.ensure_table(
+                "document_identifiers", _SCHEMA_DOCUMENT_IDENTIFIERS
+            )
+            self._db.execute_write(_SCHEMA_DOCUMENT_IDENTIFIERS_SKELETON_INDEX)
+            self._db.ensure_table("identifier_fts", _SCHEMA_IDENTIFIER_FTS)
 
         if current_version == 0:
             # Новая база: создаём справочные таблицы с lang
@@ -679,6 +715,11 @@ class DatabaseManager:
         Версия 10 (ADR-012 — metrics v2):
             Добавляет в ``scan_metrics`` processed/indexed/skipped/
             duplicate, p99/max, bytes_read/bytes_written, config.
+
+        Версия 11 (поиск по идентификаторам):
+            Создаёт ``document_identifiers`` и trigram-FTS
+            ``identifier_fts``; заполнение выполняется отдельным
+            инструментом из ``page_text``.
 
         Raises:
             Exception: Если миграция не удалась. Транзакция откатывается.
@@ -794,6 +835,15 @@ class DatabaseManager:
                     "ALTER TABLE scan_metrics ADD COLUMN bytes_read INTEGER NOT NULL DEFAULT 0",
                     "ALTER TABLE scan_metrics ADD COLUMN bytes_written INTEGER NOT NULL DEFAULT 0",
                     "ALTER TABLE scan_metrics ADD COLUMN config TEXT NOT NULL DEFAULT ''",
+                ],
+            ),
+            # Версия 11: идентификаторы/теги (trigram-FTS).
+            (
+                11,
+                [
+                    _SCHEMA_DOCUMENT_IDENTIFIERS.strip(),
+                    _SCHEMA_DOCUMENT_IDENTIFIERS_SKELETON_INDEX.strip(),
+                    _SCHEMA_IDENTIFIER_FTS.strip(),
                 ],
             ),
         ]

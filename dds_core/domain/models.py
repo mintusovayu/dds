@@ -224,6 +224,17 @@ class ScanError:
 
 
 @dataclass(frozen=True)
+class IdentifierHit:
+    """Найденный идентификатор на странице (для tag-поиска)."""
+
+    doc_id: str
+    page_number: int
+    original: str
+    skeleton: str
+    score: float = 0.0
+
+
+@dataclass(frozen=True)
 class ScanMetrics:
     """Метрика этапа сканирования (ADR-011).
 

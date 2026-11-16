@@ -129,6 +129,7 @@ from .models import (
     Document,
     DocumentInfo,
     DocumentMetadata,
+    IdentifierHit,
     ModuleConfig,
     ModuleInfo,
     ModuleStatus,
@@ -1530,6 +1531,19 @@ class ITextExtractor(Protocol):
 # ======================================================================
 # Внутренние интерфейсы ядра: поисковый бэкенд
 # ======================================================================
+
+
+@runtime_checkable
+class IIdentifierRepository(Protocol):
+    """Поиск по индексу технических идентификаторов (ADR-013)."""
+
+    def search(self, query: str, limit: int = 50) -> list[IdentifierHit]:
+        """Возвращает идентификаторы, похожие на запрос."""
+        ...
+
+    def count(self) -> int:
+        """Возвращает число записей индекса."""
+        ...
 
 
 @runtime_checkable
