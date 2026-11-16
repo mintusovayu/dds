@@ -62,6 +62,8 @@ class SqliteIdentifierRepository:
             if skeleton in candidate:
                 score = 0.75
             else:
+                if abs(len(candidate) - len(skeleton)) > max_distance:
+                    continue
                 distance = edit_distance(skeleton, candidate)
                 if distance > max_distance:
                     continue
@@ -80,28 +82,26 @@ class SqliteIdentifierRepository:
 
     def _candidate_ids(self, skeleton: str) -> list[int]:
         """Возвращает rowid кандидатов через trigram-LIKE по фрагментам."""
-        fragments = [skeleton]
-        if len(skeleton) >= 8:
-            fragments.extend((skeleton[:8], skeleton[-8:]))
-        if len(skeleton) >= 14:
-            middle = skeleton[6:-6]
-            if len(middle) >= 6:
-                fragments.append(middle[:8])
+        # Два фрагмента достаточно: опечатка почти всегда оставляет
+        # целым префикс или суффикс, а лишние LIKE-запросы дороги.
+        fragments = (
+            [skeleton] if len(skeleton) <= 8 else [skeleton[:8], skeleton[-8:]]
+        )
         found: dict[int, None] = {}
         for fragment in dict.fromkeys(fragments):
             if len(fragment) < 3:
                 continue
             rows = self._db.execute(
                 "SELECT rowid FROM identifier_fts "
-                "WHERE skeleton LIKE ? LIMIT 200",
+                "WHERE skeleton LIKE ? LIMIT 150",
                 (f"%{fragment}%",),
             )
             for row in rows:
                 found[int(row[0])] = None
-            if len(found) >= 500:
+            if len(found) >= 300:
                 break
         if found:
-            return list(found)[:500]
+            return list(found)[:300]
         # Prefix fallback для случая, когда фрагмент не попал в trigram.
         rows = self._db.execute(
             "SELECT identifier_id FROM document_identifiers "
