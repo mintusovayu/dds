@@ -84,6 +84,8 @@ SQL-запросов (``list[tuple[str, tuple]]``), сформированных
 
 from __future__ import annotations
 
+import time
+
 from ..application.index_plan_builder import build_index_plan_result
 from ..domain.index_plan import IndexPlanResult
 from ..domain.models import ScanErrorCode
@@ -176,9 +178,10 @@ def build_index_plan_in_subprocess(
         :class:`IndexPlanResult`: при успехе заполнен ``plan``,
         при ошибке — ``error_code`` и ``message``.
     """
+    started = time.monotonic()
     try:
         extractor = PyMuPDFTextExtractor()
-        return build_index_plan_result(
+        result = build_index_plan_result(
             doc_id=doc_id,
             file_path=file_path,
             file_hash=file_hash,
@@ -191,4 +194,12 @@ def build_index_plan_in_subprocess(
         return IndexPlanResult(
             error_code=ScanErrorCode.INDEX_PLAN_ERROR,
             message=str(e),
+            worker_ms=(time.monotonic() - started) * 1000,
         )
+    return IndexPlanResult(
+        plan=result.plan,
+        error_code=result.error_code,
+        message=result.message,
+        page_errors=result.page_errors,
+        worker_ms=(time.monotonic() - started) * 1000,
+    )

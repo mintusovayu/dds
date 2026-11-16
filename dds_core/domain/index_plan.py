@@ -210,9 +210,11 @@ class IndexPlanResult:
         message: Человекочитаемое описание ошибки.
         page_errors: Ошибки отдельных страниц, которые были
             пропущены при частичном успехе (ADR-011).
+        worker_ms: Время извлечения внутри subprocess (без fork/IPC).
     """
 
     plan: DocumentIndexPlan | None = None
     error_code: ScanErrorCode | None = None
     message: str = ""
     page_errors: tuple[PageError, ...] = ()
+    worker_ms: float = 0.0

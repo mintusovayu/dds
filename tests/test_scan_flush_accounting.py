@@ -48,6 +48,7 @@ indexer). Реальным остаётся только ``SQLiteAdapter`` на 
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Callable, Iterator
@@ -752,6 +753,8 @@ def test_pipeline_records_stage_metrics(
     assert extract_metric.errors == 0
     assert extract_metric.p99_file_ms is not None
     assert extract_metric.max_file_ms is not None
+    extract_details = json.loads(extract_metric.details)
+    assert extract_details["queue_wait_avg_ms"] is not None
 
     write_metric = by_stage["writing"]
     assert write_metric.processed_files == _TOTAL_FILES

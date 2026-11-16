@@ -273,6 +273,7 @@ class _FileTask:
     file_size: int = 0
     last_modified: str = ""
     doc_id: str = ""
+    enqueued_at: float = 0.0
 
 
 # ----------------------------------------------------------------------
@@ -552,6 +553,8 @@ class ScanPipeline:
         self._write_success: int = 0
         self._write_failed: int = 0
         self._write_bytes: int = 0
+        self._queue_wait_ms: list[float] = []
+        self._process_overhead_ms: list[float] = []
         # Очереди создаются сразу с non-Optional типами. В run_async
         # они пересоздаются свежими экземплярами для изоляции
         # между запусками. Создание asyncio.Queue вне event loop
@@ -767,6 +770,29 @@ class ScanPipeline:
             + self._hash_errors
         )
         write_processed = self._write_success + self._write_failed
+        queue_waits = self._queue_wait_ms
+        process_overheads = self._process_overhead_ms
+        stage_details = json.dumps(
+            {
+                "queue_wait_avg_ms": (
+                    sum(queue_waits) / len(queue_waits) if queue_waits else None
+                ),
+                "queue_wait_p95_ms": self._percentile(queue_waits, 95),
+                "queue_wait_max_ms": max(queue_waits) if queue_waits else None,
+                "process_overhead_avg_ms": (
+                    sum(process_overheads) / len(process_overheads)
+                    if process_overheads
+                    else None
+                ),
+                "process_overhead_p95_ms": self._percentile(
+                    process_overheads, 95
+                ),
+                "process_overhead_max_ms": (
+                    max(process_overheads) if process_overheads else None
+                ),
+            },
+            ensure_ascii=False,
+        )
         config_snapshot = json.dumps(
             {
                 "hash_workers": config.SCAN_HASH_WORKERS,
@@ -816,6 +842,7 @@ class ScanPipeline:
                 p99_file_ms=p99_ms,
                 max_file_ms=max_ms,
                 config=config_snapshot,
+                details=stage_details,
             ),
             ScanMetrics(
                 scan_id=scan_id,
@@ -847,6 +874,7 @@ class ScanPipeline:
                 p99_file_ms=p99_ms,
                 max_file_ms=max_ms,
                 config=config_snapshot,
+                details=stage_details,
             ),
         ]
         try:
@@ -1099,6 +1127,8 @@ class ScanPipeline:
         self._write_success = 0
         self._write_failed = 0
         self._write_bytes = 0
+        self._queue_wait_ms = []
+        self._process_overhead_ms = []
         scan_started_at = time.monotonic()
         _logger.info(
             "Сканирование #%d начато: каталог=%s, correlation_id=%s",
@@ -1450,6 +1480,7 @@ class ScanPipeline:
                     file_size=result.file_size,
                     last_modified=result.last_modified,
                     doc_id=result.doc_id,
+                    enqueued_at=time.monotonic(),
                 )
                 put_ok = await self._put_or_cancel(self._extract_queue, task)
             elif result.outcome == HashOutcome.ERROR:
@@ -1812,6 +1843,10 @@ class ScanPipeline:
             task: _FileTask = item
             file_started = time.monotonic()
             self._extract_attempted += 1
+            if task.enqueued_at:
+                self._queue_wait_ms.append(
+                    max(0.0, (time.monotonic() - task.enqueued_at) * 1000)
+                )
 
             # Формирование плана индексации
             # с таймаутом
@@ -1827,6 +1862,7 @@ class ScanPipeline:
                 # index_plan_worker из composition root). Аргументы
                 # соответствуют сигнатуре build_index_plan_in_subprocess
                 # в subprocess_tasks.
+                process_started = time.monotonic()
                 raw_result = await run_with_timeout(
                     self._process_runner.run(
                         self._index_plan_worker,
@@ -1843,11 +1879,16 @@ class ScanPipeline:
                     context=task.relative_path,
                     recovery_action="Файл помечен как ошибочный.",
                 )
+                process_wall_ms = (time.monotonic() - process_started) * 1000
                 if isinstance(raw_result, IndexPlanResult):
                     plan = raw_result.plan
                     plan_error_code = raw_result.error_code
                     plan_error_message = raw_result.message
                     plan_page_errors = raw_result.page_errors
+                    if raw_result.worker_ms > 0:
+                        self._process_overhead_ms.append(
+                            max(0.0, process_wall_ms - raw_result.worker_ms)
+                        )
                 else:
                     # Обратная совместимость: заглушки/старые worker'ы
                     # возвращают план напрямую.
