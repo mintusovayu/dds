@@ -145,6 +145,16 @@
 |                               | ``process_runner`` и ``index_plan_worker``|
 |                               | через DI из composition root.            |
 +-------------------------------+------------------------------------------+
+| Учёт flush (шаг 1)            | Финальный сброс буфера планов больше не  |
+|                               | теряет счётчики молча: при таймауте —    |
+|                               | одна повторная попытка (запись           |
+|                               | идемпотентна по ``doc_id``), затем потери |
+|                               | учитываются как ошибки, воркер           |
+|                               | останавливается, а сканирование          |
+|                               | помечается ``ERROR``. В конце            |
+|                               | проверяется инвариант                    |
+|                               | ``processed_files == total_files``.      |
++-------------------------------+------------------------------------------+
 
 Принципы:
 - Application layer: оркестрирует, не содержит бизнес-логики.
@@ -528,9 +538,10 @@ class ScanPipeline:
         """Логирует потерю несохранённых планов.
 
         Вызывается при вынужденном сбросе буфера в финальном
-        ``flush_buffer`` (RuntimeError от закрытого executor'а,
-        timeout, отмена). Потери происходят при отмене сканирования,
-        таймауте записи или закрытии БД.
+        ``flush_buffer`` при отмене сканирования (``CancelledError``
+        или установленный ``_cancel_event``). Непреднамеренные
+        потери (таймаут записи, ошибки БД) обрабатываются в
+        :meth:`_handle_buffer_loss`.
 
         Логирование выполняется через стандартный ``logging``, а не
         через шину событий: это не ошибка обработки конкретного файла,
@@ -546,6 +557,51 @@ class ScanPipeline:
             count,
             reason,
         )
+
+    def _handle_buffer_loss(self, count: int, reason: str) -> None:
+        """Учитывает потерю планов при неудачном flush.
+
+        Вызывается из ``flush_buffer`` после исчерпания ретрая
+        (таймаут, ``RuntimeError`` закрытого executor'а,
+        ``sqlite3.Error``). В отличие от ``_log_buffer_loss``
+        (сознательная потеря при отмене), здесь потеря
+        **непреднамеренная**: результат записи неизвестен.
+
+        Операции:
+
+        +---+-----------------------------------------------------+
+        | № | Описание                                            |
+        +===+=====================================================+
+        | 1 | ``_logger.error``: количество и причина потери.     |
+        +---+-----------------------------------------------------+
+        | 2 | ``record_extract_result(0, count)``: планы          |
+        |   | учитываются как ошибочные — инвариант               |
+        |   | ``processed == total`` сохраняется.                 |
+        +---+-----------------------------------------------------+
+        | 3 | ``set_status(ERROR)``: сканирование не может        |
+        |   | считаться успешным при неизвестном результате       |
+        |   | записи.                                             |
+        +---+-----------------------------------------------------+
+
+        Примечание:
+            Фоновый поток записи мог завершиться успешно
+            (``asyncio.wait_for`` отменяет ожидание, но не поток).
+            Поэтому документы могут фактически присутствовать в БД;
+            повторный скан распознает их по хешу. Консервативный
+            учёт как ошибок гарантирует достоверность индикации.
+
+        Args:
+            count: Количество потерянных планов.
+            reason: Причина (например, ``"TimeoutError: ..."``).
+        """
+        _logger.error(
+            "Потеряно %d планов при flush (причина: %s); "
+            "планы учтены как ошибочные, статус сканирования — ERROR.",
+            count,
+            reason,
+        )
+        self._tracker.record_extract_result(0, count)
+        self._tracker.set_status(ScanStatus.ERROR)
 
     def _check_error_threshold(self) -> bool:
         """Проверяет, превышен ли порог ошибок сканирования.
@@ -798,7 +854,21 @@ class ScanPipeline:
             if self._cancel_event is not None and self._cancel_event.is_set():
                 self._tracker.set_status(ScanStatus.INTERRUPTED)
             else:
-                self._tracker.set_status(ScanStatus.COMPLETED)
+                # Финальный инвариант: каждый файл обязан достичь
+                # терминального состояния. Расхождение означает
+                # потерю учёта (например, сбой flush) — сканирование
+                # не может считаться успешным.
+                progress = self._tracker.get_progress()
+                if progress.processed_files != progress.total_files:
+                    _logger.error(
+                        "Инвариант прогресса нарушен: processed=%d, total=%d; "
+                        "сканирование помечено как ERROR.",
+                        progress.processed_files,
+                        progress.total_files,
+                    )
+                    self._tracker.set_status(ScanStatus.ERROR)
+                else:
+                    self._tracker.set_status(ScanStatus.COMPLETED)
 
         return self.get_progress()
 
@@ -1214,28 +1284,98 @@ class ScanPipeline:
         | 8  | При ошибке — обновление счётчика и публикация.     |
         +----+----------------------------------------------------+
         | 9  | При заполнении буфера до ``SCAN_COMMIT_INTERVAL``  |
-        |    | — вызов ``flush_buffer()``.                        |
+        |    | — ``flush_buffer()`` (ретрай; при потере учёта —   |
+        |    | остановка воркера).                                |
         +----+----------------------------------------------------+
         | 10 | Троттлинг публикации прогресса.                    |
         +----+----------------------------------------------------+
         | 11 | При завершении (сентинел/отмена) — запись          |
         |    | остатка буфера только если ``_cancel_event``       |
-        |    | не установлен.                                     |
+        |    | не установлен; таймаут/ошибка БД → явный учёт     |
+        |    | потерь и статус ``ERROR``.                         |
         +----+----------------------------------------------------+
         """
         plan_buffer: list[DocumentIndexPlan] = []
 
-        async def flush_buffer() -> None:
-            """Записывает накопленный буфер планов."""
+        async def flush_buffer() -> bool:
+            """Записывает накопленный буфер планов с ретраем.
+
+            Операции:
+
+            +---+-----------------------------------------------------+
+            | № | Описание                                            |
+            +===+=====================================================+
+            | 1 | Если буфер пуст — возврат ``True`` (нечего писать). |
+            +---+-----------------------------------------------------+
+            | 2 | Копия буфера передаётся в                           |
+            |   | ``indexer.write_index_plans`` в ``scan_executor``.  |
+            |   | Таймаут — ``scan.db_write_batch``.                  |
+            +---+-----------------------------------------------------+
+            | 3 | При ``TimeoutError`` — одна повторная попытка тем   |
+            |   | же списком (запись идемпотентна: ``DELETE`` +       |
+            |   | ``INSERT`` по ``doc_id``).                          |
+            +---+-----------------------------------------------------+
+            | 4 | При повторной неудаче (timeout / ``RuntimeError`` / |
+            |   | ``sqlite3.Error``) — учёт потерь через              |
+            |   | ``_handle_buffer_loss``: планы считаются            |
+            |   | ошибочными, статус — ``ERROR``.                     |
+            +---+-----------------------------------------------------+
+            | 5 | При успехе — очистка буфера и                       |
+            |   | ``record_extract_result(success, failed)``.         |
+            +---+-----------------------------------------------------+
+
+            Примечание:
+                Буфер очищается только после подтверждённого
+                результата записи. Это гарантирует, что при
+                таймауте планы не исчезают из учёта: они либо
+                перезаписываются повторно, либо явно
+                учитываются как ошибочные.
+
+            Returns:
+                ``True``, если учёт обновлён (успех или явная
+                фиксация потерь); ``False``, если буфер потерян
+                и воркер должен остановиться.
+            """
             if not plan_buffer:
-                return
-            success, failed = await run_blocking_in_executor(
-                self._scan_executor,
-                self._indexer.write_index_plans,
-                plan_buffer,
-            )
+                return True
+
+            async def _write_once() -> tuple[int, int]:
+                return await asyncio.wait_for(
+                    run_blocking_in_executor(
+                        self._scan_executor,
+                        self._indexer.write_index_plans,
+                        list(plan_buffer),
+                    ),
+                    timeout=config.OPERATION_TIMEOUTS["scan.db_write_batch"],
+                )
+
+            try:
+                success, failed = await _write_once()
+            except TimeoutError:
+                # Первая попытка не уложилась в таймаут. Фоновый
+                # поток записи мог завершиться успешно (asyncio
+                # отменяет ожидание, но не поток). Повторная
+                # запись идемпотентна по doc_id.
+                try:
+                    success, failed = await _write_once()
+                except (TimeoutError, RuntimeError, sqlite3.Error) as e:
+                    self._handle_buffer_loss(
+                        len(plan_buffer),
+                        f"{type(e).__name__}: {e}",
+                    )
+                    plan_buffer.clear()
+                    return False
+            except (RuntimeError, sqlite3.Error) as e:
+                self._handle_buffer_loss(
+                    len(plan_buffer),
+                    f"{type(e).__name__}: {e}",
+                )
+                plan_buffer.clear()
+                return False
+
             plan_buffer.clear()
             self._tracker.record_extract_result(success, failed)
+            return True
 
         while True:
             item = await self._wait_task_or_cancel(self._extract_queue)
@@ -1306,9 +1446,13 @@ class ScanPipeline:
                     )
                 )
 
-            # Батчевая запись при достижении порога
-            if len(plan_buffer) >= config.SCAN_COMMIT_INTERVAL:
-                await flush_buffer()
+            # Батчевая запись при достижении порога. При потере
+            # буфера (учёт уже зафиксирован как ошибки) воркер
+            # останавливается: продолжать обработку при
+            # неработающей записи бессмысленно.
+            if len(plan_buffer) >= config.SCAN_COMMIT_INTERVAL and not await flush_buffer():
+                self._extract_queue.task_done()
+                break
 
             # Троттлинг публикации прогресса
             self._tracker.publish_throttled(scan_id, "indexing")
@@ -1316,24 +1460,15 @@ class ScanPipeline:
             self._extract_queue.task_done()
 
         # Записать остаток буфера при завершении воркера,
-        # только если отмена не запрошена. При сбое потери
-        # логируются через _log_buffer_loss.
+        # только если отмена не запрошена. Таймауты и ошибки БД
+        # обрабатываются внутри ``flush_buffer`` (ретрай + явный
+        # учёт потерь). Здесь остаётся только отмена извне:
+        # остаток сознательно не пишется, потери логируются,
+        # статус будет INTERRUPTED в ``run_async``.
         if plan_buffer and not (self._cancel_event is not None and self._cancel_event.is_set()):
             try:
-                await asyncio.wait_for(
-                    flush_buffer(),
-                    timeout=config.OPERATION_TIMEOUTS["scan.db_write_batch"],
-                )
-            except TimeoutError:
-                self._log_buffer_loss(len(plan_buffer), "timeout")
-                plan_buffer.clear()
+                await flush_buffer()
             except asyncio.CancelledError:
                 self._log_buffer_loss(len(plan_buffer), "cancelled")
                 plan_buffer.clear()
                 raise
-            except (RuntimeError, sqlite3.Error) as e:
-                self._log_buffer_loss(
-                    len(plan_buffer),
-                    f"{type(e).__name__}: {e}",
-                )
-                plan_buffer.clear()

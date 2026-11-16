@@ -1,0 +1,389 @@
+"""Тесты учёта flush в ``ScanPipeline`` (шаг 1 доработки индексации).
+
+Назначение
+----------
+Проверяют, что финальный сброс буфера планов **не теряет счётчики
+молча**. До доработки таймаут записи приводил к тому, что
+``plan_buffer.clear()`` уничтожал планы из учёта, а фоновый поток
+записи мог успешно завершиться: сканирование получало статус
+``COMPLETED`` при ``processed_files < total_files`` и ``errors == 0``.
+
+Проверяемые сценарии
+--------------------
+1. **Успешная запись.** Все планы записаны, инвариант
+   ``processed == total``, статус ``COMPLETED``, ошибок нет.
+2. **Таймаут записи.** Первая попытка и ретрай не укладываются в
+   ``scan.db_write_batch``. Ожидается: планы учтены как ошибочные
+   (``error_files == total``), инвариант сохранён, статус ``ERROR``.
+
+Стратегия
+---------
+Используются заглушки зависимостей (scanner, hasher, process runner,
+indexer). Реальным остаётся только ``SQLiteAdapter`` на ``tmp_path``:
+``ScanPipeline`` пишет ``total_files`` в ``scan_state``, поэтому БД
+нужна с production-схемой (``DatabaseManager.ensure_all``).
+
+Заглушка ``_StubIndexer.write_index_plans`` выполняет блокирующий
+``time.sleep`` в ``scan_executor``. Это воспроизводит ситуацию, когда
+``asyncio.wait_for`` отменяет ожидание, но поток записи продолжает
+работу — именно она приводит к расхождению учёта.
+
+Тесты синхронные: корутины запускаются через :func:`_run` в отдельном
+потоке (та же изоляция event loop, что и в
+``test_scan_pipeline_cancellation.py``).
+
+Запуск
+------
+::
+
+    pytest tests/test_scan_flush_accounting.py -v
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any, Literal
+
+import pytest
+from dds_core.application.scan_pipeline import ScanPipeline
+from dds_core.domain import config as core_config
+from dds_core.domain.index_plan import DocumentIndexPlan, PageRecord
+from dds_core.domain.interfaces import IDatabase, IEventBus
+from dds_core.domain.models import ScanStatus
+from dds_core.infrastructure.database import DatabaseManager
+from dds_core.infrastructure.event_bus import AsyncEventBus
+from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
+from tests._async_helpers import _run
+
+# =====================================================================
+# Константы
+# =====================================================================
+
+_TOTAL_FILES = 5
+"""Количество файлов в тестовом датасете.
+
+Достаточно, чтобы буфер разделился между двумя extract-воркерами
+(3 + 2), но мало для быстрого прогона.
+"""
+
+_WRITE_DELAY_SECONDS = 0.2
+"""Задержка «записи» в ``_StubIndexer``.
+
+Должна превышать тестовый таймаут ``scan.db_write_batch``, чтобы
+обе попытки (первая и ретрай) гарантированно не уложились.
+"""
+
+_WRITE_TIMEOUT_SECONDS = 0.02
+"""Тестовый таймаут ``scan.db_write_batch``."""
+
+_EXECUTOR_MAX_WORKERS = 2
+"""Размер пула для блокирующих операций (совпадает с extract-воркерами)."""
+
+
+# =====================================================================
+# Заглушки
+# =====================================================================
+
+
+class _StubScanner:
+    """Заглушка ``IScanner`` с фиксированным списком путей."""
+
+    def __init__(self, file_paths: list[str], base_directory: str) -> None:
+        self._file_paths = file_paths
+        self._base_directory = base_directory
+
+    def scan_directory(self, directory: str) -> list[str]:
+        """Возвращает фиксированный список путей."""
+        return list(self._file_paths)
+
+    def get_file_info(self, file_path: str) -> dict[str, Any]:
+        """Возвращает синтетические метаданные файла."""
+        return {
+            "file_path": file_path,
+            "file_name": file_path.rsplit("/", 1)[-1],
+            "file_size": 1024,
+            "last_modified": "2026-01-01T00:00:00+00:00",
+        }
+
+    def get_relative_path(self, file_path: str, base_directory: str) -> str:
+        """Возвращает путь относительно базового каталога."""
+        prefix = base_directory.rstrip("/") + "/"
+        return file_path[len(prefix) :] if file_path.startswith(prefix) else file_path
+
+
+class _StubHasher:
+    """Заглушка ``IHasher``: детерминированный уникальный хеш."""
+
+    def compute_hash(self, file_path: str) -> str:
+        """Возвращает хеш на основе пути."""
+        return f"hash_{abs(hash(file_path)):016x}"
+
+
+class _StubIndexer:
+    """Заглушка ``ITextIndexer`` с управляемой задержкой записи.
+
+    ``write_index_plans`` блокирует поток на ``delay`` секунд и
+    возвращает ``(len(plans), 0)`` — «всё успешно». В сценарии
+    таймаута задержка превышает таймаут, поэтому наружу результат
+    не приходит, но поток продолжает работу (как реальная запись).
+    """
+
+    def __init__(self, delay: float) -> None:
+        self._delay = delay
+        self.write_calls = 0
+
+    def prepare_index_plan(
+        self,
+        doc_id: str,
+        file_path: str,
+        file_hash: str,
+        file_size: int,
+        last_modified: str,
+        abs_file_path: str,
+    ) -> DocumentIndexPlan | None:
+        """Не используется конвейером (планы строит runner)."""
+        return None
+
+    def write_index_plans(
+        self,
+        plans: list[DocumentIndexPlan],
+    ) -> tuple[int, int]:
+        """Блокирующая «запись» батча."""
+        self.write_calls += 1
+        if self._delay > 0:
+            time.sleep(self._delay)
+        return len(plans), 0
+
+    def remove_document(self, doc_id: str) -> None:
+        """No-op."""
+        return None
+
+    def get_document_by_hash(self, file_hash: str) -> str | None:
+        """Дубликатов нет."""
+        return None
+
+    def get_document_by_path(self, file_path: str) -> str | None:
+        """Существующих документов нет."""
+        return None
+
+    def get_document_metadata(
+        self,
+        file_path: str,
+    ) -> tuple[str, str, int, str] | None:
+        """Кэшированных метаданных нет."""
+        return None
+
+
+class _StubProcessRunner:
+    """Заглушка ``IProcessTaskRunner``: возвращает готовый план.
+
+    Не создаёт дочерних процессов — тесты проверяют учёт flush,
+    а не извлечение текста. Сигнатура ``run`` соответствует
+    контракту ``IProcessTaskRunner`` (LSP).
+    """
+
+    async def run(
+        self,
+        func: Callable[..., Any],
+        *args: Any,
+        timeout: float,
+        kind: Literal["interactive", "batch"] = "interactive",
+    ) -> DocumentIndexPlan:
+        """Формирует минимальный план из позиционных аргументов."""
+        doc_id, file_path, file_hash, file_size, last_modified, _abs_path = args
+        return DocumentIndexPlan(
+            doc_id=str(doc_id),
+            file_path=str(file_path),
+            file_hash=str(file_hash),
+            file_size=int(file_size),
+            last_modified=str(last_modified),
+            page_count=1,
+            indexed_at="2026-01-01T00:00:00+00:00",
+            pages=(PageRecord(page_number=0, text="text", normalized_text="text"),),
+        )
+
+    async def close(self, shutdown_timeout: float | None = None) -> None:
+        """No-op: заглушка не владеет ресурсами."""
+        return None
+
+
+def _noop_index_plan_worker(
+    doc_id: str,
+    file_path: str,
+    file_hash: str,
+    file_size: int,
+    last_modified: str,
+    abs_file_path: str,
+) -> DocumentIndexPlan | None:
+    """Фиктивный picklable-worker (не вызывается заглушкой runner'а)."""
+    return None
+
+
+# =====================================================================
+# Fixtures
+# =====================================================================
+
+
+@pytest.fixture
+def real_db(tmp_path: Path) -> Iterator[SQLiteAdapter]:
+    """Реальный ``SQLiteAdapter`` с production-схемой на ``tmp_path``."""
+    adapter = SQLiteAdapter(str(tmp_path / "flush.db"))
+    try:
+        DatabaseManager(adapter).ensure_all()
+        yield adapter
+    finally:
+        adapter.close()
+
+
+@pytest.fixture
+def executor() -> Iterator[ThreadPoolExecutor]:
+    """Пул потоков для блокирующих операций."""
+    ex = ThreadPoolExecutor(
+        max_workers=_EXECUTOR_MAX_WORKERS,
+        thread_name_prefix="flush-test",
+    )
+    try:
+        yield ex
+    finally:
+        ex.shutdown(wait=True, cancel_futures=True)
+
+
+@pytest.fixture
+def event_bus() -> AsyncEventBus:
+    """Незапущенная шина событий (публикация — no-op)."""
+    return AsyncEventBus(max_queue_size=100)
+
+
+# =====================================================================
+# Вспомогательные функции
+# =====================================================================
+
+
+def _make_pipeline(
+    db: IDatabase,
+    indexer: _StubIndexer,
+    executor: ThreadPoolExecutor,
+    event_bus: IEventBus,
+    tmp_path: Path,
+) -> tuple[ScanPipeline, str]:
+    """Собирает ``ScanPipeline`` на заглушках.
+
+    Returns:
+        Кортеж ``(pipeline, rd_directory)``.
+    """
+    rd_directory = str(tmp_path / "rd")
+    file_paths = [f"{rd_directory}/doc_{i:04d}.pdf" for i in range(_TOTAL_FILES)]
+    scanner = _StubScanner(file_paths, base_directory=rd_directory)
+
+    pipeline = ScanPipeline(
+        db=db,
+        scanner=scanner,
+        hasher=_StubHasher(),
+        text_extractor=object(),  # type: ignore[arg-type]
+        indexer=indexer,
+        event_bus=event_bus,
+        process_runner=_StubProcessRunner(),
+        index_plan_worker=_noop_index_plan_worker,
+        max_hash_workers=2,
+        max_extract_workers=_EXECUTOR_MAX_WORKERS,
+        scan_executor=executor,
+        document_cache=None,
+    )
+    return pipeline, rd_directory
+
+
+# =====================================================================
+# Тесты
+# =====================================================================
+
+
+def test_flush_success_keeps_invariant(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+) -> None:
+    """Успешная запись: ``processed == total``, статус ``COMPLETED``.
+
+    Сценарий:
+
+    1. Запись планов завершается сразу (``delay=0``).
+    2. Все файлы проходят терминальное состояние.
+    3. Инвариант прогресса сохранён, ошибок нет.
+    """
+    indexer = _StubIndexer(delay=0.0)
+    pipeline, rd_directory = _make_pipeline(real_db, indexer, executor, event_bus, tmp_path)
+
+    progress = _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=1,
+            correlation_id="flush-success",
+        )
+    )
+
+    assert progress.status == ScanStatus.COMPLETED, (
+        f"Ожидался COMPLETED, получен {progress.status!r}"
+    )
+    assert progress.total_files == _TOTAL_FILES
+    assert progress.processed_files == _TOTAL_FILES, (
+        f"Нарушен инвариант: processed={progress.processed_files}, total={progress.total_files}"
+    )
+    assert progress.indexed_files == _TOTAL_FILES
+    assert progress.error_files == 0
+    # Число вызовов зависит от распределения файлов между воркерами.
+    assert indexer.write_calls >= 1
+
+
+def test_flush_timeout_marks_error_and_counts_loss(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Таймаут записи: потери учтены как ошибки, статус ``ERROR``.
+
+    Сценарий:
+
+    1. ``scan.db_write_batch`` уменьшен до ``_WRITE_TIMEOUT_SECONDS``.
+    2. Заглушка записи спит ``_WRITE_DELAY_SECONDS`` (дольше таймаута).
+    3. Первая попытка и ретрай не укладываются.
+    4. Ожидается: планы учтены как ошибочные, инвариант сохранён,
+       статус ``ERROR`` (не ``COMPLETED``).
+    """
+    monkeypatch.setitem(
+        core_config.OPERATION_TIMEOUTS,
+        "scan.db_write_batch",
+        _WRITE_TIMEOUT_SECONDS,
+    )
+    indexer = _StubIndexer(delay=_WRITE_DELAY_SECONDS)
+    pipeline, rd_directory = _make_pipeline(real_db, indexer, executor, event_bus, tmp_path)
+
+    progress = _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=2,
+            correlation_id="flush-timeout",
+        )
+    )
+
+    assert progress.status == ScanStatus.ERROR, (
+        f"Ожидался ERROR (потеря учёта), получен {progress.status!r}"
+    )
+    assert progress.total_files == _TOTAL_FILES
+    assert progress.processed_files == _TOTAL_FILES, (
+        f"Инвариант должен сохраняться: processed={progress.processed_files}, "
+        f"total={progress.total_files}"
+    )
+    assert progress.error_files == _TOTAL_FILES, (
+        f"Все потерянные планы должны быть учтены как ошибки, "
+        f"получено error_files={progress.error_files}"
+    )
+    assert progress.indexed_files == 0
+    # Минимум одна попытка и один ретрай (фактическое число зависит
+    # от распределения файлов между воркерами).
+    assert indexer.write_calls >= 2
