@@ -65,8 +65,23 @@ def test_migration_v8_backfills_page_text(db: SQLiteAdapter) -> None:
     _insert_fts_page(db, "doc-1", 0, "hello")
     _insert_fts_page(db, "doc-1", 1, "world")
 
-    # Откат к v7: удаляем read-model и понижаем версию.
+    # Откат к v7: удаляем read-model и расширенные поля scan_errors,
+    # затем понижаем версию (иначе v9 ALTER увидит существующие
+    # колонки).
     db.execute_write("DROP TABLE page_text")
+    db.execute_write("DROP TABLE scan_errors")
+    db.execute_write(
+        "CREATE TABLE scan_errors ("
+        " error_id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " scan_id INTEGER NOT NULL,"
+        " doc_id TEXT,"
+        " file_path TEXT NOT NULL,"
+        " stage TEXT NOT NULL,"
+        " error_code TEXT NOT NULL,"
+        " message TEXT NOT NULL DEFAULT '',"
+        " occurred_at TEXT NOT NULL,"
+        " FOREIGN KEY (scan_id) REFERENCES scan_state(scan_id) ON DELETE CASCADE)"
+    )
     db.execute_write("DELETE FROM schema_version")
     db.execute_write(
         "INSERT INTO schema_version (version, applied_at, description) "

@@ -58,9 +58,24 @@ from typing import Any, Literal
 import pytest
 from dds_core.application.scan_pipeline import ScanPipeline
 from dds_core.domain import config as core_config
-from dds_core.domain.index_plan import DocumentIndexPlan, PageRecord
-from dds_core.domain.interfaces import IDatabase, IEventBus, IScanErrorRepository
-from dds_core.domain.models import ScanError, ScanErrorCode, ScanStatus
+from dds_core.domain.index_plan import (
+    DocumentIndexPlan,
+    IndexPlanResult,
+    PageError,
+    PageRecord,
+)
+from dds_core.domain.interfaces import (
+    IDatabase,
+    IEventBus,
+    IScanErrorRepository,
+    IScanMetricsRepository,
+)
+from dds_core.domain.models import (
+    ScanError,
+    ScanErrorCode,
+    ScanMetrics,
+    ScanStatus,
+)
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.event_bus import AsyncEventBus
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
@@ -197,8 +212,13 @@ class _StubProcessRunner:
     (как реальный worker при неоткрываемом PDF).
     """
 
-    def __init__(self, fail_file_names: frozenset[str] = frozenset()) -> None:
+    def __init__(
+        self,
+        fail_file_names: frozenset[str] = frozenset(),
+        page_error_files: frozenset[str] = frozenset(),
+    ) -> None:
         self._fail_file_names = fail_file_names
+        self._page_error_files = page_error_files
 
     async def run(
         self,
@@ -211,7 +231,7 @@ class _StubProcessRunner:
         doc_id, file_path, file_hash, file_size, last_modified, _abs_path = args
         if str(file_path) in self._fail_file_names:
             return None
-        return DocumentIndexPlan(
+        plan = DocumentIndexPlan(
             doc_id=str(doc_id),
             file_path=str(file_path),
             file_hash=str(file_hash),
@@ -221,6 +241,19 @@ class _StubProcessRunner:
             indexed_at="2026-01-01T00:00:00+00:00",
             pages=(PageRecord(page_number=0, text="text", normalized_text="text"),),
         )
+        if str(file_path) in self._page_error_files:
+            return IndexPlanResult(
+                plan=plan,
+                page_errors=(
+                    PageError(
+                        page_number=0,
+                        error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+                        error_type="RuntimeError",
+                        message="bad page",
+                    ),
+                ),
+            )
+        return plan
 
     async def close(self, shutdown_timeout: float | None = None) -> None:
         """No-op: заглушка не владеет ресурсами."""
@@ -266,6 +299,34 @@ class _RecordingScanErrorRepository:
             "scans_total": len({e.scan_id for e in self.errors}),
             "size_bytes": 0,
         }
+
+
+class _RecordingMetricsRepository:
+    """Заглушка ``IScanMetricsRepository``, хранящая метрики в памяти."""
+
+    def __init__(self) -> None:
+        self.metrics: list[ScanMetrics] = []
+
+    def record_many(self, metrics: list[ScanMetrics]) -> int:
+        self.metrics.extend(metrics)
+        return len(metrics)
+
+    def list_by_scan(
+        self,
+        scan_id: int,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[ScanMetrics]:
+        selected = [m for m in self.metrics if m.scan_id == scan_id]
+        return selected[offset : offset + limit]
+
+    def count_by_scan(self, scan_id: int) -> int:
+        return sum(1 for m in self.metrics if m.scan_id == scan_id)
+
+    def delete_by_scan(self, scan_id: int) -> int:
+        before = len(self.metrics)
+        self.metrics = [m for m in self.metrics if m.scan_id != scan_id]
+        return before - len(self.metrics)
 
 
 def _noop_index_plan_worker(
@@ -329,6 +390,7 @@ def _make_pipeline(
     runner: _StubProcessRunner | None = None,
     total_files: int = _TOTAL_FILES,
     scan_error_repository: IScanErrorRepository | None = None,
+    scan_metrics_repository: IScanMetricsRepository | None = None,
 ) -> tuple[ScanPipeline, str]:
     """Собирает ``ScanPipeline`` на заглушках.
 
@@ -358,6 +420,7 @@ def _make_pipeline(
         scan_executor=executor,
         document_cache=None,
         scan_error_repository=scan_error_repository,
+        scan_metrics_repository=scan_metrics_repository,
     )
     return pipeline, rd_directory
 
@@ -646,3 +709,74 @@ def test_pipeline_logs_lifecycle(
     assert any("Хеширование завершено" in message for message in messages)
     assert any("Извлечение и запись завершены" in message for message in messages)
     assert any("завершено:" in message and "статус=" in message for message in messages)
+
+
+def test_pipeline_records_stage_metrics(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+) -> None:
+    """Конвейер пишет метрики этапов и общую метрику."""
+    metrics_repo = _RecordingMetricsRepository()
+    indexer = _StubIndexer(delay=0.0)
+    pipeline, rd_directory = _make_pipeline(
+        real_db,
+        indexer,
+        executor,
+        event_bus,
+        tmp_path,
+        scan_metrics_repository=metrics_repo,
+    )
+
+    _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=8,
+            correlation_id="metrics",
+        )
+    )
+
+    stages = {metric.stage for metric in metrics_repo.metrics}
+    assert {"directory_scan", "hashing", "extracting", "writing", "total"} <= stages
+    total = next(m for m in metrics_repo.metrics if m.stage == "total")
+    assert total.files == _TOTAL_FILES
+    assert total.duration_ms >= 0.0
+    assert total.avg_file_ms is not None
+
+
+def test_pipeline_records_page_errors(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+) -> None:
+    """Ошибки пропущенных страниц попадают в отчёт с номером страницы."""
+    errors_repo = _RecordingScanErrorRepository()
+    runner = _StubProcessRunner(page_error_files=frozenset({"doc_0002.pdf"}))
+    pipeline, rd_directory = _make_pipeline(
+        real_db,
+        _StubIndexer(delay=0.0),
+        executor,
+        event_bus,
+        tmp_path,
+        runner,
+        scan_error_repository=errors_repo,
+    )
+
+    progress = _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=9,
+            correlation_id="page-error",
+        )
+    )
+
+    assert progress.indexed_files == _TOTAL_FILES
+    page_errors = [error for error in errors_repo.errors if error.page_number is not None]
+    assert len(page_errors) == 1
+    page_error = page_errors[0]
+    assert page_error.page_number == 0
+    assert page_error.error_type == "RuntimeError"
+    assert page_error.file_path == "doc_0002.pdf"
+    assert page_error.file_size > 0

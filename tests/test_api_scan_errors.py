@@ -18,7 +18,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
-from dds_core.domain.models import ScanError, ScanErrorCode
+from dds_core.domain.models import ScanError, ScanErrorCode, ScanMetrics
 from dds_web.api import APIContext, get_context
 from dds_web.api import router as api_router
 from dds_web.auth import require_admin
@@ -86,7 +86,38 @@ def _error(
     )
 
 
-def _make_client(repository: Any) -> Iterator[TestClient]:
+class _StubMetricsRepository:
+    """Минимальная заглушка ``IScanMetricsRepository``."""
+
+    def __init__(self, metrics: list[ScanMetrics]) -> None:
+        self._metrics = metrics
+
+    def record_many(self, metrics: list[ScanMetrics]) -> int:
+        self._metrics.extend(metrics)
+        return len(metrics)
+
+    def list_by_scan(
+        self,
+        scan_id: int,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[ScanMetrics]:
+        selected = [m for m in self._metrics if m.scan_id == scan_id]
+        return selected[offset : offset + limit]
+
+    def count_by_scan(self, scan_id: int) -> int:
+        return sum(1 for m in self._metrics if m.scan_id == scan_id)
+
+    def delete_by_scan(self, scan_id: int) -> int:
+        before = len(self._metrics)
+        self._metrics = [m for m in self._metrics if m.scan_id != scan_id]
+        return before - len(self._metrics)
+
+
+def _make_client(
+    repository: Any,
+    metrics_repository: Any = None,
+) -> Iterator[TestClient]:
     """Создаёт TestClient с подменёнными зависимостями."""
     context = APIContext(
         search_engine=None,  # type: ignore[arg-type]
@@ -94,6 +125,7 @@ def _make_client(repository: Any) -> Iterator[TestClient]:
         module_lifecycle=None,  # type: ignore[arg-type]
         rd_directory="",
         scan_error_repository=repository,
+        scan_metrics_repository=metrics_repository,
     )
     app = FastAPI()
     app.include_router(api_router)
@@ -160,3 +192,33 @@ def test_missing_repository_returns_503() -> None:
         client.close()
 
     assert response.status_code == 503
+
+
+def test_metrics_endpoint_returns_rows() -> None:
+    """Метрики сканирования отдаются admin-API."""
+    metrics_repo = _StubMetricsRepository(
+        [
+            ScanMetrics(
+                scan_id=1,
+                stage="total",
+                duration_ms=12.5,
+                files=2,
+                errors=0,
+                bytes=100,
+                avg_file_ms=5.0,
+                p50_file_ms=5.0,
+                p95_file_ms=6.0,
+            )
+        ]
+    )
+    client = next(_make_client(_StubErrorRepository([]), metrics_repo))
+    try:
+        response = client.get("/api/scan/1/metrics")
+    finally:
+        client.close()
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 1
+    assert data["metrics"][0]["stage"] == "total"
+    assert data["metrics"][0]["p95_file_ms"] == pytest.approx(6.0)
