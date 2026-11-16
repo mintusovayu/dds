@@ -84,8 +84,9 @@ SQL-запросов (``list[tuple[str, tuple]]``), сформированных
 
 from __future__ import annotations
 
-from ..application.index_plan_builder import build_index_plan
-from ..domain.index_plan import DocumentIndexPlan
+from ..application.index_plan_builder import build_index_plan_result
+from ..domain.index_plan import IndexPlanResult
+from ..domain.models import ScanErrorCode
 from ..infrastructure.pymupdf_text_extractor import PyMuPDFTextExtractor
 
 
@@ -96,7 +97,7 @@ def build_index_plan_in_subprocess(
     file_size: int,
     last_modified: str,
     abs_file_path: str,
-) -> DocumentIndexPlan | None:
+) -> IndexPlanResult:
     """Строит план индексации документа в дочернем процессе.
 
     Функция уровня модуля — сериализуется через ``pickle`` и выполняется
@@ -113,9 +114,9 @@ def build_index_plan_in_subprocess(
     | 1  | Создание экземпляра ``PyMuPDFTextExtractor``       |
     |    | локально в дочернем процессе.                      |
     +----+----------------------------------------------------+
-    | 2  | Вызов ``build_index_plan`` с параметрами документа.|
+    | 2  | Вызов ``build_index_plan_result`` с параметрами.   |
     +----+----------------------------------------------------+
-    | 3  | Возврат ``DocumentIndexPlan``.                     |
+    | 3  | Возврат ``IndexPlanResult`` (план/код ошибки).     |
     +----+----------------------------------------------------+
     | 4  | При любом исключении — возврат ``None``.           |
     +----+----------------------------------------------------+
@@ -153,8 +154,8 @@ def build_index_plan_in_subprocess(
 
     - Функция определена на уровне модуля — pickle-совместима.
     - Аргументы — примитивы (str, int).
-    - Возвращаемое значение — ``DocumentIndexPlan`` (frozen dataclass
-      с tuple-полями) или ``None``. Оба варианта pickle-совместимы.
+    - Возвращаемое значение — ``IndexPlanResult`` (frozen dataclass:
+      план и/или код ошибки). Pickle-совместимо.
 
     Args:
         doc_id: Идентификатор документа в БД. Используется в
@@ -172,12 +173,12 @@ def build_index_plan_in_subprocess(
             рабочая директория и файловая система общие.
 
     Returns:
-        :class:`DocumentIndexPlan` с метаданными и страницами
-        документа, либо ``None`` при любой ошибке.
+        :class:`IndexPlanResult`: при успехе заполнен ``plan``,
+        при ошибке — ``error_code`` и ``message``.
     """
     try:
         extractor = PyMuPDFTextExtractor()
-        return build_index_plan(
+        return build_index_plan_result(
             doc_id=doc_id,
             file_path=file_path,
             file_hash=file_hash,
@@ -186,5 +187,8 @@ def build_index_plan_in_subprocess(
             abs_file_path=abs_file_path,
             text_extractor=extractor,
         )
-    except Exception:
-        return None
+    except Exception as e:
+        return IndexPlanResult(
+            error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+            message=str(e),
+        )
