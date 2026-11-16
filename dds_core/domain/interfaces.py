@@ -1583,6 +1583,31 @@ class ISearchBackend(Protocol):
         """
         ...
 
+    def search_with_count(
+        self,
+        query: str,
+        filters: SearchFilters | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[SearchResult], int]:
+        """Выполняет поиск и возвращает total за один проход.
+
+        Оптимизация: ``search()`` + ``count()`` дважды сканируют
+        совпадения. Бэкенд, поддерживающий объединённый запрос,
+        реализует этот метод; ``SearchEngine`` использует его,
+        если он есть, иначе fallback на ``search`` + ``count``.
+
+        Args:
+            query: Поисковый запрос.
+            filters: Фильтры поиска.
+            limit: Максимум документов.
+            offset: Смещение по документам.
+
+        Returns:
+            Кортеж ``(результаты, количество уникальных документов)``.
+        """
+        ...
+
     def count(
         self,
         query: str,
