@@ -208,6 +208,13 @@ def test_metrics_endpoint_returns_rows() -> None:
                 avg_file_ms=5.0,
                 p50_file_ms=5.0,
                 p95_file_ms=6.0,
+                p99_file_ms=7.0,
+                max_file_ms=8.0,
+                processed_files=2,
+                indexed_files=2,
+                bytes_read=100,
+                bytes_written=90,
+                config='{"commit_interval": 500}',
             )
         ]
     )
@@ -222,3 +229,8 @@ def test_metrics_endpoint_returns_rows() -> None:
     assert data["total"] == 1
     assert data["metrics"][0]["stage"] == "total"
     assert data["metrics"][0]["p95_file_ms"] == pytest.approx(6.0)
+    assert data["metrics"][0]["p99_file_ms"] == pytest.approx(7.0)
+    assert data["metrics"][0]["max_file_ms"] == pytest.approx(8.0)
+    assert data["metrics"][0]["processed_files"] == 2
+    assert data["metrics"][0]["bytes_written"] == 90
+    assert data["metrics"][0]["config"] == '{"commit_interval": 500}'

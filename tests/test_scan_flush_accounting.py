@@ -737,10 +737,34 @@ def test_pipeline_records_stage_metrics(
 
     stages = {metric.stage for metric in metrics_repo.metrics}
     assert {"directory_scan", "hashing", "extracting", "writing", "total"} <= stages
-    total = next(m for m in metrics_repo.metrics if m.stage == "total")
+    by_stage = {metric.stage: metric for metric in metrics_repo.metrics}
+    hash_metric = by_stage["hashing"]
+    assert hash_metric.processed_files == _TOTAL_FILES
+    assert hash_metric.indexed_files == _TOTAL_FILES
+    assert hash_metric.skipped_files == 0
+    assert hash_metric.duplicate_files == 0
+    assert hash_metric.errors == 0
+    assert hash_metric.bytes_read > 0
+
+    extract_metric = by_stage["extracting"]
+    assert extract_metric.processed_files == _TOTAL_FILES
+    assert extract_metric.indexed_files == _TOTAL_FILES
+    assert extract_metric.errors == 0
+    assert extract_metric.p99_file_ms is not None
+    assert extract_metric.max_file_ms is not None
+
+    write_metric = by_stage["writing"]
+    assert write_metric.processed_files == _TOTAL_FILES
+    assert write_metric.indexed_files == _TOTAL_FILES
+    assert write_metric.bytes_written > 0
+
+    total = by_stage["total"]
     assert total.files == _TOTAL_FILES
+    assert total.processed_files == _TOTAL_FILES
+    assert total.indexed_files == _TOTAL_FILES
     assert total.duration_ms >= 0.0
     assert total.avg_file_ms is not None
+    assert "commit_interval" in total.config
 
 
 def test_pipeline_records_page_errors(

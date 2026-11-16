@@ -69,6 +69,7 @@ def test_migration_v8_backfills_page_text(db: SQLiteAdapter) -> None:
     # затем понижаем версию (иначе v9 ALTER увидит существующие
     # колонки).
     db.execute_write("DROP TABLE page_text")
+    db.execute_write("DROP TABLE scan_metrics")
     db.execute_write("DROP TABLE scan_errors")
     db.execute_write(
         "CREATE TABLE scan_errors ("

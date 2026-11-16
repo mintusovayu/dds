@@ -68,6 +68,15 @@ def test_record_list_delete_metrics(db: SQLiteAdapter) -> None:
                 avg_file_ms=8.0,
                 p50_file_ms=7.0,
                 p95_file_ms=12.0,
+                p99_file_ms=20.0,
+                max_file_ms=25.0,
+                processed_files=10,
+                indexed_files=8,
+                skipped_files=1,
+                duplicate_files=1,
+                bytes_read=1000,
+                bytes_written=800,
+                config='{"commit_interval": 500}',
             ),
         ]
     )
@@ -78,6 +87,15 @@ def test_record_list_delete_metrics(db: SQLiteAdapter) -> None:
     assert [m.stage for m in metrics] == ["hashing", "total"]
     assert metrics[1].bytes == 4096
     assert metrics[1].p95_file_ms == pytest.approx(12.0)
+    assert metrics[1].p99_file_ms == pytest.approx(20.0)
+    assert metrics[1].max_file_ms == pytest.approx(25.0)
+    assert metrics[1].processed_files == 10
+    assert metrics[1].indexed_files == 8
+    assert metrics[1].skipped_files == 1
+    assert metrics[1].duplicate_files == 1
+    assert metrics[1].bytes_read == 1000
+    assert metrics[1].bytes_written == 800
+    assert metrics[1].config == '{"commit_interval": 500}'
     assert metrics[0].created_at  # datetime('now')
 
     assert repo.delete_by_scan(scan_id) == 2
@@ -93,8 +111,8 @@ def test_metrics_fk_requires_scan_state(db: SQLiteAdapter) -> None:
         )
 
 
-def test_migration_v8_to_v9(tmp_path: Path) -> None:
-    """v8 → v9: расширяет scan_errors и создаёт scan_metrics."""
+def test_migration_v8_to_v10(tmp_path: Path) -> None:
+    """v8 → v10: расширяет scan_errors и создаёт scan_metrics v2."""
     path = tmp_path / "v8.db"
     conn = sqlite3.connect(str(path))
     conn.executescript(
@@ -147,5 +165,19 @@ def test_migration_v8_to_v9(tmp_path: Path) -> None:
             "file_size",
         } <= columns
         assert db.table_exists("scan_metrics")
+        metric_columns = {
+            row[1] for row in db.execute("PRAGMA table_info(scan_metrics)")
+        }
+        assert {
+            "p99_file_ms",
+            "max_file_ms",
+            "processed_files",
+            "indexed_files",
+            "skipped_files",
+            "duplicate_files",
+            "bytes_read",
+            "bytes_written",
+            "config",
+        } <= metric_columns
     finally:
         db.close()
