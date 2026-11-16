@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dds_core.application.identifier_extraction import (
+    confusable_query_variants,
     extract_identifiers,
     is_identifier_query,
+    is_letter_tag_query,
     skeletonize,
 )
 
@@ -32,3 +34,11 @@ def test_identifier_query_detection() -> None:
     assert is_identifier_query("3600MCC1012-РЗА")
     assert is_identifier_query("TQR-163-C")
     assert not is_identifier_query("корпус крупного дробления")
+
+
+def test_pure_letter_tag_query_and_variants() -> None:
+    assert is_letter_tag_query("РЗА")
+    assert not is_letter_tag_query("P3A")
+    variants = confusable_query_variants("РЗА")
+    assert "РЗА" in variants
+    assert any("p" in value.lower() for value in variants)

@@ -101,7 +101,11 @@ from ..domain.interfaces import (
     ISearchBackend,
 )
 from ..domain.models import Document, PageHit, SearchFilters, SearchResult
-from .identifier_extraction import is_identifier_query
+from .identifier_extraction import (
+    confusable_query_variants,
+    is_identifier_query,
+    is_letter_tag_query,
+)
 from .snippet_builder import build_snippet
 
 # ----------------------------------------------------------------------
@@ -362,10 +366,23 @@ class SearchEngine:
         if (
             repository is None
             or not query
-            or not is_identifier_query(query)
+            or not (is_identifier_query(query) or is_letter_tag_query(query))
             or not self._filters_empty(filters)
         ):
             return None
+        if is_letter_tag_query(query):
+            # Pure-letter теги не индексируются, чтобы не тянуть
+            # заголовки; используем OR-варианты обычного FTS.
+            variants = confusable_query_variants(query)
+            expression = " OR ".join(
+                f'"{value.replace(chr(34), chr(34) * 2)}"' for value in variants
+            )
+            return self._backend.search_with_count(
+                query=expression,
+                filters=filters,
+                limit=limit,
+                offset=offset,
+            )
         hits = repository.search(query, limit=max(100, limit + offset))
         if not hits:
             return None

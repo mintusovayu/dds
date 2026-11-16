@@ -152,3 +152,34 @@ def edit_distance(left: str, right: str) -> int:
             )
         previous = current
     return previous[-1]
+
+
+def is_letter_tag_query(query: str) -> bool:
+    """Похож ли запрос на pure-letter тег (``РЗА``, ``RZA``)."""
+    value = _strip_edges(query.strip())
+    if not value or len(value) < 2 or len(value) > 10:
+        return False
+    if any(ch.isdigit() or ch in "-_./\\:" or ch.isspace() for ch in value):
+        return False
+    return value.isalpha() and value.isupper()
+
+
+def confusable_query_variants(query: str, limit: int = 16) -> list[str]:
+    """Генерирует ограниченные confusable-варианты для pure-letter тега."""
+    variants = [query]
+    for index, char in enumerate(query):
+        if char not in _CONFUSABLE:
+            continue
+        new_values: list[str] = []
+        for value in variants:
+            chars = list(value)
+            for alternative in _CONFUSABLE[char]:
+                if alternative == chars[index]:
+                    continue
+                mutated = "".join([*chars[:index], alternative, *chars[index + 1 :]])
+                if mutated not in variants and mutated not in new_values:
+                    new_values.append(mutated)
+        variants.extend(new_values)
+        if len(variants) >= limit:
+            return variants[:limit]
+    return variants

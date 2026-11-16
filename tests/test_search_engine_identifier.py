@@ -107,3 +107,14 @@ def test_identifier_with_filter_falls_back_to_fts() -> None:
 
     assert identifiers.calls == 0
     assert backend.calls == 1
+
+
+def test_pure_letter_tag_uses_confusable_fts() -> None:
+    backend = _Backend()
+    identifiers = _Identifiers()
+    engine = SearchEngine(backend, _Documents(), identifiers)  # type: ignore[arg-type]
+
+    engine.search_with_count("РЗА", filters=SearchFilters(), limit=10, offset=0)
+
+    assert identifiers.calls == 0
+    assert backend.calls == 1
