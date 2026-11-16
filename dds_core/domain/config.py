@@ -440,11 +440,16 @@ DEFAULT_LOG_FILE_PATH: str = "dds.log"
 Значение: ``"dds.log"``.
 """
 
-DEFAULT_LOG_LEVEL: str = "WARNING"
+DEFAULT_LOG_LEVEL: str = "INFO"
 """
 Уровень логирования по умолчанию.
 
-Значение: ``"WARNING"``.
+``INFO`` обеспечивает видимость жизненного цикла сканирования
+(старт, завершение, стадии, итоговая сводка). События уровня
+``DEBUG`` (прогресс, per-file детали) включаются при необходимости
+через ``DDS_LOG_LEVEL`` / ``dds.log_level``.
+
+Значение: ``"INFO"``.
 """
 
 SLOW_QUERY_THRESHOLD_MS: float = 1000.0
