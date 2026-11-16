@@ -14,6 +14,7 @@
     module_registry         — реестр модулей.
     scan_state              — состояние сканирования.
     scan_errors             — отчёт об ошибках сканирования (ADR-009).
+    scan_metrics            — метрики этапов сканирования (ADR-011).
     schema_version          — версия схемы БД.
     object_reference        — справочник кодов объектов.
     object_reference_alias  — псевдонимы объектов (с языком).
@@ -192,6 +193,11 @@ CREATE TABLE IF NOT EXISTS scan_errors (
     error_code TEXT NOT NULL,
     message TEXT NOT NULL DEFAULT '',
     occurred_at TEXT NOT NULL,
+    page_number INTEGER,
+    error_type TEXT NOT NULL DEFAULT '',
+    attempt INTEGER NOT NULL DEFAULT 1,
+    duration_ms REAL NOT NULL DEFAULT 0,
+    file_size INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (scan_id) REFERENCES scan_state(scan_id) ON DELETE CASCADE
 )
 """
@@ -199,6 +205,29 @@ CREATE TABLE IF NOT EXISTS scan_errors (
 _SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_scan_errors_scan_id
 ON scan_errors (scan_id)
+"""
+
+_SCHEMA_SCAN_METRICS = """
+CREATE TABLE IF NOT EXISTS scan_metrics (
+    metric_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id INTEGER NOT NULL,
+    stage TEXT NOT NULL,
+    duration_ms REAL NOT NULL,
+    files INTEGER NOT NULL DEFAULT 0,
+    errors INTEGER NOT NULL DEFAULT 0,
+    bytes INTEGER NOT NULL DEFAULT 0,
+    avg_file_ms REAL,
+    p50_file_ms REAL,
+    p95_file_ms REAL,
+    details TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (scan_id) REFERENCES scan_state(scan_id) ON DELETE CASCADE
+)
+"""
+
+_SCHEMA_SCAN_METRICS_SCAN_ID_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_scan_metrics_scan_id
+ON scan_metrics (scan_id)
 """
 
 # ----------------------------------------------------------------------
@@ -312,7 +341,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #       разделения псевдонимов по языкам (en, ru, NULL).
 #   6 — в таблицу text_index_fts добавлена колонка normalized_text
 #       для нечувствительного к раскладке поиска. Индекс пересоздаётся.
-CURRENT_SCHEMA_VERSION: int = 8
+CURRENT_SCHEMA_VERSION: int = 9
 
 # Минимальная версия SQLite. Начиная с 3.9 доступен FTS5, который
 # используется для полнотекстового поиска. Двухзапросный подход в
@@ -496,6 +525,8 @@ class DatabaseManager:
         self._db.ensure_table("scan_state", _SCHEMA_SCAN_STATE)
         self._db.ensure_table("scan_errors", _SCHEMA_SCAN_ERRORS)
         self._db.ensure_table("page_text", _SCHEMA_PAGE_TEXT)
+        self._db.ensure_table("scan_metrics", _SCHEMA_SCAN_METRICS)
+        self._db.execute_write(_SCHEMA_SCAN_METRICS_SCAN_ID_INDEX)
         self._db.execute_write(_SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX)
 
         # Определяем текущую версию схемы
@@ -591,6 +622,12 @@ class DatabaseManager:
             ``text_index_fts``. Таблица используется для быстрого
             чтения текста страницы при предпросмотре.
 
+        Версия 9 (ADR-011 — диагностика и метрики):
+            Расширяет ``scan_errors`` (page_number, error_type,
+            attempt, duration_ms, file_size) и создаёт
+            ``scan_metrics`` для длительностей этапов и перцентилей
+            обработки файлов.
+
         Raises:
             Exception: Если миграция не удалась. Транзакция откатывается.
         """
@@ -677,6 +714,19 @@ class DatabaseManager:
                         "SELECT doc_id, page_number, text_content "
                         "FROM text_index_fts"
                     ),
+                ],
+            ),
+            # Версия 9 (ADR-011): расширенная диагностика + метрики.
+            (
+                9,
+                [
+                    "ALTER TABLE scan_errors ADD COLUMN page_number INTEGER",
+                    "ALTER TABLE scan_errors ADD COLUMN error_type TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE scan_errors ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1",
+                    "ALTER TABLE scan_errors ADD COLUMN duration_ms REAL NOT NULL DEFAULT 0",
+                    "ALTER TABLE scan_errors ADD COLUMN file_size INTEGER NOT NULL DEFAULT 0",
+                    _SCHEMA_SCAN_METRICS.strip(),
+                    _SCHEMA_SCAN_METRICS_SCAN_ID_INDEX.strip(),
                 ],
             ),
         ]
