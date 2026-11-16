@@ -1085,3 +1085,30 @@ def test_theme_switch_adds_cache_busting(admin_page: Page) -> None:
     assert f"theme-{target_value}.css" in final_href, (
         f"Ожидалась тема theme-{target_value}.css в href, получено: {final_href}"
     )
+
+
+def test_settings_scan_errors_section(admin_page: Page) -> None:
+    """Секция «Ошибки сканирования» загружается в панели настроек.
+
+    Проверяет:
+        - переход в раздел «Сканирование»;
+        - появление блока ``#settings-scan-errors``;
+        - загрузку статистики (``Всего записей: …``);
+        - пустое состояние (в smoke-БД ошибок нет).
+    """
+    admin_page.click("#activity-settings")
+    admin_page.wait_for_selector("#settings-overlay", timeout=5000)
+    admin_page.click(".settings-nav-item[data-section='scan']")
+
+    admin_page.wait_for_function(
+        "() => {"
+        "  const el = document.querySelector('#settings-scan-errors-summary');"
+        "  return el && el.textContent.includes('Всего записей');"
+        "}",
+        timeout=5000,
+    )
+
+    assert admin_page.locator("#settings-scan-errors").is_visible()
+    summary = admin_page.locator("#settings-scan-errors-summary").text_content()
+    assert "сканирований: 0" in (summary or "")
+    assert "Ошибок нет." in (admin_page.locator("#settings-scan-errors-list").text_content() or "")
