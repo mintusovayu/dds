@@ -602,9 +602,18 @@ dds/
 
 Состояние сканирования.
 
+### Таблица `scan_errors`
+
+Долговременный отчёт об ошибках обработки файлов (ADR-009).
+Колонки: `error_id`, `scan_id`, `doc_id`, `file_path`, `stage`,
+`error_code`, `message`, `occurred_at`. Внешний ключ
+`scan_id → scan_state(scan_id)` с `ON DELETE CASCADE`; индекс по
+`scan_id`. Ошибки читаются/удаляются через API (только
+администратор) и отображаются в панели «Сканирование».
+
 ### Таблица `schema_version`
 
-Версия схемы БД (текущая — **6**).
+Версия схемы БД (текущая — **7**).
 
 ## Управление соединениями и потокобезопасность
 
@@ -1219,6 +1228,9 @@ search.js::_loadFirstPagesBatch (при пустом запросе):
 | GET | /api/index/status | Состояние индексации |
 | GET | /api/filters/metadata | Получение справочников с разделением языков |
 | POST | /api/scan/refresh-metadata | Повторное обновление метаданных документов (админ) |
+| GET | /api/scan/errors/stats | Статистика отчёта об ошибках (админ) |
+| GET | /api/scan/{scan_id}/errors | Ошибки сканирования постранично (админ) |
+| DELETE | /api/scan/{scan_id}/errors | Удаление ошибок сканирования (админ) |
 | GET | /api/modules | Список модулей |
 | GET | /api/modules/{name} | Статус модуля |
 | GET/POST | /api/settings | Настройки (админ) |
