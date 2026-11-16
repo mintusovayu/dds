@@ -251,6 +251,7 @@ deprecation-запись может ссылаться на ADR, вводящи�
 | ADR-008 | Read-side SQL cleanup | accepted | 8 |
 | ADR-009 | Scan error report | accepted | 9 |
 | ADR-010 | Page text table | accepted | 10 |
+| ADR-011 | Scan diagnostics & metrics | accepted | 11 |
 
 ### Superseded
 
