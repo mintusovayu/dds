@@ -10,6 +10,7 @@
 
     documents               — метаданные документов.
     text_index_fts          — полнотекстовый индекс (FTS5).
+    page_text               — read-model текста страниц (ADR-010).
     module_registry         — реестр модулей.
     scan_state              — состояние сканирования.
     scan_errors             — отчёт об ошибках сканирования (ADR-009).
@@ -134,6 +135,22 @@ CREATE VIRTUAL TABLE IF NOT EXISTS text_index_fts USING fts5(
     normalized_text,
     tokenize='{config.FTS_TOKENIZER}'
 )
+"""
+
+_SCHEMA_PAGE_TEXT = """
+CREATE TABLE IF NOT EXISTS page_text (
+    doc_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL,
+    text_content TEXT NOT NULL,
+    PRIMARY KEY (doc_id, page_number),
+    FOREIGN KEY (doc_id) REFERENCES documents(doc_id) ON DELETE CASCADE
+)
+"""
+"""Read-model текста страниц (ADR-010).
+
+Дублирует `text_content` из `text_index_fts`, но с обычным
+первичным ключом `(doc_id, page_number)`, что даёт чтение по
+индексу вместо полного сканирования FTS-таблицы.
 """
 
 _SCHEMA_MODULE_REGISTRY = """
@@ -295,7 +312,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #       разделения псевдонимов по языкам (en, ru, NULL).
 #   6 — в таблицу text_index_fts добавлена колонка normalized_text
 #       для нечувствительного к раскладке поиска. Индекс пересоздаётся.
-CURRENT_SCHEMA_VERSION: int = 7
+CURRENT_SCHEMA_VERSION: int = 8
 
 # Минимальная версия SQLite. Начиная с 3.9 доступен FTS5, который
 # используется для полнотекстового поиска. Двухзапросный подход в
@@ -478,6 +495,7 @@ class DatabaseManager:
         self._db.ensure_table("module_registry", _SCHEMA_MODULE_REGISTRY)
         self._db.ensure_table("scan_state", _SCHEMA_SCAN_STATE)
         self._db.ensure_table("scan_errors", _SCHEMA_SCAN_ERRORS)
+        self._db.ensure_table("page_text", _SCHEMA_PAGE_TEXT)
         self._db.execute_write(_SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX)
 
         # Определяем текущую версию схемы
@@ -568,6 +586,11 @@ class DatabaseManager:
             Таблица хранит классифицированные ошибки обработки
             файлов; удаление записей — по ``scan_id``.
 
+        Версия 8 (ADR-010 — page text table):
+            Создаёт таблицу ``page_text`` и заполняет её из
+            ``text_index_fts``. Таблица используется для быстрого
+            чтения текста страницы при предпросмотре.
+
         Raises:
             Exception: Если миграция не удалась. Транзакция откатывается.
         """
@@ -640,6 +663,20 @@ class DatabaseManager:
                 [
                     _SCHEMA_SCAN_ERRORS.strip(),
                     _SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX.strip(),
+                ],
+            ),
+            # Версия 8 (ADR-010): read-model текста страниц.
+            # Заполняется из FTS; для новой БД таблица пуста.
+            (
+                8,
+                [
+                    _SCHEMA_PAGE_TEXT.strip(),
+                    (
+                        "INSERT OR REPLACE INTO page_text "
+                        "(doc_id, page_number, text_content) "
+                        "SELECT doc_id, page_number, text_content "
+                        "FROM text_index_fts"
+                    ),
                 ],
             ),
         ]
