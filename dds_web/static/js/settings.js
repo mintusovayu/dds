@@ -431,7 +431,7 @@
                     '</button>';
             }
             html += '</div>';
-            html += '<div class="settings-scan-errors">' +
+            html += '<div class="settings-scan-errors" id="settings-scan-errors">' +
                 '<h4 class="settings-subheading">Ошибки сканирования</h4>' +
                 '<div id="settings-scan-errors-summary" class="settings-hint">' +
                 'Загрузка…</div>' +
