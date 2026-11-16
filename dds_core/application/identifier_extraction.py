@@ -128,3 +128,27 @@ def is_identifier_query(query: str) -> bool:
     if _has_code_features(value):
         return True
     return any(_has_code_features(part) for part in value.split())
+
+
+def edit_distance(left: str, right: str) -> int:
+    """Расстояние Левенштейна для skeleton-строк (без внешних зависимостей)."""
+    if left == right:
+        return 0
+    if not left:
+        return len(right)
+    if not right:
+        return len(left)
+    previous = list(range(len(right) + 1))
+    for i, left_ch in enumerate(left, 1):
+        current = [i]
+        for j, right_ch in enumerate(right, 1):
+            cost = 0 if left_ch == right_ch else 1
+            current.append(
+                min(
+                    current[-1] + 1,
+                    previous[j] + 1,
+                    previous[j - 1] + cost,
+                )
+            )
+        previous = current
+    return previous[-1]

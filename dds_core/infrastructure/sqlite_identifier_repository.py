@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from ..application.identifier_extraction import skeletonize
+from ..application.identifier_extraction import edit_distance, skeletonize
 from ..domain.interfaces import IDatabase
 from ..domain.models import IdentifierHit
 
@@ -23,15 +23,11 @@ class SqliteIdentifierRepository:
         return int(rows[0][0]) if rows else 0
 
     def search(self, query: str, limit: int = 50) -> list[IdentifierHit]:
-        """Ищет идентификаторы, похожие на запрос.
-
-        Сначала точное совпадение skeleton, затем trigram-кандидаты.
-        """
+        """Ищет идентификаторы: exact skeleton, затем fuzzy-кандидаты."""
         skeleton = skeletonize(query)
         if not skeleton:
             return []
         safe_limit = max(1, min(int(limit), 500))
-        # Быстрый путь: точное совпадение skeleton (B-tree index).
         exact = self._db.execute(
             "SELECT doc_id, page_number, original, skeleton "
             "FROM document_identifiers WHERE skeleton = ? LIMIT ?",
@@ -48,23 +44,68 @@ class SqliteIdentifierRepository:
                 )
                 for row in exact
             ]
-        # Fallback: trigram-кандидаты для частичных/искажённых форм.
-        match_query = '"' + skeleton.replace('"', '""') + '"'
+
+        candidate_ids = self._candidate_ids(skeleton)
+        if not candidate_ids:
+            return []
+        placeholders = ",".join("?" for _ in candidate_ids)
         rows = self._db.execute(
-            "SELECT i.doc_id, i.page_number, i.original, i.skeleton "
-            "FROM identifier_fts f "
-            "JOIN document_identifiers i ON i.identifier_id = f.rowid "
-            "WHERE f.skeleton MATCH ? "
-            "ORDER BY length(i.skeleton), i.identifier_id LIMIT ?",
-            (match_query, safe_limit),
+            "SELECT identifier_id, doc_id, page_number, original, skeleton "
+            "FROM document_identifiers "
+            f"WHERE identifier_id IN ({placeholders})",
+            tuple(candidate_ids),
         )
-        return [
-            IdentifierHit(
-                doc_id=str(row[0]),
-                page_number=int(row[1]),
-                original=str(row[2]),
-                skeleton=str(row[3]),
-                score=0.5,
+        max_distance = 1 if len(skeleton) < 12 else 2
+        hits: list[IdentifierHit] = []
+        for row in rows:
+            candidate = str(row[4])
+            if skeleton in candidate:
+                score = 0.75
+            else:
+                distance = edit_distance(skeleton, candidate)
+                if distance > max_distance:
+                    continue
+                score = 1.0 - distance / max(len(skeleton), len(candidate))
+            hits.append(
+                IdentifierHit(
+                    doc_id=str(row[1]),
+                    page_number=int(row[2]),
+                    original=str(row[3]),
+                    skeleton=candidate,
+                    score=score,
+                )
             )
-            for row in rows
-        ]
+        hits.sort(key=lambda item: (-item.score, len(item.skeleton), item.doc_id))
+        return hits[:safe_limit]
+
+    def _candidate_ids(self, skeleton: str) -> list[int]:
+        """Возвращает rowid кандидатов через trigram-LIKE по фрагментам."""
+        fragments = [skeleton]
+        if len(skeleton) >= 8:
+            fragments.extend((skeleton[:8], skeleton[-8:]))
+        if len(skeleton) >= 14:
+            middle = skeleton[6:-6]
+            if len(middle) >= 6:
+                fragments.append(middle[:8])
+        found: dict[int, None] = {}
+        for fragment in dict.fromkeys(fragments):
+            if len(fragment) < 3:
+                continue
+            rows = self._db.execute(
+                "SELECT rowid FROM identifier_fts "
+                "WHERE skeleton LIKE ? LIMIT 200",
+                (f"%{fragment}%",),
+            )
+            for row in rows:
+                found[int(row[0])] = None
+            if len(found) >= 500:
+                break
+        if found:
+            return list(found)[:500]
+        # Prefix fallback для случая, когда фрагмент не попал в trigram.
+        rows = self._db.execute(
+            "SELECT identifier_id FROM document_identifiers "
+            "WHERE skeleton LIKE ? LIMIT 200",
+            (f"{skeleton}%",),
+        )
+        return [int(row[0]) for row in rows]

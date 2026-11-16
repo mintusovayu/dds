@@ -66,3 +66,12 @@ def test_search_fallback_trigram(db: SQLiteAdapter) -> None:
     hits = repo.search("MCC1012")
     assert len(hits) == 1
     assert hits[0].page_number == 0
+
+
+def test_search_fuzzy_typo(db: SQLiteAdapter) -> None:
+    """Опечатка (удаление символа) находит исходный тег."""
+    _seed(db)
+    repo = SqliteIdentifierRepository(db)
+    hits = repo.search("3600MCC1012-P3")
+    assert hits
+    assert hits[0].original == "3600MCC1012-РЗА"

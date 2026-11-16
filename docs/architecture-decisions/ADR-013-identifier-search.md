@@ -39,7 +39,8 @@
 Поиск:
 
 1. exact skeleton через B-tree (быстро);
-2. fallback trigram-FTS для частичных/искажённых форм;
+2. fallback trigram-FTS по фрагментам + confusable-aware
+   Levenshtein (1–2 ошибки) для опечаток;
 3. `SearchEngine` маршрутизирует тег-подобные запросы в этот слой,
    иначе использует FTS по тексту;
 4. сниппет/термины строятся из оригинала.

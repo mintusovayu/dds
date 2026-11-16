@@ -635,8 +635,10 @@ Read-model текста страниц (ADR-010): `doc_id`, `page_number`,
 
 Идентификаторы/теги (ADR-013): `doc_id`, `page_number`, `start_offset`,
 `end_offset`, `original`, `skeleton`, `features`; trigram-FTS
-`identifier_fts` по skeleton. Post-scan обновляются identifiers
-только изменённых документов; ручной rebuild — `tools/build_identifier_index.py`.
+`identifier_fts` по skeleton; поиск — exact skeleton, затем
+trigram-кандидаты + confusable-aware Levenshtein. Post-scan
+обновляются identifiers только изменённых документов; ручной
+rebuild — `tools/build_identifier_index.py`.
 
 ### Таблица `schema_version`
 

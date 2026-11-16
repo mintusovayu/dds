@@ -84,13 +84,13 @@ trigram-`identifier_fts`.
 
 | Метрика | baseline | confusable | identifier |
 |---|---:|---:|---:|
-| Recall@10 | 0,536 | 0,616 | **0,728** |
-| Page Recall@10 | 0,536 | 0,616 | **0,728** |
-| MRR@10 | 0,416 | 0,471 | **0,679** |
-| Zero-result rate | 0,331 | 0,245 | **0,179** |
+| Recall@10 | 0,536 | 0,616 | **0,821** |
+| Page Recall@10 | 0,536 | 0,616 | **0,821** |
+| MRR@10 | 0,416 | 0,471 | **0,758** |
+| Zero-result rate | 0,331 | 0,245 | **0,073** |
 | Error rate | 0 | 0 | 0 |
-| p50 latency | 1,25 мс | 5,85 мс | **0,05 мс** |
-| p95 latency | 11,9 мс | 37,8 мс | 136,6 мс |
+| p50 latency | 1,27 мс | 5,81 мс | **0,06 мс** |
+| p95 latency | 12,4 мс | 37,4 мс | 291,9 мс |
 
 Парный bootstrap (baseline → identifier):
 
@@ -98,7 +98,7 @@ trigram-`identifier_fts`.
   95 % CI **[+51,4; +81,1]**;
 - `tag_original`: +8,1 п.п., CI [0; +18,9] (не значимо);
 - `tag_separator`: +4,5 п.п., CI [0; +13,6];
-- `tag_typo`: 0 (fuzzy-опечатки ещё не покрыты);
+- `tag_typo`: **+56,0 п.п.**, CI **[+36,0; +76,0]**;
 - `natural`: 0 (identifier-режим не применяется).
 
 `SearchEngine` маршрутизирует тег-подобные запросы в identifier-слой;
