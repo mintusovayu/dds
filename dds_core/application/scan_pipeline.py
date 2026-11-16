@@ -160,8 +160,9 @@
 Принципы:
 - Application layer: оркестрирует, не содержит бизнес-логики.
 - DIP: зависит от абстракций, реализации через DI.
-- Не выполняет логирование (кроме потерь буфера при отмене),
-  публикует важные события через шину.
+- Публикует важные события через шину; дополнительно пишет в
+  ``dds.scan_pipeline`` собственный журнал жизненного цикла
+  (старт, стадии, итоговая сводка) и per-file DEBUG.
 - Конвейер является асинхронной корутиной.
 """
 
@@ -170,6 +171,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import Executor
@@ -203,13 +205,17 @@ from .progress_tracker import ScanProgressTracker
 from .timeout_guard import run_with_timeout
 
 # ----------------------------------------------------------------------
-# Логгер потерь буфера
+# Логгер конвейера
 # ----------------------------------------------------------------------
 
 _logger = logging.getLogger("dds.scan_pipeline")
-"""Логгер конвейера. Используется только для сообщений о потере
-несохранённых документов при финальном сбросе буфера (RuntimeError,
-timeout, отмена). Все остальные события публикуются через шину."""
+"""Логгер конвейера.
+
+INFO — старт/завершение сканирования, длительности стадий,
+итоговая сводка счётчиков. DEBUG — per-file исходы (полезно при
+разборе проблемных каталогов). WARNING/ERROR — потеря буфера,
+сбои записи отчёта и прочие аномалии. Остальные события
+публикуются через шину событий."""
 
 
 # ----------------------------------------------------------------------
@@ -899,6 +905,13 @@ class ScanPipeline:
         self._rd_directory = rd_directory
         self._correlation_id = correlation_id
         self._scan_id = scan_id
+        scan_started_at = time.monotonic()
+        _logger.info(
+            "Сканирование #%d начато: каталог=%s, correlation_id=%s",
+            scan_id,
+            rd_directory,
+            correlation_id,
+        )
 
         # Настройка трекера для текущего запуска
         self._tracker.configure(correlation_id)
@@ -967,7 +980,22 @@ class ScanPipeline:
                 else:
                     self._tracker.set_status(ScanStatus.COMPLETED)
 
-        return self.get_progress()
+        progress = self.get_progress()
+        _logger.info(
+            "Сканирование #%d завершено: статус=%s, processed=%d/%d, "
+            "indexed=%d, duplicate=%d, skipped=%d, errors=%d, "
+            "elapsed=%.2f с",
+            scan_id,
+            progress.status.value,
+            progress.processed_files,
+            progress.total_files,
+            progress.indexed_files,
+            progress.duplicate_files,
+            progress.skipped_files,
+            progress.error_files,
+            time.monotonic() - scan_started_at,
+        )
+        return progress
 
     def cancel(self) -> None:
         """Запрашивает кооперативную отмену сканирования.
@@ -1038,6 +1066,7 @@ class ScanPipeline:
             блокировки при заполненной очереди и установленном
             ``_cancel_event``.
         """
+        dir_scan_started = time.monotonic()
         try:
             files = await run_with_timeout(
                 run_blocking_in_executor(
@@ -1056,6 +1085,11 @@ class ScanPipeline:
                 self._cancel_event.set()
             return
 
+        _logger.info(
+            "Обход каталога завершён: %d файлов за %.2f с",
+            len(files),
+            time.monotonic() - dir_scan_started,
+        )
         self._tracker.set_total_files(len(files))
 
         await run_blocking_in_executor(
@@ -1100,9 +1134,19 @@ class ScanPipeline:
             extract-воркеры продолжают читать очередь (или
             завершаются по отмене).
         """
+        hash_started = time.monotonic()
         async with asyncio.TaskGroup() as tg:
             for _ in range(self._max_hash_workers):
                 tg.create_task(self._hash_worker(scan_id))
+
+        hash_progress = self._tracker.get_progress()
+        _logger.info(
+            "Хеширование завершено: пропущено=%d, дубликатов=%d, ошибок=%d, за %.2f с",
+            hash_progress.skipped_files,
+            hash_progress.duplicate_files,
+            hash_progress.error_files,
+            time.monotonic() - hash_started,
+        )
 
         # Все hash-воркеры завершены. Отправляем сентинелы в extract.
         # При отмене _put_or_cancel вернёт False, и мы выйдем.
@@ -1168,6 +1212,11 @@ class ScanPipeline:
 
             # Обновление счётчиков через трекер
             self._tracker.record_hash_outcome(result.outcome, file_path)
+            _logger.debug(
+                "Файл %s: исход хеширования %s",
+                result.relative_path or file_path,
+                result.outcome.value,
+            )
 
             # Отправка в следующий этап
             put_ok = True
@@ -1360,9 +1409,20 @@ class ScanPipeline:
         | 1 | Запуск воркеров в ``TaskGroup``.                    |
         +---+-----------------------------------------------------+
         """
+        extract_started = time.monotonic()
         async with asyncio.TaskGroup() as tg:
             for _ in range(self._max_extract_workers):
                 tg.create_task(self._extract_worker(scan_id))
+
+        extract_progress = self._tracker.get_progress()
+        _logger.info(
+            "Извлечение и запись завершены: indexed=%d, errors=%d, processed=%d/%d, за %.2f с",
+            extract_progress.indexed_files,
+            extract_progress.error_files,
+            extract_progress.processed_files,
+            extract_progress.total_files,
+            time.monotonic() - extract_started,
+        )
 
     async def _extract_worker(self, scan_id: int) -> None:
         """Один воркер формирования планов индексации и записи.
@@ -1549,6 +1609,12 @@ class ScanPipeline:
 
             if plan is not None:
                 plan_buffer.append(plan)
+                _logger.debug(
+                    "Файл %s: план готов (%d стр., %d страниц в индексе)",
+                    task.relative_path,
+                    plan.page_count,
+                    len(plan.pages),
+                )
             else:
                 # Ошибка формирования плана
                 self._tracker.record_extract_result(0, 1, task.relative_path)

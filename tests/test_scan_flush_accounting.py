@@ -48,6 +48,7 @@ indexer). Реальным остаётся только ``SQLiteAdapter`` на 
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -615,3 +616,33 @@ def test_error_report_records_plan_error(
     assert error.file_path == "doc_0002.pdf"
     assert error.stage == "indexing"
     assert error.scan_id == 6
+
+
+def test_pipeline_logs_lifecycle(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Конвейер пишет старт, стадии и итоговую сводку в журнал."""
+    caplog.set_level(logging.INFO, logger="dds.scan_pipeline")
+    indexer = _StubIndexer(delay=0.0)
+    pipeline, rd_directory = _make_pipeline(real_db, indexer, executor, event_bus, tmp_path)
+
+    _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=7,
+            correlation_id="lifecycle-log",
+        )
+    )
+
+    messages = [
+        record.getMessage() for record in caplog.records if record.name == "dds.scan_pipeline"
+    ]
+    assert any("начато" in message for message in messages)
+    assert any("Обход каталога завершён" in message for message in messages)
+    assert any("Хеширование завершено" in message for message in messages)
+    assert any("Извлечение и запись завершены" in message for message in messages)
+    assert any("завершено:" in message and "статус=" in message for message in messages)
