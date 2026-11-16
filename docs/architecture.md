@@ -495,7 +495,7 @@ dds/
 | Пул / компонент | Тип | Назначение | Размер |
 |---|---|---|---|
 | `api_executor` | ThreadPoolExecutor | Веб-запросы | `API_EXECUTOR_MAX_WORKERS` (4) |
-| `scan_executor` | ThreadPoolExecutor | Сканирование, рендер PDF, построение индексов слов | `SCAN_EXECUTOR_MAX_WORKERS` (6) |
+| `scan_executor` | ThreadPoolExecutor | Сканирование, рендер PDF, построение индексов слов | `SCAN_EXECUTOR_MAX_WORKERS` (12) |
 | `ProcessTaskRunner` | process-per-task (forkserver) | Формирование планов индексации PDF | `PROCESS_RUNNER_MAX_CONCURRENT` (6) |
 
 **Важно:** эндпоинты `/render` и `/highlights` выполняют блокирующие

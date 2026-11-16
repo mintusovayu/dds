@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 
 from ..domain import config
 
@@ -151,6 +152,12 @@ class FileHasher:
         bytes_read = 0
 
         with open(file_path, "rb") as f:
+            # Подсказка ОС о последовательном чтении: на NTFS/NVMe
+            # снижает число мелких readahead-обращений.
+            try:
+                os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_SEQUENTIAL)
+            except (AttributeError, OSError):
+                pass
             while True:
                 chunk = f.read(self._chunk_size)
                 if not chunk:
