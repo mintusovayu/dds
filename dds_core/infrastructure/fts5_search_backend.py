@@ -161,11 +161,10 @@ import re
 import sqlite3
 
 from ..application.metadata_filter_query_builder import MetadataFilterQueryBuilder
-from ..application.snippet_terms_extractor import extract_terms_from_snippet
+from ..application.snippet_builder import build_snippet
 from ..domain import config
 from ..domain.interfaces import IDatabase
 from ..domain.models import PageHit, SearchFilters, SearchResult
-from ..domain.text_normalization import denormalize_text
 from .fts5.match_builder import normalize_search_query
 
 # ----------------------------------------------------------------------
@@ -394,19 +393,14 @@ class FTS5SearchBackend:
         #   4. match_expression         (в MATCH)
         #   5. ... doc_ids              (в IN)
         placeholders = ", ".join("?" for _ in doc_ids)
-        q2_params: list[object] = [
-            config.SNIPPET_HIGHLIGHT_START,
-            config.SNIPPET_HIGHLIGHT_END,
-            config.SEARCH_SNIPPET_LENGTH,
-            match_expression,
-        ]
+        q2_params: list[object] = [match_expression]
         q2_params.extend(doc_ids)
 
         q2_sql = (
             "SELECT fts.doc_id AS doc_id, "
             "       d.file_path AS file_path, "
             "       fts.page_number AS page_number, "
-            "       snippet(text_index_fts, 3, ?, ?, '...', ?) AS snippet "
+            "       fts.text_content AS original_text "
             "FROM text_index_fts fts "
             "JOIN documents d ON fts.doc_id = d.doc_id "
             "WHERE text_index_fts MATCH ? "
@@ -430,7 +424,7 @@ class FTS5SearchBackend:
             doc_id = str(row[0])
             file_path = str(row[1])
             page_number = int(row[2])
-            snippet_raw = str(row[3])
+            original_text = str(row[3])
 
             file_path_by_doc[doc_id] = file_path
 
@@ -442,19 +436,15 @@ class FTS5SearchBackend:
                 continue
             seen_pages[doc_id].add(page_number)
 
-            # Денормализация сниппета: клиент получает читаемый
-            # кириллический текст (не нормализованный).
-            denormalized_snippet = denormalize_text(snippet_raw)
-
-            # Термины подсветки извлекаются из денормализованного
-            # сниппета — в той же форме, что отображается
-            # пользователю в подсказках (см. ADR-006).
-            page_terms = extract_terms_from_snippet(denormalized_snippet)
+            # Сниппет и термины — из оригинала: поиск идёт по
+            # normalized_text, но отображение не должно искажать
+            # латиницу, регистр и технические коды.
+            snippet, page_terms = build_snippet(original_text, query)
 
             pages_by_doc[doc_id].append(
                 PageHit(
                     page_number=page_number,
-                    snippet=denormalized_snippet,
+                    snippet=snippet,
                     terms=page_terms,
                 )
             )

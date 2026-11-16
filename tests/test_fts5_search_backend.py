@@ -53,6 +53,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from dds_core.domain import config as core_config
 from dds_core.domain.models import PageHit, SearchResult
 from dds_core.domain.text_normalization import normalize_text
 from dds_core.infrastructure.database import DatabaseManager
@@ -571,3 +572,31 @@ def test_search_with_count_returns_total_in_one_pass(
     assert total == 2
     assert len(results) == 1
     assert total == backend.count("alpha")
+
+
+def test_snippet_preserves_latin_and_codes(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    """Сниппет и terms берутся из оригинала, а не из normalized_text."""
+    _add_document_with_pages(
+        adapter,
+        "doc_latin",
+        ["process plant TQR-163-C"],
+    )
+
+    results = backend.search("process")
+    page = _find_page(results, "doc_latin", 0)
+
+    assert "process" in page.snippet
+    assert "рrосесс" not in page.snippet
+    assert page.terms == ("process",)
+
+    code_results = backend.search("TQR")
+    code_page = _find_page(code_results, "doc_latin", 0)
+    code_plain = code_page.snippet.replace(
+        core_config.SNIPPET_HIGHLIGHT_START, ""
+    ).replace(core_config.SNIPPET_HIGHLIGHT_END, "")
+    assert "TQR-163-C" in code_plain
+    assert "тqr-163-с" not in code_page.snippet
+    assert code_page.terms == ("TQR",)
