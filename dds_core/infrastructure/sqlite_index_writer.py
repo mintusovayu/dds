@@ -86,6 +86,11 @@ from ..domain.interfaces import IDatabase
 # ----------------------------------------------------------------------
 
 _SQL_DELETE_FTS = "DELETE FROM text_index_fts WHERE doc_id = ?"
+
+_SQL_FTS_ROWIDS_BY_DOC_IDS = (
+    "SELECT rowid, doc_id FROM text_index_fts WHERE doc_id IN ({placeholders})"
+)
+"""Поиск rowid FTS одним сканом для набора doc_id (ADR-011 perf)."""
 """Удаление всех страниц документа из FTS-индекса.
 
 Используется перед вставкой новых страниц для чистого upsert.
@@ -248,7 +253,11 @@ class SqliteIndexWriter:
         if not plans:
             return 0, 0
 
-        document_batches = [self._plan_to_queries(plan) for plan in plans]
+        fts_rowids = self._existing_fts_rowids([plan.doc_id for plan in plans])
+        document_batches = [
+            self._plan_to_queries(plan, fts_rowids.get(plan.doc_id, []))
+            for plan in plans
+        ]
         return self._db.execute_write_batched_documents(
             document_batches,
             commit_interval=commit_interval,
@@ -294,9 +303,62 @@ class SqliteIndexWriter:
     # Вспомогательные методы
     # ------------------------------------------------------------------
 
+    def _existing_fts_rowids(
+        self,
+        doc_ids: list[str],
+    ) -> dict[str, list[int]]:
+        """Возвращает rowid FTS-страниц для существующих документов.
+
+        Один SELECT на батч вместо DELETE ... WHERE doc_id=? для
+        каждого документа: FTS5 не индексирует UNINDEXED-колонку
+        ``doc_id``, поэтому такой DELETE сканирует всю таблицу.
+
+        Args:
+            doc_ids: Идентификаторы документов батча.
+
+        Returns:
+            Словарь ``{doc_id: [rowid, ...]}`` только для документов,
+            у которых есть строки в FTS.
+        """
+        result: dict[str, list[int]] = {}
+        unique_ids = list(dict.fromkeys(doc_ids))
+        for start in range(0, len(unique_ids), 900):
+            chunk = unique_ids[start : start + 900]
+            placeholders = ",".join("?" for _ in chunk)
+            rows = self._db.execute(
+                _SQL_FTS_ROWIDS_BY_DOC_IDS.format(placeholders=placeholders),
+                tuple(chunk),
+            )
+            for row in rows:
+                result.setdefault(str(row[1]), []).append(int(row[0]))
+        return result
+
+    def _fts_delete_queries(
+        self,
+        doc_id: str,
+        fts_rowids: list[int] | None,
+    ) -> list[tuple[str, tuple]]:
+        """Строит DELETE по rowid (быстро) или по doc_id (fallback)."""
+        if fts_rowids is None:
+            return [(_SQL_DELETE_FTS, (doc_id,))]
+        if not fts_rowids:
+            return []
+        queries: list[tuple[str, tuple]] = []
+        for start in range(0, len(fts_rowids), 900):
+            chunk = fts_rowids[start : start + 900]
+            placeholders = ",".join("?" for _ in chunk)
+            queries.append(
+                (
+                    f"DELETE FROM text_index_fts WHERE rowid IN ({placeholders})",
+                    tuple(chunk),
+                )
+            )
+        return queries
+
     def _plan_to_queries(
         self,
         plan: DocumentIndexPlan,
+        fts_rowids: list[int] | None = None,
     ) -> list[tuple[str, tuple]]:
         """Преобразует ``DocumentIndexPlan`` в список SQL-запросов.
 
@@ -332,7 +394,7 @@ class SqliteIndexWriter:
             Список кортежей ``(SQL-запрос, параметры)``.
         """
         queries: list[tuple[str, tuple]] = [
-            (_SQL_DELETE_FTS, (plan.doc_id,)),
+            *self._fts_delete_queries(plan.doc_id, fts_rowids),
             (_SQL_DELETE_PAGE_TEXT, (plan.doc_id,)),
             (_SQL_DELETE_DOCUMENT, (plan.doc_id,)),
             (

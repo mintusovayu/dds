@@ -394,6 +394,35 @@ def test_write_plan_idempotent_overwrites_same_doc_id(
     ]
 
 
+def test_write_plans_batch_reindex_replaces_pages(
+    adapter: SQLiteAdapter,
+    writer: SqliteIndexWriter,
+) -> None:
+    """Батч-переиндексация удаляет старые FTS-страницы через rowid."""
+    plan_v1 = _make_plan(
+        "doc_batch_reindex",
+        "hash_v1",
+        pages=(
+            PageRecord(0, "old_0", "old_0"),
+            PageRecord(1, "old_1", "old_1"),
+        ),
+    )
+    plan_v2 = _make_plan(
+        "doc_batch_reindex",
+        "hash_v2",
+        pages=(PageRecord(0, "new_0", "new_0"),),
+    )
+
+    assert writer.write_plans_batch([plan_v1]) == (1, 0)
+    assert _count_pages(adapter, "doc_batch_reindex") == 2
+    assert writer.write_plans_batch([plan_v2]) == (1, 0)
+
+    assert _count_documents(adapter) == 1
+    assert _count_pages(adapter, "doc_batch_reindex") == 1
+    texts = _page_texts(adapter, "doc_batch_reindex")
+    assert texts == [(0, "new_0", "new_0")]
+
+
 # =====================================================================
 # Раздел 2. write_plans_batch
 # =====================================================================
