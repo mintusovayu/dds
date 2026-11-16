@@ -221,6 +221,7 @@ from dds_core.domain.events import (
 from dds_core.domain.interfaces import (
     IEventBus,
     IScanErrorRepository,
+    IScanMetricsRepository,
     ITextExtractor,
 )
 from dds_core.domain.models import (
@@ -635,6 +636,7 @@ class APIContext:
         word_index_cache: WordIndexCache | None = None,
         highlights_service: HighlightsService | None = None,
         scan_error_repository: IScanErrorRepository | None = None,
+        scan_metrics_repository: IScanMetricsRepository | None = None,
     ) -> None:
         self.search_engine = search_engine
         self.scan_orchestrator = scan_orchestrator
@@ -649,6 +651,7 @@ class APIContext:
         self.word_index_cache = word_index_cache
         self.highlights_service = highlights_service
         self.scan_error_repository = scan_error_repository
+        self.scan_metrics_repository = scan_metrics_repository
         self._scan_task: asyncio.Task[None] | None = None
         self._scan_lock = asyncio.Lock()
 
@@ -1995,6 +1998,71 @@ async def delete_scan_errors(
         ) from e
 
     return {"scan_id": scan_id, "deleted": deleted}
+
+
+@router.get("/scan/{scan_id}/metrics")
+async def list_scan_metrics(
+    scan_id: int,
+    *,
+    ctx: CtxDep,
+    session: AdminSessionDep,
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+) -> dict:
+    """Возвращает метрики сканирования (только администратор).
+
+    Args:
+        scan_id: Идентификатор сканирования.
+        limit: Максимум записей.
+        offset: Смещение.
+
+    Returns:
+        Словарь ``{"scan_id", "total", "metrics"}``. Каждая метрика:
+        ``{"metric_id", "scan_id", "stage", "duration_ms", "files",
+        "errors", "bytes", "avg_file_ms", "p50_file_ms",
+        "p95_file_ms", "details", "created_at"}``.
+    """
+    _ = session
+    repository = ctx.scan_metrics_repository
+    if repository is None:
+        raise HTTPException(status_code=503, detail="Метрики сканирования недоступны.")
+
+    def _load() -> tuple[list, int]:
+        return (
+            repository.list_by_scan(scan_id, limit, offset),
+            repository.count_by_scan(scan_id),
+        )
+
+    loop = asyncio.get_running_loop()
+    try:
+        metrics, total = await loop.run_in_executor(ctx.api_executor, _load)
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Ошибка чтения метрик сканирования: {e}",
+        ) from e
+
+    return {
+        "scan_id": scan_id,
+        "total": total,
+        "metrics": [
+            {
+                "metric_id": metric.metric_id,
+                "scan_id": metric.scan_id,
+                "stage": metric.stage,
+                "duration_ms": metric.duration_ms,
+                "files": metric.files,
+                "errors": metric.errors,
+                "bytes": metric.bytes,
+                "avg_file_ms": metric.avg_file_ms,
+                "p50_file_ms": metric.p50_file_ms,
+                "p95_file_ms": metric.p95_file_ms,
+                "details": metric.details,
+                "created_at": metric.created_at,
+            }
+            for metric in metrics
+        ],
+    }
 
 
 # ----------------------------------------------------------------------
