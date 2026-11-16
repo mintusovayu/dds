@@ -188,6 +188,7 @@ from ..domain.interfaces import (
     IHasher,
     IProcessTaskRunner,
     IScanErrorRepository,
+    IScanMetricsRepository,
     IScanner,
     ITextExtractor,
     ITextIndexer,
@@ -197,6 +198,7 @@ from ..domain.models import (
     HashResult,
     ScanError,
     ScanErrorCode,
+    ScanMetrics,
     ScanProgress,
     ScanStatus,
 )
@@ -435,6 +437,7 @@ class ScanPipeline:
         scan_executor: Executor | None = None,
         document_cache: IDocumentCache | None = None,
         scan_error_repository: IScanErrorRepository | None = None,
+        scan_metrics_repository: IScanMetricsRepository | None = None,
     ) -> None:
         """
         Инициализирует конвейер параллельного сканирования.
@@ -531,6 +534,12 @@ class ScanPipeline:
         self._rd_directory: str = ""
         self._correlation_id: str = ""
         self._scan_id: int = 0
+        self._stage_durations_ms: dict[str, float] = {}
+        self._file_durations_ms: list[float] = []
+        self._write_durations_ms: list[float] = []
+        self._total_bytes: int = 0
+        self._hash_snapshot: ScanProgress | None = None
+        self._extract_snapshot: ScanProgress | None = None
         # Очереди создаются сразу с non-Optional типами. В run_async
         # они пересоздаются свежими экземплярами для изоляции
         # между запусками. Создание asyncio.Queue вне event loop
@@ -545,6 +554,7 @@ class ScanPipeline:
         self._scan_executor = scan_executor
         self._document_cache = document_cache
         self._scan_error_repository = scan_error_repository
+        self._scan_metrics_repository = scan_metrics_repository
         self._process_runner = process_runner
         self._index_plan_worker = index_plan_worker
 
@@ -639,6 +649,8 @@ class ScanPipeline:
                     error_code=ScanErrorCode.FLUSH_LOSS,
                     message=reason,
                     doc_id=plan.doc_id,
+                    error_type="FlushTimeout",
+                    file_size=plan.file_size,
                 )
                 for plan in plans
             ]
@@ -676,6 +688,12 @@ class ScanPipeline:
         error_code: ScanErrorCode,
         message: str = "",
         doc_id: str | None = None,
+        *,
+        page_number: int | None = None,
+        error_type: str = "",
+        attempt: int = 1,
+        duration_ms: float = 0.0,
+        file_size: int = 0,
     ) -> None:
         """Записывает одну ошибку в отчёт (best-effort).
 
@@ -685,6 +703,11 @@ class ScanPipeline:
             error_code: Классифицированная причина.
             message: Описание ошибки.
             doc_id: Идентификатор документа, если известен.
+            page_number: Номер страницы для постраничной ошибки.
+            error_type: Класс исключения/причины.
+            attempt: Номер попытки.
+            duration_ms: Длительность операции к моменту ошибки.
+            file_size: Размер файла.
         """
         await self._record_scan_errors(
             [
@@ -695,9 +718,108 @@ class ScanPipeline:
                     error_code=error_code,
                     message=message,
                     doc_id=doc_id,
+                    page_number=page_number,
+                    error_type=error_type,
+                    attempt=attempt,
+                    duration_ms=duration_ms,
+                    file_size=file_size,
                 )
             ]
         )
+
+    async def _record_scan_metrics(
+        self,
+        scan_id: int,
+        total_elapsed_ms: float,
+    ) -> None:
+        """Записывает метрики этапов сканирования (best-effort).
+
+        Args:
+            scan_id: Идентификатор сканирования.
+            total_elapsed_ms: Общая длительность сканирования.
+        """
+        repository = self._scan_metrics_repository
+        if repository is None:
+            return
+
+        progress = self.get_progress()
+        durations = self._file_durations_ms
+        avg_ms = sum(durations) / len(durations) if durations else None
+        p50_ms = self._percentile(durations, 50)
+        p95_ms = self._percentile(durations, 95)
+        hash_errors = self._hash_snapshot.error_files if self._hash_snapshot else 0
+        extract_snapshot = self._extract_snapshot
+        extract_files = extract_snapshot.processed_files if extract_snapshot else 0
+        extract_errors = extract_snapshot.error_files if extract_snapshot else 0
+
+        metrics = [
+            ScanMetrics(
+                scan_id=scan_id,
+                stage="directory_scan",
+                duration_ms=self._stage_durations_ms.get("directory_scan", 0.0),
+                files=progress.total_files,
+            ),
+            ScanMetrics(
+                scan_id=scan_id,
+                stage="hashing",
+                duration_ms=self._stage_durations_ms.get("hashing", 0.0),
+                files=progress.total_files,
+                errors=hash_errors,
+            ),
+            ScanMetrics(
+                scan_id=scan_id,
+                stage="extracting",
+                duration_ms=self._stage_durations_ms.get("extracting", 0.0),
+                files=extract_files,
+                errors=extract_errors,
+                avg_file_ms=avg_ms,
+                p50_file_ms=p50_ms,
+                p95_file_ms=p95_ms,
+            ),
+            ScanMetrics(
+                scan_id=scan_id,
+                stage="writing",
+                duration_ms=sum(self._write_durations_ms),
+                files=progress.indexed_files,
+            ),
+            ScanMetrics(
+                scan_id=scan_id,
+                stage="total",
+                duration_ms=total_elapsed_ms,
+                files=progress.total_files,
+                errors=progress.error_files,
+                bytes=self._total_bytes,
+                avg_file_ms=avg_ms,
+                p50_file_ms=p50_ms,
+                p95_file_ms=p95_ms,
+            ),
+        ]
+        try:
+            await run_blocking_in_executor(
+                self._scan_executor,
+                repository.record_many,
+                metrics,
+            )
+        except Exception as e:
+            _logger.warning("Не удалось записать метрики сканирования: %s", e)
+
+    @staticmethod
+    def _percentile(values: list[float], percent: float) -> float | None:
+        """Возвращает перцентиль без внешних зависимостей.
+
+        Args:
+            values: Значения.
+            percent: Перцентиль (0..100).
+
+        Returns:
+            Значение перцентиля или ``None`` для пустого списка.
+        """
+        if not values:
+            return None
+        ordered = sorted(values)
+        index = round((percent / 100.0) * (len(ordered) - 1))
+        index = max(0, min(len(ordered) - 1, index))
+        return ordered[index]
 
     @staticmethod
     def _classify_hash_error(message: str) -> ScanErrorCode:
@@ -905,6 +1027,12 @@ class ScanPipeline:
         self._rd_directory = rd_directory
         self._correlation_id = correlation_id
         self._scan_id = scan_id
+        self._stage_durations_ms = {}
+        self._file_durations_ms = []
+        self._write_durations_ms = []
+        self._total_bytes = 0
+        self._hash_snapshot = None
+        self._extract_snapshot = None
         scan_started_at = time.monotonic()
         _logger.info(
             "Сканирование #%d начато: каталог=%s, correlation_id=%s",
@@ -996,6 +1124,10 @@ class ScanPipeline:
             progress.skipped_files,
             progress.error_files,
             time.monotonic() - scan_started_at,
+        )
+        await self._record_scan_metrics(
+            scan_id,
+            (time.monotonic() - scan_started_at) * 1000,
         )
         return progress
 
@@ -1092,6 +1224,9 @@ class ScanPipeline:
             len(files),
             time.monotonic() - dir_scan_started,
         )
+        self._stage_durations_ms["directory_scan"] = (
+            time.monotonic() - dir_scan_started
+        ) * 1000
         self._tracker.set_total_files(len(files))
         self._tracker.set_stage("hashing")
         self._tracker.publish_throttled(scan_id, "hashing", force=True)
@@ -1144,6 +1279,8 @@ class ScanPipeline:
                 tg.create_task(self._hash_worker(scan_id))
 
         hash_progress = self._tracker.get_progress()
+        self._stage_durations_ms["hashing"] = (time.monotonic() - hash_started) * 1000
+        self._hash_snapshot = hash_progress
         _logger.info(
             "Хеширование завершено: пропущено=%d, дубликатов=%d, ошибок=%d, за %.2f с",
             hash_progress.skipped_files,
@@ -1219,6 +1356,7 @@ class ScanPipeline:
 
             # Обновление счётчиков через трекер
             self._tracker.record_hash_outcome(result.outcome, file_path)
+            self._total_bytes += result.file_size
             _logger.debug(
                 "Файл %s: исход хеширования %s",
                 result.relative_path or file_path,
@@ -1256,6 +1394,8 @@ class ScanPipeline:
                     stage="hashing",
                     error_code=self._classify_hash_error(result.error_message),
                     message=result.error_message,
+                    error_type="HashError",
+                    file_size=result.file_size,
                 )
 
             # Троттлинг публикации прогресса
@@ -1422,6 +1562,10 @@ class ScanPipeline:
                 tg.create_task(self._extract_worker(scan_id))
 
         extract_progress = self._tracker.get_progress()
+        self._stage_durations_ms["extracting"] = (
+            time.monotonic() - extract_started
+        ) * 1000
+        self._extract_snapshot = extract_progress
         _logger.info(
             "Извлечение и запись завершены: indexed=%d, errors=%d, processed=%d/%d, за %.2f с",
             extract_progress.indexed_files,
@@ -1516,6 +1660,8 @@ class ScanPipeline:
             if not plan_buffer:
                 return True
 
+            write_started = time.monotonic()
+
             async def _write_once() -> tuple[int, int]:
                 return await asyncio.wait_for(
                     run_blocking_in_executor(
@@ -1541,6 +1687,9 @@ class ScanPipeline:
                         f"{type(e).__name__}: {e}",
                     )
                     plan_buffer.clear()
+                    self._write_durations_ms.append(
+                        (time.monotonic() - write_started) * 1000
+                    )
                     return False
             except (RuntimeError, sqlite3.Error) as e:
                 await self._handle_buffer_loss(
@@ -1548,9 +1697,15 @@ class ScanPipeline:
                     f"{type(e).__name__}: {e}",
                 )
                 plan_buffer.clear()
+                self._write_durations_ms.append(
+                    (time.monotonic() - write_started) * 1000
+                )
                 return False
 
             plan_buffer.clear()
+            self._write_durations_ms.append(
+                (time.monotonic() - write_started) * 1000
+            )
             self._tracker.record_extract_result(success, failed)
             if failed:
                 await self._record_scan_error(
@@ -1572,12 +1727,15 @@ class ScanPipeline:
 
             # mypy: после исключения None и _QueueSentinel item: _FileTask.
             task: _FileTask = item
+            file_started = time.monotonic()
 
             # Формирование плана индексации
             # с таймаутом
             plan: DocumentIndexPlan | None = None
             plan_error_code: ScanErrorCode | None = None
             plan_error_message: str = ""
+            plan_error_type: str = ""
+            plan_page_errors: tuple = ()
             try:
                 # Формирование плана в subprocess через
                 # IProcessTaskRunner (Фаза 5, ADR-005). Worker —
@@ -1605,6 +1763,7 @@ class ScanPipeline:
                     plan = raw_result.plan
                     plan_error_code = raw_result.error_code
                     plan_error_message = raw_result.message
+                    plan_page_errors = raw_result.page_errors
                 else:
                     # Обратная совместимость: заглушки/старые worker'ы
                     # возвращают план напрямую.
@@ -1618,15 +1777,38 @@ class ScanPipeline:
                     error_code=ScanErrorCode.TIMEOUT,
                     message="Превышен таймаут извлечения",
                     doc_id=task.doc_id or None,
+                    error_type="TimeoutError",
+                    duration_ms=(time.monotonic() - file_started) * 1000,
+                    file_size=task.file_size,
                 )
                 self._extract_queue.task_done()
                 continue
             except Exception as e:
                 plan = None
                 plan_error_message = str(e)
+                plan_error_type = type(e).__name__
 
+            file_duration_ms = (time.monotonic() - file_started) * 1000
             if plan is not None:
                 plan_buffer.append(plan)
+                if plan_page_errors:
+                    await self._record_scan_errors(
+                        [
+                            ScanError(
+                                scan_id=self._scan_id,
+                                file_path=task.relative_path,
+                                stage="indexing",
+                                error_code=page_error.error_code,
+                                message=page_error.message,
+                                doc_id=task.doc_id or None,
+                                page_number=page_error.page_number,
+                                error_type=page_error.error_type,
+                                duration_ms=file_duration_ms,
+                                file_size=task.file_size,
+                            )
+                            for page_error in plan_page_errors
+                        ]
+                    )
                 _logger.debug(
                     "Файл %s: план готов (%d стр., %d страниц в индексе)",
                     task.relative_path,
@@ -1656,7 +1838,12 @@ class ScanPipeline:
                         plan_error_message or "Не удалось построить план индексации документа"
                     ),
                     doc_id=task.doc_id or None,
+                    error_type=plan_error_type,
+                    duration_ms=file_duration_ms,
+                    file_size=task.file_size,
                 )
+
+            self._file_durations_ms.append(file_duration_ms)
 
             # Батчевая запись при достижении порога. При потере
             # буфера (учёт уже зафиксирован как ошибки) воркер
