@@ -314,3 +314,12 @@ def test_capture_stderr_large_output_does_not_deadlock() -> None:
 
     assert result == 42
     assert len(output) == 65536
+
+
+def test_capture_stderr_does_not_leak_previous_output() -> None:
+    """Переиспользуемый файл не отдаёт вывод предыдущего вызова."""
+
+    _capture_stderr(lambda: os.write(2, b"first"))
+    _, second = _capture_stderr(lambda: 1)
+
+    assert second == ""

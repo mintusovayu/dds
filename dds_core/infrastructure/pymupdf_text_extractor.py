@@ -102,7 +102,7 @@ import logging
 import os
 import tempfile
 import threading
-from typing import Any, Self
+from typing import Any, BinaryIO, Self
 
 try:
     import pymupdf as fitz
@@ -120,6 +120,25 @@ _logger = logging.getLogger("dds.pymupdf")
 # ----------------------------------------------------------------------
 
 _stderr_lock: threading.Lock = threading.Lock()
+
+_stderr_capture: BinaryIO | None = None
+_stderr_capture_pid: int = 0
+
+
+def _get_capture_file() -> BinaryIO:
+    """Возвращает переиспользуемый временный файл для stderr.
+
+    Создание файла на каждую страницу даёт лишние open/close.
+    Файл пересоздаётся после fork (pid изменился), чтобы не делить
+    общий offset между родителем и потомком.
+    """
+    global _stderr_capture, _stderr_capture_pid
+    pid = os.getpid()
+    if _stderr_capture is None or _stderr_capture_pid != pid:
+        # Файл живёт до конца процесса под модульной блокировкой.
+        _stderr_capture = tempfile.TemporaryFile()  # noqa: SIM115
+        _stderr_capture_pid = pid
+    return _stderr_capture
 """Блокировка, сериализующая операции подмены fd 2.
 
 PyMuPDF пишет диагностику в файловый дескриптор 2 (fd 2) —
@@ -201,15 +220,17 @@ def _capture_stderr(func, *args, **kwargs):
         # сотни килобайт предупреждений. Pipe ёмкостью 64 КБ без
         # параллельного читателя приводит к блокировке записи и
         # зависанию извлечения.
-        with tempfile.TemporaryFile() as capture:
-            os.dup2(capture.fileno(), 2)
-            try:
-                result = func(*args, **kwargs)
-            finally:
-                os.dup2(saved_fd, 2)
-                os.close(saved_fd)
-                capture.seek(0)
-                data = capture.read(65536).decode("utf-8", errors="replace")
+        capture = _get_capture_file()
+        capture.seek(0)
+        capture.truncate(0)
+        os.dup2(capture.fileno(), 2)
+        try:
+            result = func(*args, **kwargs)
+        finally:
+            os.dup2(saved_fd, 2)
+            os.close(saved_fd)
+            capture.seek(0)
+            data = capture.read(65536).decode("utf-8", errors="replace")
         return result, data
 
 
