@@ -1095,6 +1095,8 @@
                 return "Выполняется";
             case "completed":
                 return "Завершено";
+            case "completed_with_errors":
+                return "Завершено с ошибками";
             case "interrupted":
                 return "Прервано";
             case "error":
