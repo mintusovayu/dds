@@ -120,7 +120,7 @@ Protocol ``ScanPipeline`` импортировал бы
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
 
 from .events import Event
@@ -132,6 +132,7 @@ from .models import (
     ModuleConfig,
     ModuleInfo,
     ModuleStatus,
+    ScanError,
     ScanProgress,
     SearchFilters,
     SearchResult,
@@ -941,6 +942,103 @@ class IDocumentRepository(Protocol):
         Returns:
             Текст страницы или пустая строка, если страница
             отсутствует.
+        """
+        ...
+
+
+# ======================================================================
+# Интерфейс отчёта об ошибках сканирования (ADR-009)
+# ======================================================================
+
+
+@runtime_checkable
+class IScanErrorRepository(Protocol):
+    """Абстракция долговременного отчёта об ошибках сканирования.
+
+    Реализуется инфраструктурным слоем (таблица ``scan_errors``,
+    ADR-009). Используется ``ScanPipeline`` для записи ошибок и
+    веб-слоем — для чтения, удаления и мониторинга объёма.
+
+    Инварианты:
+
+    - ``record_many`` не влияет на ``documents``/``text_index_fts``
+      и не меняет статус сканирования;
+    - ``delete_by_scan`` удаляет только записи указанного ``scan_id``
+      и не затрагивает ``scan_state``;
+    - методы чтения не изменяют состояние.
+    """
+
+    def record_many(self, errors: Sequence[ScanError]) -> int:
+        """Записывает пакет ошибок.
+
+        Args:
+            errors: Записи об ошибках. Пустая последовательность —
+                no-op.
+
+        Returns:
+            Количество вставленных записей.
+        """
+        ...
+
+    def list_by_scan(
+        self,
+        scan_id: int,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[ScanError]:
+        """Возвращает ошибки сканирования постранично.
+
+        Args:
+            scan_id: Идентификатор сканирования.
+            limit: Максимальное число записей.
+            offset: Смещение.
+
+        Returns:
+            Список ошибок, упорядоченный по ``error_id``.
+        """
+        ...
+
+    def count_by_scan(self, scan_id: int) -> int:
+        """Возвращает количество ошибок сканирования.
+
+        Args:
+            scan_id: Идентификатор сканирования.
+
+        Returns:
+            Количество записей (0, если ошибок нет).
+        """
+        ...
+
+    def delete_by_scan(self, scan_id: int) -> int:
+        """Удаляет ошибки одного сканирования.
+
+        Args:
+            scan_id: Идентификатор сканирования.
+
+        Returns:
+            Количество удалённых записей (0, если записей не было).
+        """
+        ...
+
+    def get_scan_counts(self) -> dict[int, int]:
+        """Возвращает количество ошибок по сканированиям.
+
+        Returns:
+            Словарь ``{scan_id: error_count}``. Пустой словарь,
+            если ошибок нет.
+        """
+        ...
+
+    def get_stats(self) -> dict[str, int]:
+        """Возвращает статистику хранения отчёта.
+
+        Returns:
+            Словарь с ключами:
+
+            - ``rows_total`` — всего строк;
+            - ``scans_total`` — сканирований с ошибками;
+            - ``size_bytes`` — оценка размера таблицы (0, если
+              оценка недоступна).
         """
         ...
 
