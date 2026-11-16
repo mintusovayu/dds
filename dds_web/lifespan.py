@@ -227,6 +227,9 @@ from dds_core.infrastructure.sqlite_reference_repository import (
 from dds_core.infrastructure.sqlite_scan_error_repository import (
     SqliteScanErrorRepository,
 )
+from dds_core.infrastructure.sqlite_scan_metrics_repository import (
+    SqliteScanMetricsRepository,
+)
 from dds_core.subprocess_tasks.pdf_workers import build_index_plan_in_subprocess
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
@@ -480,6 +483,7 @@ def create_components(
 
     # Отчёт об ошибках сканирования (ADR-009).
     scan_error_repository = SqliteScanErrorRepository(db)
+    scan_metrics_repository = SqliteScanMetricsRepository(db)
 
     # Application-компоненты
     #
@@ -549,6 +553,7 @@ def create_components(
         document_cache=document_cache,
         document_metadata_service=document_metadata_service,
         scan_error_repository=scan_error_repository,
+        scan_metrics_repository=scan_metrics_repository,
     )
 
     return {
@@ -566,6 +571,7 @@ def create_components(
         "document_metadata_service": document_metadata_service,
         "reference_data_service": reference_data_service,
         "scan_error_repository": scan_error_repository,
+        "scan_metrics_repository": scan_metrics_repository,
     }
 
 
@@ -1057,6 +1063,7 @@ def create_app_with_lifespan(config_path: str) -> FastAPI:
             word_index_cache=word_index_cache,
             highlights_service=highlights_service,
             scan_error_repository=components["scan_error_repository"],
+            scan_metrics_repository=components["scan_metrics_repository"],
         )
 
         # Шаг 14: Сохранение ссылок в app.state.
