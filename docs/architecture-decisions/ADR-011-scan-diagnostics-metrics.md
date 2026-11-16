@@ -140,6 +140,15 @@ API (admin-only): `GET /api/scan/{scan_id}/metrics` — список метри�
 
 ---
 
+## Результаты первого прогона
+
+Полный диагностический прогон на 44 346 PDF (2026-11-17) и
+найденные дефекты описаны в
+`docs/scan-diagnostics-2026-11-17.md`. Итог: 41 395 уникальных
+документов, 148 131 страница, **0 ошибок чтения**; устранены
+FTS-деградация удаления по `doc_id`, stderr-pipe deadlock и
+дедлок при потере flush.
+
 ## Ссылки
 
 - `dds_core/domain/models.py`, `dds_core/domain/index_plan.py`,
