@@ -143,6 +143,46 @@
                 });
         },
 
+        getScanErrorStats: function () {
+            return fetch("/api/scan/errors/stats")
+                .then(function (response) {
+                    if (!response.ok) {
+                        return response.json().then(function (data) {
+                            throw new Error(data.detail || "Ошибка загрузки отчёта об ошибках");
+                        });
+                    }
+                    return response.json();
+                });
+        },
+
+        getScanErrors: function (scanId, limit, offset) {
+            var url = "/api/scan/" + encodeURIComponent(scanId) +
+                "/errors?limit=" + encodeURIComponent(limit) +
+                "&offset=" + encodeURIComponent(offset);
+            return fetch(url)
+                .then(function (response) {
+                    if (!response.ok) {
+                        return response.json().then(function (data) {
+                            throw new Error(data.detail || "Ошибка загрузки ошибок сканирования");
+                        });
+                    }
+                    return response.json();
+                });
+        },
+
+        deleteScanErrors: function (scanId) {
+            var url = "/api/scan/" + encodeURIComponent(scanId) + "/errors";
+            return fetch(url, { method: "DELETE" })
+                .then(function (response) {
+                    if (!response.ok) {
+                        return response.json().then(function (data) {
+                            throw new Error(data.detail || "Ошибка удаления ошибок сканирования");
+                        });
+                    }
+                    return response.json();
+                });
+        },
+
         getModules: function () {
             return fetch("/api/modules")
                 .then(function (response) {
@@ -365,6 +405,13 @@
                     '</button>';
             }
             html += '</div>';
+            html += '<div class="settings-scan-errors">' +
+                '<h4 class="settings-subheading">Ошибки сканирования</h4>' +
+                '<div id="settings-scan-errors-summary" class="settings-hint">' +
+                'Загрузка…</div>' +
+                '<div id="settings-scan-errors-list"></div>' +
+                '<div id="settings-scan-errors-details"></div>' +
+                '</div>';
             html += '<div id="settings-scan-message" class="settings-message"></div>';
             html += '</div>';
             return html;
@@ -717,6 +764,7 @@
                         .then(function (data) {
                             content.innerHTML = SettingsRenderer.renderScanSection(data);
                             self.bindScanEvents(data.status);
+                            self.loadScanErrors();
                             self.registerScanRules();
                             UIStateManager.apply();
                             if (data.status === "running") {
@@ -1024,6 +1072,113 @@
                         });
                 });
             }
+            var errorsBox = document.getElementById("settings-scan-errors");
+            if (errorsBox) {
+                errorsBox.addEventListener("click", function (event) {
+                    var showBtn = event.target.closest("[data-scan-errors-show]");
+                    if (showBtn) {
+                        self._showScanErrors(
+                            parseInt(showBtn.dataset.scanErrorsShow, 10)
+                        );
+                        return;
+                    }
+                    var deleteBtn = event.target.closest("[data-scan-errors-delete]");
+                    if (deleteBtn) {
+                        self._deleteScanErrors(
+                            parseInt(deleteBtn.dataset.scanErrorsDelete, 10)
+                        );
+                    }
+                });
+            }
+        },
+
+        loadScanErrors: function () {
+            var summary = document.getElementById("settings-scan-errors-summary");
+            var list = document.getElementById("settings-scan-errors-list");
+            if (!summary || !list) return;
+            SettingsAPI.getScanErrorStats()
+                .then(function (data) {
+                    var sizeKb = Math.round((data.size_bytes || 0) / 1024);
+                    summary.textContent =
+                        "Всего записей: " + data.rows_total +
+                        ", сканирований: " + data.scans_total +
+                        ", размер: " + sizeKb + " КБ";
+                    var scans = data.scans || [];
+                    if (scans.length === 0) {
+                        list.innerHTML = '<p class="settings-empty">Ошибок нет.</p>';
+                        return;
+                    }
+                    var html = '<table class="settings-table">' +
+                        '<thead><tr><th>Скан</th><th>Ошибок</th><th></th></tr></thead><tbody>';
+                    for (var i = 0; i < scans.length; i++) {
+                        var item = scans[i];
+                        html += '<tr>' +
+                            '<td>#' + item.scan_id + '</td>' +
+                            '<td>' + item.errors + '</td>' +
+                            '<td>' +
+                            '<button class="btn" data-scan-errors-show="' +
+                            item.scan_id + '">Показать</button> ' +
+                            '<button class="btn btn--danger" data-scan-errors-delete="' +
+                            item.scan_id + '">Удалить</button>' +
+                            '</td></tr>';
+                    }
+                    html += '</tbody></table>';
+                    list.innerHTML = html;
+                })
+                .catch(function (error) {
+                    summary.textContent = error.message;
+                });
+        },
+
+        _showScanErrors: function (scanId) {
+            var details = document.getElementById("settings-scan-errors-details");
+            if (!details) return;
+            details.innerHTML = '<p class="settings-hint">Загрузка…</p>';
+            SettingsAPI.getScanErrors(scanId, 100, 0)
+                .then(function (data) {
+                    if (!data.errors || data.errors.length === 0) {
+                        details.innerHTML = '<p class="settings-empty">Ошибок нет.</p>';
+                        return;
+                    }
+                    var html = '<h5>Ошибки скана #' + data.scan_id +
+                        ' (показано ' + data.errors.length + ' из ' + data.total + ')</h5>';
+                    html += '<table class="settings-table">' +
+                        '<thead><tr><th>Файл</th><th>Этап</th><th>Код</th>' +
+                        '<th>Сообщение</th></tr></thead><tbody>';
+                    for (var i = 0; i < data.errors.length; i++) {
+                        var error = data.errors[i];
+                        html += '<tr>' +
+                            '<td class="settings-file-path">' +
+                            DocumentUtils.escapeHtml(error.file_path) + '</td>' +
+                            '<td>' + DocumentUtils.escapeHtml(error.stage) + '</td>' +
+                            '<td>' + DocumentUtils.escapeHtml(error.error_code) + '</td>' +
+                            '<td>' + DocumentUtils.escapeHtml(error.message) + '</td>' +
+                            '</tr>';
+                    }
+                    html += '</tbody></table>';
+                    details.innerHTML = html;
+                })
+                .catch(function (error) {
+                    details.innerHTML = '<div class="settings-error">' +
+                        DocumentUtils.escapeHtml(error.message) + '</div>';
+                });
+        },
+
+        _deleteScanErrors: function (scanId) {
+            if (!window.confirm("Удалить ошибки сканирования #" + scanId + "?")) {
+                return;
+            }
+            var self = this;
+            SettingsAPI.deleteScanErrors(scanId)
+                .then(function (data) {
+                    var details = document.getElementById("settings-scan-errors-details");
+                    if (details) details.innerHTML = "";
+                    self.showScanMessage("Удалено записей: " + data.deleted, "info");
+                    self.loadScanErrors();
+                })
+                .catch(function (error) {
+                    self.showScanMessage(error.message, "error");
+                });
         },
 
         bindSystemEvents: function () {
