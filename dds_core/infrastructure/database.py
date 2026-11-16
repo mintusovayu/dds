@@ -202,9 +202,41 @@ CREATE TABLE IF NOT EXISTS scan_errors (
 )
 """
 
+_SCHEMA_SCAN_ERRORS_V7 = """
+CREATE TABLE IF NOT EXISTS scan_errors (
+    error_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id INTEGER NOT NULL,
+    doc_id TEXT,
+    file_path TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    error_code TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    occurred_at TEXT NOT NULL,
+    FOREIGN KEY (scan_id) REFERENCES scan_state(scan_id) ON DELETE CASCADE
+)
+"""
+
 _SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_scan_errors_scan_id
 ON scan_errors (scan_id)
+"""
+
+_SCHEMA_SCAN_METRICS_V9 = """
+CREATE TABLE IF NOT EXISTS scan_metrics (
+    metric_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id INTEGER NOT NULL,
+    stage TEXT NOT NULL,
+    duration_ms REAL NOT NULL,
+    files INTEGER NOT NULL DEFAULT 0,
+    errors INTEGER NOT NULL DEFAULT 0,
+    bytes INTEGER NOT NULL DEFAULT 0,
+    avg_file_ms REAL,
+    p50_file_ms REAL,
+    p95_file_ms REAL,
+    details TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (scan_id) REFERENCES scan_state(scan_id) ON DELETE CASCADE
+)
 """
 
 _SCHEMA_SCAN_METRICS = """
@@ -219,6 +251,15 @@ CREATE TABLE IF NOT EXISTS scan_metrics (
     avg_file_ms REAL,
     p50_file_ms REAL,
     p95_file_ms REAL,
+    p99_file_ms REAL,
+    max_file_ms REAL,
+    processed_files INTEGER NOT NULL DEFAULT 0,
+    indexed_files INTEGER NOT NULL DEFAULT 0,
+    skipped_files INTEGER NOT NULL DEFAULT 0,
+    duplicate_files INTEGER NOT NULL DEFAULT 0,
+    bytes_read INTEGER NOT NULL DEFAULT 0,
+    bytes_written INTEGER NOT NULL DEFAULT 0,
+    config TEXT NOT NULL DEFAULT '',
     details TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     FOREIGN KEY (scan_id) REFERENCES scan_state(scan_id) ON DELETE CASCADE
@@ -341,7 +382,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #       разделения псевдонимов по языкам (en, ru, NULL).
 #   6 — в таблицу text_index_fts добавлена колонка normalized_text
 #       для нечувствительного к раскладке поиска. Индекс пересоздаётся.
-CURRENT_SCHEMA_VERSION: int = 9
+CURRENT_SCHEMA_VERSION: int = 10
 
 # Минимальная версия SQLite. Начиная с 3.9 доступен FTS5, который
 # используется для полнотекстового поиска. Двухзапросный подход в
@@ -523,15 +564,22 @@ class DatabaseManager:
         self._db.execute_write(_SCHEMA_DOCUMENTS_UNMATCHED_FLAG_INDEX)
         self._db.ensure_table("module_registry", _SCHEMA_MODULE_REGISTRY)
         self._db.ensure_table("scan_state", _SCHEMA_SCAN_STATE)
-        self._db.ensure_table("scan_errors", _SCHEMA_SCAN_ERRORS)
-        self._db.ensure_table("page_text", _SCHEMA_PAGE_TEXT)
-        self._db.ensure_table("scan_metrics", _SCHEMA_SCAN_METRICS)
-        self._db.execute_write(_SCHEMA_SCAN_METRICS_SCAN_ID_INDEX)
-        self._db.execute_write(_SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX)
 
-        # Определяем текущую версию схемы
+        # Определяем текущую версию схемы до создания таблиц, которые
+        # появились в поздних миграциях. Иначе ensure_table создаст
+        # актуальную схему, и ALTER в миграции упадёт на дубликате
+        # колонки.
         existing = self._db.execute("SELECT MAX(version) FROM schema_version")
         current_version = existing[0][0] if existing and existing[0][0] else 0
+
+        if current_version == 0 or current_version >= 7:
+            self._db.ensure_table("scan_errors", _SCHEMA_SCAN_ERRORS)
+            self._db.execute_write(_SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX)
+        if current_version == 0 or current_version >= 8:
+            self._db.ensure_table("page_text", _SCHEMA_PAGE_TEXT)
+        if current_version == 0 or current_version >= 9:
+            self._db.ensure_table("scan_metrics", _SCHEMA_SCAN_METRICS)
+            self._db.execute_write(_SCHEMA_SCAN_METRICS_SCAN_ID_INDEX)
 
         if current_version == 0:
             # Новая база: создаём справочные таблицы с lang
@@ -628,6 +676,10 @@ class DatabaseManager:
             ``scan_metrics`` для длительностей этапов и перцентилей
             обработки файлов.
 
+        Версия 10 (ADR-012 — metrics v2):
+            Добавляет в ``scan_metrics`` processed/indexed/skipped/
+            duplicate, p99/max, bytes_read/bytes_written, config.
+
         Raises:
             Exception: Если миграция не удалась. Транзакция откатывается.
         """
@@ -698,7 +750,7 @@ class DatabaseManager:
             (
                 7,
                 [
-                    _SCHEMA_SCAN_ERRORS.strip(),
+                    _SCHEMA_SCAN_ERRORS_V7.strip(),
                     _SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX.strip(),
                 ],
             ),
@@ -725,8 +777,23 @@ class DatabaseManager:
                     "ALTER TABLE scan_errors ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1",
                     "ALTER TABLE scan_errors ADD COLUMN duration_ms REAL NOT NULL DEFAULT 0",
                     "ALTER TABLE scan_errors ADD COLUMN file_size INTEGER NOT NULL DEFAULT 0",
-                    _SCHEMA_SCAN_METRICS.strip(),
+                    _SCHEMA_SCAN_METRICS_V9.strip(),
                     _SCHEMA_SCAN_METRICS_SCAN_ID_INDEX.strip(),
+                ],
+            ),
+            # Версия 10 (ADR-012): stage-метрики v2.
+            (
+                10,
+                [
+                    "ALTER TABLE scan_metrics ADD COLUMN p99_file_ms REAL",
+                    "ALTER TABLE scan_metrics ADD COLUMN max_file_ms REAL",
+                    "ALTER TABLE scan_metrics ADD COLUMN processed_files INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE scan_metrics ADD COLUMN indexed_files INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE scan_metrics ADD COLUMN skipped_files INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE scan_metrics ADD COLUMN duplicate_files INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE scan_metrics ADD COLUMN bytes_read INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE scan_metrics ADD COLUMN bytes_written INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE scan_metrics ADD COLUMN config TEXT NOT NULL DEFAULT ''",
                 ],
             ),
         ]

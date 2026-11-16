@@ -18,14 +18,18 @@ from ..domain.models import ScanMetrics
 _SQL_INSERT = (
     "INSERT INTO scan_metrics "
     "(scan_id, stage, duration_ms, files, errors, bytes, "
-    " avg_file_ms, p50_file_ms, p95_file_ms, details, created_at) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+    " avg_file_ms, p50_file_ms, p95_file_ms, p99_file_ms, max_file_ms, "
+    " processed_files, indexed_files, skipped_files, duplicate_files, "
+    " bytes_read, bytes_written, config, details, created_at) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
     "        COALESCE(NULLIF(?, ''), datetime('now')))"
 )
 
 _SQL_SELECT = (
     "SELECT metric_id, scan_id, stage, duration_ms, files, errors, bytes, "
-    "avg_file_ms, p50_file_ms, p95_file_ms, details, created_at "
+    "avg_file_ms, p50_file_ms, p95_file_ms, p99_file_ms, max_file_ms, "
+    "processed_files, indexed_files, skipped_files, duplicate_files, "
+    "bytes_read, bytes_written, config, details, created_at "
     "FROM scan_metrics WHERE scan_id = ? "
     "ORDER BY metric_id LIMIT ? OFFSET ?"
 )
@@ -72,6 +76,15 @@ class SqliteScanMetricsRepository:
                         metric.avg_file_ms,
                         metric.p50_file_ms,
                         metric.p95_file_ms,
+                        metric.p99_file_ms,
+                        metric.max_file_ms,
+                        metric.processed_files,
+                        metric.indexed_files,
+                        metric.skipped_files,
+                        metric.duplicate_files,
+                        metric.bytes_read,
+                        metric.bytes_written,
+                        metric.config,
                         metric.details,
                         metric.created_at,
                     ),
@@ -121,6 +134,15 @@ def _row_to_metric(row: tuple) -> ScanMetrics:
         avg_file_ms=float(row[7]) if row[7] is not None else None,
         p50_file_ms=float(row[8]) if row[8] is not None else None,
         p95_file_ms=float(row[9]) if row[9] is not None else None,
-        details=str(row[10]),
-        created_at=str(row[11]),
+        p99_file_ms=float(row[10]) if row[10] is not None else None,
+        max_file_ms=float(row[11]) if row[11] is not None else None,
+        processed_files=int(row[12]),
+        indexed_files=int(row[13]),
+        skipped_files=int(row[14]),
+        duplicate_files=int(row[15]),
+        bytes_read=int(row[16]),
+        bytes_written=int(row[17]),
+        config=str(row[18]),
+        details=str(row[19]),
+        created_at=str(row[20]),
     )

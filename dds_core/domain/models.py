@@ -240,6 +240,15 @@ class ScanMetrics:
         avg_file_ms: Среднее время обработки файла.
         p50_file_ms: Медиана времени обработки файла.
         p95_file_ms: 95-й перцентиль времени обработки файла.
+        processed_files: Обработано элементов этапа.
+        indexed_files: Успешно проиндексировано/записано.
+        skipped_files: Пропущено как неизменённое.
+        duplicate_files: Дубликаты по хешу.
+        max_file_ms: Максимальное время обработки файла.
+        p99_file_ms: 99-й перцентиль времени обработки файла.
+        bytes_read: Реально прочитанные байты (хеширование).
+        bytes_written: Суммарный размер успешно записанных планов.
+        config: JSON-снимок параметров прогона.
         details: Свободные детали (JSON-строка или текст).
         created_at: Время записи (ISO 8601); пустая строка —
             репозиторий подставляет ``datetime('now')``.
@@ -255,6 +264,15 @@ class ScanMetrics:
     avg_file_ms: float | None = None
     p50_file_ms: float | None = None
     p95_file_ms: float | None = None
+    p99_file_ms: float | None = None
+    max_file_ms: float | None = None
+    processed_files: int = 0
+    indexed_files: int = 0
+    skipped_files: int = 0
+    duplicate_files: int = 0
+    bytes_read: int = 0
+    bytes_written: int = 0
+    config: str = ""
     details: str = ""
     created_at: str = ""
     metric_id: int = 0
