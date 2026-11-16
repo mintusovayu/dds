@@ -252,6 +252,7 @@ deprecation-запись может ссылаться на ADR, вводящи�
 | ADR-009 | Scan error report | accepted | 9 |
 | ADR-010 | Page text table | accepted | 10 |
 | ADR-011 | Scan diagnostics & metrics | accepted | 11 |
+| ADR-012 | Scan metrics v2 | accepted | 12 |
 
 ### Superseded
 
