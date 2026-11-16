@@ -78,8 +78,13 @@ _SQL_GET_BY_ID = (
 _SQL_LOAD_ALL = "SELECT doc_id, file_path, file_hash, cached_size, cached_mtime FROM documents"
 """Загрузка метаданных всех документов одним SELECT-запросом."""
 
-_SQL_GET_PAGE_TEXT = "SELECT text_content FROM text_index_fts WHERE doc_id = ? AND page_number = ?"
-"""Чтение текстового содержимого страницы."""
+_SQL_GET_PAGE_TEXT = "SELECT text_content FROM page_text WHERE doc_id = ? AND page_number = ?"
+"""Чтение текста страницы из read-model ``page_text`` (ADR-010).
+
+Раньше запрос шёл к ``text_index_fts`` без ``MATCH``, что вызывало
+полное сканирование виртуальной таблицы (2.5–3 с). PK
+``(doc_id, page_number)`` даёт чтение по индексу.
+"""
 
 
 # ----------------------------------------------------------------------
