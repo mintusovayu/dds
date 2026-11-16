@@ -220,6 +220,9 @@ from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_document_repository import (
     SqliteDocumentRepository,
 )
+from dds_core.infrastructure.sqlite_identifier_repository import (
+    SqliteIdentifierRepository,
+)
 from dds_core.infrastructure.sqlite_index_writer import SqliteIndexWriter
 from dds_core.infrastructure.sqlite_reference_repository import (
     SqliteReferenceRepository,
@@ -492,8 +495,13 @@ def create_components(
     # для чтения метаданных и текста страниц выведены из
     # application-слоя.
     document_repository = SqliteDocumentRepository(db)
+    identifier_repository = SqliteIdentifierRepository(db)
     indexer = TextIndexer(text_extractor, index_writer, document_repository)
-    search_engine = SearchEngine(search_backend, document_repository)
+    search_engine = SearchEngine(
+        search_backend,
+        document_repository,
+        identifier_repository=identifier_repository,
+    )
 
     # Модульный загрузчик и проверка зависимостей
     module_loader = ModuleLoader(db, modules_directory)

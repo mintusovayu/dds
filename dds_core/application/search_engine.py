@@ -95,8 +95,14 @@ import threading
 from collections import OrderedDict
 
 from ..domain import config
-from ..domain.interfaces import IDocumentRepository, ISearchBackend
-from ..domain.models import Document, SearchFilters, SearchResult
+from ..domain.interfaces import (
+    IDocumentRepository,
+    IIdentifierRepository,
+    ISearchBackend,
+)
+from ..domain.models import Document, PageHit, SearchFilters, SearchResult
+from .identifier_extraction import is_identifier_query
+from .snippet_builder import build_snippet
 
 # ----------------------------------------------------------------------
 # Поисковый движок
@@ -173,6 +179,7 @@ class SearchEngine:
         self,
         backend: ISearchBackend,
         document_repository: IDocumentRepository,
+        identifier_repository: IIdentifierRepository | None = None,
     ) -> None:
         """Инициализирует поисковый движок.
 
@@ -209,6 +216,7 @@ class SearchEngine:
         """
         self._backend = backend
         self._document_repository = document_repository
+        self._identifier_repository = identifier_repository
 
         # LRU-кэш текста страниц: ключ (doc_id, page, file_hash) → текст.
         # file_hash в ключе обеспечивает автоинвалидацию при
@@ -248,6 +256,11 @@ class SearchEngine:
         """
         # Не выбрасываем исключение при пустом запросе.
         query = query.strip() if query else ""
+        identifier_results = self._search_identifiers(
+            query, filters, limit, offset
+        )
+        if identifier_results is not None:
+            return identifier_results[0]
         return self._backend.search(
             query=query,
             filters=filters,
@@ -289,6 +302,12 @@ class SearchEngine:
         """
         query = query.strip() if query else ""
 
+        identifier_results = self._search_identifiers(
+            query, filters, limit, offset
+        )
+        if identifier_results is not None:
+            return identifier_results
+
         # Объединённый проход: search + total без повторного
         # сканирования FTS (иначе частые термы дают ~2× задержку).
         combined = getattr(self._backend, "search_with_count", None)
@@ -311,6 +330,82 @@ class SearchEngine:
         else:
             total = len(results) + offset
 
+        return results, total
+
+    @staticmethod
+    def _filters_empty(filters: SearchFilters | None) -> bool:
+        if filters is None:
+            return True
+        return not (
+            filters.file_path_pattern
+            or filters.module_filters
+            or filters.object_code
+            or filters.discipline_code
+            or filters.document_type_code
+            or filters.unmatched_only
+        )
+
+    def _search_identifiers(
+        self,
+        query: str,
+        filters: SearchFilters | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[SearchResult], int] | None:
+        """Ищет тег-подобный запрос по skeleton-индексу идентификаторов.
+
+        Возвращает ``None``, если запрос не идентификатор, индекс
+        не подключён, заданы фильтры или совпадений нет — тогда
+        используется обычный FTS.
+        """
+        repository = self._identifier_repository
+        if (
+            repository is None
+            or not query
+            or not is_identifier_query(query)
+            or not self._filters_empty(filters)
+        ):
+            return None
+        hits = repository.search(query, limit=max(100, limit + offset))
+        if not hits:
+            return None
+
+        docs_order: list[tuple[str, Document]] = []
+        pages_by_doc: dict[str, set[int]] = {}
+        for hit in hits:
+            if hit.doc_id not in pages_by_doc:
+                document = self._document_repository.get_by_id(hit.doc_id)
+                if document is None:
+                    continue
+                docs_order.append((hit.doc_id, document))
+                pages_by_doc[hit.doc_id] = set()
+            pages_by_doc[hit.doc_id].add(hit.page_number)
+
+        total = len(docs_order)
+        selected = docs_order[offset : offset + limit]
+        results: list[SearchResult] = []
+        for doc_id, document in selected:
+            pages: list[PageHit] = []
+            for page_number in sorted(pages_by_doc[doc_id]):
+                original = self.get_page_text(
+                    doc_id, page_number, document.file_hash
+                )
+                snippet, terms = build_snippet(original, query)
+                pages.append(
+                    PageHit(
+                        page_number=page_number,
+                        snippet=snippet,
+                        terms=terms,
+                    )
+                )
+            results.append(
+                SearchResult(
+                    doc_id=doc_id,
+                    file_path=document.file_path,
+                    pages=pages,
+                    relevance_score=0.0,
+                )
+            )
         return results, total
 
     def get_document_info(self, doc_id: str) -> Document | None:
