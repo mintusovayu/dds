@@ -187,10 +187,10 @@ UI: в панели «Сканирование» — список сканиро
 - Детализация ошибок записи ограничена: `IIndexWriter` возвращает
   агрегированные `(success, failed)`, поэтому при частичном сбое
   пакета фиксируется агрегированная запись `write_error`.
-- Классификация `empty_file`/`corrupt`/`encrypted`/`io_error`
-  реализована через `IndexPlanResult` (worker возвращает код
-  ошибки). `too_big` пока не выделяется: ограничение размера
-  задаётся таймаутом и классифицируется как `timeout`.
+- Классификация `empty_file`/`corrupt`/`encrypted`/`io_error`/
+  `too_big` реализована через `IndexPlanResult` (worker возвращает
+  код ошибки). Лимиты `MAX_DOCUMENT_SIZE_MB`/`MAX_DOCUMENT_PAGES`
+  задаются в `config.py`.
 
 ---
 
