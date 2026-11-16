@@ -91,6 +91,9 @@ _SQL_DELETE_FTS = "DELETE FROM text_index_fts WHERE doc_id = ?"
 Используется перед вставкой новых страниц для чистого upsert.
 """
 
+_SQL_DELETE_PAGE_TEXT = "DELETE FROM page_text WHERE doc_id = ?"
+"""Удаление read-model текста страниц (ADR-010)."""
+
 _SQL_DELETE_DOCUMENT = "DELETE FROM documents WHERE doc_id = ?"
 """Удаление записи документа из таблицы ``documents``.
 
@@ -117,6 +120,17 @@ _SQL_INSERT_PAGE = (
     "(doc_id, page_number, text_content, normalized_text) "
     "VALUES (?, ?, ?, ?)"
 )
+"""Вставка страницы документа в полнотекстовый индекс.
+
+``text_content`` — оригинальный текст, ``normalized_text`` —
+нормализованная версия (получена в ``build_index_plan``).
+"""
+
+_SQL_INSERT_PAGE_TEXT = (
+    "INSERT OR REPLACE INTO page_text "
+    "(doc_id, page_number, text_content) VALUES (?, ?, ?)"
+)
+"""Вставка страницы в read-model ``page_text`` (ADR-010)."""
 """Вставка страницы документа в полнотекстовый индекс.
 
 ``text_content`` — оригинальный текст, ``normalized_text`` —
@@ -271,6 +285,7 @@ class SqliteIndexWriter:
         """
         queries = [
             (_SQL_DELETE_FTS, (doc_id,)),
+            (_SQL_DELETE_PAGE_TEXT, (doc_id,)),
             (_SQL_DELETE_DOCUMENT, (doc_id,)),
         ]
         self._db.execute_write_many(queries)
@@ -293,13 +308,17 @@ class SqliteIndexWriter:
         | 1 | ``DELETE FROM text_index_fts WHERE doc_id = ?``     |
         |   | — удаление старых страниц.                          |
         +---+-----------------------------------------------------+
-        | 2 | ``DELETE FROM documents WHERE doc_id = ?``          |
+        | 2 | ``DELETE FROM page_text WHERE doc_id = ?``          |
+        |   | — удаление старого read-model (ADR-010).            |
+        +---+-----------------------------------------------------+
+        | 3 | ``DELETE FROM documents WHERE doc_id = ?``          |
         |   | — удаление старых метаданных.                       |
         +---+-----------------------------------------------------+
-        | 3 | ``INSERT OR REPLACE INTO documents (...)``          |
+        | 4 | ``INSERT OR REPLACE INTO documents (...)``          |
         |   | — вставка новых метаданных.                         |
         +---+-----------------------------------------------------+
-        | 4 | ``INSERT INTO text_index_fts (...)`` — для каждой   |
+        | 5 | ``INSERT INTO text_index_fts`` и                    |
+        |   | ``INSERT OR REPLACE INTO page_text`` — для каждой   |
         |   | страницы плана.                                     |
         +---+-----------------------------------------------------+
 
@@ -314,6 +333,7 @@ class SqliteIndexWriter:
         """
         queries: list[tuple[str, tuple]] = [
             (_SQL_DELETE_FTS, (plan.doc_id,)),
+            (_SQL_DELETE_PAGE_TEXT, (plan.doc_id,)),
             (_SQL_DELETE_DOCUMENT, (plan.doc_id,)),
             (
                 _SQL_INSERT_DOCUMENT,
@@ -340,6 +360,16 @@ class SqliteIndexWriter:
                         page.page_number,
                         page.text,
                         page.normalized_text,
+                    ),
+                )
+            )
+            queries.append(
+                (
+                    _SQL_INSERT_PAGE_TEXT,
+                    (
+                        plan.doc_id,
+                        page.page_number,
+                        page.text,
                     ),
                 )
             )
