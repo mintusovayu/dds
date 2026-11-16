@@ -74,8 +74,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from ..domain import config
-from ..domain.index_plan import DocumentIndexPlan, PageRecord
+from ..domain.index_plan import DocumentIndexPlan, IndexPlanResult, PageRecord
 from ..domain.interfaces import ITextExtractor
+from ..domain.models import ScanErrorCode
 from ..domain.text_normalization import normalize_text
 
 
@@ -199,12 +200,78 @@ def build_index_plan(
             else:
                 index_writer.write_plan(plan)
     """
+    return build_index_plan_result(
+        doc_id=doc_id,
+        file_path=file_path,
+        file_hash=file_hash,
+        file_size=file_size,
+        last_modified=last_modified,
+        abs_file_path=abs_file_path,
+        text_extractor=text_extractor,
+    ).plan
+
+
+def build_index_plan_result(
+    doc_id: str,
+    file_path: str,
+    file_hash: str,
+    file_size: int,
+    last_modified: str,
+    abs_file_path: str,
+    text_extractor: ITextExtractor,
+) -> IndexPlanResult:
+    """Строит план индексации и классифицирует ошибку.
+
+    Отличается от :func:`build_index_plan` тем, что при ошибке
+    возвращает :class:`IndexPlanResult` с кодом
+    :class:`ScanErrorCode` и сообщением — это позволяет
+    ``ScanPipeline`` записать причину в отчёт ``scan_errors``
+    (ADR-009).
+
+    Классификация:
+
+    +---------------------------+----------------------------------+
+    | Причина                   | ``error_code``                   |
+    +===========================+==================================+
+    | пустой файл               | ``EMPTY_FILE``                   |
+    | PDF защищён паролем       | ``ENCRYPTED``                    |
+    | повреждённый PDF          | ``CORRUPT``                      |
+    | нет доступа/файл исчез    | ``IO_ERROR``                     |
+    | прочее                    | ``INDEX_PLAN_ERROR``             |
+    +---------------------------+----------------------------------+
+
+    Args:
+        doc_id: Уникальный идентификатор документа.
+        file_path: Относительный путь к файлу.
+        file_hash: Хеш файла.
+        file_size: Размер файла в байтах.
+        last_modified: Дата изменения (ISO 8601).
+        abs_file_path: Абсолютный путь к PDF.
+        text_extractor: Реализация ``ITextExtractor``.
+
+    Returns:
+        ``IndexPlanResult``: при успехе ``plan`` заполнен,
+        ``error_code`` — ``None``; при ошибке ``plan`` — ``None``.
+    """
     try:
         document = text_extractor.open_document(abs_file_path)
-    except Exception:
-        return None
+    except Exception as e:
+        return IndexPlanResult(
+            error_code=_classify_plan_error(e),
+            message=str(e),
+        )
 
     try:
+        # ``is_encrypted`` добавлен в ITextDocument для классификации
+        # ADR-009; getattr сохраняет совместимость с тестовыми
+        # стабами, реализующими старый набор методов.
+        encrypted_check = getattr(document, "is_encrypted", None)
+        if callable(encrypted_check) and encrypted_check():
+            return IndexPlanResult(
+                error_code=ScanErrorCode.ENCRYPTED,
+                message="PDF защищён паролем",
+            )
+
         page_count = document.page_count()
         indexed_at = datetime.now(UTC).isoformat()
 
@@ -221,17 +288,46 @@ def build_index_plan(
                 )
             )
 
-        return DocumentIndexPlan(
-            doc_id=doc_id,
-            file_path=file_path,
-            file_hash=file_hash,
-            file_size=file_size,
-            last_modified=last_modified,
-            page_count=page_count,
-            indexed_at=indexed_at,
-            pages=tuple(pages),
+        return IndexPlanResult(
+            plan=DocumentIndexPlan(
+                doc_id=doc_id,
+                file_path=file_path,
+                file_hash=file_hash,
+                file_size=file_size,
+                last_modified=last_modified,
+                page_count=page_count,
+                indexed_at=indexed_at,
+                pages=tuple(pages),
+            )
         )
-    except Exception:
-        return None
+    except Exception as e:
+        return IndexPlanResult(
+            error_code=_classify_plan_error(e),
+            message=str(e),
+        )
     finally:
         document.close()
+
+
+def _classify_plan_error(error: Exception) -> ScanErrorCode:
+    """Классифицирует исключение построения плана.
+
+    Не импортирует PyMuPDF (application-слой не зависит от
+    инфраструктуры): тип определяется по имени класса и тексту.
+
+    Args:
+        error: Исключение, возникшее при открытии/извлечении.
+
+    Returns:
+        Код ошибки для отчёта.
+    """
+    name = type(error).__name__
+    message = str(error).lower()
+
+    if name == "EmptyFileError" or "empty file" in message:
+        return ScanErrorCode.EMPTY_FILE
+    if isinstance(error, (FileNotFoundError, PermissionError, OSError)):
+        return ScanErrorCode.IO_ERROR
+    if name == "FileDataError" or "failed to open" in message or "format error" in message:
+        return ScanErrorCode.CORRUPT
+    return ScanErrorCode.INDEX_PLAN_ERROR
