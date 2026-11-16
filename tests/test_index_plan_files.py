@@ -33,6 +33,7 @@ from dds_core.application.index_plan_builder import (
     build_index_plan,
     build_index_plan_result,
 )
+from dds_core.domain import config as core_config
 from dds_core.domain.models import ScanErrorCode
 from dds_core.infrastructure.pymupdf_text_extractor import PyMuPDFTextExtractor
 from dds_core.subprocess_tasks.pdf_workers import build_index_plan_in_subprocess
@@ -237,3 +238,38 @@ def test_result_classifies_empty_corrupt_encrypted(
     assert _result(empty).error_code == ScanErrorCode.EMPTY_FILE
     assert _result(garbage).error_code == ScanErrorCode.CORRUPT
     assert _result(encrypted).error_code == ScanErrorCode.ENCRYPTED
+
+
+def _result_for(path: Path, extractor: PyMuPDFTextExtractor):
+    """Строит ``IndexPlanResult`` для файла."""
+    stat = path.stat()
+    return build_index_plan_result(
+        doc_id="doc-1",
+        file_path=path.name,
+        file_hash="hash",
+        file_size=stat.st_size,
+        last_modified="2026-01-01T00:00:00+00:00",
+        abs_file_path=str(path),
+        text_extractor=extractor,
+    )
+
+
+def test_too_big_by_size(tmp_path: Path, extractor: PyMuPDFTextExtractor) -> None:
+    """Файл больше лимита классифицируется как ``TOO_BIG`` без открытия."""
+    path = tmp_path / "huge.pdf"
+    with open(path, "wb") as handle:
+        handle.truncate(core_config.MAX_DOCUMENT_SIZE_MB * 1024 * 1024 + 1)
+
+    assert _result_for(path, extractor).error_code == ScanErrorCode.TOO_BIG
+
+
+def test_too_big_by_pages(tmp_path: Path, extractor: PyMuPDFTextExtractor) -> None:
+    """Документ с числом страниц больше лимита → ``TOO_BIG``."""
+    path = tmp_path / "many.pdf"
+    doc = fitz.open()
+    for _ in range(core_config.MAX_DOCUMENT_PAGES + 1):
+        doc.new_page()
+    doc.save(str(path))
+    doc.close()
+
+    assert _result_for(path, extractor).error_code == ScanErrorCode.TOO_BIG
