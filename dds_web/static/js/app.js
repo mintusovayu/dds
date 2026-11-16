@@ -920,9 +920,29 @@
                 var statusbarScan = document.getElementById("statusbar-scan");
                 if (!statusbarScan) return;
                 var percent = data.progress_percent || 0;
+                var stageLabels = {
+                    directory_scan: "обход каталога",
+                    hashing: "хеширование",
+                    extracting: "извлечение текста",
+                    finalizing: "завершение",
+                    done: "завершено"
+                };
+                var text = "Сканирование: " + percent.toFixed(1) + "%";
+                if (data.stage && stageLabels[data.stage]) {
+                    text += " · " + stageLabels[data.stage];
+                }
+                if (data.eta_seconds !== null &&
+                    typeof data.eta_seconds !== "undefined") {
+                    text += " · ~" + Math.max(1, Math.ceil(data.eta_seconds / 60)) +
+                        " мин";
+                }
+                var safeText = (typeof DocumentUtils !== "undefined" &&
+                    DocumentUtils.escapeHtml)
+                    ? DocumentUtils.escapeHtml(text)
+                    : text;
                 statusbarScan.innerHTML =
                     '<span class="status-bar__dot status-bar__dot--running"></span> ' +
-                    "Сканирование: " + percent.toFixed(1) + "%";
+                    safeText;
             });
 
             SSEModule.onComplete(function (data) {
