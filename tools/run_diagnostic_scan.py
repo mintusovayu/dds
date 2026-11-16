@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import shutil
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -50,6 +51,7 @@ from pathlib import Path
 # Скрипт запускается как ``python tools/...``: добавляем корень
 # репозитория в sys.path до импортов dds_core.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from dds_core.domain import config as core_config
 from dds_core.infrastructure.event_bus import AsyncEventBus
@@ -60,6 +62,8 @@ from dds_web.lifespan import (
     create_components,
     resolve_log_level,
 )
+
+from scan_invariants import verify_database
 
 
 def parse_args() -> argparse.Namespace:
@@ -103,6 +107,17 @@ async def run(args: argparse.Namespace) -> int:
         return 2
     if not Path(rd_directory).is_dir():
         print(f"ОШИБКА: каталог РД недоступен: {rd_directory}")
+        return 2
+    db_path = Path(args.db)
+    if db_path.exists():
+        print(f"ОШИБКА: диагностическая БД уже существует: {db_path}")
+        return 2
+    if not db_path.parent.is_dir():
+        print(f"ОШИБКА: нет каталога для БД: {db_path.parent}")
+        return 2
+    free_bytes = shutil.disk_usage(db_path.parent).free
+    if free_bytes < 5 * 1024**3:
+        print(f"ОШИБКА: мало свободного места: {free_bytes / 1024**3:.1f} ГБ")
         return 2
 
     dds_config["db_path"] = args.db
@@ -177,6 +192,7 @@ async def run(args: argparse.Namespace) -> int:
                 }
                 for m in repository.list_by_scan(scan_id)
             ]
+        verification = verify_database(args.db, scan_id)
         summary = {
             "scan_id": scan_id,
             "status": progress.status.value,
@@ -188,9 +204,15 @@ async def run(args: argparse.Namespace) -> int:
             "skipped_files": progress.skipped_files,
             "error_files": progress.error_files,
             "metrics": metrics,
+            "verification_ok": all(item.ok for item in verification),
+            "verification": [
+                {"name": item.name, "ok": item.ok, "detail": item.detail}
+                for item in verification
+                if not item.ok
+            ],
         }
         print(json.dumps(summary, ensure_ascii=False, indent=2))
-        return 0 if progress.error_files == 0 else 1
+        return 0 if all(item.ok for item in verification) else 1
     finally:
         await process_runner.close()
         await event_bus.stop()
