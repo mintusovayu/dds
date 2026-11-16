@@ -574,13 +574,14 @@ def test_remove_document_does_not_affect_others(
 def test_plan_to_queries_structure(
     writer: SqliteIndexWriter,
 ) -> None:
-    """``_plan_to_queries`` формирует 3 + N запросов.
+    """``_plan_to_queries`` формирует 4 + 2N запросов.
 
     Порядок:
         1. DELETE FROM text_index_fts
-        2. DELETE FROM documents
-        3. INSERT OR REPLACE INTO documents
-        4..N. INSERT INTO text_index_fts (для каждой страницы)
+        2. DELETE FROM page_text
+        3. DELETE FROM documents
+        4. INSERT OR REPLACE INTO documents
+        5..2N+4. INSERT INTO text_index_fts + page_text (на страницу)
 
     Тест фиксирует структуру: если порядок или количество изменится,
     тест поймает регресс.
@@ -597,18 +598,23 @@ def test_plan_to_queries_structure(
 
     queries = writer._plan_to_queries(plan)
 
-    assert len(queries) == 3 + 3
+    assert len(queries) == 4 + 2 * 3
 
     sql_1, params_1 = queries[0]
     assert "DELETE FROM text_index_fts" in sql_1
     assert params_1 == ("doc_struct",)
 
     sql_2, params_2 = queries[1]
-    assert "DELETE FROM documents" in sql_2
+    assert "DELETE FROM page_text" in sql_2
     assert params_2 == ("doc_struct",)
 
     sql_3, params_3 = queries[2]
-    assert "INSERT OR REPLACE INTO documents" in sql_3
+    assert "DELETE FROM documents" in sql_3
+    assert params_3 == ("doc_struct",)
+
+    sql_4, params_4 = queries[3]
+    assert "INSERT OR REPLACE INTO documents" in sql_4
+    params_3 = params_4
     assert params_3[0] == "doc_struct"
     assert params_3[1] == "doc_struct.pdf"
     assert params_3[2] == "hash_struct"
@@ -617,12 +623,19 @@ def test_plan_to_queries_structure(
     assert params_3[8] == params_3[6]  # cached_mtime == last_modified
 
     for i, expected_page_number in enumerate((0, 1, 2)):
-        sql_page, params_page = queries[3 + i]
+        sql_page, params_page = queries[4 + 2 * i]
         assert "INSERT INTO text_index_fts" in sql_page
         assert params_page == (
             "doc_struct",
             expected_page_number,
             f"p{expected_page_number}",
+            f"p{expected_page_number}",
+        )
+        sql_page_text, params_page_text = queries[5 + 2 * i]
+        assert "INSERT OR REPLACE INTO page_text" in sql_page_text
+        assert params_page_text == (
+            "doc_struct",
+            expected_page_number,
             f"p{expected_page_number}",
         )
 
