@@ -224,6 +224,9 @@ from dds_core.infrastructure.sqlite_index_writer import SqliteIndexWriter
 from dds_core.infrastructure.sqlite_reference_repository import (
     SqliteReferenceRepository,
 )
+from dds_core.infrastructure.sqlite_scan_error_repository import (
+    SqliteScanErrorRepository,
+)
 from dds_core.subprocess_tasks.pdf_workers import build_index_plan_in_subprocess
 from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
@@ -411,6 +414,9 @@ def create_components(
     search_backend = FTS5SearchBackend(db)
     index_writer = SqliteIndexWriter(db)
 
+    # Отчёт об ошибках сканирования (ADR-009).
+    scan_error_repository = SqliteScanErrorRepository(db)
+
     # Application-компоненты
     #
     # Read-side доступ к документам делегируется
@@ -478,6 +484,7 @@ def create_components(
         scan_executor=scan_executor,
         document_cache=document_cache,
         document_metadata_service=document_metadata_service,
+        scan_error_repository=scan_error_repository,
     )
 
     return {
@@ -494,6 +501,7 @@ def create_components(
         "rd_directory": rd_directory,
         "document_metadata_service": document_metadata_service,
         "reference_data_service": reference_data_service,
+        "scan_error_repository": scan_error_repository,
     }
 
 
