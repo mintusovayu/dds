@@ -30,6 +30,7 @@ Recall@k, MRR@k и bootstrap-доверительные интервалы; эт
 from __future__ import annotations
 
 import argparse
+import hashlib
 import random
 import re
 import sys
@@ -96,17 +97,26 @@ def _strip_punctuation(value: str) -> str:
     return value.strip(".,;:!?()[]{}\"'«»")
 
 
+def _deterministic_rows(conn, sample_size: int) -> list[tuple]:
+    """Детерминированная выборка страниц (без ORDER BY RANDOM)."""
+    total = int(conn.execute("SELECT count(*) FROM page_text").fetchone()[0])
+    if total == 0:
+        return []
+    step = max(1, total // max(1, sample_size))
+    return conn.execute(
+        "SELECT doc_id, page_number, text_content FROM page_text "
+        "WHERE rowid % ? = 0 ORDER BY rowid LIMIT ?",
+        (step, sample_size),
+    ).fetchall()
+
+
 def _make_queries(db_path: str, cases: int, seed: int = 42) -> list[QueryCase]:
     """Строит детерминированный набор запросов из page_text."""
     import sqlite3
 
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        rows = conn.execute(
-            "SELECT doc_id, page_number, text_content FROM page_text "
-            "ORDER BY RANDOM() LIMIT ?",
-            (max(cases * 80, 1000),),
-        ).fetchall()
+        rows = _deterministic_rows(conn, max(cases * 80, 1000))
     finally:
         conn.close()
 
@@ -179,11 +189,7 @@ def _make_natural(db_path: str, count: int, seed: int = 7) -> list[QueryCase]:
 
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        rows = conn.execute(
-            "SELECT doc_id, page_number, text_content FROM page_text "
-            "ORDER BY RANDOM() LIMIT ?",
-            (count * 20,),
-        ).fetchall()
+        rows = _deterministic_rows(conn, count * 20)
     finally:
         conn.close()
     rng = random.Random(seed)
@@ -226,6 +232,15 @@ def _confusable_variants(query: str, limit: int = 32) -> list[str]:
     return variants
 
 
+def _confusable_or_query(variants: list[str]) -> str:
+    """Собирает один OR-запрос из вариантов (без N SQL-проходов)."""
+    quoted = []
+    for variant in variants:
+        escaped = variant.replace('"', '""')
+        quoted.append(f'"{escaped}"')
+    return " OR ".join(quoted)
+
+
 def _merge_results(results: list[list]) -> list:
     """Объединяет результаты нескольких запросов по doc_id."""
     by_doc: dict[str, Any] = {}
@@ -256,13 +271,13 @@ def _evaluate_mode(engine: SearchEngine, cases: list[QueryCase], mode: str, k: i
                     query=case.query, filters=SearchFilters(), limit=k, offset=0
                 )
             else:
-                batches = [
-                    engine.search_with_count(
-                        query=q, filters=SearchFilters(), limit=k, offset=0
-                    )[0]
-                    for q in _confusable_variants(case.query)
-                ]
-                results = _merge_results(batches)
+                variants = _confusable_variants(case.query)
+                results, _ = engine.search_with_count(
+                    query=_confusable_or_query(variants),
+                    filters=SearchFilters(),
+                    limit=k,
+                    offset=0,
+                )
         except Exception:
             # Некорректный FTS-синтаксис (например, скобки в теге) —
             # это провал поиска, а не падение бенчмарка.
@@ -360,8 +375,17 @@ def main() -> None:
                     "ci95_low": low,
                     "ci95_high": high,
                 }
+        query_hash = hashlib.sha256(
+            "\n".join(f"{case.kind}:{case.query}" for case in cases).encode("utf-8")
+        ).hexdigest()
         print(__import__("json").dumps(
-            {"cases": len(cases), "metrics": metrics}, ensure_ascii=False, indent=2
+            {
+                "cases": len(cases),
+                "query_set_sha256": query_hash,
+                "metrics": metrics,
+            },
+            ensure_ascii=False,
+            indent=2,
         ))
     finally:
         db.close()
