@@ -75,7 +75,12 @@ import time
 from datetime import UTC, datetime
 
 from ..domain import config
-from ..domain.index_plan import DocumentIndexPlan, IndexPlanResult, PageRecord
+from ..domain.index_plan import (
+    DocumentIndexPlan,
+    IndexPlanResult,
+    PageError,
+    PageRecord,
+)
 from ..domain.interfaces import ITextExtractor
 from ..domain.models import ScanErrorCode
 from ..domain.text_normalization import normalize_text
@@ -327,6 +332,7 @@ def build_index_plan_result(
 
         pages: list[PageRecord] = []
         page_errors = 0
+        page_error_list: list[PageError] = []
         for page_num in range(page_count):
             # Ошибка одной страницы не должна отменять весь документ:
             # пропускаем её и продолжаем. Если не удалось извлечь ни
@@ -335,12 +341,21 @@ def build_index_plan_result(
                 text = document.get_page_text(page_num)
             except Exception as e:
                 page_errors += 1
+                page_error_list.append(
+                    PageError(
+                        page_number=page_num,
+                        error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+                        error_type=type(e).__name__,
+                        message=str(e),
+                    )
+                )
                 if page_errors == page_count:
                     return IndexPlanResult(
                         error_code=ScanErrorCode.INDEX_PLAN_ERROR,
                         message=(
                             f"Не удалось извлечь ни одной страницы ({page_count} ошибок): {e}"
                         ),
+                        page_errors=tuple(page_error_list),
                     )
                 continue
             if config.SKIP_EMPTY_TEXT_PAGES and not text.strip():
@@ -363,7 +378,8 @@ def build_index_plan_result(
                 page_count=page_count,
                 indexed_at=indexed_at,
                 pages=tuple(pages),
-            )
+            ),
+            page_errors=tuple(page_error_list),
         )
     except Exception as e:
         return IndexPlanResult(
