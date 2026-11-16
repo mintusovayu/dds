@@ -180,7 +180,7 @@ from typing import Any, Final, TypeVar
 
 from ..domain import config
 from ..domain.events import FileProcessingFailed
-from ..domain.index_plan import DocumentIndexPlan
+from ..domain.index_plan import DocumentIndexPlan, IndexPlanResult
 from ..domain.interfaces import (
     IDatabase,
     IDocumentCache,
@@ -1576,6 +1576,7 @@ class ScanPipeline:
             # Формирование плана индексации
             # с таймаутом
             plan: DocumentIndexPlan | None = None
+            plan_error_code: ScanErrorCode | None = None
             plan_error_message: str = ""
             try:
                 # Формирование плана в subprocess через
@@ -1584,7 +1585,7 @@ class ScanPipeline:
                 # index_plan_worker из composition root). Аргументы
                 # соответствуют сигнатуре build_index_plan_in_subprocess
                 # в subprocess_tasks.
-                plan = await run_with_timeout(
+                raw_result = await run_with_timeout(
                     self._process_runner.run(
                         self._index_plan_worker,
                         task.doc_id,
@@ -1600,6 +1601,14 @@ class ScanPipeline:
                     context=task.relative_path,
                     recovery_action="Файл помечен как ошибочный.",
                 )
+                if isinstance(raw_result, IndexPlanResult):
+                    plan = raw_result.plan
+                    plan_error_code = raw_result.error_code
+                    plan_error_message = raw_result.message
+                else:
+                    # Обратная совместимость: заглушки/старые worker'ы
+                    # возвращают план напрямую.
+                    plan = raw_result
             except TimeoutError:
                 self._tracker.record_stuck_process()
                 self._tracker.record_extract_result(0, 1, task.relative_path)
@@ -1642,7 +1651,7 @@ class ScanPipeline:
                 await self._record_scan_error(
                     file_path=task.relative_path,
                     stage="indexing",
-                    error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+                    error_code=plan_error_code or ScanErrorCode.INDEX_PLAN_ERROR,
                     message=(
                         plan_error_message or "Не удалось построить план индексации документа"
                     ),
