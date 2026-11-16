@@ -628,6 +628,14 @@ dds/
 
 Живой прогресс из памяти конвейера, кэшированное состояние индексации.
 
+`ScanProgress` содержит не только счётчики, но и метрики времени:
+`stage` (`directory_scan` → `hashing` → `extracting` → `finalizing` →
+`done`), `elapsed_seconds`, `rate_files_per_second` и `eta_seconds`
+(оценка по средней скорости; `None`, пока данных недостаточно).
+Метрики передаются в `/api/scan/status`, SSE-события
+`scan.progress` и отображаются в статус-баре и панели
+«Сканирование».
+
 Учёт прогресса строится на инварианте
 `processed_files == indexed_files + duplicate_files + skipped_files +
 error_files`. По завершении конвейер дополнительно проверяет
@@ -1221,10 +1229,10 @@ search.js::_loadFirstPagesBatch (при пустом запросе):
 | POST | /api/documents/{id}/pages/{page}/highlights | Прямоугольники подсветки совпадений |
 | GET | /api/documents/{id}/download | Скачивание исходного PDF |
 | DELETE | /api/documents/{id} | Удаление документа (админ) |
-| GET | /api/scan/status | Статус сканирования |
+| GET | /api/scan/status | Статус сканирования; включает `stage`, `elapsed_seconds`, `rate_files_per_second`, `eta_seconds` |
 | POST | /api/scan/start | Запуск сканирования |
 | POST | /api/scan/cancel | Отмена сканирования |
-| GET | /api/scan/progress | SSE прогресс (включая вторичное сканирование) |
+| GET | /api/scan/progress | SSE прогресс (включая вторичное сканирование); события содержат метрики времени |
 | GET | /api/index/status | Состояние индексации |
 | GET | /api/filters/metadata | Получение справочников с разделением языков |
 | POST | /api/scan/refresh-metadata | Повторное обновление метаданных документов (админ) |
