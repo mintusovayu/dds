@@ -58,8 +58,8 @@ import pytest
 from dds_core.application.scan_pipeline import ScanPipeline
 from dds_core.domain import config as core_config
 from dds_core.domain.index_plan import DocumentIndexPlan, PageRecord
-from dds_core.domain.interfaces import IDatabase, IEventBus
-from dds_core.domain.models import ScanStatus
+from dds_core.domain.interfaces import IDatabase, IEventBus, IScanErrorRepository
+from dds_core.domain.models import ScanError, ScanErrorCode, ScanStatus
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.event_bus import AsyncEventBus
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
@@ -226,6 +226,47 @@ class _StubProcessRunner:
         return None
 
 
+class _RecordingScanErrorRepository:
+    """Заглушка ``IScanErrorRepository``, хранящая ошибки в памяти."""
+
+    def __init__(self) -> None:
+        self.errors: list[ScanError] = []
+
+    def record_many(self, errors: list[ScanError]) -> int:
+        self.errors.extend(errors)
+        return len(errors)
+
+    def list_by_scan(
+        self,
+        scan_id: int,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[ScanError]:
+        selected = [e for e in self.errors if e.scan_id == scan_id]
+        return selected[offset : offset + limit]
+
+    def count_by_scan(self, scan_id: int) -> int:
+        return sum(1 for e in self.errors if e.scan_id == scan_id)
+
+    def delete_by_scan(self, scan_id: int) -> int:
+        before = len(self.errors)
+        self.errors = [e for e in self.errors if e.scan_id != scan_id]
+        return before - len(self.errors)
+
+    def get_scan_counts(self) -> dict[int, int]:
+        counts: dict[int, int] = {}
+        for error in self.errors:
+            counts[error.scan_id] = counts.get(error.scan_id, 0) + 1
+        return counts
+
+    def get_stats(self) -> dict[str, int]:
+        return {
+            "rows_total": len(self.errors),
+            "scans_total": len({e.scan_id for e in self.errors}),
+            "size_bytes": 0,
+        }
+
+
 def _noop_index_plan_worker(
     doc_id: str,
     file_path: str,
@@ -286,6 +327,7 @@ def _make_pipeline(
     tmp_path: Path,
     runner: _StubProcessRunner | None = None,
     total_files: int = _TOTAL_FILES,
+    scan_error_repository: IScanErrorRepository | None = None,
 ) -> tuple[ScanPipeline, str]:
     """Собирает ``ScanPipeline`` на заглушках.
 
@@ -314,6 +356,7 @@ def _make_pipeline(
         max_extract_workers=_EXECUTOR_MAX_WORKERS,
         scan_executor=executor,
         document_cache=None,
+        scan_error_repository=scan_error_repository,
     )
     return pipeline, rd_directory
 
@@ -496,3 +539,79 @@ def test_many_file_errors_do_not_abort_scan(
     )
     assert progress.indexed_files == 0
     assert progress.error_files == total
+
+
+def test_error_report_records_flush_loss(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Потеря flush-буфера попадает в отчёт как ``FLUSH_LOSS``."""
+    monkeypatch.setitem(
+        core_config.OPERATION_TIMEOUTS,
+        "scan.db_write_batch",
+        _WRITE_TIMEOUT_SECONDS,
+    )
+    repository = _RecordingScanErrorRepository()
+    indexer = _StubIndexer(delay=_WRITE_DELAY_SECONDS)
+    pipeline, rd_directory = _make_pipeline(
+        real_db,
+        indexer,
+        executor,
+        event_bus,
+        tmp_path,
+        scan_error_repository=repository,
+    )
+
+    progress = _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=5,
+            correlation_id="report-flush-loss",
+        )
+    )
+
+    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS
+    assert len(repository.errors) == _TOTAL_FILES
+    assert {e.error_code for e in repository.errors} == {ScanErrorCode.FLUSH_LOSS}
+    assert {e.stage for e in repository.errors} == {"writing"}
+    assert {e.scan_id for e in repository.errors} == {5}
+
+
+def test_error_report_records_plan_error(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+) -> None:
+    """Файловая ошибка попадает в отчёт как ``INDEX_PLAN_ERROR``."""
+    repository = _RecordingScanErrorRepository()
+    indexer = _StubIndexer(delay=0.0)
+    runner = _StubProcessRunner(fail_file_names=frozenset({"doc_0002.pdf"}))
+    pipeline, rd_directory = _make_pipeline(
+        real_db,
+        indexer,
+        executor,
+        event_bus,
+        tmp_path,
+        runner,
+        scan_error_repository=repository,
+    )
+
+    progress = _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=6,
+            correlation_id="report-plan-error",
+        )
+    )
+
+    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS
+    assert len(repository.errors) == 1
+    error = repository.errors[0]
+    assert error.error_code == ScanErrorCode.INDEX_PLAN_ERROR
+    assert error.file_path == "doc_0002.pdf"
+    assert error.stage == "indexing"
+    assert error.scan_id == 6

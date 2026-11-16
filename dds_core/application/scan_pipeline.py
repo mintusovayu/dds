@@ -185,6 +185,7 @@ from ..domain.interfaces import (
     IEventBus,
     IHasher,
     IProcessTaskRunner,
+    IScanErrorRepository,
     IScanner,
     ITextExtractor,
     ITextIndexer,
@@ -192,6 +193,8 @@ from ..domain.interfaces import (
 from ..domain.models import (
     HashOutcome,
     HashResult,
+    ScanError,
+    ScanErrorCode,
     ScanProgress,
     ScanStatus,
 )
@@ -425,6 +428,7 @@ class ScanPipeline:
         max_extract_workers: int | None = None,
         scan_executor: Executor | None = None,
         document_cache: IDocumentCache | None = None,
+        scan_error_repository: IScanErrorRepository | None = None,
     ) -> None:
         """
         Инициализирует конвейер параллельного сканирования.
@@ -498,6 +502,11 @@ class ScanPipeline:
         |                      | ``None``, используется прямое        |
         |                      | обращение к БД через ``ITextIndexer``.|
         +----------------------+--------------------------------------+
+        | ``scan_error_repository`` | Репозиторий отчёта об ошибках  |
+        |                      | (``IScanErrorRepository``). Если     |
+        |                      | ``None``, ошибки не сохраняются      |
+        |                      | (тесты, сценарии без БД).            |
+        +----------------------+--------------------------------------+
         """
         self._db = db
         self._scanner = scanner
@@ -515,6 +524,7 @@ class ScanPipeline:
         self._tracker = ScanProgressTracker(event_bus)
         self._rd_directory: str = ""
         self._correlation_id: str = ""
+        self._scan_id: int = 0
         # Очереди создаются сразу с non-Optional типами. В run_async
         # они пересоздаются свежими экземплярами для изоляции
         # между запусками. Создание asyncio.Queue вне event loop
@@ -528,6 +538,7 @@ class ScanPipeline:
         )
         self._scan_executor = scan_executor
         self._document_cache = document_cache
+        self._scan_error_repository = scan_error_repository
         self._process_runner = process_runner
         self._index_plan_worker = index_plan_worker
 
@@ -559,7 +570,11 @@ class ScanPipeline:
             reason,
         )
 
-    def _handle_buffer_loss(self, count: int, reason: str) -> None:
+    async def _handle_buffer_loss(
+        self,
+        plans: list[DocumentIndexPlan],
+        reason: str,
+    ) -> None:
         """Учитывает потерю планов при неудачном flush.
 
         Вызывается из ``flush_buffer`` после исчерпания ретрая
@@ -584,6 +599,9 @@ class ScanPipeline:
         |   | ошибки), но сканирование нельзя назвать полностью   |
         |   | успешным.                                           |
         +---+-----------------------------------------------------+
+        | 4 | Запись ошибок ``FLUSH_LOSS`` в отчёт                |
+        |   | (``IScanErrorRepository``), если он передан.        |
+        +---+-----------------------------------------------------+
 
         Примечание:
             Фоновый поток записи мог завершиться успешно
@@ -593,9 +611,11 @@ class ScanPipeline:
             учёт как ошибок гарантирует достоверность индикации.
 
         Args:
-            count: Количество потерянных планов.
+            plans: Потерянные планы (могут быть записаны в БД
+                фоновым потоком).
             reason: Причина (например, ``"TimeoutError: ..."``).
         """
+        count = len(plans)
         _logger.error(
             "Потеряно %d планов при flush (причина: %s); "
             "планы учтены как ошибочные, статус — COMPLETED_WITH_ERRORS.",
@@ -604,6 +624,94 @@ class ScanPipeline:
         )
         self._tracker.record_extract_result(0, count)
         self._tracker.set_status(ScanStatus.COMPLETED_WITH_ERRORS)
+        await self._record_scan_errors(
+            [
+                ScanError(
+                    scan_id=self._scan_id,
+                    file_path=plan.file_path,
+                    stage="writing",
+                    error_code=ScanErrorCode.FLUSH_LOSS,
+                    message=reason,
+                    doc_id=plan.doc_id,
+                )
+                for plan in plans
+            ]
+        )
+
+    async def _record_scan_errors(self, errors: list[ScanError]) -> None:
+        """Записывает ошибки в отчёт (best-effort).
+
+        Ошибка записи отчёта не должна прерывать сканирование:
+        исключение логируется на уровне WARNING, скан продолжается.
+
+        Args:
+            errors: Записи об ошибках.
+        """
+        repository = self._scan_error_repository
+        if repository is None or not errors:
+            return
+        try:
+            await run_blocking_in_executor(
+                self._scan_executor,
+                repository.record_many,
+                errors,
+            )
+        except Exception as e:
+            _logger.warning(
+                "Не удалось записать %d ошибок сканирования: %s",
+                len(errors),
+                e,
+            )
+
+    async def _record_scan_error(
+        self,
+        file_path: str,
+        stage: str,
+        error_code: ScanErrorCode,
+        message: str = "",
+        doc_id: str | None = None,
+    ) -> None:
+        """Записывает одну ошибку в отчёт (best-effort).
+
+        Args:
+            file_path: Относительный путь файла.
+            stage: Этап обработки (``hashing``/``indexing``/``writing``).
+            error_code: Классифицированная причина.
+            message: Описание ошибки.
+            doc_id: Идентификатор документа, если известен.
+        """
+        await self._record_scan_errors(
+            [
+                ScanError(
+                    scan_id=self._scan_id,
+                    file_path=file_path,
+                    stage=stage,
+                    error_code=error_code,
+                    message=message,
+                    doc_id=doc_id,
+                )
+            ]
+        )
+
+    @staticmethod
+    def _classify_hash_error(message: str) -> ScanErrorCode:
+        """Классифицирует ошибку хеширования по тексту.
+
+        ``FileHasher`` бросает ``ValueError`` с сообщением о пустом
+        файле; остальные ошибки (``OSError``, ``FileNotFoundError``)
+        относятся к I/O. Более точная классификация появится при
+        расширении контракта ``HashResult``.
+
+        Args:
+            message: Текст ошибки.
+
+        Returns:
+            ``EMPTY_FILE`` или ``IO_ERROR``.
+        """
+        lowered = message.lower()
+        if "пуст" in lowered or "0 байт" in lowered:
+            return ScanErrorCode.EMPTY_FILE
+        return ScanErrorCode.IO_ERROR
 
     async def _wait_task_or_cancel(
         self,
@@ -790,6 +898,7 @@ class ScanPipeline:
         self._cancel_event = asyncio.Event()
         self._rd_directory = rd_directory
         self._correlation_id = correlation_id
+        self._scan_id = scan_id
 
         # Настройка трекера для текущего запуска
         self._tracker.configure(correlation_id)
@@ -1023,7 +1132,8 @@ class ScanPipeline:
         | 6 | Отправка задачи в ``_extract_queue`` через          |
         |   | ``_put_or_cancel`` при исходе ``TO_INDEX``.         |
         +---+-----------------------------------------------------+
-        | 7 | Публикация ``FileProcessingFailed`` при ошибке.     |
+        | 7 | Публикация ``FileProcessingFailed`` и запись ошибки |
+        |   | в отчёт (ADR-009).                                   |
         +---+-----------------------------------------------------+
         | 8 | Троттлинг публикации прогресса через трекер.        |
         +---+-----------------------------------------------------+
@@ -1084,6 +1194,12 @@ class ScanPipeline:
                         error_message=result.error_message,
                         traceback="",
                     )
+                )
+                await self._record_scan_error(
+                    file_path=result.relative_path or result.abs_file_path,
+                    stage="hashing",
+                    error_code=self._classify_hash_error(result.error_message),
+                    message=result.error_message,
                 )
 
             # Троттлинг публикации прогресса
@@ -1211,9 +1327,20 @@ class ScanPipeline:
                 doc_id=new_doc_id,
             )
         except Exception as e:
+            # Относительный путь нужен для отчёта об ошибках
+            # (ADR-009); вычисление не должно маскировать исходную
+            # ошибку.
+            try:
+                failed_relative_path = self._scanner.get_relative_path(
+                    file_path,
+                    self._rd_directory,
+                )
+            except Exception:
+                failed_relative_path = file_path
             return HashResult(
                 outcome=HashOutcome.ERROR,
                 abs_file_path=file_path,
+                relative_path=failed_relative_path,
                 error_message=str(e),
             )
 
@@ -1262,7 +1389,7 @@ class ScanPipeline:
         +----+----------------------------------------------------+
         | 6  | При успехе — добавление плана в буфер.             |
         +----+----------------------------------------------------+
-        | 7  | При ошибке — обновление счётчика и публикация.     |
+        | 7  | При ошибке — счётчик, публикация, запись в отчёт.  |
         +----+----------------------------------------------------+
         | 8  | При заполнении буфера до ``SCAN_COMMIT_INTERVAL``  |
         |    | — ``flush_buffer()`` (ретрай; при потере учёта —   |
@@ -1340,15 +1467,15 @@ class ScanPipeline:
                 try:
                     success, failed = await _write_once()
                 except (TimeoutError, RuntimeError, sqlite3.Error) as e:
-                    self._handle_buffer_loss(
-                        len(plan_buffer),
+                    await self._handle_buffer_loss(
+                        list(plan_buffer),
                         f"{type(e).__name__}: {e}",
                     )
                     plan_buffer.clear()
                     return False
             except (RuntimeError, sqlite3.Error) as e:
-                self._handle_buffer_loss(
-                    len(plan_buffer),
+                await self._handle_buffer_loss(
+                    list(plan_buffer),
                     f"{type(e).__name__}: {e}",
                 )
                 plan_buffer.clear()
@@ -1356,6 +1483,13 @@ class ScanPipeline:
 
             plan_buffer.clear()
             self._tracker.record_extract_result(success, failed)
+            if failed:
+                await self._record_scan_error(
+                    file_path="",
+                    stage="writing",
+                    error_code=ScanErrorCode.WRITE_ERROR,
+                    message=f"{failed} планов не записано",
+                )
             return True
 
         while True:
@@ -1373,6 +1507,7 @@ class ScanPipeline:
             # Формирование плана индексации
             # с таймаутом
             plan: DocumentIndexPlan | None = None
+            plan_error_message: str = ""
             try:
                 # Формирование плана в subprocess через
                 # IProcessTaskRunner (Фаза 5, ADR-005). Worker —
@@ -1399,10 +1534,18 @@ class ScanPipeline:
             except TimeoutError:
                 self._tracker.record_stuck_process()
                 self._tracker.record_extract_result(0, 1, task.relative_path)
+                await self._record_scan_error(
+                    file_path=task.relative_path,
+                    stage="indexing",
+                    error_code=ScanErrorCode.TIMEOUT,
+                    message="Превышен таймаут извлечения",
+                    doc_id=task.doc_id or None,
+                )
                 self._extract_queue.task_done()
                 continue
-            except Exception:
+            except Exception as e:
                 plan = None
+                plan_error_message = str(e)
 
             if plan is not None:
                 plan_buffer.append(plan)
@@ -1420,6 +1563,15 @@ class ScanPipeline:
                         error_message="Не удалось построить план индексации документа",
                         traceback="",
                     )
+                )
+                await self._record_scan_error(
+                    file_path=task.relative_path,
+                    stage="indexing",
+                    error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+                    message=(
+                        plan_error_message or "Не удалось построить план индексации документа"
+                    ),
+                    doc_id=task.doc_id or None,
                 )
 
             # Батчевая запись при достижении порога. При потере
