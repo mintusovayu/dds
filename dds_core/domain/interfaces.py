@@ -1534,6 +1534,15 @@ class ITextExtractor(Protocol):
 
 
 @runtime_checkable
+class IIdentifierIndexer(Protocol):
+    """Перестройка индекса идентификаторов из page_text."""
+
+    def rebuild(self) -> int:
+        """Перестраивает индекс и возвращает число записей."""
+        ...
+
+
+@runtime_checkable
 class IIdentifierRepository(Protocol):
     """Поиск по индексу технических идентификаторов (ADR-013)."""
 

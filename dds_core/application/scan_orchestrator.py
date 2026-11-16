@@ -124,6 +124,7 @@ ScanOrchestrator — оркестратор сканирования.
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 import uuid
@@ -147,6 +148,7 @@ from ..domain.interfaces import (
     IDocumentCache,
     IEventBus,
     IHasher,
+    IIdentifierIndexer,
     IModuleLifecycle,
     IProcessTaskRunner,
     IScanErrorRepository,
@@ -170,6 +172,9 @@ from .scan_pipeline import ScanPipeline
 # ----------------------------------------------------------------------
 # Оркестратор сканирования
 # ----------------------------------------------------------------------
+
+
+_logger = logging.getLogger("dds.scan_orchestrator")
 
 
 class ScanOrchestrator:
@@ -375,6 +380,7 @@ class ScanOrchestrator:
         document_metadata_service: DocumentMetadataService | None = None,
         scan_error_repository: IScanErrorRepository | None = None,
         scan_metrics_repository: IScanMetricsRepository | None = None,
+        identifier_indexer: IIdentifierIndexer | None = None,
     ) -> None:
         """
         Инициализирует оркестратор сканирования.
@@ -446,6 +452,7 @@ class ScanOrchestrator:
         self._document_metadata_service = document_metadata_service
         self._scan_error_repository = scan_error_repository
         self._scan_metrics_repository = scan_metrics_repository
+        self._identifier_indexer = identifier_indexer
         self._process_runner = process_runner
         self._index_plan_worker = index_plan_worker
 
@@ -690,6 +697,22 @@ class ScanOrchestrator:
         )
         # Публикация события завершения сканирования
         self._publish_scan_completed(correlation_id, scan_id, progress)
+
+        # Пост-скан rebuild identifier-индекса: выполняется вне
+        # критического flush, чтобы не срывать таймауты записи.
+        if self._identifier_indexer is not None and progress.status in (
+            ScanStatus.COMPLETED,
+            ScanStatus.COMPLETED_WITH_ERRORS,
+        ):
+            try:
+                await run_blocking_in_executor(
+                    self._scan_executor,
+                    self._identifier_indexer.rebuild,
+                )
+            except Exception as e:
+                _logger.warning(
+                    "Не удалось перестроить identifier-индекс: %s", e
+                )
 
         # Публикация события отмены, если сканирование прервано
         # кооперативно (через флаг _cancel_requested)

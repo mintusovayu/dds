@@ -220,6 +220,9 @@ from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_document_repository import (
     SqliteDocumentRepository,
 )
+from dds_core.infrastructure.sqlite_identifier_indexer import (
+    SqliteIdentifierIndexer,
+)
 from dds_core.infrastructure.sqlite_identifier_repository import (
     SqliteIdentifierRepository,
 )
@@ -496,6 +499,7 @@ def create_components(
     # application-слоя.
     document_repository = SqliteDocumentRepository(db)
     identifier_repository = SqliteIdentifierRepository(db)
+    identifier_indexer = SqliteIdentifierIndexer(db)
     indexer = TextIndexer(text_extractor, index_writer, document_repository)
     search_engine = SearchEngine(
         search_backend,
@@ -562,6 +566,7 @@ def create_components(
         document_metadata_service=document_metadata_service,
         scan_error_repository=scan_error_repository,
         scan_metrics_repository=scan_metrics_repository,
+        identifier_indexer=identifier_indexer,
     )
 
     return {
@@ -580,6 +585,8 @@ def create_components(
         "reference_data_service": reference_data_service,
         "scan_error_repository": scan_error_repository,
         "scan_metrics_repository": scan_metrics_repository,
+        "identifier_repository": identifier_repository,
+        "identifier_indexer": identifier_indexer,
     }
 
 
