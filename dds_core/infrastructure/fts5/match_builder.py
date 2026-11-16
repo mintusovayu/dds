@@ -147,6 +147,7 @@ unicode61-токенизации ``EC-423-*`` не имеет однозначн
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from dds_core.application.query_tokenizer import (
@@ -172,7 +173,8 @@ _FTS5_NORMALIZED_COLUMN: str = "normalized_text"
 нечувствительность к раскладке клавиатуры.
 """
 
-_FTS5_SPECIAL_CHARS: frozenset[str] = frozenset('-+*:^(){}"')
+_FTS5_SAFE_WORD_RE = re.compile(r"^[0-9A-Za-zА-Яа-яЁё_]+$")
+"""Слово без пунктуации, которое можно передать FTS5 без кавычек."""
 """Символы FTS5-синтаксиса, требующие экранирования в одиночном слове.
 
 Список по документации SQLite FTS5:
@@ -284,7 +286,7 @@ def _build_word_match(raw_text: str) -> str:
     core = raw_text[:-1] if has_prefix else raw_text
     normalized = normalize_text(core)
 
-    if not any(ch in _FTS5_SPECIAL_CHARS for ch in normalized):
+    if _FTS5_SAFE_WORD_RE.fullmatch(normalized):
         return normalized + ("*" if has_prefix else "")
 
     # Спецсимволы есть — оборачиваем. Trailing '*' отбрасывается.

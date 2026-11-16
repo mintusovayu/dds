@@ -713,3 +713,11 @@ def test_normalize_search_query_parens_with_hyphenated_codes() -> None:
     assert result == (
         '( normalized_text: "ec-423-1" OR normalized_text: "ec-423-1" ) NOT normalized_text: km'
     )
+
+
+def test_punctuation_tag_is_quoted() -> None:
+    """Точки, слэши и ``=`` внутри тега квотируются целиком."""
+    for value in ("NO.1800", "ЕС_432_2108/1/3_ИС6.ОР", "х=290800,66"):
+        expression = build_match_expression([WordToken(text=value)])
+        assert expression.startswith('normalized_text: "')
+        assert expression.endswith('"')

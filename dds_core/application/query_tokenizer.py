@@ -150,17 +150,16 @@ QueryToken = WordToken | PhraseToken | OperatorToken | ParenToken
 
 _TOKEN_PATTERN = re.compile(
     r'"(?P<phrase>[^"]*)"'  # фраза в кавычках
-    r"|(?P<word>[^\s()]+)"  # обычное слово (может содержать спецсимволы)
-    r"|(?P<paren>[()])"  # скобка
+    r"|(?P<word>[^\s]+)"  # слово/тег; скобки внутри слова сохраняются
 )
 """Регулярное выражение для разбора поискового запроса.
 
-Поддерживает три группы:
+Поддерживает две группы:
 
 - ``phrase`` — фрагмент между двойными кавычками (включая пробелы);
-- ``word`` — последовательность непробельных символов, кроме
-  круглых скобок;
-- ``paren`` — одиночная круглая скобка.
+- ``word`` — последовательность непробельных символов. Скобки внутри
+  тега сохраняются; одиночная ``(``/``)`` распознаётся как
+  ``ParenToken``.
 
 Пробелы между токенами игнорируются.
 """
@@ -243,6 +242,7 @@ def tokenize_search_query(query: str) -> list[QueryToken]:
         return []
 
     tokens: list[QueryToken] = []
+    open_groups = 0
 
     for match in _TOKEN_PATTERN.finditer(query):
         if match.group("phrase") is not None:
@@ -251,12 +251,42 @@ def tokenize_search_query(query: str) -> list[QueryToken]:
             tokens.append(PhraseToken(text=match.group("phrase")))
         elif match.group("word") is not None:
             word = match.group("word")
-            upper_word = word.upper()
-            if upper_word in _OPERATORS:
-                tokens.append(OperatorToken(op=upper_word))
-            else:
-                tokens.append(WordToken(text=word))
-        elif match.group("paren") is not None:
-            tokens.append(ParenToken(char=match.group("paren")))
+            leading = len(word) - len(word.lstrip("("))
+            open_groups += leading
+            trailing_total = len(word) - len(word.rstrip(")"))
+            # Закрывающие скобки относятся к внешней группировке,
+            # если ранее была открыта группа. Иначе ``РЗА(Т)``
+            # сохраняет свою закрывающую скобку как часть тега.
+            trailing = 0
+            while open_groups > 0 and trailing_total > 0:
+                trailing += 1
+                trailing_total -= 1
+                open_groups -= 1
+            core_end = len(word) - trailing
+            core = word[leading:core_end]
+
+            # Ведущие/завершающие скобки — группировка; внутренние
+            # скобки тега (``EC-201(1)``) остаются частью слова.
+            tokens.extend(ParenToken(char="(") for _ in range(leading))
+            if core:
+                upper_core = core.upper()
+                has_code_features = bool(
+                    re.search(r"\d|[-_./\\]", core)
+                    or re.search(r"[А-Яа-яЁё]", core)
+                    or any(ch.isupper() for ch in core)
+                )
+                if ("(" in core or ")" in core) and not has_code_features:
+                    # Обычная группировка без пробелов (``a(b)``):
+                    # скобки — отдельные операторы.
+                    for part in re.split(r"([()])", core):
+                        if part == "(" or part == ")":
+                            tokens.append(ParenToken(char=part))
+                        elif part:
+                            tokens.append(WordToken(text=part))
+                elif upper_core in _OPERATORS:
+                    tokens.append(OperatorToken(op=upper_core))
+                else:
+                    tokens.append(WordToken(text=core))
+            tokens.extend(ParenToken(char=")") for _ in range(trailing))
 
     return tokens
