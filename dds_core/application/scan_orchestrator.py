@@ -149,6 +149,7 @@ from ..domain.interfaces import (
     IHasher,
     IModuleLifecycle,
     IProcessTaskRunner,
+    IScanErrorRepository,
     IScanner,
     ITextExtractor,
     ITextIndexer,
@@ -371,6 +372,7 @@ class ScanOrchestrator:
         scan_executor: Executor | None = None,
         document_cache: IDocumentCache | None = None,
         document_metadata_service: DocumentMetadataService | None = None,
+        scan_error_repository: IScanErrorRepository | None = None,
     ) -> None:
         """
         Инициализирует оркестратор сканирования.
@@ -424,6 +426,11 @@ class ScanOrchestrator:
         |                      | Если ``None``, обновление метаданных |
         |                      | не выполняется.                      |
         +----------------------+--------------------------------------+
+        | ``scan_error_repository`` | Репозиторий отчёта об ошибках   |
+        |                      | сканирования (ADR-009). Передаётся   |
+        |                      | в ``ScanPipeline``. Если ``None``,   |
+        |                      | ошибки не сохраняются.               |
+        +----------------------+--------------------------------------+
         """
         self._db = db
         self._scanner = scanner
@@ -435,6 +442,7 @@ class ScanOrchestrator:
         self._scan_executor = scan_executor
         self._document_cache = document_cache
         self._document_metadata_service = document_metadata_service
+        self._scan_error_repository = scan_error_repository
         self._process_runner = process_runner
         self._index_plan_worker = index_plan_worker
 
@@ -610,6 +618,7 @@ class ScanOrchestrator:
             max_extract_workers=config.SCAN_EXTRACT_WORKERS,
             scan_executor=self._scan_executor,
             document_cache=self._document_cache,
+            scan_error_repository=self._scan_error_repository,
         )
         self._current_pipeline = pipeline
 
