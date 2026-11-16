@@ -556,3 +556,18 @@ def test_search_prefix_query_still_works(
     results = backend.search("cor*")
     assert len(results) == 1
     assert results[0].doc_id == "doc-prefix"
+
+
+def test_search_with_count_returns_total_in_one_pass(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    """``search_with_count`` возвращает total и результаты за один проход."""
+    _add_document_with_pages(adapter, "doc_001", ["alpha page"])
+    _add_document_with_pages(adapter, "doc_002", ["alpha page"])
+
+    results, total = backend.search_with_count("alpha", limit=1)
+
+    assert total == 2
+    assert len(results) == 1
+    assert total == backend.count("alpha")
