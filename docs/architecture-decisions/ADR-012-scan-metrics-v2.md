@@ -67,11 +67,11 @@ p99/max считаются по этому списку.
 ## Результаты
 
 Холодный baseline 44 346 PDF (2026-11-17): `total` 437,9 с.
-После A/B конфигурации (8 hash / 10 extract / 16 executor / 1M):
-`total` **323,2 с**, 41 395 документов, 2 951 дубликат, 0 ошибок;
-avg 69,4 мс, p95 154,5, p99 672,1, max 19 781 мс; `bytes_read`
-37,52 ГБ, `bytes_written` 33,78 ГБ; queue wait avg 815 мс,
-process overhead avg 12,1 мс. Детали — `docs/scan-diagnostics-2026-11-17.md`.
+После A/B конфигурации (8 hash / 10 extract / 16 executor / 1M)
+и очистки данных: `total` **302,3 с**, 41 395 документов,
+2 951 дубликат, 0 ошибок; avg 65,2 мс, p95 143,3, p99 622,4,
+max 16 817 мс; queue wait avg 758 мс, process overhead avg 11,6 мс.
+Детали — `docs/scan-diagnostics-2026-11-17.md`.
 
 ## Ссылки
 
