@@ -622,16 +622,18 @@ Read-model текста страниц (ADR-010): `doc_id`, `page_number`,
 
 ### Таблица `scan_metrics`
 
-Метрики этапов сканирования (ADR-011): `scan_id`, `stage`,
-`duration_ms`, `files`, `errors`, `bytes`, `avg_file_ms`,
-`p50_file_ms`, `p95_file_ms`, `details`, `created_at`. Этапы:
-`directory_scan`, `hashing`, `extracting`, `writing`, `total`.
-Используется для анализа производительности на больших выборках;
-читается через admin-API.
+Метрики этапов сканирования (ADR-011, v2 — ADR-012): `scan_id`,
+`stage`, `duration_ms`, `files`, `errors`, `bytes`, `avg_file_ms`,
+`p50/p95/p99/max_file_ms`, `processed_files`, `indexed_files`,
+`skipped_files`, `duplicate_files`, `bytes_read`, `bytes_written`,
+`config`, `details`, `created_at`. Этапы: `directory_scan`,
+`hashing`, `extracting`, `writing`, `total`. `errors` привязаны к
+этапу; `config` — JSON-снимок workers/лимитов/commit interval.
+Читается через admin-API.
 
 ### Таблица `schema_version`
 
-Версия схемы БД (текущая — **9**).
+Версия схемы БД (текущая — **10**).
 
 ## Управление соединениями и потокобезопасность
 
