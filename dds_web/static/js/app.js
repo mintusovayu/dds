@@ -931,6 +931,9 @@
                     var statusText = data.status || "завершено";
                     var displayStatus = statusText;
                     if (statusText === "completed") displayStatus = "завершено";
+                    else if (statusText === "completed_with_errors") {
+                        displayStatus = "завершено с ошибками";
+                    }
                     else if (statusText === "interrupted") displayStatus = "прервано";
                     else if (statusText === "error") displayStatus = "ошибка";
                     statusbarScan.textContent = "Сканирование: " + displayStatus;
@@ -971,6 +974,9 @@
                     var statusText = data.status || "завершено";
                     var displayStatus = statusText;
                     if (statusText === "completed") displayStatus = "завершено";
+                    else if (statusText === "completed_with_errors") {
+                        displayStatus = "завершено с ошибками";
+                    }
                     else if (statusText === "error") displayStatus = "ошибка";
                     statusbarScan.textContent = "Сканирование: " + displayStatus + " (вторичная обработка завершена)";
                     setTimeout(function () {
