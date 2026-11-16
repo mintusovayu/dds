@@ -38,14 +38,11 @@
 | страницы                         | прерывает индексирование         |
 |                                  | всего документа.                 |
 +----------------------------------+----------------------------------+
-| Перехват ошибок PyMuPDF в stderr | Ошибки, выводимые PyMuPDF в      |
-| при открытии и извлечении        | stderr (например, «syntax        |
-|                                  | error: invalid key in dict»),    |
-|                                  | преобразуются в исключение,      |
-|                                  | чтобы вызывающий код мог         |
-|                                  | корректно обработать файл        |
-|                                  | как ошибочный и опубликовать     |
-|                                  | событие ``FileProcessingFailed``.|
+| Перехват ошибок PyMuPDF в stderr | Предупреждения stderr при        |
+| при открытии и извлечении        | открытии логируются, но не       |
+|                                  | отменяют документ, если он открыт.|
+|                                  | Ошибка одной страницы не роняет   |
+|                                  | извлечение остальных страниц.     |
 +----------------------------------+----------------------------------+
 | Модульный ``threading.Lock``     | Подмена fd 2 через ``os.dup2``   |
 | вокруг ``_capture_stderr``       | — операция над процессным        |
@@ -101,6 +98,7 @@ domain, что соответствует слоистой архитектур�
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from typing import Any, Self
@@ -113,6 +111,8 @@ except ImportError:
 from ..domain import config as core_config
 from ..domain.models import WordEntry, WordIndex
 from ..domain.text_normalization import normalize_text
+
+_logger = logging.getLogger("dds.pymupdf")
 
 # ----------------------------------------------------------------------
 # Модульная блокировка для перехвата stderr
@@ -312,9 +312,9 @@ class PyMuPDFTextDocument:
     def get_page_text(self, page_index: int) -> str:
         """Извлекает текстовое содержимое страницы по индексу.
 
-        Перехватывает низкоуровневый stderr PyMuPDF и при обнаружении
-        ошибки выбрасывает ``RuntimeError``, чтобы вызывающий код
-        мог пометить документ как ошибочный.
+        Перехватывает низкоуровневый stderr PyMuPDF. Предупреждение
+        на странице логируется; страница возвращается пустой, но
+        документ продолжает обрабатываться.
 
         Args:
             page_index: Индекс страницы (0-based).
@@ -323,8 +323,7 @@ class PyMuPDFTextDocument:
             Текстовое содержимое страницы или пустая строка.
 
         Raises:
-            RuntimeError: Если документ закрыт или PyMuPDF сообщил
-                об ошибке в stderr.
+            RuntimeError: Если документ закрыт.
             IndexError: Если ``page_index`` вне допустимого диапазона.
         """
         if self._closed:
@@ -335,17 +334,24 @@ class PyMuPDFTextDocument:
             # Перехватываем stderr на уровне файлового дескриптора
             text, err_output = _capture_stderr(page.get_text, "text")
 
-            if "error" in err_output.lower():
-                raise RuntimeError(
-                    f"MuPDF error while extracting text from page {page_index}: "
-                    f"{err_output.strip()}"
+            if "error" in err_output.lower() and not text:
+                # Предупреждение MuPDF на странице без текста:
+                # не отменяем весь документ, страница останется пустой.
+                _logger.debug(
+                    "MuPDF warning on page %s: %s",
+                    page_index,
+                    err_output.strip(),
                 )
+                return ""
 
             return text.strip() if text else ""
         except IndexError:
             raise
-        except RuntimeError:
-            raise
+        except RuntimeError as e:
+            # Сбой одной страницы не должен ронять извлечение
+            # остальных страниц документа.
+            _logger.warning("Ошибка извлечения страницы %s: %s", page_index, e)
+            return ""
         except (ValueError, MemoryError, OSError):
             return ""
         except Exception:
@@ -581,8 +587,10 @@ class PyMuPDFTextExtractor:
     def open_document(self, file_path: str) -> PyMuPDFTextDocument:
         """Открывает PDF-документ для извлечения текста.
 
-        Перехватывает низкоуровневый stderr PyMuPDF и при обнаружении
-        ошибки выбрасывает ``RuntimeError``.
+        Перехватывает низкоуровневый stderr PyMuPDF. Если документ
+        открылся и ``page_count`` доступен, предупреждения stderr
+        логируются, но не отменяют извлечение (MuPDF часто
+        восстанавливает повреждённые файлы).
 
         Args:
             file_path: Абсолютный путь к файлу документа.
@@ -591,7 +599,7 @@ class PyMuPDFTextExtractor:
             Объект ``PyMuPDFTextDocument``.
 
         Raises:
-            RuntimeError: Если PyMuPDF сообщил об ошибке.
+            RuntimeError: Если документ не открылся или недоступен.
             FileNotFoundError: Если файл не найден.
             OSError: Если файл недоступен для чтения.
             Exception: Если файл повреждён или не может быть открыт.
@@ -599,7 +607,20 @@ class PyMuPDFTextExtractor:
         # Перехватываем stderr на уровне файлового дескриптора
         doc, err_output = _capture_stderr(fitz.open, file_path)
 
+        # Проверяем, что документ действительно открылся и доступен.
+        try:
+            len(doc)
+        except Exception as e:
+            doc.close()
+            raise RuntimeError(f"MuPDF error while opening '{file_path}': {e}") from e
+
         if "error" in err_output.lower():
-            raise RuntimeError(f"MuPDF error while opening '{file_path}': {err_output.strip()}")
+            # MuPDF мог восстановить xref/структуру: документ открыт,
+            # поэтому предупреждение не считаем фатальным.
+            _logger.warning(
+                "MuPDF warnings while opening %s: %s",
+                file_path,
+                err_output.strip(),
+            )
 
         return PyMuPDFTextDocument(doc)
