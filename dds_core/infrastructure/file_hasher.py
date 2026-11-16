@@ -156,6 +156,8 @@ class FileHasher:
             # снижает число мелких readahead-обращений.
             try:
                 os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_SEQUENTIAL)
+                if config.HASH_PREFETCH:
+                    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_WILLNEED)
             except (AttributeError, OSError):
                 pass
             while True:

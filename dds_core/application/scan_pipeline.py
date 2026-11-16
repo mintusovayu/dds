@@ -801,6 +801,9 @@ class ScanPipeline:
                 "extract_workers": config.SCAN_EXTRACT_WORKERS,
                 "scan_executor_workers": config.SCAN_EXECUTOR_MAX_WORKERS,
                 "commit_interval": config.SCAN_COMMIT_INTERVAL,
+                "hash_chunk_size": config.HASH_CHUNK_SIZE,
+                "sort_files": config.SCAN_SORT_FILES,
+                "prefetch": config.HASH_PREFETCH,
                 "max_document_pages": config.MAX_DOCUMENT_PAGES,
                 "max_document_size_mb": config.MAX_DOCUMENT_SIZE_MB,
             },
@@ -1317,6 +1320,8 @@ class ScanPipeline:
                 self._cancel_event.set()
             return
 
+        if config.SCAN_SORT_FILES:
+            files.sort()
         _logger.info(
             "Обход каталога завершён: %d файлов за %.2f с",
             len(files),

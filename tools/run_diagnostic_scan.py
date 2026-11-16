@@ -88,6 +88,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--executor-workers", type=int, default=None)
     parser.add_argument("--chunk-size", type=int, default=None)
     parser.add_argument("--commit-interval", type=int, default=None)
+    parser.add_argument("--sort-files", action="store_true")
+    parser.add_argument("--prefetch", action="store_true")
     return parser.parse_args()
 
 
@@ -113,6 +115,8 @@ async def run(args: argparse.Namespace) -> int:
         "SCAN_EXECUTOR_MAX_WORKERS": args.executor_workers,
         "HASH_CHUNK_SIZE": args.chunk_size,
         "SCAN_COMMIT_INTERVAL": args.commit_interval,
+        "SCAN_SORT_FILES": True if args.sort_files else None,
+        "HASH_PREFETCH": True if args.prefetch else None,
     }
     for name, value in overrides.items():
         if value is not None:
