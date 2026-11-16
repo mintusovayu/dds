@@ -100,6 +100,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 import threading
 from typing import Any, Self
 
@@ -187,7 +188,7 @@ def _capture_stderr(func, *args, **kwargs):
     +---+-----------------------------------------------------+
     | 6 | Восстановление fd 2 из сохранённого.                |
     +---+-----------------------------------------------------+
-    | 7 | Чтение перехваченного вывода из канала.             |
+    | 7 | Чтение первых 64 КБ вывода из файла.                |
     +---+-----------------------------------------------------+
     | 8 | Возврат результата и строки вывода.                 |
     +---+-----------------------------------------------------+
@@ -196,20 +197,19 @@ def _capture_stderr(func, *args, **kwargs):
     """
     with _stderr_lock:
         saved_fd = os.dup(2)
-        read_fd, write_fd = os.pipe()
-        os.dup2(write_fd, 2)
-        os.close(write_fd)
-        try:
-            result = func(*args, **kwargs)
-        finally:
-            os.dup2(saved_fd, 2)
-            os.close(saved_fd)
+        # Временный файл вместо pipe: MuPDF может писать в stderr
+        # сотни килобайт предупреждений. Pipe ёмкостью 64 КБ без
+        # параллельного читателя приводит к блокировке записи и
+        # зависанию извлечения.
+        with tempfile.TemporaryFile() as capture:
+            os.dup2(capture.fileno(), 2)
             try:
-                data = os.read(read_fd, 65536).decode("utf-8", errors="replace")
-            except OSError:
-                data = ""
+                result = func(*args, **kwargs)
             finally:
-                os.close(read_fd)
+                os.dup2(saved_fd, 2)
+                os.close(saved_fd)
+                capture.seek(0)
+                data = capture.read(65536).decode("utf-8", errors="replace")
         return result, data
 
 
@@ -342,14 +342,15 @@ class PyMuPDFTextDocument:
                 # ``build_index_plan_result`` пропускает такую страницу
                 # и продолжает документ; если упали все страницы —
                 # документ помечается ошибкой.
+                detail = err_output.strip()[:500]
                 _logger.warning(
                     "MuPDF error on page %s: %s",
                     page_index,
-                    err_output.strip(),
+                    detail,
                 )
                 raise RuntimeError(
                     f"MuPDF error while extracting text from page "
-                    f"{page_index}: {err_output.strip()}"
+                    f"{page_index}: {detail}"
                 )
 
             return text.strip() if text else ""
@@ -623,7 +624,7 @@ class PyMuPDFTextExtractor:
             _logger.warning(
                 "MuPDF warnings while opening %s: %s",
                 file_path,
-                err_output.strip(),
+                err_output.strip()[:500],
             )
 
         return PyMuPDFTextDocument(doc)

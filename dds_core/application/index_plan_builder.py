@@ -346,14 +346,15 @@ def build_index_plan_result(
                         page_number=page_num,
                         error_code=ScanErrorCode.INDEX_PLAN_ERROR,
                         error_type=type(e).__name__,
-                        message=str(e),
+                        message=str(e)[:2000],
                     )
                 )
                 if page_errors == page_count:
                     return IndexPlanResult(
                         error_code=ScanErrorCode.INDEX_PLAN_ERROR,
                         message=(
-                            f"Не удалось извлечь ни одной страницы ({page_count} ошибок): {e}"
+                            f"Не удалось извлечь ни одной страницы "
+                            f"({page_count} ошибок): {str(e)[:2000]}"
                         ),
                         page_errors=tuple(page_error_list),
                     )
