@@ -1051,6 +1051,11 @@ textarea.input {
     color: var(--fg-success);
 }
 
+.badge--completed_with_errors {
+    background: var(--bg-badge-warning);
+    color: var(--fg-warning);
+}
+
 .badge--idle {
     background: var(--bg-badge-muted);
     color: var(--fg-secondary);
