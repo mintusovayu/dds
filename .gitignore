@@ -10,6 +10,8 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+# Playwright browser binaries for local smoke tests (~260 MB)
+.playwright/
 *.log
 *.log.*
 *.prof
