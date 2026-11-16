@@ -980,6 +980,8 @@ class ScanPipeline:
                 else:
                     self._tracker.set_status(ScanStatus.COMPLETED)
 
+        self._tracker.set_stage("done")
+        self._tracker.publish_throttled(scan_id, "done", force=True)
         progress = self.get_progress()
         _logger.info(
             "Сканирование #%d завершено: статус=%s, processed=%d/%d, "
@@ -1091,6 +1093,8 @@ class ScanPipeline:
             time.monotonic() - dir_scan_started,
         )
         self._tracker.set_total_files(len(files))
+        self._tracker.set_stage("hashing")
+        self._tracker.publish_throttled(scan_id, "hashing", force=True)
 
         await run_blocking_in_executor(
             self._scan_executor,
@@ -1153,6 +1157,9 @@ class ScanPipeline:
         for _ in range(self._max_extract_workers):
             if not await self._put_or_cancel(self._extract_queue, _QUEUE_SENTINEL):
                 return
+
+        self._tracker.set_stage("extracting")
+        self._tracker.publish_throttled(scan_id, "extracting", force=True)
 
     async def _hash_worker(self, scan_id: int) -> None:
         """Один воркер ленивого хеширования.
@@ -1423,6 +1430,8 @@ class ScanPipeline:
             extract_progress.total_files,
             time.monotonic() - extract_started,
         )
+        self._tracker.set_stage("finalizing")
+        self._tracker.publish_throttled(scan_id, "finalizing", force=True)
 
     async def _extract_worker(self, scan_id: int) -> None:
         """Один воркер формирования планов индексации и записи.
@@ -1649,7 +1658,7 @@ class ScanPipeline:
                 break
 
             # Троттлинг публикации прогресса
-            self._tracker.publish_throttled(scan_id, "indexing")
+            self._tracker.publish_throttled(scan_id, "extracting")
 
             self._extract_queue.task_done()
 
