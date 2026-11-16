@@ -175,6 +175,54 @@ def verify_database(
                 (scan_id,),
             ).fetchone()[0]
         )
+        ident_count = int(
+            conn.execute("SELECT count(*) FROM document_identifiers").fetchone()[0]
+        )
+        ident_fts = int(
+            conn.execute("SELECT count(*) FROM identifier_fts").fetchone()[0]
+        )
+        results.append(
+            _check(
+                "identifier_fts_parity",
+                ident_count == ident_fts,
+                f"identifiers={ident_count}, fts={ident_fts}",
+            )
+        )
+        invalid_offsets = int(
+            conn.execute(
+                "SELECT count(*) FROM document_identifiers i "
+                "JOIN page_text p ON p.doc_id = i.doc_id "
+                "AND p.page_number = i.page_number "
+                "WHERE instr(p.text_content, char(0)) = 0 "
+                "AND (i.start_offset < 0 OR i.end_offset <= i.start_offset "
+                "OR i.end_offset > length(p.text_content))"
+            ).fetchone()[0]
+        )
+        results.append(
+            _check(
+                "identifier_offsets",
+                invalid_offsets == 0,
+                f"invalid_offsets={invalid_offsets}",
+            )
+        )
+        mismatch = int(
+            conn.execute(
+                "SELECT count(*) FROM document_identifiers i "
+                "JOIN page_text p ON p.doc_id = i.doc_id "
+                "AND p.page_number = i.page_number "
+                "WHERE instr(p.text_content, char(0)) = 0 "
+                "AND substr(p.text_content, i.start_offset + 1, "
+                "i.end_offset - i.start_offset) <> i.original"
+            ).fetchone()[0]
+        )
+        results.append(
+            _check(
+                "identifier_original",
+                mismatch == 0,
+                f"mismatched_originals={mismatch}",
+            )
+        )
+
         results.append(
             _check(
                 "error_rows",
