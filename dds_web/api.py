@@ -218,7 +218,11 @@ from dds_core.domain.events import (
     ScanSecondaryProgressUpdated,
     ScanSecondaryStarted,
 )
-from dds_core.domain.interfaces import IEventBus, ITextExtractor
+from dds_core.domain.interfaces import (
+    IEventBus,
+    IScanErrorRepository,
+    ITextExtractor,
+)
 from dds_core.domain.models import (
     ModuleStatus,
     ScanStatus,
@@ -600,9 +604,10 @@ class APIContext:
 
     Поля ``event_bus``, ``text_extractor``, ``word_index_cache``,
     ``highlights_service``, ``reference_data_service``,
-    ``api_executor``, ``scan_executor`` объявлены как опциональные
-    (``| None``): в тестах и сценариях, где функциональность
-    предпросмотра/диагностики не нужна, допускается ``None``.
+    ``scan_error_repository``, ``api_executor``, ``scan_executor``
+    объявлены как опциональные (``| None``): в тестах и сценариях,
+    где функциональность предпросмотра/диагностики не нужна,
+    допускается ``None``.
     Обработчики, требующие конкретную зависимость, обязаны
     проверить её наличие и вернуть HTTP 503 при отсутствии.
     """
@@ -621,6 +626,7 @@ class APIContext:
         text_extractor: ITextExtractor | None = None,
         word_index_cache: WordIndexCache | None = None,
         highlights_service: HighlightsService | None = None,
+        scan_error_repository: IScanErrorRepository | None = None,
     ) -> None:
         self.search_engine = search_engine
         self.scan_orchestrator = scan_orchestrator
@@ -634,6 +640,7 @@ class APIContext:
         self.text_extractor = text_extractor
         self.word_index_cache = word_index_cache
         self.highlights_service = highlights_service
+        self.scan_error_repository = scan_error_repository
         self._scan_task: asyncio.Task[None] | None = None
         self._scan_lock = asyncio.Lock()
 
@@ -1835,6 +1842,147 @@ async def refresh_document_metadata(
         "message": "Метаданные документов обновлены.",
         "processed": count,
     }
+
+
+# ----------------------------------------------------------------------
+# Отчёт об ошибках сканирования (ADR-009)
+# ----------------------------------------------------------------------
+
+
+@router.get("/scan/errors/stats")
+async def get_scan_error_stats(
+    *,
+    ctx: CtxDep,
+    session: AdminSessionDep,
+) -> dict:
+    """Возвращает статистику отчёта об ошибках (только администратор).
+
+    Returns:
+        Словарь с ключами ``rows_total``, ``scans_total``,
+        ``size_bytes`` и ``scans`` — списком
+        ``{"scan_id": int, "errors": int}`` (по убыванию ``scan_id``).
+    """
+    _ = session
+    repository = ctx.scan_error_repository
+    if repository is None:
+        raise HTTPException(status_code=503, detail="Отчёт об ошибках недоступен.")
+
+    loop = asyncio.get_running_loop()
+    try:
+        stats, counts = await loop.run_in_executor(
+            ctx.api_executor,
+            lambda: (repository.get_stats(), repository.get_scan_counts()),
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Ошибка чтения отчёта об ошибках: {e}",
+        ) from e
+
+    return {
+        "rows_total": int(stats.get("rows_total", 0)),
+        "scans_total": int(stats.get("scans_total", 0)),
+        "size_bytes": int(stats.get("size_bytes", 0)),
+        "scans": [
+            {"scan_id": scan_id, "errors": count}
+            for scan_id, count in sorted(counts.items(), reverse=True)
+        ],
+    }
+
+
+@router.get("/scan/{scan_id}/errors")
+async def list_scan_errors(
+    scan_id: int,
+    *,
+    ctx: CtxDep,
+    session: AdminSessionDep,
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+) -> dict:
+    """Возвращает ошибки сканирования постранично (только администратор).
+
+    Args:
+        scan_id: Идентификатор сканирования.
+        limit: Максимальное число записей (1..1000).
+        offset: Смещение.
+
+    Returns:
+        Словарь ``{"scan_id", "total", "errors"}``; каждая ошибка —
+        ``{"error_id", "doc_id", "file_path", "stage", "error_code",
+        "message", "occurred_at"}``.
+    """
+    _ = session
+    repository = ctx.scan_error_repository
+    if repository is None:
+        raise HTTPException(status_code=503, detail="Отчёт об ошибках недоступен.")
+
+    def _load() -> tuple[list, int]:
+        return (
+            repository.list_by_scan(scan_id, limit, offset),
+            repository.count_by_scan(scan_id),
+        )
+
+    loop = asyncio.get_running_loop()
+    try:
+        errors, total = await loop.run_in_executor(ctx.api_executor, _load)
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Ошибка чтения отчёта об ошибках: {e}",
+        ) from e
+
+    return {
+        "scan_id": scan_id,
+        "total": total,
+        "errors": [
+            {
+                "error_id": error.error_id,
+                "doc_id": error.doc_id,
+                "file_path": error.file_path,
+                "stage": error.stage,
+                "error_code": error.error_code.value,
+                "message": error.message,
+                "occurred_at": error.occurred_at,
+            }
+            for error in errors
+        ],
+    }
+
+
+@router.delete("/scan/{scan_id}/errors")
+async def delete_scan_errors(
+    scan_id: int,
+    *,
+    ctx: CtxDep,
+    session: AdminSessionDep,
+) -> dict:
+    """Удаляет ошибки сканирования (только администратор).
+
+    Args:
+        scan_id: Идентификатор сканирования.
+
+    Returns:
+        Словарь ``{"scan_id", "deleted"}``.
+    """
+    _ = session
+    repository = ctx.scan_error_repository
+    if repository is None:
+        raise HTTPException(status_code=503, detail="Отчёт об ошибках недоступен.")
+
+    loop = asyncio.get_running_loop()
+    try:
+        deleted = await loop.run_in_executor(
+            ctx.api_executor,
+            repository.delete_by_scan,
+            scan_id,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Ошибка удаления отчёта об ошибках: {e}",
+        ) from e
+
+    return {"scan_id": scan_id, "deleted": deleted}
 
 
 # ----------------------------------------------------------------------
