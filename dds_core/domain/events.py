@@ -235,6 +235,9 @@ class ScanProgressUpdated(Event):
         duplicate_files: количество файлов, пропущенных как дубликаты по хешу.
         skipped_files: количество файлов, пропущенных без хеширования (по метаданным).
         error_files: количество файлов, обработанных с ошибкой.
+        elapsed_seconds: время с начала сканирования (секунды).
+        rate_files_per_second: средняя скорость обработки.
+        eta_seconds: оценка оставшегося времени или ``None``.
     """
 
     event_type: ClassVar[str] = "scan.progress"
@@ -248,6 +251,9 @@ class ScanProgressUpdated(Event):
     duplicate_files: int = 0
     skipped_files: int = 0
     error_files: int = 0
+    elapsed_seconds: float = 0.0
+    rate_files_per_second: float = 0.0
+    eta_seconds: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
@@ -263,6 +269,9 @@ class ScanProgressUpdated(Event):
                 "duplicate_files": self.duplicate_files,
                 "skipped_files": self.skipped_files,
                 "error_files": self.error_files,
+                "elapsed_seconds": self.elapsed_seconds,
+                "rate_files_per_second": self.rate_files_per_second,
+                "eta_seconds": self.eta_seconds,
             }
         )
         return data
