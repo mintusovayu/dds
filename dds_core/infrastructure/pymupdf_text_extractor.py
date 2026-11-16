@@ -312,9 +312,10 @@ class PyMuPDFTextDocument:
     def get_page_text(self, page_index: int) -> str:
         """Извлекает текстовое содержимое страницы по индексу.
 
-        Перехватывает низкоуровневый stderr PyMuPDF. Предупреждение
-        на странице логируется; страница возвращается пустой, но
-        документ продолжает обрабатываться.
+        Перехватывает низкоуровневый stderr PyMuPDF. При жёсткой
+        ошибке страницы выбрасывается ``RuntimeError``; вызывающий
+        код (``build_index_plan_result``) пропускает страницу и
+        продолжает извлечение остальных.
 
         Args:
             page_index: Индекс страницы (0-based).
@@ -323,7 +324,9 @@ class PyMuPDFTextDocument:
             Текстовое содержимое страницы или пустая строка.
 
         Raises:
-            RuntimeError: Если документ закрыт.
+            RuntimeError: Если документ закрыт или страница содержит
+                жёсткую ошибку MuPDF (вызывающий код может пропустить
+                страницу и продолжить документ).
             IndexError: Если ``page_index`` вне допустимого диапазона.
         """
         if self._closed:
@@ -335,23 +338,23 @@ class PyMuPDFTextDocument:
             text, err_output = _capture_stderr(page.get_text, "text")
 
             if "error" in err_output.lower() and not text:
-                # Предупреждение MuPDF на странице без текста:
-                # не отменяем весь документ, страница останется пустой.
-                _logger.debug(
-                    "MuPDF warning on page %s: %s",
+                # Жёсткий сбой страницы: сигнализируем наверх.
+                # ``build_index_plan_result`` пропускает такую страницу
+                # и продолжает документ; если упали все страницы —
+                # документ помечается ошибкой.
+                _logger.warning(
+                    "MuPDF error on page %s: %s",
                     page_index,
                     err_output.strip(),
                 )
-                return ""
+                raise RuntimeError(
+                    f"MuPDF error while extracting text from page "
+                    f"{page_index}: {err_output.strip()}"
+                )
 
             return text.strip() if text else ""
         except IndexError:
             raise
-        except RuntimeError as e:
-            # Сбой одной страницы не должен ронять извлечение
-            # остальных страниц документа.
-            _logger.warning("Ошибка извлечения страницы %s: %s", page_index, e)
-            return ""
         except (ValueError, MemoryError, OSError):
             return ""
         except Exception:
