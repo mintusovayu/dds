@@ -12,6 +12,7 @@
     text_index_fts          — полнотекстовый индекс (FTS5).
     module_registry         — реестр модулей.
     scan_state              — состояние сканирования.
+    scan_errors             — отчёт об ошибках сканирования (ADR-009).
     schema_version          — версия схемы БД.
     object_reference        — справочник кодов объектов.
     object_reference_alias  — псевдонимы объектов (с языком).
@@ -164,6 +165,25 @@ CREATE TABLE IF NOT EXISTS scan_state (
 )
 """
 
+_SCHEMA_SCAN_ERRORS = """
+CREATE TABLE IF NOT EXISTS scan_errors (
+    error_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id INTEGER NOT NULL,
+    doc_id TEXT,
+    file_path TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    error_code TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    occurred_at TEXT NOT NULL,
+    FOREIGN KEY (scan_id) REFERENCES scan_state(scan_id) ON DELETE CASCADE
+)
+"""
+
+_SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_scan_errors_scan_id
+ON scan_errors (scan_id)
+"""
+
 # ----------------------------------------------------------------------
 # Схемы справочников (коды и псевдонимы с языком)
 # ----------------------------------------------------------------------
@@ -275,7 +295,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #       разделения псевдонимов по языкам (en, ru, NULL).
 #   6 — в таблицу text_index_fts добавлена колонка normalized_text
 #       для нечувствительного к раскладке поиска. Индекс пересоздаётся.
-CURRENT_SCHEMA_VERSION: int = 6
+CURRENT_SCHEMA_VERSION: int = 7
 
 # Минимальная версия SQLite. Начиная с 3.9 доступен FTS5, который
 # используется для полнотекстового поиска. Двухзапросный подход в
@@ -457,6 +477,8 @@ class DatabaseManager:
         self._db.execute_write(_SCHEMA_DOCUMENTS_UNMATCHED_FLAG_INDEX)
         self._db.ensure_table("module_registry", _SCHEMA_MODULE_REGISTRY)
         self._db.ensure_table("scan_state", _SCHEMA_SCAN_STATE)
+        self._db.ensure_table("scan_errors", _SCHEMA_SCAN_ERRORS)
+        self._db.execute_write(_SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX)
 
         # Определяем текущую версию схемы
         existing = self._db.execute("SELECT MAX(version) FROM schema_version")
@@ -541,6 +563,11 @@ class DatabaseManager:
             колонкой ``normalized_text``. Старый индекс удаляется,
             новый создаётся с обновлённой схемой.
 
+        Версия 7 (ADR-009 — отчёт об ошибках сканирования):
+            Создаёт таблицу ``scan_errors`` и индекс по ``scan_id``.
+            Таблица хранит классифицированные ошибки обработки
+            файлов; удаление записей — по ``scan_id``.
+
         Raises:
             Exception: Если миграция не удалась. Транзакция откатывается.
         """
@@ -605,6 +632,14 @@ class DatabaseManager:
                 [
                     "DROP TABLE IF EXISTS text_index_fts",
                     _SCHEMA_TEXT_INDEX_FTS.strip(),
+                ],
+            ),
+            # Версия 7 (ADR-009): отчёт об ошибках сканирования.
+            (
+                7,
+                [
+                    _SCHEMA_SCAN_ERRORS.strip(),
+                    _SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX.strip(),
                 ],
             ),
         ]
