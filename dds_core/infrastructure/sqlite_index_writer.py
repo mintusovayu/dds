@@ -77,6 +77,10 @@ write-соединении).
 
 from __future__ import annotations
 
+import logging
+import sqlite3
+
+from ..application.identifier_extraction import extract_identifiers
 from ..domain import config
 from ..domain.index_plan import DocumentIndexPlan
 from ..domain.interfaces import IDatabase
@@ -148,6 +152,9 @@ _SQL_INSERT_PAGE_TEXT = (
 # ----------------------------------------------------------------------
 
 
+_logger = logging.getLogger("dds.index_writer")
+
+
 class SqliteIndexWriter:
     """Запись плана индексации в SQLite FTS5.
 
@@ -209,6 +216,7 @@ class SqliteIndexWriter:
         """
         queries = self._plan_to_queries(plan)
         self._db.execute_write_many(queries)
+        self._replace_identifiers(plan)
 
     def write_plans_batch(
         self,
@@ -258,10 +266,22 @@ class SqliteIndexWriter:
             self._plan_to_queries(plan, fts_rowids.get(plan.doc_id, []))
             for plan in plans
         ]
-        return self._db.execute_write_batched_documents(
+        success, failed = self._db.execute_write_batched_documents(
             document_batches,
             commit_interval=commit_interval,
         )
+        if failed:
+            # Не обновляем identifiers частично: старый индекс лучше
+            # рассогласованного. Следующий скан повторит документ.
+            _logger.warning(
+                "Identifiers не обновлены: в батче %d ошибок из %d",
+                failed,
+                len(plans),
+            )
+        else:
+            for plan in plans:
+                self._replace_identifiers(plan)
+        return success, failed
 
     def remove_document(self, doc_id: str) -> None:
         """Удаляет документ из индекса.
@@ -293,6 +313,12 @@ class SqliteIndexWriter:
             sqlite3.Error: Любая ошибка записи.
         """
         queries = [
+            (
+                "DELETE FROM identifier_fts WHERE rowid IN "
+                "(SELECT identifier_id FROM document_identifiers WHERE doc_id = ?)",
+                (doc_id,),
+            ),
+            ("DELETE FROM document_identifiers WHERE doc_id = ?", (doc_id,)),
             (_SQL_DELETE_FTS, (doc_id,)),
             (_SQL_DELETE_PAGE_TEXT, (doc_id,)),
             (_SQL_DELETE_DOCUMENT, (doc_id,)),
@@ -302,6 +328,67 @@ class SqliteIndexWriter:
     # ------------------------------------------------------------------
     # Вспомогательные методы
     # ------------------------------------------------------------------
+
+    def _replace_identifiers(self, plan: DocumentIndexPlan) -> None:
+        """Перестраивает identifiers документа из его страниц.
+
+        Best-effort: сбой индекса идентификаторов не отменяет запись
+        документа; поиск деградирует до FTS-fallback.
+        """
+        try:
+            self._db.execute_write(
+                "DELETE FROM identifier_fts WHERE rowid IN "
+                "(SELECT identifier_id FROM document_identifiers WHERE doc_id = ?)",
+                (plan.doc_id,),
+            )
+            self._db.execute_write(
+                "DELETE FROM document_identifiers WHERE doc_id = ?",
+                (plan.doc_id,),
+            )
+            rows: list[tuple] = []
+            for page in plan.pages:
+                seen_skeletons: set[str] = set()
+                for candidate in extract_identifiers(page.text):
+                    if candidate.skeleton in seen_skeletons:
+                        continue
+                    seen_skeletons.add(candidate.skeleton)
+                    rows.append(
+                        (
+                            plan.doc_id,
+                            page.page_number,
+                            candidate.start,
+                            candidate.end,
+                            candidate.original,
+                            candidate.skeleton,
+                            candidate.features,
+                        )
+                    )
+            if rows:
+                self._db.execute_write_many(
+                    [
+                        (
+                            "INSERT OR IGNORE INTO document_identifiers "
+                            "(doc_id, page_number, start_offset, end_offset, "
+                            " original, skeleton, features) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            row,
+                        )
+                        for row in rows
+                    ]
+                )
+                self._db.execute_write(
+                    "INSERT INTO identifier_fts "
+                    "(rowid, skeleton, identifier_id, doc_id, page_number) "
+                    "SELECT identifier_id, skeleton, identifier_id, doc_id, page_number "
+                    "FROM document_identifiers WHERE doc_id = ?",
+                    (plan.doc_id,),
+                )
+        except sqlite3.Error as e:
+            _logger.warning(
+                "Не удалось обновить identifiers для %s: %s",
+                plan.doc_id,
+                e,
+            )
 
     def _existing_fts_rowids(
         self,

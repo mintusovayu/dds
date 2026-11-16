@@ -631,9 +631,16 @@ Read-model текста страниц (ADR-010): `doc_id`, `page_number`,
 этапу; `config` — JSON-снимок workers/лимитов/commit interval.
 Читается через admin-API.
 
+### Таблица `document_identifiers`
+
+Идентификаторы/теги (ADR-013): `doc_id`, `page_number`, `start_offset`,
+`end_offset`, `original`, `skeleton`, `features`; trigram-FTS
+`identifier_fts` по skeleton. Индекс поддерживается
+`SqliteIndexWriter`; первичное заполнение — `tools/build_identifier_index.py`.
+
 ### Таблица `schema_version`
 
-Версия схемы БД (текущая — **10**).
+Версия схемы БД (текущая — **11**).
 
 ## Управление соединениями и потокобезопасность
 

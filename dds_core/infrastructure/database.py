@@ -291,6 +291,11 @@ CREATE INDEX IF NOT EXISTS idx_document_identifiers_skeleton
 ON document_identifiers (skeleton)
 """
 
+_SCHEMA_DOCUMENT_IDENTIFIERS_DOC_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_document_identifiers_doc
+ON document_identifiers (doc_id)
+"""
+
 _SCHEMA_IDENTIFIER_FTS = """
 CREATE VIRTUAL TABLE IF NOT EXISTS identifier_fts USING fts5(
     skeleton,
@@ -615,6 +620,7 @@ class DatabaseManager:
                 "document_identifiers", _SCHEMA_DOCUMENT_IDENTIFIERS
             )
             self._db.execute_write(_SCHEMA_DOCUMENT_IDENTIFIERS_SKELETON_INDEX)
+            self._db.execute_write(_SCHEMA_DOCUMENT_IDENTIFIERS_DOC_INDEX)
             self._db.ensure_table("identifier_fts", _SCHEMA_IDENTIFIER_FTS)
 
         if current_version == 0:
@@ -843,6 +849,7 @@ class DatabaseManager:
                 [
                     _SCHEMA_DOCUMENT_IDENTIFIERS.strip(),
                     _SCHEMA_DOCUMENT_IDENTIFIERS_SKELETON_INDEX.strip(),
+                    _SCHEMA_DOCUMENT_IDENTIFIERS_DOC_INDEX.strip(),
                     _SCHEMA_IDENTIFIER_FTS.strip(),
                 ],
             ),

@@ -744,3 +744,34 @@ def test_write_plan_with_zero_pages(
         ("doc_empty",),
     )
     assert int(rows[0][0]) == 0
+
+
+def test_write_plan_updates_identifier_index(
+    adapter: SQLiteAdapter,
+    writer: SqliteIndexWriter,
+) -> None:
+    """Запись плана обновляет document_identifiers и identifier_fts."""
+    plan = _make_plan(
+        "doc_ident",
+        "hash_ident",
+        pages=(PageRecord(0, "код 3600MCC1012-РЗА", "код"),),
+    )
+    writer.write_plan(plan)
+
+    rows = adapter.execute(
+        "SELECT original, skeleton FROM document_identifiers WHERE doc_id = 'doc_ident'"
+    )
+    assert len(rows) == 1
+    assert rows[0][0] == "3600MCC1012-РЗА"
+    assert rows[0][1] == "3600mcc1012-p3a"
+    assert adapter.execute(
+        "SELECT count(*) FROM identifier_fts WHERE doc_id = 'doc_ident'"
+    )[0][0] == 1
+
+    writer.remove_document("doc_ident")
+    assert adapter.execute(
+        "SELECT count(*) FROM document_identifiers WHERE doc_id = 'doc_ident'"
+    )[0][0] == 0
+    assert adapter.execute(
+        "SELECT count(*) FROM identifier_fts WHERE doc_id = 'doc_ident'"
+    )[0][0] == 0
