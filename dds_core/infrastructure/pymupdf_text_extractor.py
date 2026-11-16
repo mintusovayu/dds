@@ -299,6 +299,16 @@ class PyMuPDFTextDocument:
                 f"Объект {type(self._doc).__name__} не является документом PyMuPDF."
             ) from None
 
+    def is_encrypted(self) -> bool:
+        """Возвращает ``True``, если документ защищён паролем.
+
+        PyMuPDF открывает зашифрованный PDF без пароля, но
+        ``needs_pass`` истинно, а текстовый слой недоступен.
+        """
+        if self._closed:
+            raise RuntimeError("Документ закрыт.")
+        return bool(getattr(self._doc, "needs_pass", False))
+
     def get_page_text(self, page_index: int) -> str:
         """Извлекает текстовое содержимое страницы по индексу.
 
