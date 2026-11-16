@@ -586,6 +586,7 @@ class ScanOrchestrator:
         """
         self._cancel_requested = False
         self._rd_directory = rd_directory
+        scan_started_at = datetime.now(UTC).isoformat()
 
         # Correlation ID для связывания событий
         if correlation_id is None:
@@ -707,7 +708,8 @@ class ScanOrchestrator:
             try:
                 await run_blocking_in_executor(
                     self._scan_executor,
-                    self._identifier_indexer.rebuild,
+                    self._identifier_indexer.rebuild_changed_since,
+                    scan_started_at,
                 )
             except Exception as e:
                 _logger.warning(

@@ -1541,6 +1541,10 @@ class IIdentifierIndexer(Protocol):
         """Перестраивает индекс и возвращает число записей."""
         ...
 
+    def rebuild_changed_since(self, since_iso: str) -> int:
+        """Обновляет identifiers документов, изменённых после ``since_iso``."""
+        ...
+
 
 @runtime_checkable
 class IIdentifierRepository(Protocol):

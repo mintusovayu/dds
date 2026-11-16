@@ -105,9 +105,10 @@ trigram-`identifier_fts`.
 при отсутствии совпадений/фильтрах — fallback на обычный FTS.
 Сниппет берётся из оригинала.
 
-Индекс строится post-scan через `SqliteIdentifierIndexer`;
-`tools/build_identifier_index.py` — для ручного rebuild/восстановления.
-Полный скан с rebuild: **294,9 с** (сам скан) + ~110 с (identifiers),
+`ScanOrchestrator` обновляет identifiers post-scan только для
+изменённых с начала скана документов; полный rebuild —
+`tools/build_identifier_index.py`. Первичный полный rebuild ~110 с;
+повторный скан без изменений — **12,8 с**, identifiers не меняются.
 0 ошибок; validator проходит.
 
 ## Оригинальные сниппеты (реализовано)

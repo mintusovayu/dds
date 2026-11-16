@@ -94,6 +94,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--commit-interval", type=int, default=None)
     parser.add_argument("--sort-files", action="store_true")
     parser.add_argument("--prefetch", action="store_true")
+    parser.add_argument(
+        "--allow-existing",
+        action="store_true",
+        help="Разрешить повторный скан в существующую БД (инкрементальная проверка)",
+    )
     return parser.parse_args()
 
 
@@ -109,7 +114,7 @@ async def run(args: argparse.Namespace) -> int:
         print(f"ОШИБКА: каталог РД недоступен: {rd_directory}")
         return 2
     db_path = Path(args.db)
-    if db_path.exists():
+    if db_path.exists() and not args.allow_existing:
         print(f"ОШИБКА: диагностическая БД уже существует: {db_path}")
         return 2
     if not db_path.parent.is_dir():

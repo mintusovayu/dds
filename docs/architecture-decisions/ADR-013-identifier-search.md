@@ -46,10 +46,10 @@
 
 Индекс заполняется `tools/build_identifier_index.py` из уже
 сохранённого `page_text` (без повторного чтения PDF). При завершении
-сканирования `ScanOrchestrator` выполняет post-scan rebuild через
-`SqliteIdentifierIndexer` — вне критического flush, чтобы не
-превышать таймауты записи. `SqliteIndexWriter.remove_document`
-удаляет identifiers документа.
+сканирования `ScanOrchestrator` обновляет identifiers **только для
+документов, изменённых с начала скана** (`rebuild_changed_since`) —
+вне критического flush. `SqliteIndexWriter.remove_document` удаляет
+identifiers документа.
 
 ## Последствия
 
@@ -61,9 +61,8 @@
 
 ### Ограничения
 
-- Post-scan rebuild добавляет ~110 с к полному сканированию;
-  оптимизация (инкрементально только изменённые документы) —
-  следующий шаг.
+- Первичный полный rebuild — ~110 с; повторный скан без изменений
+  не перестраивает identifiers (12,8 с на весь повторный скан).
 - Pure-letter теги без цифр/разделителей могут не попасть в индекс.
 - Trigram-fallback дороже exact; нужен контроль p95.
 - Формат извлечения требует валидации на размеченном наборе.
