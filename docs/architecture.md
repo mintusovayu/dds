@@ -635,8 +635,8 @@ Read-model текста страниц (ADR-010): `doc_id`, `page_number`,
 
 Идентификаторы/теги (ADR-013): `doc_id`, `page_number`, `start_offset`,
 `end_offset`, `original`, `skeleton`, `features`; trigram-FTS
-`identifier_fts` по skeleton. Индекс поддерживается
-`SqliteIndexWriter`; первичное заполнение — `tools/build_identifier_index.py`.
+`identifier_fts` по skeleton. Индекс строится post-scan
+`SqliteIdentifierIndexer`; ручной rebuild — `tools/build_identifier_index.py`.
 
 ### Таблица `schema_version`
 
