@@ -71,6 +71,7 @@ edge-сценарии).
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 
 from ..domain import config
@@ -249,6 +250,12 @@ def build_index_plan_result(
         abs_file_path: Абсолютный путь к PDF.
         text_extractor: Реализация ``ITextExtractor``.
 
+    Устойчивость:
+
+    - ошибка одной страницы пропускается, остальные индексируются;
+    - если упали все страницы — ``INDEX_PLAN_ERROR``;
+    - транзиентная ``OSError`` при открытии повторяется один раз.
+
     Returns:
         ``IndexPlanResult``: при успехе ``plan`` заполнен,
         ``error_code`` — ``None``; при ошибке ``plan`` — ``None``.
@@ -257,17 +264,44 @@ def build_index_plan_result(
         return IndexPlanResult(
             error_code=ScanErrorCode.TOO_BIG,
             message=(
-                f"Размер файла {file_size} байт превышает лимит "
-                f"{config.MAX_DOCUMENT_SIZE_MB} МБ"
+                f"Размер файла {file_size} байт превышает лимит {config.MAX_DOCUMENT_SIZE_MB} МБ"
             ),
         )
 
-    try:
-        document = text_extractor.open_document(abs_file_path)
-    except Exception as e:
+    document = None
+    last_error: Exception | None = None
+    # Один повтор для транзиентных ошибок I/O (внешний NTFS, сетевые
+    # диски). FileNotFoundError и повреждённые файлы не повторяем.
+    for attempt in range(2):
+        try:
+            document = text_extractor.open_document(abs_file_path)
+            break
+        except FileNotFoundError as e:
+            return IndexPlanResult(
+                error_code=_classify_plan_error(e),
+                message=str(e),
+            )
+        except OSError as e:
+            last_error = e
+            if attempt == 0:
+                time.sleep(0.05)
+                continue
+            return IndexPlanResult(
+                error_code=_classify_plan_error(e),
+                message=str(e),
+            )
+        except Exception as e:
+            return IndexPlanResult(
+                error_code=_classify_plan_error(e),
+                message=str(e),
+            )
+
+    if document is None:
+        # Теоретически недостижимо: цикл либо возвращает результат,
+        # либо устанавливает document.
         return IndexPlanResult(
-            error_code=_classify_plan_error(e),
-            message=str(e),
+            error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+            message=str(last_error) if last_error is not None else "open failed",
         )
 
     try:
@@ -286,15 +320,29 @@ def build_index_plan_result(
             return IndexPlanResult(
                 error_code=ScanErrorCode.TOO_BIG,
                 message=(
-                    f"Количество страниц {page_count} превышает лимит "
-                    f"{config.MAX_DOCUMENT_PAGES}"
+                    f"Количество страниц {page_count} превышает лимит {config.MAX_DOCUMENT_PAGES}"
                 ),
             )
         indexed_at = datetime.now(UTC).isoformat()
 
         pages: list[PageRecord] = []
+        page_errors = 0
         for page_num in range(page_count):
-            text = document.get_page_text(page_num)
+            # Ошибка одной страницы не должна отменять весь документ:
+            # пропускаем её и продолжаем. Если не удалось извлечь ни
+            # одной страницы — документ считается непрочитанным.
+            try:
+                text = document.get_page_text(page_num)
+            except Exception as e:
+                page_errors += 1
+                if page_errors == page_count:
+                    return IndexPlanResult(
+                        error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+                        message=(
+                            f"Не удалось извлечь ни одной страницы ({page_count} ошибок): {e}"
+                        ),
+                    )
+                continue
             if config.SKIP_EMPTY_TEXT_PAGES and not text.strip():
                 continue
             pages.append(
