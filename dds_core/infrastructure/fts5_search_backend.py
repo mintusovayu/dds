@@ -279,13 +279,13 @@ class FTS5SearchBackend:
     # Публичные методы
     # ------------------------------------------------------------------
 
-    def search(
+    def _search_and_count(
         self,
         query: str,
         filters: SearchFilters | None = None,
         limit: int = config.SEARCH_DEFAULT_LIMIT,
         offset: int = 0,
-    ) -> list[SearchResult]:
+    ) -> tuple[list[SearchResult], int]:
         """Выполняет поиск документов с серверной группировкой.
 
         Использует двухзапросный подход:
@@ -325,7 +325,8 @@ class FTS5SearchBackend:
         query = query.strip() if query else ""
 
         if not query:
-            return self._search_documents_only(filters, limit, offset)
+            empty_results = self._search_documents_only(filters, limit, offset)
+            return empty_results, self._count_documents_only(filters)
 
         match_expression = normalize_search_query(query)
 
@@ -340,11 +341,16 @@ class FTS5SearchBackend:
         filter_join_sql, where_body = self._build_filter_sql(filters, q1_params)
         filter_where_and = (" AND " + where_body) if where_body else ""
 
+        # JOIN нужен только при наличии фильтров, ссылающихся
+        # на documents (d.*). Без фильтров лишний JOIN не нужен.
+        q1_join = (
+            " JOIN documents d ON fts.doc_id = d.doc_id" if where_body else ""
+        )
         q1_sql = (
             "SELECT fts.doc_id AS doc_id, "
             "       bm25(text_index_fts) AS rank "
-            "FROM text_index_fts fts "
-            "JOIN documents d ON fts.doc_id = d.doc_id"
+            "FROM text_index_fts fts"
+            + q1_join
             + filter_join_sql
             + " WHERE text_index_fts MATCH ?"
             + filter_where_and
@@ -365,7 +371,7 @@ class FTS5SearchBackend:
                 doc_best_rank[doc_id] = rank
 
         if not doc_best_rank:
-            return []
+            return [], 0
 
         # Сортировка: (best_rank, doc_id) и пагинация по документам.
         sorted_docs = sorted(
@@ -375,7 +381,7 @@ class FTS5SearchBackend:
         paginated = sorted_docs[offset : offset + limit]
 
         if not paginated:
-            return []
+            return [], len(doc_best_rank)
 
         doc_ids = [doc_id for doc_id, _ in paginated]
         doc_ranks = dict(paginated)
@@ -471,7 +477,46 @@ class FTS5SearchBackend:
                 )
             )
 
+        return results, len(doc_best_rank)
+
+    def search(
+        self,
+        query: str,
+        filters: SearchFilters | None = None,
+        limit: int = config.SEARCH_DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> list[SearchResult]:
+        """Выполняет поиск; возвращает только результаты.
+
+        Обёртка над :meth:`_search_and_count` для контракта
+        ``ISearchBackend.search``.
+        """
+        results, _ = self._search_and_count(query, filters, limit, offset)
         return results
+
+    def search_with_count(
+        self,
+        query: str,
+        filters: SearchFilters | None = None,
+        limit: int = config.SEARCH_DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> tuple[list[SearchResult], int]:
+        """Выполняет поиск и возвращает результаты вместе с total.
+
+        Один проход по FTS: раньше ``SearchEngine`` вызывал
+        ``search()`` и ``count()``, что дважды сканировало
+        совпадения. Для частых термов это давало ~2× задержку.
+
+        Args:
+            query: Поисковый запрос (может быть пустым).
+            filters: Фильтры поиска.
+            limit: Максимум документов.
+            offset: Смещение по документам.
+
+        Returns:
+            Кортеж ``(результаты, количество уникальных документов)``.
+        """
+        return self._search_and_count(query, filters, limit, offset)
 
     def count(
         self,
