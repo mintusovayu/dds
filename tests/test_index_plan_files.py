@@ -263,11 +263,16 @@ def test_too_big_by_size(tmp_path: Path, extractor: PyMuPDFTextExtractor) -> Non
     assert _result_for(path, extractor).error_code == ScanErrorCode.TOO_BIG
 
 
-def test_too_big_by_pages(tmp_path: Path, extractor: PyMuPDFTextExtractor) -> None:
+def test_too_big_by_pages(
+    tmp_path: Path,
+    extractor: PyMuPDFTextExtractor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Документ с числом страниц больше лимита → ``TOO_BIG``."""
+    monkeypatch.setattr(core_config, "MAX_DOCUMENT_PAGES", 5)
     path = tmp_path / "many.pdf"
     doc = fitz.open()
-    for _ in range(core_config.MAX_DOCUMENT_PAGES + 1):
+    for _ in range(6):
         doc.new_page()
     doc.save(str(path))
     doc.close()

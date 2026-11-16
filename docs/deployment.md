@@ -126,7 +126,7 @@ cp config.json.example config.json
 |---|---|---|
 | `SCAN_COMMIT_INTERVAL` | Количество документов в одной транзакции при батчевой записи (с `SAVEPOINT`) | `500` |
 | `MAX_DOCUMENT_SIZE_MB` | Максимальный размер PDF для индексации | `500` |
-| `MAX_DOCUMENT_PAGES` | Максимальное количество страниц PDF | `2000` |
+| `MAX_DOCUMENT_PAGES` | Максимальное количество страниц PDF | `10000` |
 | `DEFAULT_LOG_LEVEL` | Уровень логирования событий | `"INFO"` |
 | `DEFAULT_LOG_FILE_PATH` | Путь к файлу лога | `"dds.log"` |
 | `LOG_MAX_FILE_SIZE_MB` | Максимальный размер лог-файла до ротации | `10` |

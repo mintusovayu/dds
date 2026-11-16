@@ -219,7 +219,7 @@ MAX_DOCUMENT_SIZE_MB: int = 500
 Значение: ``500`` МБ.
 """
 
-MAX_DOCUMENT_PAGES: int = 2000
+MAX_DOCUMENT_PAGES: int = 10000
 """
 Максимальное количество страниц PDF для индексации.
 
