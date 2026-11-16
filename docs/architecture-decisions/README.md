@@ -25,6 +25,9 @@ commit-истории и чатам.
   от race condition;
 - разделение read-контракта на `IDocumentRepository` (ADR-008),
   а не расширение `IIndexWriter` до write+read.
+- `IDocumentRepository` — read-side контракт, симметричный
+  write-side `IIndexWriter`, вместо расширения `IIndexWriter`
+  до write+read (ADR-008).
 
 Без журнала такие решения выглядят как произвольные. С журналом —
 как результат анализа альтернатив. Любая попытка «упростить» их
@@ -244,8 +247,9 @@ deprecation-запись может ссылаться на ADR, вводящи�
 | ADR-004 | ProcessTaskRunner | accepted | 4 |
 | ADR-005 | DocumentIndexPlan | accepted | 5 |
 | ADR-006 | Server-side Terms | accepted | 6 |
-| ADR-007 | Client AbortController | accepted | 7 |
+| ADR-007 | Client cleanup | accepted | 7 |
 | ADR-008 | Read-side SQL cleanup | accepted | 8 |
+| ADR-009 | Scan error report | accepted | 9 |
 
 ### Superseded
 
@@ -328,44 +332,3 @@ ADR не заменяет их; он **дополняет** их ответом 
    механизма; в DDS он встроен для связи архитектурных решений
    с автоматическими проверками CI.
 ````
-
----
-
-## Сводка изменений
-
-| Раздел | Изменение |
-|---|---|
-| **Раздел 1 «Зачем это в DDS»** | В список примеров неочевидных решений добавлена строка:<br>`- \`AbortController\` вместо счётчика \`_seq\` для клиентской защиты от race condition.` |
-| **Раздел 3 «Именование файлов»** | В список примеров добавлена строка:<br>`- \`ADR-007-client-abort-controller.md\`` |
-| **Раздел 9 «Индекс ADR»** → «Принятые» | В таблицу добавлена строка:<br>`| ADR-007 | Client AbortController | accepted | 7 |` |
-
-**Не тронуто:** разделы 2, 4, 5, 6, 7, 8, 10, 11, 12 — идентичны оригиналу. Заголовки, таблицы, комментарии, ссылки — без изменений.
-
-**Опечатка в запросе.** Файл называется `README.md` (не `READMY.md`). Использовано корректное имя.
-
----
-
-## Проверка
-
-```fish
-cd ~/workspace/dds; and source .venv/bin/activate.fish
-
-echo "=== grep AbortController ==="
-grep -n "AbortController" docs/architecture-decisions/README.md
-# Ожидание: 1 строка (раздел 1)
-
-echo "=== grep ADR-007 ==="
-grep -n "ADR-007" docs/architecture-decisions/README.md
-# Ожидание: 2 строки (раздел 3 и раздел 9)
-
-echo "=== Структура ==="
-grep -c "^## " docs/architecture-decisions/README.md
-# Ожидание: 12 (разделы 1-12)
-```
-
-**Ожидание:**
-- `AbortController` — 1 совпадение.
-- `ADR-007` — 2 совпадения.
-- 12 разделов уровня `##`.
-
----
