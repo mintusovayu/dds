@@ -990,6 +990,7 @@ def create_app_with_lifespan(config_path: str) -> FastAPI:
             text_extractor=components["text_extractor"],
             word_index_cache=word_index_cache,
             highlights_service=highlights_service,
+            scan_error_repository=components["scan_error_repository"],
         )
 
         # Шаг 14: Сохранение ссылок в app.state.
