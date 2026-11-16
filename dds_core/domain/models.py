@@ -200,6 +200,12 @@ class ScanError:
             репозиторий подставляет ``datetime('now')``.
         error_id: Идентификатор записи в БД. ``0`` для новых записей
             (присваивается при вставке).
+        page_number: Номер страницы для постраничной ошибки;
+            ``None`` — ошибка документа.
+        error_type: Класс исключения (например, ``RuntimeError``).
+        attempt: Номер попытки обработки (1 — первая).
+        duration_ms: Длительность операции к моменту ошибки.
+        file_size: Размер файла в байтах.
     """
 
     scan_id: int
@@ -210,6 +216,48 @@ class ScanError:
     doc_id: str | None = None
     occurred_at: str = ""
     error_id: int = 0
+    page_number: int | None = None
+    error_type: str = ""
+    attempt: int = 1
+    duration_ms: float = 0.0
+    file_size: int = 0
+
+
+@dataclass(frozen=True)
+class ScanMetrics:
+    """Метрика этапа сканирования (ADR-011).
+
+    Используется для анализа производительности на больших выборках.
+
+    Attributes:
+        scan_id: Идентификатор сканирования.
+        stage: Этап (``directory_scan``, ``hashing``, ``extracting``,
+            ``writing``, ``total``).
+        duration_ms: Длительность этапа в миллисекундах.
+        files: Количество обработанных файлов.
+        errors: Количество ошибок этапа.
+        bytes: Суммарный размер файлов в байтах.
+        avg_file_ms: Среднее время обработки файла.
+        p50_file_ms: Медиана времени обработки файла.
+        p95_file_ms: 95-й перцентиль времени обработки файла.
+        details: Свободные детали (JSON-строка или текст).
+        created_at: Время записи (ISO 8601); пустая строка —
+            репозиторий подставляет ``datetime('now')``.
+        metric_id: Идентификатор записи в БД (``0`` для новой).
+    """
+
+    scan_id: int
+    stage: str
+    duration_ms: float
+    files: int = 0
+    errors: int = 0
+    bytes: int = 0
+    avg_file_ms: float | None = None
+    p50_file_ms: float | None = None
+    p95_file_ms: float | None = None
+    details: str = ""
+    created_at: str = ""
+    metric_id: int = 0
 
 
 class ModuleStatus(StrEnum):

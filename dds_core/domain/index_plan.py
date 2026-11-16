@@ -177,6 +177,23 @@ class DocumentIndexPlan:
 
 
 @dataclass(frozen=True)
+class PageError:
+    """Ошибка извлечения одной страницы (ADR-011).
+
+    Attributes:
+        page_number: Номер страницы (0-based).
+        error_code: Классифицированная причина.
+        error_type: Класс исключения (например, ``RuntimeError``).
+        message: Текст ошибки.
+    """
+
+    page_number: int
+    error_code: ScanErrorCode
+    error_type: str = ""
+    message: str = ""
+
+
+@dataclass(frozen=True)
 class IndexPlanResult:
     """Результат построения плана индексации с причиной ошибки.
 
@@ -191,8 +208,11 @@ class IndexPlanResult:
         error_code: Классифицированная причина ошибки или ``None``
             для успешного результата.
         message: Человекочитаемое описание ошибки.
+        page_errors: Ошибки отдельных страниц, которые были
+            пропущены при частичном успехе (ADR-011).
     """
 
     plan: DocumentIndexPlan | None = None
     error_code: ScanErrorCode | None = None
     message: str = ""
+    page_errors: tuple[PageError, ...] = ()

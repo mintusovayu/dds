@@ -133,6 +133,7 @@ from .models import (
     ModuleInfo,
     ModuleStatus,
     ScanError,
+    ScanMetrics,
     ScanProgress,
     SearchFilters,
     SearchResult,
@@ -1040,6 +1041,52 @@ class IScanErrorRepository(Protocol):
             - ``size_bytes`` — оценка размера таблицы (0, если
               оценка недоступна).
         """
+        ...
+
+
+@runtime_checkable
+class IScanMetricsRepository(Protocol):
+    """Абстракция хранения метрик этапов сканирования (ADR-011).
+
+    Используется ``ScanPipeline`` для записи и веб-слоем — для
+    чтения. Запись не должна влиять на статус сканирования.
+    """
+
+    def record_many(self, metrics: Sequence[ScanMetrics]) -> int:
+        """Записывает пакет метрик.
+
+        Args:
+            metrics: Записи метрик. Пустая последовательность — no-op.
+
+        Returns:
+            Количество вставленных записей.
+        """
+        ...
+
+    def list_by_scan(
+        self,
+        scan_id: int,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[ScanMetrics]:
+        """Возвращает метрики сканирования постранично.
+
+        Args:
+            scan_id: Идентификатор сканирования.
+            limit: Максимум записей.
+            offset: Смещение.
+
+        Returns:
+            Список метрик, упорядоченный по ``metric_id``.
+        """
+        ...
+
+    def count_by_scan(self, scan_id: int) -> int:
+        """Возвращает количество метрик сканирования."""
+        ...
+
+    def delete_by_scan(self, scan_id: int) -> int:
+        """Удаляет метрики сканирования и возвращает их количество."""
         ...
 
 
