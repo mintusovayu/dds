@@ -288,18 +288,27 @@ class SearchEngine:
 
         """
         query = query.strip() if query else ""
+
+        # Объединённый проход: search + total без повторного
+        # сканирования FTS (иначе частые термы дают ~2× задержку).
+        combined = getattr(self._backend, "search_with_count", None)
+        if combined is not None:
+            return combined(
+                query=query,
+                filters=filters,
+                limit=limit,
+                offset=offset,
+            )
+
         results = self._backend.search(
             query=query,
             filters=filters,
             limit=limit,
             offset=offset,
         )
-
         if "count" in self._backend.get_capabilities():
             total = self._backend.count(query=query, filters=filters)
         else:
-            # Если бэкенд не поддерживает count, используем
-            # приблизительную оценку
             total = len(results) + offset
 
         return results, total
