@@ -253,6 +253,15 @@ def build_index_plan_result(
         ``IndexPlanResult``: при успехе ``plan`` заполнен,
         ``error_code`` — ``None``; при ошибке ``plan`` — ``None``.
     """
+    if file_size > config.MAX_DOCUMENT_SIZE_MB * 1024 * 1024:
+        return IndexPlanResult(
+            error_code=ScanErrorCode.TOO_BIG,
+            message=(
+                f"Размер файла {file_size} байт превышает лимит "
+                f"{config.MAX_DOCUMENT_SIZE_MB} МБ"
+            ),
+        )
+
     try:
         document = text_extractor.open_document(abs_file_path)
     except Exception as e:
@@ -273,6 +282,14 @@ def build_index_plan_result(
             )
 
         page_count = document.page_count()
+        if page_count > config.MAX_DOCUMENT_PAGES:
+            return IndexPlanResult(
+                error_code=ScanErrorCode.TOO_BIG,
+                message=(
+                    f"Количество страниц {page_count} превышает лимит "
+                    f"{config.MAX_DOCUMENT_PAGES}"
+                ),
+            )
         indexed_at = datetime.now(UTC).isoformat()
 
         pages: list[PageRecord] = []
