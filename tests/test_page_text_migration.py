@@ -97,6 +97,8 @@ def test_migration_v8_backfills_page_text(db: SQLiteAdapter) -> None:
         "WHERE doc_id = 'doc-1' ORDER BY page_number"
     )
     assert int(version) == CURRENT_SCHEMA_VERSION
+    assert db.table_exists("document_identifiers")
+    assert db.table_exists("identifier_fts")
     assert rows == [(0, "hello"), (1, "world")]
 
 
