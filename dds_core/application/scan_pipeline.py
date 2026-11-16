@@ -172,6 +172,7 @@ import asyncio
 import json
 import logging
 import sqlite3
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -555,6 +556,7 @@ class ScanPipeline:
         self._write_bytes: int = 0
         self._queue_wait_ms: list[float] = []
         self._process_overhead_ms: list[float] = []
+        self._hash_registry_lock = threading.Lock()
         # Очереди создаются сразу с non-Optional типами. В run_async
         # они пересоздаются свежими экземплярами для изоляции
         # между запусками. Создание asyncio.Queue вне event loop
@@ -1515,6 +1517,40 @@ class ScanPipeline:
                 # Отмена во время отправки в extract_queue.
                 break
 
+    def _resolve_doc_for_hash(
+        self,
+        file_hash: str,
+        cached_doc_id: str,
+    ) -> tuple[str | None, bool]:
+        """Атомарно проверяет дубликат и регистрирует хеш.
+
+        Проверка и регистрация выполняются под ``_hash_registry_lock``:
+        иначе два параллельных hash-воркера с одинаковым содержимым
+        оба увидят «хеша нет» и создадут два документа.
+
+        Args:
+            file_hash: Хеш содержимого файла.
+            cached_doc_id: Существующий doc_id для переиндексации.
+
+        Returns:
+            ``(doc_id, is_duplicate)``. Для дубликата ``doc_id=None``.
+        """
+        with self._hash_registry_lock:
+            if self._document_cache is not None:
+                existing_by_hash = self._document_cache.get_doc_id_by_hash(file_hash)
+            else:
+                existing_by_hash = self._indexer.get_document_by_hash(file_hash)
+            if existing_by_hash is not None:
+                return None, True
+            if cached_doc_id:
+                if self._document_cache is not None:
+                    self._document_cache.register_hash(file_hash, cached_doc_id)
+                return cached_doc_id, False
+            new_doc_id = str(uuid.uuid4())
+            if self._document_cache is not None:
+                self._document_cache.register_hash(file_hash, new_doc_id)
+            return new_doc_id, False
+
     def _hash_single_file(
         self,
         file_path: str,
@@ -1586,14 +1622,12 @@ class ScanPipeline:
             # 2. Вычисление хеша
             file_hash = self._hasher.compute_hash(file_path)
 
-            # 3. Проверка дубликата по хешу
-            existing_by_hash: str | None
-            if self._document_cache is not None:
-                existing_by_hash = self._document_cache.get_doc_id_by_hash(file_hash)
-            else:
-                existing_by_hash = self._indexer.get_document_by_hash(file_hash)
-
-            if existing_by_hash is not None:
+            # 3–5. Атомарная проверка дубликата и регистрация хеша.
+            resolved_doc_id, is_duplicate = self._resolve_doc_for_hash(
+                file_hash,
+                cached_doc_id,
+            )
+            if is_duplicate:
                 return HashResult(
                     outcome=HashOutcome.DUPLICATE,
                     abs_file_path=file_path,
@@ -1602,25 +1636,8 @@ class ScanPipeline:
                     file_size=current_size,
                     last_modified=current_mtime,
                 )
-
-            # 4. Переиндексация по пути
-            if cached_doc_id:
-                if self._document_cache is not None:
-                    self._document_cache.register_hash(file_hash, cached_doc_id)
-                return HashResult(
-                    outcome=HashOutcome.TO_INDEX,
-                    abs_file_path=file_path,
-                    relative_path=relative_path,
-                    file_hash=file_hash,
-                    file_size=current_size,
-                    last_modified=current_mtime,
-                    doc_id=cached_doc_id,
-                )
-
-            # 5. Новый файл
-            new_doc_id = str(uuid.uuid4())
-            if self._document_cache is not None:
-                self._document_cache.register_hash(file_hash, new_doc_id)
+            if resolved_doc_id is None:
+                raise RuntimeError("Не удалось назначить doc_id для файла.")
             return HashResult(
                 outcome=HashOutcome.TO_INDEX,
                 abs_file_path=file_path,
@@ -1628,7 +1645,7 @@ class ScanPipeline:
                 file_hash=file_hash,
                 file_size=current_size,
                 last_modified=current_mtime,
-                doc_id=new_doc_id,
+                doc_id=resolved_doc_id,
             )
         except Exception as e:
             # Относительный путь нужен для отчёта об ошибках

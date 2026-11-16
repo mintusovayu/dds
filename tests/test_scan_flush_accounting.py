@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -805,3 +806,53 @@ def test_pipeline_records_page_errors(
     assert page_error.error_type == "RuntimeError"
     assert page_error.file_path == "doc_0002.pdf"
     assert page_error.file_size > 0
+
+
+class _HashCache:
+    """Минимальный кэш для проверки атомарной регистрации хеша."""
+
+    def __init__(self) -> None:
+        self.by_hash: dict[str, str] = {}
+
+    def get_doc_id_by_hash(self, file_hash: str) -> str | None:
+        return self.by_hash.get(file_hash)
+
+    def register_hash(self, file_hash: str, doc_id: str) -> None:
+        self.by_hash[file_hash] = doc_id
+
+
+def test_hash_registration_is_atomic(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+) -> None:
+    """Параллельные файлы с одинаковым хешем дают один документ и дубликаты."""
+    pipeline, _ = _make_pipeline(
+        real_db,
+        _StubIndexer(delay=0.0),
+        executor,
+        event_bus,
+        tmp_path,
+    )
+    pipeline._document_cache = _HashCache()  # type: ignore[assignment]
+    barrier = threading.Barrier(8)
+    results: list[tuple[str | None, bool]] = []
+    lock = threading.Lock()
+
+    def worker() -> None:
+        barrier.wait()
+        result = pipeline._resolve_doc_for_hash("same-hash", "")
+        with lock:
+            results.append(result)
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    doc_ids = [doc_id for doc_id, duplicate in results if not duplicate]
+    duplicates = [duplicate for _, duplicate in results if duplicate]
+    assert len(doc_ids) == 1
+    assert len(duplicates) == 7
