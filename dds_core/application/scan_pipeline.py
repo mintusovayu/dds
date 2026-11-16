@@ -151,9 +151,10 @@
 |                               | идемпотентна по ``doc_id``), затем потери |
 |                               | учитываются как ошибки, воркер           |
 |                               | останавливается, а сканирование          |
-|                               | помечается ``ERROR``. В конце            |
-|                               | проверяется инвариант                    |
-|                               | ``processed_files == total_files``.      |
+|                               | помечается ``COMPLETED_WITH_ERRORS``.    |
+|                               | В конце проверяется инвариант            |
+|                               | ``processed_files == total_files``;      |
+|                               | его нарушение — ``ERROR``.               |
 +-------------------------------+------------------------------------------+
 
 Принципы:
@@ -578,9 +579,10 @@ class ScanPipeline:
         |   | учитываются как ошибочные — инвариант               |
         |   | ``processed == total`` сохраняется.                 |
         +---+-----------------------------------------------------+
-        | 3 | ``set_status(ERROR)``: сканирование не может        |
-        |   | считаться успешным при неизвестном результате       |
-        |   | записи.                                             |
+        | 3 | ``set_status(COMPLETED_WITH_ERRORS)``: инвариант    |
+        |   | ``processed == total`` сохранён (потери учтены как  |
+        |   | ошибки), но сканирование нельзя назвать полностью   |
+        |   | успешным.                                           |
         +---+-----------------------------------------------------+
 
         Примечание:
@@ -601,7 +603,7 @@ class ScanPipeline:
             reason,
         )
         self._tracker.record_extract_result(0, count)
-        self._tracker.set_status(ScanStatus.ERROR)
+        self._tracker.set_status(ScanStatus.COMPLETED_WITH_ERRORS)
 
     def _check_error_threshold(self) -> bool:
         """Проверяет, превышен ли порог ошибок сканирования.
@@ -867,6 +869,11 @@ class ScanPipeline:
                         progress.total_files,
                     )
                     self._tracker.set_status(ScanStatus.ERROR)
+                elif progress.error_files > 0:
+                    # Инвариант соблюдён, но часть файлов завершилась
+                    # ошибкой: результат достоверен, однако скан
+                    # нельзя назвать полностью успешным.
+                    self._tracker.set_status(ScanStatus.COMPLETED_WITH_ERRORS)
                 else:
                     self._tracker.set_status(ScanStatus.COMPLETED)
 
@@ -1292,7 +1299,7 @@ class ScanPipeline:
         | 11 | При завершении (сентинел/отмена) — запись          |
         |    | остатка буфера только если ``_cancel_event``       |
         |    | не установлен; таймаут/ошибка БД → явный учёт     |
-        |    | потерь и статус ``ERROR``.                         |
+        |    | потерь и статус ``COMPLETED_WITH_ERRORS``.         |
         +----+----------------------------------------------------+
         """
         plan_buffer: list[DocumentIndexPlan] = []

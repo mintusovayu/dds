@@ -14,7 +14,11 @@
    ``processed == total``, статус ``COMPLETED``, ошибок нет.
 2. **Таймаут записи.** Первая попытка и ретрай не укладываются в
    ``scan.db_write_batch``. Ожидается: планы учтены как ошибочные
-   (``error_files == total``), инвариант сохранён, статус ``ERROR``.
+   (``error_files == total``), инвариант сохранён, статус
+   ``COMPLETED_WITH_ERRORS``.
+3. **Файловая ошибка.** Один документ не удаётся построить
+   (``plan is None``). Ожидается: ``error_files == 1``, инвариант
+   сохранён, статус ``COMPLETED_WITH_ERRORS``.
 
 Стратегия
 ---------
@@ -183,7 +187,14 @@ class _StubProcessRunner:
     Не создаёт дочерних процессов — тесты проверяют учёт flush,
     а не извлечение текста. Сигнатура ``run`` соответствует
     контракту ``IProcessTaskRunner`` (LSP).
+
+    ``fail_file_names`` позволяет смоделировать файловую ошибку:
+    для указанных относительных путей worker возвращает ``None``
+    (как реальный worker при неоткрываемом PDF).
     """
+
+    def __init__(self, fail_file_names: frozenset[str] = frozenset()) -> None:
+        self._fail_file_names = fail_file_names
 
     async def run(
         self,
@@ -191,9 +202,11 @@ class _StubProcessRunner:
         *args: Any,
         timeout: float,
         kind: Literal["interactive", "batch"] = "interactive",
-    ) -> DocumentIndexPlan:
-        """Формирует минимальный план из позиционных аргументов."""
+    ) -> DocumentIndexPlan | None:
+        """Формирует минимальный план или ``None`` для сбойных файлов."""
         doc_id, file_path, file_hash, file_size, last_modified, _abs_path = args
+        if str(file_path) in self._fail_file_names:
+            return None
         return DocumentIndexPlan(
             doc_id=str(doc_id),
             file_path=str(file_path),
@@ -268,8 +281,13 @@ def _make_pipeline(
     executor: ThreadPoolExecutor,
     event_bus: IEventBus,
     tmp_path: Path,
+    runner: _StubProcessRunner | None = None,
 ) -> tuple[ScanPipeline, str]:
     """Собирает ``ScanPipeline`` на заглушках.
+
+    Args:
+        runner: Заглушка исполнителя. Если ``None`` — создаётся
+            обычная (все файлы успешны).
 
     Returns:
         Кортеж ``(pipeline, rd_directory)``.
@@ -285,7 +303,7 @@ def _make_pipeline(
         text_extractor=object(),  # type: ignore[arg-type]
         indexer=indexer,
         event_bus=event_bus,
-        process_runner=_StubProcessRunner(),
+        process_runner=runner if runner is not None else _StubProcessRunner(),
         index_plan_worker=_noop_index_plan_worker,
         max_hash_workers=2,
         max_extract_workers=_EXECUTOR_MAX_WORKERS,
@@ -353,7 +371,7 @@ def test_flush_timeout_marks_error_and_counts_loss(
     2. Заглушка записи спит ``_WRITE_DELAY_SECONDS`` (дольше таймаута).
     3. Первая попытка и ретрай не укладываются.
     4. Ожидается: планы учтены как ошибочные, инвариант сохранён,
-       статус ``ERROR`` (не ``COMPLETED``).
+       статус ``COMPLETED_WITH_ERRORS`` (не ``COMPLETED``).
     """
     monkeypatch.setitem(
         core_config.OPERATION_TIMEOUTS,
@@ -371,8 +389,8 @@ def test_flush_timeout_marks_error_and_counts_loss(
         )
     )
 
-    assert progress.status == ScanStatus.ERROR, (
-        f"Ожидался ERROR (потеря учёта), получен {progress.status!r}"
+    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS, (
+        f"Ожидался COMPLETED_WITH_ERRORS (потеря учёта), получен {progress.status!r}"
     )
     assert progress.total_files == _TOTAL_FILES
     assert progress.processed_files == _TOTAL_FILES, (
@@ -387,3 +405,43 @@ def test_flush_timeout_marks_error_and_counts_loss(
     # Минимум одна попытка и один ретрай (фактическое число зависит
     # от распределения файлов между воркерами).
     assert indexer.write_calls >= 2
+
+
+def test_file_error_produces_completed_with_errors(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+) -> None:
+    """Файловая ошибка: инвариант соблюдён, статус ``COMPLETED_WITH_ERRORS``.
+
+    Сценарий:
+
+    1. Worker возвращает ``None`` для ``doc_0002.pdf`` (аналог
+       неоткрываемого PDF).
+    2. Остальные 4 файла индексируются успешно.
+    3. Ожидается: ``error_files == 1``, ``indexed_files == 4``,
+       ``processed == total``, статус ``COMPLETED_WITH_ERRORS``
+       (не ``ERROR``: результат достоверен, часть файлов — сбойная).
+    """
+    indexer = _StubIndexer(delay=0.0)
+    runner = _StubProcessRunner(fail_file_names=frozenset({"doc_0002.pdf"}))
+    pipeline, rd_directory = _make_pipeline(real_db, indexer, executor, event_bus, tmp_path, runner)
+
+    progress = _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=3,
+            correlation_id="file-error",
+        )
+    )
+
+    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS, (
+        f"Ожидался COMPLETED_WITH_ERRORS, получен {progress.status!r}"
+    )
+    assert progress.total_files == _TOTAL_FILES
+    assert progress.processed_files == _TOTAL_FILES, (
+        f"Нарушен инвариант: processed={progress.processed_files}, total={progress.total_files}"
+    )
+    assert progress.indexed_files == _TOTAL_FILES - 1
+    assert progress.error_files == 1

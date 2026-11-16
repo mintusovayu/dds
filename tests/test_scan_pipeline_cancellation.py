@@ -800,8 +800,12 @@ def test_new_run_resets_cancel_state(
         )
 
     progress = _run(_second_run())
-    assert progress.status == ScanStatus.COMPLETED, (
-        f"Второй запуск завершился со статусом {progress.status!r}, ожидался COMPLETED"
+    # Заглушка ``_StubProcessRunner`` возвращает ``None`` для каждого
+    # файла, поэтому все документы учитываются как ошибочные. По
+    # контракту статусов это ``COMPLETED_WITH_ERRORS`` (инвариант
+    # ``processed == total`` соблюдён, ошибки учтены).
+    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS, (
+        f"Второй запуск завершился со статусом {progress.status!r}, ожидался COMPLETED_WITH_ERRORS"
     )
 
 
@@ -819,6 +823,10 @@ def test_cancel_before_run_async_is_noop(
     2. ``pipeline.cancel()`` — ``_cancel_event is None``, метод
        завершается без действий (см. ``ScanPipeline.cancel``).
     3. Запуск ``run_async`` — конвейер работает нормально.
+
+    Заглушка ``_StubProcessRunner`` возвращает ``None`` для каждого
+    файла, поэтому итоговый статус — ``COMPLETED_WITH_ERRORS``
+    (все документы учтены как ошибочные, инвариант соблюдён).
 
     Это гарантирует, что вызов ``cancel()`` извне (например, при
     инициализации lifespan) не сломает следующий запуск.
@@ -839,4 +847,4 @@ def test_cancel_before_run_async_is_noop(
         )
 
     progress = _run(_body())
-    assert progress.status == ScanStatus.COMPLETED
+    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS
