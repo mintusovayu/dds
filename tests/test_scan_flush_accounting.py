@@ -19,6 +19,9 @@
 3. **Файловая ошибка.** Один документ не удаётся построить
    (``plan is None``). Ожидается: ``error_files == 1``, инвариант
    сохранён, статус ``COMPLETED_WITH_ERRORS``.
+4. **Много файловых ошибок.** 150 сбойных файлов не прерывают
+   сканирование (глобальный abort по ``MAX_SCAN_ERRORS`` удалён):
+   инвариант сохранён, статус ``COMPLETED_WITH_ERRORS``.
 
 Стратегия
 ---------
@@ -282,18 +285,20 @@ def _make_pipeline(
     event_bus: IEventBus,
     tmp_path: Path,
     runner: _StubProcessRunner | None = None,
+    total_files: int = _TOTAL_FILES,
 ) -> tuple[ScanPipeline, str]:
     """Собирает ``ScanPipeline`` на заглушках.
 
     Args:
         runner: Заглушка исполнителя. Если ``None`` — создаётся
             обычная (все файлы успешны).
+        total_files: Количество файлов в тестовом датасете.
 
     Returns:
         Кортеж ``(pipeline, rd_directory)``.
     """
     rd_directory = str(tmp_path / "rd")
-    file_paths = [f"{rd_directory}/doc_{i:04d}.pdf" for i in range(_TOTAL_FILES)]
+    file_paths = [f"{rd_directory}/doc_{i:04d}.pdf" for i in range(total_files)]
     scanner = _StubScanner(file_paths, base_directory=rd_directory)
 
     pipeline = ScanPipeline(
@@ -445,3 +450,49 @@ def test_file_error_produces_completed_with_errors(
     )
     assert progress.indexed_files == _TOTAL_FILES - 1
     assert progress.error_files == 1
+
+
+def test_many_file_errors_do_not_abort_scan(
+    real_db: SQLiteAdapter,
+    executor: ThreadPoolExecutor,
+    event_bus: AsyncEventBus,
+    tmp_path: Path,
+) -> None:
+    """150 сбойных файлов не прерывают сканирование.
+
+    До шага 3 при достижении ``MAX_SCAN_ERRORS`` (100) конвейер
+    выставлял ``ERROR`` и останавливался. Теперь файловые ошибки
+    не прерывают скан: все файлы достигают терминального состояния,
+    итоговый статус — ``COMPLETED_WITH_ERRORS``.
+    """
+    total = 150
+    indexer = _StubIndexer(delay=0.0)
+    fail_names = frozenset(f"doc_{i:04d}.pdf" for i in range(total))
+    runner = _StubProcessRunner(fail_file_names=fail_names)
+    pipeline, rd_directory = _make_pipeline(
+        real_db,
+        indexer,
+        executor,
+        event_bus,
+        tmp_path,
+        runner,
+        total_files=total,
+    )
+
+    progress = _run(
+        pipeline.run_async(
+            rd_directory=rd_directory,
+            scan_id=4,
+            correlation_id="many-file-errors",
+        )
+    )
+
+    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS, (
+        f"Скан не должен прерываться: получен статус {progress.status!r}"
+    )
+    assert progress.total_files == total
+    assert progress.processed_files == total, (
+        f"Нарушен инвариант: processed={progress.processed_files}, total={total}"
+    )
+    assert progress.indexed_files == 0
+    assert progress.error_files == total
