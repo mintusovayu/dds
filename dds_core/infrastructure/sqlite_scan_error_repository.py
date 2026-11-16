@@ -49,8 +49,10 @@ from ..domain.models import ScanError, ScanErrorCode
 
 _SQL_INSERT = (
     "INSERT INTO scan_errors "
-    "(scan_id, doc_id, file_path, stage, error_code, message, occurred_at) "
-    "VALUES (?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), datetime('now')))"
+    "(scan_id, doc_id, file_path, stage, error_code, message, occurred_at, "
+    " page_number, error_type, attempt, duration_ms, file_size) "
+    "VALUES (?, ?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), datetime('now')), "
+    "        ?, ?, ?, ?, ?)"
 )
 """Вставка одной ошибки.
 
@@ -61,7 +63,8 @@ _SQL_INSERT = (
 
 _SQL_SELECT_BY_SCAN = (
     "SELECT error_id, scan_id, doc_id, file_path, stage, error_code, "
-    "message, occurred_at "
+    "message, occurred_at, page_number, error_type, attempt, "
+    "duration_ms, file_size "
     "FROM scan_errors WHERE scan_id = ? "
     "ORDER BY error_id LIMIT ? OFFSET ?"
 )
@@ -168,6 +171,11 @@ class SqliteScanErrorRepository:
                         error.error_code.value,
                         error.message,
                         error.occurred_at,
+                        error.page_number,
+                        error.error_type,
+                        error.attempt,
+                        error.duration_ms,
+                        error.file_size,
                     ),
                 )
             )
@@ -295,7 +303,8 @@ def _row_to_error(row: tuple) -> ScanError:
 
     Args:
         row: Кортеж ``(error_id, scan_id, doc_id, file_path, stage,
-            error_code, message, occurred_at)``.
+            error_code, message, occurred_at, page_number, error_type,
+            attempt, duration_ms, file_size)``.
 
     Returns:
         Доменная модель ошибки.
@@ -315,4 +324,9 @@ def _row_to_error(row: tuple) -> ScanError:
         error_code=error_code,
         message=str(row[6]),
         occurred_at=str(row[7]),
+        page_number=int(row[8]) if row[8] is not None else None,
+        error_type=str(row[9]),
+        attempt=int(row[10]),
+        duration_ms=float(row[11]),
+        file_size=int(row[12]),
     )
