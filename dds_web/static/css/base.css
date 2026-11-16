@@ -1369,6 +1369,12 @@ textarea.input {
     margin: 14px 0 8px;
 }
 
+.settings-scan-errors {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-subtle);
+}
+
 .settings-table {
     width: 100%;
     border-collapse: collapse;
