@@ -501,8 +501,8 @@ def test_flush_timeout_marks_error_and_counts_loss(
         )
     )
 
-    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS, (
-        f"Ожидался COMPLETED_WITH_ERRORS (потеря учёта), получен {progress.status!r}"
+    assert progress.status == ScanStatus.ERROR, (
+        f"Потеря буфера должна останавливать скан: получен {progress.status!r}"
     )
     assert progress.total_files == _TOTAL_FILES
     assert progress.processed_files == _TOTAL_FILES, (
@@ -605,7 +605,7 @@ def test_many_file_errors_do_not_abort_scan(
     assert progress.error_files == total
 
 
-def test_error_report_records_flush_loss(
+def test_flush_loss_does_not_write_report_to_broken_db(
     real_db: SQLiteAdapter,
     executor: ThreadPoolExecutor,
     event_bus: AsyncEventBus,
@@ -637,11 +637,9 @@ def test_error_report_records_flush_loss(
         )
     )
 
-    assert progress.status == ScanStatus.COMPLETED_WITH_ERRORS
-    assert len(repository.errors) == _TOTAL_FILES
-    assert {e.error_code for e in repository.errors} == {ScanErrorCode.FLUSH_LOSS}
-    assert {e.stage for e in repository.errors} == {"writing"}
-    assert {e.scan_id for e in repository.errors} == {5}
+    assert progress.status == ScanStatus.ERROR
+    # При сломанной записи отчёт не пишем (иначе ещё один hang).
+    assert repository.errors == []
 
 
 def test_error_report_records_plan_error(

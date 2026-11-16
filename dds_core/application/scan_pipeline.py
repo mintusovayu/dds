@@ -590,6 +590,7 @@ class ScanPipeline:
         self,
         plans: list[DocumentIndexPlan],
         reason: str,
+        duration_ms: float = 0.0,
     ) -> None:
         """Учитывает потерю планов при неудачном flush.
 
@@ -633,28 +634,21 @@ class ScanPipeline:
         """
         count = len(plans)
         _logger.error(
-            "Потеряно %d планов при flush (причина: %s); "
-            "планы учтены как ошибочные, статус — COMPLETED_WITH_ERRORS.",
+            "Потеряно %d планов при flush (причина: %s, duration_ms=%.1f); "
+            "планы учтены как ошибочные, сканирование остановлено (ERROR).",
             count,
             reason,
+            duration_ms,
         )
         self._tracker.record_extract_result(0, count)
-        self._tracker.set_status(ScanStatus.COMPLETED_WITH_ERRORS)
-        await self._record_scan_errors(
-            [
-                ScanError(
-                    scan_id=self._scan_id,
-                    file_path=plan.file_path,
-                    stage="writing",
-                    error_code=ScanErrorCode.FLUSH_LOSS,
-                    message=reason,
-                    doc_id=plan.doc_id,
-                    error_type="FlushTimeout",
-                    file_size=plan.file_size,
-                )
-                for plan in plans
-            ]
-        )
+        # Потеря буфера после ретрая означает, что запись в БД
+        # не работает. Продолжать скан нельзя: extract-воркеры
+        # выйдут, hash-воркеры должны остановиться, иначе очередь
+        # переполнится и TaskGroup зависнет. Отчёт в сломанную БД
+        # не пишем — только лог.
+        self._tracker.set_status(ScanStatus.ERROR)
+        if self._cancel_event is not None:
+            self._cancel_event.set()
 
     async def _record_scan_errors(self, errors: list[ScanError]) -> None:
         """Записывает ошибки в отчёт (best-effort).
@@ -1685,6 +1679,7 @@ class ScanPipeline:
                     await self._handle_buffer_loss(
                         list(plan_buffer),
                         f"{type(e).__name__}: {e}",
+                        (time.monotonic() - write_started) * 1000,
                     )
                     plan_buffer.clear()
                     self._write_durations_ms.append(
@@ -1695,6 +1690,7 @@ class ScanPipeline:
                 await self._handle_buffer_loss(
                     list(plan_buffer),
                     f"{type(e).__name__}: {e}",
+                    (time.monotonic() - write_started) * 1000,
                 )
                 plan_buffer.clear()
                 self._write_durations_ms.append(
