@@ -41,12 +41,16 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from dds_core.application.identifier_extraction import is_identifier_query
 from dds_core.application.search_engine import SearchEngine
 from dds_core.domain.models import SearchFilters
 from dds_core.infrastructure.fts5_search_backend import FTS5SearchBackend
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_document_repository import (
     SqliteDocumentRepository,
+)
+from dds_core.infrastructure.sqlite_identifier_repository import (
+    SqliteIdentifierRepository,
 )
 
 _IDENTIFIER_RE = re.compile(r"[^\s]{5,48}")
@@ -255,8 +259,22 @@ def _merge_results(results: list[list]) -> list:
     return sorted(by_doc.values(), key=lambda r: (r.relevance_score, r.doc_id))
 
 
-def _evaluate_mode(engine: SearchEngine, cases: list[QueryCase], mode: str, k: int) -> dict:
-    """Выполняет один режим и возвращает сырые попадания."""
+@dataclass(frozen=True)
+class _SimpleHit:
+    """Минимальный результат identifier-поиска для метрик."""
+
+    doc_id: str
+    page_number: int
+
+
+def _evaluate_mode(
+    engine: SearchEngine,
+    identifier_repo: SqliteIdentifierRepository,
+    cases: list[QueryCase],
+    mode: str,
+    k: int,
+) -> dict:
+    """Выполняет один режим и возвращает метрики."""
     hits: list[int] = []
     page_hits: list[int] = []
     rr: list[float] = []
@@ -265,18 +283,24 @@ def _evaluate_mode(engine: SearchEngine, cases: list[QueryCase], mode: str, k: i
     errors = 0
     for case in cases:
         started = time.monotonic()
+        results: list[Any] = []
         try:
-            if mode == "baseline" or case.kind == "natural":
-                results, _ = engine.search_with_count(
-                    query=case.query, filters=SearchFilters(), limit=k, offset=0
-                )
-            else:
+            if mode == "identifier" and case.kind != "natural" and is_identifier_query(case.query):
+                identifier_hits = identifier_repo.search(case.query, limit=k)
+                results = [
+                    _SimpleHit(hit.doc_id, hit.page_number) for hit in identifier_hits
+                ]
+            elif mode == "confusable" and case.kind != "natural":
                 variants = _confusable_variants(case.query)
                 results, _ = engine.search_with_count(
                     query=_confusable_or_query(variants),
                     filters=SearchFilters(),
                     limit=k,
                     offset=0,
+                )
+            else:
+                results, _ = engine.search_with_count(
+                    query=case.query, filters=SearchFilters(), limit=k, offset=0
                 )
         except Exception:
             # Некорректный FTS-синтаксис (например, скобки в теге) —
@@ -292,16 +316,17 @@ def _evaluate_mode(engine: SearchEngine, cases: list[QueryCase], mode: str, k: i
         )
         hits.append(1 if rank is not None and rank <= k else 0)
         rr.append(1.0 / rank if rank is not None else 0.0)
-        page_hits.append(
-            1
-            if any(
-                p.page_number == case.page_number
-                for r in results[:k]
-                if r.doc_id == case.doc_id
-                for p in r.pages
-            )
-            else 0
-        )
+        page_hit = False
+        for r in results[:k]:
+            if r.doc_id != case.doc_id:
+                continue
+            if isinstance(r, _SimpleHit):
+                page_hit = r.page_number == case.page_number
+            else:
+                page_hit = any(p.page_number == case.page_number for p in r.pages)
+            if page_hit:
+                break
+        page_hits.append(1 if page_hit else 0)
     return {
         "mode": mode,
         "cases": len(cases),
@@ -347,34 +372,72 @@ def main() -> None:
     parser.add_argument("--cases", type=int, default=120)
     parser.add_argument("--natural", type=int, default=30)
     parser.add_argument("--limit", type=int, default=10)
-    parser.add_argument("--mode", choices=("baseline", "confusable", "both"), default="both")
+    parser.add_argument("--mode", choices=("baseline", "confusable", "identifier", "all"), default="both")
     args = parser.parse_args()
 
     cases = _make_queries(args.db, args.cases)
     cases.extend(_make_natural(args.db, args.natural))
 
     db = SQLiteAdapter(args.db, read_connections=2)
-    engine = SearchEngine(FTS5SearchBackend(db), SqliteDocumentRepository(db))
+    document_repository = SqliteDocumentRepository(db)
+    baseline_engine = SearchEngine(
+        FTS5SearchBackend(db), document_repository
+    )
+    identifier_repo = SqliteIdentifierRepository(db)
     try:
-        modes = ("baseline",) if args.mode == "baseline" else (
-            ("confusable",) if args.mode == "confusable" else ("baseline", "confusable")
+        modes = (
+            ("baseline",)
+            if args.mode == "baseline"
+            else ("confusable",)
+            if args.mode == "confusable"
+            else ("identifier",)
+            if args.mode == "identifier"
+            else ("baseline", "confusable", "identifier")
         )
-        metrics = {mode: _evaluate_mode(engine, cases, mode, args.limit) for mode in modes}
-        if len(modes) == 2:
-            by_kind: dict[str, tuple[list[int], list[int]]] = {}
+        metrics = {
+            mode: _evaluate_mode(
+                baseline_engine, identifier_repo, cases, mode, args.limit
+            )
+            for mode in modes
+        }
+        if len(modes) >= 2:
+            by_kind: dict[str, dict[str, list[int]]] = {}
             for case in cases:
-                b = _evaluate_mode(engine, [case], "baseline", args.limit)
-                c = _evaluate_mode(engine, [case], "confusable", args.limit)
-                by_kind.setdefault(case.kind, ([], []))
-                by_kind[case.kind][0].append(1 if b["recall_at_k"] > 0 else 0)
-                by_kind[case.kind][1].append(1 if c["recall_at_k"] > 0 else 0)
-            for kind, (b_hits, c_hits) in sorted(by_kind.items()):
-                delta, low, high = _bootstrap_delta(b_hits, c_hits)
-                metrics[f"delta:{kind}"] = {
-                    "delta_recall": delta,
-                    "ci95_low": low,
-                    "ci95_high": high,
-                }
+                base = _evaluate_mode(
+                    baseline_engine,
+                    identifier_repo,
+                    [case],
+                    "baseline",
+                    args.limit,
+                )
+                empty_buckets: dict[str, list[int]] = {"baseline": []}
+                for mode in modes[1:]:
+                    empty_buckets[mode] = []
+                bucket = by_kind.setdefault(case.kind, empty_buckets)
+                bucket["baseline"].append(
+                    1 if base["recall_at_k"] > 0 else 0
+                )
+                for mode in modes[1:]:
+                    candidate = _evaluate_mode(
+                        baseline_engine,
+                        identifier_repo,
+                        [case],
+                        mode,
+                        args.limit,
+                    )
+                    bucket[mode].append(
+                        1 if candidate["recall_at_k"] > 0 else 0
+                    )
+            for kind, buckets in sorted(by_kind.items()):
+                for mode in modes[1:]:
+                    delta, low, high = _bootstrap_delta(
+                        buckets["baseline"], buckets[mode]
+                    )
+                    metrics[f"delta:{mode}:{kind}"] = {
+                        "delta_recall": delta,
+                        "ci95_low": low,
+                        "ci95_high": high,
+                    }
         query_hash = hashlib.sha256(
             "\n".join(f"{case.kind}:{case.query}" for case in cases).encode("utf-8")
         ).hexdigest()
