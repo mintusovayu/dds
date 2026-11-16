@@ -502,6 +502,14 @@ class ScanStatusResponse(BaseModel):
     duplicate_files: int = Field(description="Количество дубликатов")
     skipped_files: int = Field(description="Количество пропущенных файлов")
     error_files: int = Field(description="Количество файлов с ошибками")
+    stage: str = Field(default="", description="Текущий этап конвейера")
+    elapsed_seconds: float = Field(default=0.0, description="Время с начала сканирования")
+    rate_files_per_second: float = Field(
+        default=0.0, description="Средняя скорость обработки, файлов/с"
+    )
+    eta_seconds: float | None = Field(
+        default=None, description="Оценка оставшегося времени, секунды"
+    )
 
 
 class ScanStartResponse(BaseModel):
@@ -1743,6 +1751,10 @@ async def get_scan_status(
         duplicate_files=progress.duplicate_files,
         skipped_files=progress.skipped_files,
         error_files=progress.error_files,
+        stage=progress.stage,
+        elapsed_seconds=progress.elapsed_seconds,
+        rate_files_per_second=progress.rate_files_per_second,
+        eta_seconds=progress.eta_seconds,
     )
 
 
@@ -2043,6 +2055,10 @@ async def scan_progress_sse(
                 "duplicate_files": progress.duplicate_files,
                 "skipped_files": progress.skipped_files,
                 "error_files": progress.error_files,
+                "stage": progress.stage,
+                "elapsed_seconds": progress.elapsed_seconds,
+                "rate_files_per_second": progress.rate_files_per_second,
+                "eta_seconds": progress.eta_seconds,
             }
         )
         yield f"data: {initial_data}\n\n"
