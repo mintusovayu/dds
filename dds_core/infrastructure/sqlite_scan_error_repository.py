@@ -90,7 +90,20 @@ _SQL_SIZE_BYTES = "SELECT COALESCE(SUM(pgsize), 0) FROM dbstat WHERE name = 'sca
 ``dbstat`` — виртуальная таблица SQLite, доступная не во всех
 сборках. При отсутствии выбрасывается ``sqlite3.OperationalError``;
 :meth:`SqliteScanErrorRepository.get_stats` перехватывает его и
-возвращает ``size_bytes = 0``.
+переходит к оценке по длинам текстовых колонок.
+"""
+
+_SQL_SIZE_ESTIMATE = (
+    "SELECT COALESCE(SUM("
+    "length(file_path) + length(stage) + length(error_code) + "
+    "length(message) + length(COALESCE(doc_id, '')) + length(occurred_at)"
+    "), 0) FROM scan_errors"
+)
+"""Грубая оценка объёма текстовых данных отчёта.
+
+Используется как fallback, если ``dbstat`` недоступен. Не учитывает
+накладные расходы страниц/индексов, но даёт представление о росте
+таблицы при мониторинге.
 """
 
 
@@ -227,7 +240,13 @@ class SqliteScanErrorRepository:
             size_rows = self._db.execute(_SQL_SIZE_BYTES)
             size_bytes = int(size_rows[0][0]) if size_rows else 0
         except sqlite3.Error:
-            size_bytes = 0
+            # ``dbstat`` недоступен в этой сборке SQLite — оцениваем
+            # объём по длинам текстовых колонок.
+            try:
+                estimate_rows = self._db.execute(_SQL_SIZE_ESTIMATE)
+                size_bytes = int(estimate_rows[0][0]) if estimate_rows else 0
+            except sqlite3.Error:
+                size_bytes = 0
 
         return {
             "rows_total": int(rows_total[0][0]) if rows_total else 0,
