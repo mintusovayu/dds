@@ -29,13 +29,35 @@ def test_scan_worker_command_to_outbox(tmp_path) -> None:
     docs = tmp_path / "docs"
     docs.mkdir()
     _write_pdf(docs / "test.pdf")
-    config = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-    config["dds"]["db_path"] = str(tmp_path / "db.sqlite")
-    config["dds"]["rd_directory"] = str(docs)
-    config["dds"]["modules_directory"] = str((ROOT / "dds_modules").resolve())
-    config["dds"]["reference_data_path"] = str(
-        (ROOT / "docs" / "default_references.json").resolve()
-    )
+    config = {
+        "dds": {
+            "db_path": str(tmp_path / "db.sqlite"),
+            "rd_directory": str(docs),
+            "modules_directory": str(tmp_path / "modules"),
+            "host": "127.0.0.1",
+            "port": 8769,
+            "log_directory": str(tmp_path / "logs"),
+            "reference_data_path": str(
+                (ROOT / "docs" / "default_references.json").resolve()
+            ),
+        },
+        "modules": {},
+        "auth": {
+            "users": [
+                {
+                    "username": "admin",
+                    "password": "SecurePass1234!",
+                    "role": "admin",
+                }
+            ],
+            "session_ttl_seconds": 60,
+            "auto_login": {
+                "enabled": False,
+                "allowed_networks": [],
+                "ip_user_map": {},
+            },
+        },
+    }
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
 
