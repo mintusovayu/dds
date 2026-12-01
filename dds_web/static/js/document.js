@@ -53,7 +53,7 @@
  * Режимы просмотра:
  *
  * - **Рендер** — растровое изображение страницы PDF, полученное
- *   через ``GET /api/documents/{id}/pages/{n}/render?dpi=300``.
+ *   через ``GET /api/documents/{id}/pages/{n}/render?dpi=150``.
  *   Поверх изображения накладывается слой подсветки совпадений
  *   (результат ``POST .../highlights``).
  * - **Текст** — текстовый слой страницы, полученный через
@@ -252,121 +252,12 @@
      * |                                  | без него.                        |
      * +----------------------------------+----------------------------------+
      */
-    var DocumentUtils = {
+    // Утилиты выделены в document_utils.js и загружаются раньше.
+    // 150 dpi — компромисс для интерактивного просмотра: PNG в ~4 раза
+    // меньше 300 dpi, а при zoom браузер интерполирует изображение.
+    var DEFAULT_RENDER_DPI = 150;
 
-        /**
-         * Форматирует размер файла в человекочитаемый вид.
-         *
-         * Операции:
-         * +---+-----------------------------------------------------+
-         * | № | Описание                                            |
-         * +===+=====================================================+
-         * | 1 | Если ``bytes > 1048576`` → форматирование в МБ      |
-         * |   | с одним знаком после запятой.                       |
-         * +---+-----------------------------------------------------+
-         * | 2 | Если ``bytes > 1024`` → форматирование в КБ         |
-         * |   | с одним знаком после запятой.                       |
-         * +---+-----------------------------------------------------+
-         * | 3 | Иначе → форматирование в байтах.                    |
-         * +---+-----------------------------------------------------+
-         *
-         * @param {number} bytes — Размер файла в байтах.
-         * @returns {string} Форматированная строка.
-         */
-        formatFileSize: function (bytes) {
-            if (bytes > 1048576) {
-                return (bytes / 1048576).toFixed(1) + " МБ";
-            }
-            if (bytes > 1024) {
-                return (bytes / 1024).toFixed(1) + " КБ";
-            }
-            return bytes + " Б";
-        },
-
-        /**
-         * Экранирует HTML-специальные символы.
-         *
-         * Операции:
-         * +---+-----------------------------------------------------+
-         * | № | Описание                                            |
-         * +===+=====================================================+
-         * | 1 | Создание временного ``div``-элемента.               |
-         * +---+-----------------------------------------------------+
-         * | 2 | Установка ``textContent`` — браузер автоматически   |
-         * |   | экранирует специальные символы.                     |
-         * +---+-----------------------------------------------------+
-         * | 3 | Возврат ``innerHTML`` — экранированная строка.      |
-         * +---+-----------------------------------------------------+
-         *
-         * @param {string} text — Текст для экранирования.
-         * @returns {string} Экранированный текст.
-         */
-        escapeHtml: function (text) {
-            var div = document.createElement("div");
-            div.textContent = text;
-            return div.innerHTML;
-        },
-
-        /**
-         * Возвращает имя файла из полного пути.
-         *
-         * Универсальная функция для извлечения basename.
-         * Поддерживает разделители ``/`` и ``\``.
-         * При ``withExtension = false`` удаляет последнее расширение
-         * (текст после последней точки, если точка не является первым
-         * символом имени файла).
-         *
-         * Операции:
-         * +---+-----------------------------------------------------+
-         * | № | Описание                                            |
-         * +===+=====================================================+
-         * | 1 | Если ``filePath`` не строка или пустая — возврат    |
-         * |   | пустой строки.                                      |
-         * +---+-----------------------------------------------------+
-         * | 2 | Поиск последнего разделителя (``/`` или ``\``).     |
-         * |   | Если найден, обрезать путь до имени файла.          |
-         * +---+-----------------------------------------------------+
-         * | 3 | Если ``withExtension`` истинно — возврат имени      |
-         * |   | файла с расширением.                                |
-         * +---+-----------------------------------------------------+
-         * | 4 | Если ``withExtension`` ложно:                       |
-         * |   | a. Найти последнюю точку в имени файла.            |
-         * |   | b. Если точка есть и она не первая в имени —       |
-         * |   |    вернуть подстроку до точки.                     |
-         * |   | c. Иначе вернуть имя файла без изменений.           |
-         * +---+-----------------------------------------------------+
-         *
-         * @param {string} filePath — Полный путь к файлу.
-         * @param {boolean} [withExtension=true] — Флаг, указывающий,
-         *     нужно ли включать расширение в результат.
-         * @returns {string} Имя файла (с расширением или без).
-         */
-        getBaseName: function (filePath, withExtension) {
-            if (typeof filePath !== "string" || filePath.length === 0) {
-                return "";
-            }
-
-            // Определяем разделитель: поддерживаем "/" и "\".
-            var lastSlash = filePath.lastIndexOf("/");
-            var lastBackslash = filePath.lastIndexOf("\\");
-            var lastSep = Math.max(lastSlash, lastBackslash);
-
-            var fileName = lastSep === -1
-                ? filePath
-                : filePath.substring(lastSep + 1);
-
-            if (withExtension === undefined || withExtension === true) {
-                return fileName;
-            }
-
-            // Удаляем расширение (текст после последней точки).
-            var lastDot = fileName.lastIndexOf(".");
-            if (lastDot > 0) { // точка не первая и не отсутствует
-                return fileName.substring(0, lastDot);
-            }
-            return fileName;
-        }
-    };
+    var DocumentUtils = window.DocumentUtils;
 
     /* ==============================================================
        2. Рендеринг содержимого документа
@@ -403,13 +294,11 @@
          * | №  | Описание                                            |
          * +====+=====================================================+
          * | 1  | Формирование HTML-таблицы с полями:                 |
-         * |    | a. Идентификатор (``doc.doc_id``).                  |
-         * |    | b. Путь файла (``doc.file_path``).                  |
-         * |    | c. Хеш файла (первые 16 символов + ``...``).        |
-         * |    | d. Размер файла (через ``formatFileSize``).         |
-         * |    | e. Количество страниц (``doc.page_count``).         |
-         * |    | f. Дата индексирования (``doc.indexed_at``).        |
-         * |    | g. Дата изменения файла (``doc.last_modified``).    |
+         * |    | a. Путь файла (``doc.file_path``).                  |
+         * |    | b. Размер файла (через ``formatFileSize``).         |
+         * |    | c. Количество страниц (``doc.page_count``).         |
+         * |    | d. Дата изменения (``doc.last_modified``) в       |
+         * |    |    формате ``ДД.ММ.ГГГГ`` без времени.              |
          * +----+-----------------------------------------------------+
          * | 2  | Экранирование текстовых значений через              |
          * |    | ``escapeHtml()`` для предотвращения XSS.            |
@@ -424,41 +313,22 @@
             if (!container) return;
 
             var fileSize = DocumentUtils.formatFileSize(doc.file_size || 0);
-            var fileHash = doc.file_hash
-                ? doc.file_hash.substring(0, 16) + "..."
-                : "—";
+            var modified = DocumentUtils.formatDateOnly(doc.last_modified);
 
+            var path = DocumentUtils.escapeHtml(doc.file_path || "");
             var html =
-                '<table class="table">' +
-                "<tr>" +
-                '<th style="width: 200px;">Идентификатор</th>' +
-                "<td>" + DocumentUtils.escapeHtml(doc.doc_id || "") + "</td>" +
-                "</tr>" +
-                "<tr>" +
-                "<th>Путь файла</th>" +
-                "<td>" + DocumentUtils.escapeHtml(doc.file_path || "") + "</td>" +
-                "</tr>" +
-                "<tr>" +
-                "<th>Хеш файла</th>" +
-                '<td class="text-muted">' + DocumentUtils.escapeHtml(fileHash) + "</td>" +
-                "</tr>" +
-                "<tr>" +
-                "<th>Размер файла</th>" +
-                "<td>" + fileSize + "</td>" +
-                "</tr>" +
-                "<tr>" +
-                "<th>Количество страниц</th>" +
-                "<td>" + (doc.page_count || 0) + "</td>" +
-                "</tr>" +
-                "<tr>" +
-                "<th>Дата индексирования</th>" +
-                "<td>" + DocumentUtils.escapeHtml(doc.indexed_at || "—") + "</td>" +
-                "</tr>" +
-                "<tr>" +
-                "<th>Дата изменения файла</th>" +
-                "<td>" + DocumentUtils.escapeHtml(doc.last_modified || "—") + "</td>" +
-                "</tr>" +
-                "</table>";
+                '<div class="doc-file-meta">' +
+                '<span class="doc-file-meta__label">Путь:</span>' +
+                '<span class="doc-file-meta__value doc-file-meta__path-value" title="' +
+                path + '">' + path + "</span>" +
+                '<span class="doc-file-meta__label">Размер:</span>' +
+                '<span class="doc-file-meta__value">' + fileSize + "</span>" +
+                '<span class="doc-file-meta__label">Страниц:</span>' +
+                '<span class="doc-file-meta__value">' + (doc.page_count || 0) + "</span>" +
+                '<span class="doc-file-meta__label">Дата изменения:</span>' +
+                '<span class="doc-file-meta__value">' +
+                DocumentUtils.escapeHtml(modified) + "</span>" +
+                "</div>";
 
             container.innerHTML = html;
         },
@@ -549,20 +419,19 @@
                 container.innerHTML = "";
                 return;
             }
-            if (!filtered && totalPages <= 1) {
-                container.innerHTML = "";
-                return;
-            }
-
             // Вычисление параметров навигации.
             var displayTotal;
             var displayCurrent;
             var prevPage;
             var nextPage;
+            var firstPage;
+            var lastPage;
 
             if (filtered) {
                 var idx = matchedPages.indexOf(currentPage);
                 displayTotal = matchedPages.length;
+                firstPage = matchedPages[0];
+                lastPage = matchedPages[matchedPages.length - 1];
                 if (idx >= 0) {
                     displayCurrent = idx + 1;
                     prevPage = (idx > 0) ? matchedPages[idx - 1] : null;
@@ -578,62 +447,116 @@
             } else {
                 displayTotal = totalPages;
                 displayCurrent = currentPage + 1;
+                firstPage = 0;
+                lastPage = totalPages - 1;
                 prevPage = (currentPage > 0) ? currentPage - 1 : null;
                 nextPage = (currentPage < totalPages - 1)
                     ? currentPage + 1
                     : null;
             }
 
-            // Формирование HTML.
-            var html = '<div class="pagination">';
+            var recForNav = window.DDSApp.getDocumentRecord(docId);
+            var isTextMode = recForNav && recForNav.viewMode === "text";
+            var pageInputId = "doc-page-input-" + docId;
+            var zoomLabelId = "doc-zoom-label-" + docId;
 
-            if (prevPage !== null) {
-                html +=
-                    '<a href="#" data-doc-page="' +
-                    prevPage +
-                    '">← Пред.</a>';
+            function pageButton(value, label, title, disabled) {
+                return '<button type="button" class="doc-nav-btn"' +
+                    ' data-doc-page="' + value + '" title="' + title + '"' +
+                    ' aria-label="' + title + '"' + (disabled ? " disabled" : "") +
+                    ">" + label + "</button>";
             }
 
-            var currentText = (displayCurrent === null)
-                ? "—"
-                : String(displayCurrent);
-            html +=
-                '<span class="current">Стр. ' +
-                currentText +
-                " из " +
-                displayTotal +
-                "</span>";
+            var html = '<div class="doc-pager" role="toolbar" aria-label="Навигация по страницам">' +
+                pageButton(firstPage, "|‹", "Первая страница", firstPage === null || firstPage === currentPage) +
+                pageButton(prevPage === null ? currentPage : prevPage, "‹", "Предыдущая страница", prevPage === null) +
+                '<span class="doc-page-jump">Стр. ' +
+                '<input id="' + pageInputId + '" class="doc-page-input" type="number" ' +
+                'min="1" max="' + totalPages + '" value="' + (currentPage + 1) + '" ' +
+                'aria-label="Номер страницы"> из ' + totalPages + '</span>' +
+                pageButton(nextPage === null ? currentPage : nextPage, "›", "Следующая страница", nextPage === null) +
+                pageButton(lastPage, "›|", "Последняя страница", lastPage === null || lastPage === currentPage) +
+                "</div>";
 
-            if (nextPage !== null) {
-                html +=
-                    '<a href="#" data-doc-page="' +
-                    nextPage +
-                    '">След. →</a>';
+            if (!isTextMode) {
+                html += '<div class="doc-zoom-controls" role="toolbar" aria-label="Масштаб">' +
+                    '<button type="button" class="doc-nav-btn" data-doc-zoom="out" title="Уменьшить" aria-label="Уменьшить">−</button>' +
+                    '<button type="button" class="doc-nav-btn doc-zoom-value" data-doc-zoom="reset" title="Сбросить масштаб">' +
+                    '<span id="' + zoomLabelId + '">100%</span></button>' +
+                    '<button type="button" class="doc-nav-btn" data-doc-zoom="in" title="Увеличить" aria-label="Увеличить">+</button>' +
+                    '<span class="doc-zoom-sep" aria-hidden="true"></span>' +
+                    '<button type="button" class="doc-nav-btn doc-zoom-fit" data-doc-zoom="fit-width" title="По ширине окна">По ширине</button>' +
+                    '<button type="button" class="doc-nav-btn doc-zoom-fit" data-doc-zoom="fit-page" title="Вся страница">Страница</button>' +
+                    "</div>";
             }
-
-            html += "</div>";
             container.innerHTML = html;
 
-            // Привязка обработчиков навигации. Запись вкладки получается
-            // через фасад window.DDSApp, чтобы гарантировать сохранение
-            // существующего renderer и options.
+            function navigate(page) {
+                if (page === null || isNaN(page)) return;
+                page = Math.max(0, Math.min(totalPages - 1, page));
+                var r = window.DDSApp.getDocumentRecord(docId);
+                if (r) {
+                    DocumentLoader.loadDocument(
+                        r.docId, r.fileName, page, r.options,
+                        r.renderer || window.DDSApp.ensureRenderer(docId)
+                    );
+                } else {
+                    DocumentLoader.loadDocument(docId, fileName, page);
+                }
+            }
+
             var links = container.querySelectorAll("[data-doc-page]");
             for (var i = 0; i < links.length; i++) {
                 links[i].addEventListener("click", function (e) {
                     e.preventDefault();
-                    var page = parseInt(this.dataset.docPage, 10);
+                    if (this.disabled) return;
+                    navigate(parseInt(this.dataset.docPage, 10));
+                });
+            }
 
-                    var r = window.DDSApp.getDocumentRecord(docId);
-                    if (r) {
-                        var renderer = r.renderer ||
-                            window.DDSApp.ensureRenderer(docId);
-                        DocumentLoader.loadDocument(
-                            r.docId, r.fileName, page,
-                            r.options, renderer
-                        );
-                    } else {
-                        DocumentLoader.loadDocument(docId, fileName, page);
+            var pageInput = document.getElementById(pageInputId);
+            if (pageInput) {
+                pageInput.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") {
+                        e.preventDefault();
+                        navigate(parseInt(this.value, 10) - 1);
+                        this.blur();
+                    } else if (e.key === "Escape") {
+                        this.value = String(currentPage + 1);
+                        this.blur();
                     }
+                });
+                pageInput.addEventListener("change", function () {
+                    var page = parseInt(this.value, 10);
+                    if (!isNaN(page) && page !== currentPage + 1) {
+                        navigate(page - 1);
+                    }
+                });
+            }
+
+            if (isTextMode) return;
+
+            var rZoom = window.DDSApp.getDocumentRecord(docId);
+            var renderer = rZoom && rZoom.renderer;
+            var label = document.getElementById(zoomLabelId);
+            function updateZoomLabel(value) {
+                if (label) label.textContent = Math.round(value * 100) + "%";
+            }
+            if (renderer && typeof renderer.setZoomChangeHandler === "function") {
+                renderer.setZoomChangeHandler(updateZoomLabel);
+                updateZoomLabel(renderer.getZoom());
+            }
+            var zoomButtons = container.querySelectorAll("[data-doc-zoom]");
+            for (var zi = 0; zi < zoomButtons.length; zi++) {
+                zoomButtons[zi].addEventListener("click", function () {
+                    if (!renderer) return;
+                    var action = this.dataset.docZoom;
+                    if (action === "out") renderer.setZoom(renderer.getZoom() - 0.1);
+                    else if (action === "in") renderer.setZoom(renderer.getZoom() + 0.1);
+                    else if (action === "reset") renderer.resetZoom();
+                    else if (action === "fit-width" && typeof renderer.fitWidth === "function") renderer.fitWidth();
+                    else if (action === "fit-page" && typeof renderer.fitPage === "function") renderer.fitPage();
+                    if (label) label.textContent = Math.round(renderer.getZoom() * 100) + "%";
                 });
             }
         },
@@ -749,6 +672,7 @@
             _panMoveHandler: null,
             _panUpHandler: null,
             _transformByPage: {},
+            _onZoomChange: null,
         };
 
         /**
@@ -758,6 +682,55 @@
          */
         self.getZoom = function () {
             return self._zoom;
+        };
+
+        self.setZoomChangeHandler = function (handler) {
+            self._onZoomChange = typeof handler === "function" ? handler : null;
+            self._notifyZoom();
+        };
+
+        self._notifyZoom = function () {
+            if (self._onZoomChange) {
+                try {
+                    self._onZoomChange(self._zoom);
+                } catch (e) {
+                    console.warn("Zoom UI update failed:", e);
+                }
+            }
+        };
+
+        self.fitWidth = function () {
+            if (!self._img || !self._scroll) return;
+            var next = self._computeFitWidthZoom(self._scroll, self._img);
+            self._userZoomed = true;
+            self._fitWidthPending = false;
+            self._zoom = next;
+            self._applyZoom();
+        };
+
+        self.fitPage = function () {
+            if (!self._img || !self._scroll) return;
+            var img = self._img;
+            var scroll = self._scroll;
+            if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
+            var cs = window.getComputedStyle(scroll);
+            var padX = (parseFloat(cs.paddingLeft) || 0) +
+                (parseFloat(cs.paddingRight) || 0);
+            var padY = (parseFloat(cs.paddingTop) || 0) +
+                (parseFloat(cs.paddingBottom) || 0);
+            var availableW = Math.max(1, scroll.clientWidth - padX);
+            var availableH = Math.max(
+                200,
+                (scroll.closest(".doc-page-area") || scroll).clientHeight - padY
+            );
+            var fit = Math.min(
+                availableW / img.naturalWidth,
+                availableH / img.naturalHeight
+            );
+            self._userZoomed = true;
+            self._fitWidthPending = false;
+            self._zoom = Math.max(0.25, Math.min(4.0, fit));
+            self._applyZoom();
         };
 
         /**
@@ -936,7 +909,7 @@
             _updateTransformCheckboxState(docId, pageNumber, options);
 
             var url = "/api/documents/" + encodeURIComponent(docId) +
-                "/pages/" + pageNumber + "/render?dpi=300";
+                "/pages/" + pageNumber + "/render?dpi=" + DEFAULT_RENDER_DPI;
 
             fetch(url, { signal: signal })
                 .then(function (response) {
@@ -1026,7 +999,9 @@
                     // Прерывание через AbortController — тихий выход.
                     if (error.name === "AbortError") return;
                     if (signal && signal.aborted) return;
-                    if (error.status === 500 || error.status === 504) {
+                    if (error.status === 503) {
+                        self._fallbackToThumbnail(pageNumber, signal);
+                    } else if (error.status === 500 || error.status === 504) {
                         self._fallbackToText(pageNumber, signal);
                     } else {
                         container.innerHTML =
@@ -1215,24 +1190,57 @@
             var isPanning = false;
             var startX = 0;
             var startY = 0;
-            var startScrollLeft = 0;
-            var startScrollTop = 0;
+            var scrollTargets = [];
+
+            function findScrollableTargets(start) {
+                var targets = [];
+                var node = start;
+                while (node && node !== document.body) {
+                    var style = window.getComputedStyle(node);
+                    var canX = node.scrollWidth > node.clientWidth + 1 &&
+                        /(auto|scroll)/.test(style.overflowX);
+                    var canY = node.scrollHeight > node.clientHeight + 1 &&
+                        /(auto|scroll)/.test(style.overflowY);
+                    if (canX || canY) {
+                        targets.push({
+                            element: node,
+                            left: node.scrollLeft,
+                            top: node.scrollTop
+                        });
+                    }
+                    node = node.parentElement;
+                }
+                if (!targets.length) {
+                    targets.push({
+                        element: scroll,
+                        left: scroll.scrollLeft,
+                        top: scroll.scrollTop
+                    });
+                }
+                return targets;
+            }
 
             var onMouseMove = function (e) {
                 if (!isPanning) return;
                 var dx = e.clientX - startX;
                 var dy = e.clientY - startY;
-                scroll.scrollLeft = startScrollLeft - dx;
-                scroll.scrollTop = startScrollTop - dy;
+                for (var i = 0; i < scrollTargets.length; i++) {
+                    var target = scrollTargets[i];
+                    target.element.scrollLeft = target.left - dx;
+                    target.element.scrollTop = target.top - dy;
+                }
             };
 
             var onMouseUp = function (e) {
-                if (e.button !== 2) return;
+                if (e.button !== 0 && e.button !== 2) return;
                 if (!isPanning) return;
                 isPanning = false;
+                scrollTargets = [];
                 scroll.classList.remove("is-panning");
                 document.removeEventListener("mousemove", onMouseMove);
                 document.removeEventListener("mouseup", onMouseUp);
+                // Снимаем выделение, которое могло начаться до drag.
+                window.getSelection && window.getSelection().removeAllRanges();
             };
 
             // Подавление системного контекстного меню на рендере.
@@ -1240,17 +1248,24 @@
                 e.preventDefault();
             });
 
+            // Левая и правая кнопка — свободное панорамирование по X/Y.
             scroll.addEventListener("mousedown", function (e) {
-                if (e.button !== 2) return;   // только правая кнопка
+                if (e.button !== 0 && e.button !== 2) return;
+                if (e.target && e.target.closest("button, a, input, select")) return;
                 e.preventDefault();
                 isPanning = true;
                 startX = e.clientX;
                 startY = e.clientY;
-                startScrollLeft = scroll.scrollLeft;
-                startScrollTop = scroll.scrollTop;
+                scrollTargets = findScrollableTargets(scroll);
                 scroll.classList.add("is-panning");
+                if (window.getSelection) window.getSelection().removeAllRanges();
                 document.addEventListener("mousemove", onMouseMove);
                 document.addEventListener("mouseup", onMouseUp);
+            });
+
+            // Запрет drag-and-drop изображения, который мешает pan.
+            scroll.addEventListener("dragstart", function (e) {
+                e.preventDefault();
             });
 
             // Сохраняем ссылки для снятия в cleanup.
@@ -1349,6 +1364,7 @@
             self._img.style.maxWidth = "none";
             self._img.style.width = (naturalW * self._zoom) + "px";
             self._img.style.height = (naturalH * self._zoom) + "px";
+            self._notifyZoom();
         };
 
         /**
@@ -1360,6 +1376,48 @@
                 URL.revokeObjectURL(self._blobUrl);
                 self._blobUrl = null;
             }
+        };
+
+        /**
+         * Показывает 96-dpi thumbnail, если полноразмерный render
+         * перегружен (HTTP 503).
+         *
+         * @param {number} pageNumber — номер страницы.
+         * @param {AbortSignal} [signal] — сигнал вкладки.
+         * @private
+         */
+        self._fallbackToThumbnail = function (pageNumber, signal) {
+            if (!self._container) return;
+            var url = "/api/documents/" + encodeURIComponent(docId) +
+                "/pages/" + pageNumber + "/thumbnail";
+            fetch(url, { signal: signal })
+                .then(function (response) {
+                    if (signal && signal.aborted) return null;
+                    if (!response.ok) throw new Error("thumbnail_error");
+                    return response.blob();
+                })
+                .then(function (blob) {
+                    if (!blob || (signal && signal.aborted) || !self._container) return;
+                    self._releaseBlob();
+                    self._blobUrl = URL.createObjectURL(blob);
+                    var img = document.createElement("img");
+                    img.className = "page-render-image";
+                    img.src = self._blobUrl;
+                    img.alt = "Страница " + (pageNumber + 1) + " (thumbnail)";
+                    img.decoding = "async";
+                    img.style.maxWidth = "100%";
+                    img.style.height = "auto";
+                    self._container.innerHTML = "";
+                    self._container.appendChild(img);
+                    self._img = null;
+                    self._wrapper = null;
+                    self._overlay = null;
+                    self._scroll = null;
+                })
+                .catch(function () {
+                    if (signal && signal.aborted) return;
+                    self._fallbackToText(pageNumber, signal);
+                });
         };
 
         /**
@@ -1560,7 +1618,8 @@
      * |    | a. ``"high"`` — высокая уверенность;                |
      * |    | b. ``"medium"`` — средняя уверенность;              |
      * |    | c. ``"manual"`` — ручное управление;                |
-     * |    | d. иначе — аномалия не обнаружена.                  |
+     * |    | d. ``"rotation"`` — автоповорот страницы;           |
+     * |    | e. иначе — аномалия не обнаружена.                  |
      * +----+----------------------------------------------------+
      *
      * Примечание (Фаза 7, ADR-007, шаг 4b):
@@ -1572,7 +1631,8 @@
      * @param {number} pageNumber — номер страницы (0-based).
      * @param {boolean} applied — фактически применённая трансформация.
      * @param {string} confidence — уровень уверенности диагностики
-     *   (``"high"`` / ``"medium"`` / ``"none"`` / ``"manual"``).
+     *   (``"high"`` / ``"medium"`` / ``"none"`` / ``"manual"`` /
+     *   ``"rotation"``).
      * @private
      */
     function _syncTransformCheckbox(docId, pageNumber, applied, confidence) {
@@ -1591,9 +1651,12 @@
                 "Коррекция включена автоматически.";
         } else if (confidence === "medium") {
             cb.title = "Возможна аномалия системы координат (средняя уверенность). " +
-                "Коррекция включена; при необходимости снимите галочку.";
+                "Автокоррекция не применена; включите вручную при необходимости.";
         } else if (confidence === "manual") {
             cb.title = "Ручное управление коррекцией координат.";
+        } else if (confidence === "rotation") {
+            cb.title = "Страница повёрнута (90/180/270°); " +
+                "координаты подсветки пересчитаны автоматически.";
         } else {
             cb.title = "Аномалия системы координат не обнаружена.";
         }
@@ -1647,157 +1710,8 @@
      * | ``_setActive(el, mode)``         | Активная кнопка (приватный).     |
      * +----------------------------------+----------------------------------+
      */
-    var ViewModeManager = {
-
-        _KEY: "dds-doc-view-mode",
-
-        /**
-         * Возвращает дефолтный режим из ``localStorage``.
-         *
-         * Если значение отсутствует или невалидно — возвращает
-         * ``"render"``.
-         *
-         * @returns {string} — ``"render"`` или ``"text"``.
-         */
-        getDefault: function () {
-            try {
-                var v = window.localStorage.getItem(this._KEY);
-                return v === "text" ? "text" : "render";
-            } catch (e) {
-                return "render";
-            }
-        },
-
-        /**
-         * Возвращает режим для указанной вкладки.
-         *
-         * @param {string} docId — идентификатор документа.
-         * @returns {string} — текущий режим.
-         */
-        getMode: function (docId) {
-            var rec = window.DDSApp.getDocumentRecord(docId);
-            return rec ? (rec.viewMode || "render") : this.getDefault();
-        },
-
-        /**
-         * Устанавливает режим для указанной вкладки.
-         *
-         * @param {string} docId — идентификатор документа.
-         * @param {string} mode — ``"render"`` или ``"text"``.
-         * @param {Object} [opts] — параметры:
-         *   - ``persist`` — если ``false``, значение не сохраняется
-         *     в ``localStorage``. Используется при fallback на текст
-         *     из-за недоступности рендера (не портит глобальный
-         *     дефолт для будущих вкладок).
-         */
-        setMode: function (docId, mode, opts) {
-            opts = opts || {};
-            if (mode !== "render" && mode !== "text") return;
-            window.DDSApp.updateDocumentRecord(docId, { viewMode: mode });
-            if (opts.persist !== false) {
-                try {
-                    window.localStorage.setItem(this._KEY, mode);
-                } catch (e) { /* ignore */ }
-            }
-        },
-
-        /**
-         * Создаёт и вставляет переключатель режимов в указанный
-         * контейнер.
-         *
-         * Обработчик клика по кнопке:
-         * 1. Проверяет, что кнопка не заблокирована и режим отличается
-         *    от текущего.
-         * 2. Устанавливает новый режим через ``setMode``.
-         * 3. Обновляет активный класс.
-         * 4. Перезагружает страницу в новом режиме через
-         *    ``DocumentLoader.loadDocument`` с сохранением renderer
-         *    и options.
-         *
-         * @param {HTMLElement} panelElement — контейнер для переключателя.
-         * @param {string} docId — идентификатор документа.
-         */
-        installSwitcher: function (panelElement, docId) {
-            var self = this;
-            var switchEl = document.createElement("div");
-            switchEl.className = "page-view-switch";
-            switchEl.innerHTML =
-                '<button type="button" data-view-mode="render">Рендер</button>' +
-                '<button type="button" data-view-mode="text">Текст</button>';
-            panelElement.insertBefore(switchEl, panelElement.firstChild);
-
-            self._setActive(switchEl, self.getMode(docId));
-
-            switchEl.addEventListener("click", function (e) {
-                var btn = e.target.closest("[data-view-mode]");
-                if (!btn || btn.disabled) return;
-                var mode = btn.dataset.viewMode;
-                if (mode === self.getMode(docId)) return;
-
-                self.setMode(docId, mode);
-                self._setActive(switchEl, mode);
-
-                var rec = window.DDSApp.getDocumentRecord(docId);
-                if (!rec) return;
-                DocumentLoader.loadDocument(
-                    rec.docId, rec.fileName, rec.page,
-                    rec.options, rec.renderer
-                );
-            });
-        },
-
-        /**
-         * Применяет fallback-состояние UI: активна кнопка «Текст»,
-         * кнопка «Рендер» заблокирована.
-         *
-         * Публичный метод. Вызывается из
-         * ``PageRenderer._fallbackToText`` при получении HTTP 500
-         * или 504 от ``/render``. Инкапсулирует детали:
-         *
-         * 1. Поиск панели и переключателя.
-         * 2. Установку активной кнопки «Текст» через ``_setActive``.
-         * 3. Установку ``disabled`` и класса
-         *    ``page-render-switch-disabled`` на кнопку «Рендер».
-         *
-         * Замена прямого вызова ``_setActive`` и ручной установки
-         * ``disabled`` из ``document.js::_fallbackToText`` на этот
-         * публичный метод устраняет нарушение инкапсуляции.
-         *
-         * Если панель или переключатель не найдены (например,
-         * вкладка уже закрыта), метод не выполняет действий.
-         *
-         * @param {string} docId — идентификатор документа.
-         */
-        applyTextFallbackState: function (docId) {
-            var panel = document.querySelector(
-                '[data-panel-id="doc-' + docId + '"]'
-            );
-            if (!panel) return;
-            var sw = panel.querySelector(".page-view-switch");
-            if (!sw) return;
-            this._setActive(sw, "text");
-            var rb = sw.querySelector('[data-view-mode="render"]');
-            if (rb) {
-                rb.disabled = true;
-                rb.classList.add("page-render-switch-disabled");
-            }
-        },
-
-        /**
-         * Обновляет активное состояние кнопок переключателя.
-         *
-         * @param {HTMLElement} switchEl — контейнер переключателя.
-         * @param {string} mode — активный режим.
-         * @private
-         */
-        _setActive: function (switchEl, mode) {
-            var buttons = switchEl.querySelectorAll("[data-view-mode]");
-            for (var i = 0; i < buttons.length; i++) {
-                var b = buttons[i];
-                b.classList.toggle("active", b.dataset.viewMode === mode);
-            }
-        },
-    };
+    // ViewModeManager выделен в document_view_mode.js.
+    var ViewModeManager = window.ViewModeManager;
 
     /* ==============================================================
        6. Загрузка данных документа
@@ -1849,222 +1763,14 @@
      * |                                  | перезагрузки содержимого.        |
      * +----------------------------------+----------------------------------+
      */
-    var DocumentLoader = {
-
-        /**
-         * Загружает данные документа через API.
-         *
-         * Последовательность:
-         * 1. Сброс ``AbortController`` вкладки: pending fetch
-         *    предыдущей загрузки прерываются, создаётся свежий
-         *    контроллер, его ``signal`` используется ниже.
-         * 2. Обновление записи вкладки (page, options, renderer).
-         * 3. Запрос метаданных.
-         * 4. Установка ``pageCount`` в записи вкладки.
-         * 5. Рендеринг метаданных.
-         * 6. Рендеринг содержимого в зависимости от режима
-         *    (``renderer.renderPage`` или ``_loadPageText``).
-         * 7. Рендеринг навигации.
-         *
-         * Защита от race condition (Фаза 7, ADR-007, шаг 4b):
-         *   Все ``fetch`` получают ``signal`` от свежего
-         *   ``AbortController`` (шаг 1). При смене страницы или
-         *   режима вызывается ``resetAbortController``, pending
-         *   fetch прерываются. ``signal.aborted`` — единый guard.
-         *
-         * @param {string} docId — Идентификатор документа.
-         * @param {string} fileName — Отображаемое имя файла.
-         * @param {number} pageNumber — Номер страницы (0-based).
-         * @param {Object} [options] — параметры вкладки
-         *   (``{termsByPage: {...}}``).
-         * @param {Object} [renderer] — существующий ``PageRenderer``
-         *   вкладки. Если не передан — создаётся через
-         *   ``window.createPageRenderer(docId)``.
-         */
-        loadDocument: function (docId, fileName, pageNumber, options, renderer) {
-            options = options || {};
-            renderer = renderer ||
-                window.DDSApp.ensureRenderer(docId) ||
-                window.createPageRenderer(docId);
-
-            var metaContainer = document.getElementById("doc-meta-" + docId);
-            var navContainer = document.getElementById("doc-nav-" + docId);
-            var textContainer = document.getElementById("doc-text-" + docId);
-
-            // Шаг 1: Сброс AbortController. Прерывает pending fetch
-            // предыдущей загрузки (PNG, highlights, текст), создаёт
-            // свежий контроллер. Сигнал от него передаётся во все
-            // fetch текущей загрузки.
-            var controller = window.DDSApp.resetAbortController(docId);
-            var signal = controller ? controller.signal : undefined;
-
-            // Шаг 2: Обновление записи вкладки.
-            window.DDSApp.updateDocumentRecord(docId, {
-                page: pageNumber,
-                options: options,
-                renderer: renderer,
-            });
-
-            fetch(
-                "/api/documents/" + encodeURIComponent(docId),
-                { signal: signal }
-            )
-                .then(function (r) {
-                    // Прерывание через AbortController — тихий выход.
-                    if (signal && signal.aborted) return null;
-                    if (!r.ok) throw new Error("Документ не найден");
-                    return r.json();
-                })
-                .then(function (doc) {
-                    if (doc === null) return;
-                    if (signal && signal.aborted) return;
-
-                    // Сохраняем pageCount для refreshNavigation.
-                    window.DDSApp.updateDocumentRecord(docId, {
-                        pageCount: doc.page_count,
-                    });
-
-                    DocumentRenderer.renderMetadata(metaContainer, doc);
-
-                    var viewMode = ViewModeManager.getMode(docId);
-                    if (viewMode === "render") {
-                        renderer.renderPage(pageNumber, options, signal);
-                    } else {
-                        // Освобождаем blob URL от предыдущего рендера,
-                        // если он был: при переключении render → text
-                        // blob остаётся в памяти до следующего рендера.
-                        if (renderer && typeof renderer.releaseBlob === "function") {
-                            renderer.releaseBlob();
-                        }
-                        DocumentLoader._loadPageText(
-                            docId, pageNumber, textContainer, signal
-                        );
-                    }
-
-                    DocumentRenderer.renderPageNavigation(
-                        navContainer, docId, fileName, pageNumber, doc.page_count
-                    );
-                })
-                .catch(function (error) {
-                    // Прерывание через AbortController — тихий выход.
-                    if (error.name === "AbortError") return;
-                    if (signal && signal.aborted) return;
-                    if (textContainer) {
-                        textContainer.innerHTML =
-                            '<div class="alert alert--error">' +
-                            "Ошибка загрузки: " +
-                            DocumentUtils.escapeHtml(error.message) +
-                            "</div>";
-                    }
-                });
-        },
-
-        /**
-         * Перерисовывает пагинацию вкладки без перезагрузки
-         * содержимого страницы.
-         *
-         * Вызывается из ``app.js`` при изменении чекбокса
-         * «Навигация по всем страницам». Использует ``pageCount``
-         * из записи вкладки; если ``pageCount`` ещё не установлен
-         * (метаданные в полёте), метод выходит без ошибок —
-         * навигация отрисуется автоматически по завершении
-         * ``loadDocument``.
-         *
-         * Операции:
-         * +---+-----------------------------------------------------+
-         * | № | Описание                                            |
-         * +===+=====================================================+
-         * | 1 | Получение записи вкладки. Если нет — выход.         |
-         * +---+-----------------------------------------------------+
-         * | 2 | Проверка ``rec.pageCount``. Если не задан или       |
-         * |   | ``<= 0`` — выход.                                   |
-         * +---+-----------------------------------------------------+
-         * | 3 | Получение контейнера ``doc-nav-{docId}``. Если нет  |
-         * |   | — выход.                                            |
-         * +---+-----------------------------------------------------+
-         * | 4 | Вызов ``DocumentRenderer.renderPageNavigation``.    |
-         * +---+-----------------------------------------------------+
-         *
-         * Примечание:
-         * Метод публичный — вызывается из ``app.js`` (обработчик
-         * чекбокса). Не имеет префикса ``_``.
-         *
-         * @param {string} docId — Идентификатор документа.
-         */
-        refreshNavigation: function (docId) {
-            var rec = window.DDSApp.getDocumentRecord(docId);
-            if (!rec) return;
-            if (!rec.pageCount || rec.pageCount <= 0) return;
-
-            var navContainer = document.getElementById("doc-nav-" + docId);
-            if (!navContainer) return;
-
-            DocumentRenderer.renderPageNavigation(
-                navContainer, docId, rec.fileName, rec.page, rec.pageCount
-            );
-        },
-
-        /**
-         * Загружает текстовый слой страницы и рендерит его.
-         *
-         * Последовательность:
-         * 1. Показ скелетона.
-         * 2. Fetch ``GET /api/documents/{id}/pages/{n}``.
-         * 3. Проверка ``signal`` (при наличии).
-         * 4. Рендеринг текста через ``DocumentRenderer.renderPageText``.
-         *
-         * Защита от race condition (Фаза 7, ADR-007, шаг 4b):
-         *   Проверка ``signal.aborted`` — единственный guard.
-         *   Параметр ``signal`` опционален: если ``undefined``
-         *   (например, вызвано из ``_fallbackToText`` при уже
-         *   прерванной загрузке), fetch работает без отмены.
-         *
-         * @param {string} docId — Идентификатор документа.
-         * @param {number} pageNumber — Номер страницы (0-based).
-         * @param {HTMLElement} textContainer — Контейнер для текста.
-         * @param {AbortSignal} [signal] — Сигнал ``AbortController``
-         *   вкладки. Может быть ``undefined`` (fetch без отмены).
-         */
-        _loadPageText: function (docId, pageNumber, textContainer, signal) {
-            if (!textContainer) return;
-            textContainer.innerHTML = '<div class="page-render-skeleton"></div>';
-
-            fetch(
-                "/api/documents/" + encodeURIComponent(docId) +
-                "/pages/" + pageNumber,
-                { signal: signal }
-            )
-                .then(function (r) {
-                    // Прерывание через AbortController — тихий выход.
-                    if (signal && signal.aborted) return null;
-                    if (!r.ok) throw new Error("Страница не найдена");
-                    return r.json();
-                })
-                .then(function (pageData) {
-                    if (pageData === null) return;
-                    if (signal && signal.aborted) return;
-                    DocumentRenderer.renderPageText(
-                        textContainer, pageData.text
-                    );
-                })
-                .catch(function (err) {
-                    // Прерывание через AbortController — тихий выход.
-                    if (err.name === "AbortError") return;
-                    if (signal && signal.aborted) return;
-                    textContainer.innerHTML =
-                        '<div class="alert alert--error">' +
-                        DocumentUtils.escapeHtml(err.message) +
-                        "</div>";
-                });
-        },
-    };
+    // DocumentLoader выделен в document_loader.js.
+    var DocumentLoader = window.DocumentLoader;
 
     /* ==============================================================
        7. Экспорт для внешних модулей
        ============================================================== */
 
     if (typeof window !== "undefined") {
-        window.DocumentLoader = DocumentLoader;
         window.DocumentRenderer = DocumentRenderer;
         window.DocumentUtils = DocumentUtils;
         window.createPageRenderer = createPageRenderer;

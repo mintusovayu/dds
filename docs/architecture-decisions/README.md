@@ -254,6 +254,18 @@ deprecation-запись может ссылаться на ADR, вводящи�
 | ADR-011 | Scan diagnostics & metrics | accepted | 11 |
 | ADR-012 | Scan metrics v2 | accepted | 12 |
 | ADR-013 | Identifier search | accepted | 13 |
+| ADR-014 | Render cache and rotation-aware highlights | accepted | 14 |
+| ADR-015 | Document families and AS/FD/TQR relations | accepted | 15 |
+| ADR-016 | Database maintenance boundary | accepted | 16 |
+| ADR-017 | Domain index write error | accepted | 17 |
+| ADR-018 | External-content FTS5 | accepted | 18 |
+| ADR-019 | Server-side search suggestions | accepted | 19 |
+| ADR-020 | Materialized suggestion terms | accepted | 20 |
+| ADR-021 | Suggestion quality, popularity, profiles | accepted | 21 |
+| ADR-022 | DocCard family metadata and WBS backfill | accepted | 22 |
+| ADR-023 | Term lemmatization | accepted | 23 |
+| ADR-024 | Tag cards and evidence index | accepted | 24 |
+| ADR-025 | Tag autocomplete | accepted | 25 |
 
 ### Superseded
 
@@ -336,3 +348,15 @@ ADR не заменяет их; он **дополняет** их ответом 
    механизма; в DDS он встроен для связи архитектурных решений
    с автоматическими проверками CI.
 ````
+
+- [ADR-026: Владелец и жизненный цикл сканирования](ADR-026-scan-lifecycle.md)
+
+- [ADR-027: Architecture guardrails](ADR-027-architecture-guardrails.md)
+
+- [ADR-028: Транзакционный startup и владение процессами](ADR-028-transactional-process-ownership.md)
+
+- [ADR-029: Cancel contract и доставка scan-событий](ADR-029-scan-cancel-event-delivery.md)
+
+- [ADR-030: Data performance guardrails](ADR-030-data-performance-guardrails.md)
+
+- [ADR-031: Reproducible release and legacy cleanup](ADR-031-reproducible-release-and-legacy.md)

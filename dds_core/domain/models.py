@@ -87,7 +87,7 @@ FTS5. Причина: до Фазы 6 термины извлекались на
 маркерам ``[[DDS_HIGHLIGHT_START]]`` / ``[[DDS_HIGHLIGHT_END]]``,
 что создавало протечку FTS5-специфики в presentation layer.
 Перенос извлечения на сервер (модуль
-:mod:`dds_core.application.snippet_terms_extractor`) устраняет
+:mod:`dds_core.application.snippet_builder`) устраняет
 дублирование логики и делает сервер единственной точкой контроля
 формата терминов. Поле имеет значение по умолчанию ``()`` для
 обратной совместимости с существующими конструкторами
@@ -102,7 +102,10 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .interfaces import IEventBus
+    # Import the protocol from its defining module, not via the
+    # ``interfaces`` re-export barrel: models -> interfaces -> models
+    # was a type-only import cycle.
+    from .event_bus import IEventBus
 
 
 # ----------------------------------------------------------------------
@@ -178,6 +181,17 @@ class ScanErrorCode(StrEnum):
     INDEX_PLAN_ERROR = "index_plan_error"
     FLUSH_LOSS = "flush_loss"
     WRITE_ERROR = "write_error"
+
+    @property
+    def is_excluded_file_issue(self) -> bool:
+        """Является ли причина проблемой исходного файла, а не системы."""
+        return self in {
+            ScanErrorCode.EMPTY_FILE,
+            ScanErrorCode.CORRUPT,
+            ScanErrorCode.ENCRYPTED,
+            ScanErrorCode.TOO_BIG,
+            ScanErrorCode.INDEX_PLAN_ERROR,
+        }
 
 
 @dataclass(frozen=True)
@@ -482,7 +496,7 @@ class PageHit:
     |                     | извлечённых сервером из ``snippet``      |
     |                     | (модуль                                  |
     |                     | :mod:`~dds_core.application.             |
-    |                     | snippet_terms_extractor`). Порядок —     |
+    |                     | snippet_builder`). Порядок —     |
     |                     | порядок первого появления. Пустой        |
     |                     | кортеж, если сниппет пуст или маркеров   |
     |                     | в нём нет (например, для виртуальной     |
@@ -560,7 +574,15 @@ class SearchResult:
     doc_id: str
     file_path: str
     pages: list[PageHit] = field(default_factory=list)
+    pages_total: int = 0
     relevance_score: float = 0.0
+    last_modified: str = ""
+    standard_name: str = ""
+    doc_title: str = ""
+    building_object_code: str = ""
+
+
+SEARCH_SORT_OPTIONS = ("relevance", "date_desc", "date_asc", "name_asc", "name_desc")
 
 
 @dataclass
@@ -593,6 +615,10 @@ class SearchFilters:
         соответствуют ни одному из активных фильтров или справочнику.
         Используется для контроля полноты таблиц-справочников.
         По умолчанию False.
+    file_name_pattern: Подстрока имени файла (SQL LIKE, без учёта
+        регистра). При наличии этого фильтра остальные фильтры
+        метаданных игнорируются — режим «поиск по имени» имеет
+        приоритет над обычными фильтрами.
     """
 
     file_path_pattern: str | None = None
@@ -601,6 +627,14 @@ class SearchFilters:
     discipline_code: str | None = None
     document_type_code: str | None = None
     unmatched_only: bool = False
+    roles: tuple[str, ...] = ()
+    file_name_pattern: str | None = None
+    sort_by: str = "relevance"
+    latest_revisions_only: bool = False
+    doc_id: str | None = None
+    page_limit: int = 0
+    tags_only: bool = False
+    tag_query: str | None = None
 
 
 # ----------------------------------------------------------------------
@@ -645,6 +679,7 @@ class HashResult:
     last_modified: str = ""
     doc_id: str = ""
     error_message: str = ""
+    file_bytes: bytes | None = None
 
 
 # ----------------------------------------------------------------------
@@ -756,6 +791,8 @@ class IndexStatus:
     +--------------------------+-----------------------------------------+
     | unindexed_files          | Количество непроиндексированных файлов  |
     |                          | (new_files + modified_files).           |
+    | excluded_files           | Файлы, исключённые по свойствам источника|
+    |                          | (пустые/битые/слишком большие).         |
     +--------------------------+-----------------------------------------+
     | search_available         | Доступен ли поиск.                      |
     |                          | True, если есть хотя бы один документ.  |
@@ -771,6 +808,7 @@ class IndexStatus:
     new_files: int = 0
     modified_files: int = 0
     unindexed_files: int = 0
+    excluded_files: int = 0
     search_available: bool = False
     message: str = ""
 

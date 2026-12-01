@@ -24,7 +24,7 @@ Deep Doc Search — тема «Coffee» (тёплая кофейная пали�
 Скорректированный план (шаг 5.2 рефакторинга v5.0):
 
 Исправлена переменная ``--bg-badge-muted``: значение
-``#7A6E60 33`` (с пробелом) не является валидным CSS-цветом
+``#7A6E6033`` (с пробелом) не является валидным CSS-цветом
 с альфа-каналом — токен ``33`` отделён от hex-значения пробелом
 и не распознаётся как суффикс прозрачности. Валидное значение —
 ``#7A6E6033`` (RRGGBBAA, 8 hex-символов).
@@ -76,10 +76,4 @@ Deep Doc Search — тема «Coffee» (тёплая кофейная пали�
 .status-bar__dot--running {
     background-color: #A88A66;
     animation: pulse 1.5s infinite;
-}
-
-.filter-applied {
-    border-color: #C6A67E !important;
-    box-shadow: 0 0 0 1px #C6A67E;
-    color: #C6A67E;
 }

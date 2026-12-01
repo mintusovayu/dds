@@ -68,11 +68,15 @@
 +-------------------------------+-------------------------------+
 | ``file.processing_failed``    | ERROR                         |
 +-------------------------------+-------------------------------+
+| ``background_task.failed``    | ERROR                         |
++-------------------------------+-------------------------------+
 | ``db.query_slow``             | WARNING                       |
 +-------------------------------+-------------------------------+
 | ``db.error``                  | ERROR                         |
 +-------------------------------+-------------------------------+
-| ``search.performed``          | INFO                          |
+| ``db.degraded``               | WARNING                       |
++-------------------------------+-------------------------------+
+| ``db.recovered``              | INFO                          |
 +-------------------------------+-------------------------------+
 | ``http.request_started``      | DEBUG                         |
 +-------------------------------+-------------------------------+
@@ -118,6 +122,7 @@ import logging
 
 from ..domain import config
 from ..domain.events import Event
+from ..domain.models import ScanErrorCode
 from .event_bus import AsyncEventBus, Subscription
 
 
@@ -266,11 +271,9 @@ class LoggingSubscriber:
         if self._task is not None:
             return  # уже запущен
 
-        # Если набор типов событий не задан, вычислить его
-        # на основе текущего уровня логгера.
-        if event_types is None:
-            event_types = self.event_types_for_level(self._logger.level)
-
+        # Subscribe to all types; handle_event applies the level mapping.
+        # The old mapping-only subscription silently omitted
+        # scan.secondary.* and module.<name>.* events.
         self._subscription = bus.subscribe(event_types, max_queue_size)
         self._task = asyncio.create_task(self._consume_loop())
 
@@ -377,7 +380,7 @@ class LoggingSubscriber:
         Args:
             event: событие для логирования.
         """
-        level = self._level_mapping.get(event.event_type, logging.INFO)
+        level = self._event_level(event)
 
         # Проверка уровня до сериализации.
         # Если уровень ниже порога логгера, событие не логируется.
@@ -386,6 +389,25 @@ class LoggingSubscriber:
 
         message = json.dumps(event.to_dict(), ensure_ascii=False)
         self._logger.log(level, message)
+
+    def _event_level(self, event: Event) -> int:
+        """Возвращает уровень для события с учётом HTTP-статуса."""
+        if event.event_type == "file.processing_failed":
+            code = str(getattr(event, "error_code", "") or "")
+            try:
+                if ScanErrorCode(code).is_excluded_file_issue:
+                    return logging.WARNING
+            except ValueError:
+                pass
+        if event.event_type == "http.request_completed":
+            status = int(getattr(event, "status_code", 0) or 0)
+            duration = float(getattr(event, "duration_ms", 0.0) or 0.0)
+            if status >= 500:
+                return logging.ERROR
+            if status >= 400 or duration >= config.SLOW_QUERY_THRESHOLD_MS:
+                return logging.WARNING
+            return logging.DEBUG
+        return self._level_mapping.get(event.event_type, logging.INFO)
 
     def event_types_for_level(self, level: int | str) -> set[str]:
         """
@@ -430,6 +452,10 @@ class LoggingSubscriber:
         for event_type, event_level in self._level_mapping.items():
             if event_level >= resolved_level:
                 result.add(event_type)
+        # HTTP-событие имеет динамический уровень по status_code:
+        # при WARNING/ERROR его нельзя отбрасывать на этапе подписки.
+        if "http.request_completed" not in result and resolved_level <= logging.ERROR:
+            result.add("http.request_completed")
         return result
 
     async def _consume_loop(self) -> None:
@@ -465,7 +491,11 @@ class LoggingSubscriber:
             try:
                 self.handle_event(event)
             except Exception:
-                pass
+                self._logger.error(
+                    "Ошибка обработки события %s",
+                    getattr(event, "event_type", "?"),
+                    exc_info=True,
+                )
 
     @staticmethod
     def _resolve_level(level: int | str) -> int:
@@ -565,6 +595,7 @@ def default_level_mapping() -> dict[str, int]:
         {
             "scan.started": logging.INFO,
             "scan.completed": logging.INFO,
+            "scan.batch_lost": logging.ERROR,
             "scan.progress": logging.DEBUG,
         }
     )
@@ -581,6 +612,8 @@ def default_level_mapping() -> dict[str, int]:
     mapping.update(
         {
             "file.processing_failed": logging.ERROR,
+            "pdf.no_text_layer": logging.WARNING,
+            "background_task.failed": logging.ERROR,
         }
     )
 
@@ -589,6 +622,8 @@ def default_level_mapping() -> dict[str, int]:
         {
             "db.query_slow": logging.WARNING,
             "db.error": logging.ERROR,
+            "db.degraded": logging.WARNING,
+            "db.recovered": logging.INFO,
         }
     )
 
@@ -596,13 +631,6 @@ def default_level_mapping() -> dict[str, int]:
     mapping.update(
         {
             "operation.timed_out": logging.WARNING,
-        }
-    )
-
-    # Поиск
-    mapping.update(
-        {
-            "search.performed": logging.INFO,
         }
     )
 

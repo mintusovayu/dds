@@ -62,9 +62,13 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
 
 from ..domain import config
 from ..domain.interfaces import IDatabase
+from .wbs_backfill import WBS_BACKFILL
 
 # ----------------------------------------------------------------------
 # SQL-схемы таблиц ядра DDS
@@ -92,7 +96,9 @@ CREATE TABLE IF NOT EXISTS documents (
     object_code TEXT,
     discipline_code TEXT,
     document_type_code TEXT,
-    unmatched_flag INTEGER NOT NULL DEFAULT 0
+    unmatched_flag INTEGER NOT NULL DEFAULT 0,
+    doc_title TEXT NOT NULL DEFAULT '',
+    building_object_code TEXT
 )
 """
 
@@ -104,6 +110,10 @@ ON documents (file_hash)
 _SCHEMA_DOCUMENTS_PATH_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_documents_file_path
 ON documents (file_path)
+"""
+_SCHEMA_DOCUMENTS_PATH_NOCASE_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_documents_path_nocase
+ON documents (file_path COLLATE NOCASE)
 """
 
 # Индексы для полей фильтрации
@@ -127,8 +137,204 @@ CREATE INDEX IF NOT EXISTS idx_documents_unmatched_flag
 ON documents (unmatched_flag)
 """
 
-# Токенизатор FTS5 берётся из конфигурации
-_SCHEMA_TEXT_INDEX_FTS = f"""
+_SCHEMA_DOCUMENTS_BUILDING_OBJECT_CODE_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_documents_building_object_code
+ON documents (building_object_code)
+"""
+
+_SCHEMA_SUGGESTION_TERM = """
+CREATE TABLE IF NOT EXISTS suggestion_term (
+    term TEXT PRIMARY KEY,
+    display_text TEXT NOT NULL,
+    frequency INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+)
+"""
+_SCHEMA_SUGGESTION_TERM_PREFIX_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_suggestion_term_prefix
+ON suggestion_term (term COLLATE NOCASE)
+"""
+
+_SCHEMA_SUGGESTION_TERM_CONTEXT = """
+CREATE TABLE IF NOT EXISTS suggestion_term_context (
+    term TEXT NOT NULL,
+    object_code TEXT NOT NULL DEFAULT '',
+    discipline_code TEXT NOT NULL DEFAULT '',
+    document_type_code TEXT NOT NULL DEFAULT '',
+    frequency INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (term, object_code, discipline_code, document_type_code)
+)
+"""
+_SCHEMA_SUGGESTION_TERM_CONTEXT_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_suggestion_term_context_prefix
+ON suggestion_term_context (term COLLATE NOCASE)
+"""
+_SCHEMA_QUERY_POPULARITY = """
+CREATE TABLE IF NOT EXISTS query_popularity (
+    query_key TEXT PRIMARY KEY,
+    display_query TEXT NOT NULL,
+    hits INTEGER NOT NULL DEFAULT 0,
+    last_seen TEXT NOT NULL
+)
+"""
+_SCHEMA_QUERY_POPULARITY_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_query_popularity_prefix
+ON query_popularity (query_key COLLATE NOCASE)
+"""
+
+# Staging tables are swapped into the live dictionary atomically.
+_SCHEMA_SUGGESTION_TERM_STAGING = """
+CREATE TABLE IF NOT EXISTS suggestion_term_staging (
+    term TEXT PRIMARY KEY,
+    display_text TEXT NOT NULL,
+    frequency INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+)
+"""
+_SCHEMA_SUGGESTION_TERM_CONTEXT_STAGING = """
+CREATE TABLE IF NOT EXISTS suggestion_term_context_staging (
+    term TEXT NOT NULL,
+    object_code TEXT NOT NULL DEFAULT '',
+    discipline_code TEXT NOT NULL DEFAULT '',
+    document_type_code TEXT NOT NULL DEFAULT '',
+    frequency INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (term, object_code, discipline_code, document_type_code)
+)
+"""
+
+_DOCUMENTS_BASENAME_EXPR = (
+    "substr(file_path, length(rtrim(file_path, "
+    "replace(replace(file_path, '/', ''), '\\', ''))) + 1)"
+)
+_SCHEMA_TAG_ENTITY = """
+CREATE TABLE IF NOT EXISTS tag_entity (
+    tag TEXT PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'unknown',
+    wbs TEXT NOT NULL DEFAULT '',
+    type_code TEXT NOT NULL DEFAULT '',
+    service TEXT NOT NULL DEFAULT '',
+    instrument_type TEXT NOT NULL DEFAULT '',
+    equipment TEXT NOT NULL DEFAULT '',
+    panel TEXT NOT NULL DEFAULT '',
+    pid TEXT NOT NULL DEFAULT '',
+    location_drawing TEXT NOT NULL DEFAULT '',
+    datasheet TEXT NOT NULL DEFAULT '',
+    io_type TEXT NOT NULL DEFAULT '',
+    line TEXT NOT NULL DEFAULT '',
+    manufacturer TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    building TEXT NOT NULL DEFAULT '',
+    cable_from TEXT NOT NULL DEFAULT '',
+    cable_to TEXT NOT NULL DEFAULT '',
+    cable_brand TEXT NOT NULL DEFAULT '',
+    cable_size TEXT NOT NULL DEFAULT '',
+    cable_length TEXT NOT NULL DEFAULT '',
+    source_doc_id TEXT NOT NULL DEFAULT '',
+    source_page INTEGER NOT NULL DEFAULT 0,
+    source_title TEXT NOT NULL DEFAULT '',
+    source_path TEXT NOT NULL DEFAULT '',
+    confidence TEXT NOT NULL DEFAULT 'C',
+    updated_at TEXT NOT NULL DEFAULT ''
+)
+"""
+
+_SCHEMA_TAG_EVIDENCE = """
+CREATE TABLE IF NOT EXISTS tag_evidence (
+    evidence_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tag TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    field TEXT NOT NULL,
+    value TEXT NOT NULL DEFAULT '',
+    doc_id TEXT NOT NULL DEFAULT '',
+    page INTEGER NOT NULL DEFAULT 0,
+    doc_title TEXT NOT NULL DEFAULT '',
+    file_path TEXT NOT NULL DEFAULT '',
+    snippet TEXT NOT NULL DEFAULT '',
+    confidence REAL NOT NULL DEFAULT 0.5,
+    UNIQUE(tag, kind, field, value, doc_id, page)
+)
+"""
+
+_SCHEMA_TAG_RELATION = """
+CREATE TABLE IF NOT EXISTS tag_relation (
+    relation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_tag TEXT NOT NULL,
+    target_tag TEXT NOT NULL,
+    relation_type TEXT NOT NULL,
+    doc_id TEXT NOT NULL DEFAULT '',
+    page INTEGER NOT NULL DEFAULT 0,
+    confidence REAL NOT NULL DEFAULT 0.5,
+    UNIQUE(source_tag, target_tag, relation_type, doc_id, page)
+)
+"""
+
+_SCHEMA_TAG_ALIAS = """
+CREATE TABLE IF NOT EXISTS tag_alias (
+    alias TEXT PRIMARY KEY,
+    tag TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT ''
+)
+"""
+
+_SCHEMA_TAG_DOC_STATE = """
+CREATE TABLE IF NOT EXISTS tag_doc_state (
+    doc_id TEXT PRIMARY KEY,
+    indexed_at TEXT NOT NULL DEFAULT '',
+    file_hash TEXT NOT NULL DEFAULT ''
+)
+"""
+
+_SCHEMA_TAG_ENTITY_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_tag_entity_wbs_type
+ON tag_entity (wbs, type_code)
+"""
+
+_SCHEMA_TAG_EVIDENCE_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_tag_evidence_tag
+ON tag_evidence (tag, confidence DESC)
+"""
+
+_SCHEMA_TAG_EVIDENCE_DOC_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_tag_evidence_doc
+ON tag_evidence (doc_id)
+"""
+
+_SCHEMA_TAG_EVIDENCE_TAG_DOC_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_tag_evidence_tag_doc
+ON tag_evidence (tag, doc_id)
+"""
+
+_SCHEMA_TAG_RELATION_DOC_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_tag_relation_doc
+ON tag_relation (doc_id)
+"""
+
+_SCHEMA_TAG_RELATION_SOURCE_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_tag_relation_source
+ON tag_relation (source_tag)
+"""
+
+_SCHEMA_TAG_RELATION_TARGET_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_tag_relation_target
+ON tag_relation (target_tag)
+"""
+
+_SCHEMA_TAG_ALIAS_TAG_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_tag_alias_tag
+ON tag_alias (tag)
+"""
+
+_SCHEMA_DOCUMENTS_TITLE_NOCASE_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_documents_title_nocase
+ON documents (doc_title COLLATE NOCASE)
+"""
+_SCHEMA_DOCUMENTS_BASENAME_NOCASE_INDEX = f"""
+CREATE INDEX IF NOT EXISTS idx_documents_basename_nocase
+ON documents ({_DOCUMENTS_BASENAME_EXPR} COLLATE NOCASE)
+"""
+
+# Legacy FTS (v6..v17) для миграций старых БД.
+_SCHEMA_TEXT_INDEX_FTS_LEGACY = f"""
 CREATE VIRTUAL TABLE IF NOT EXISTS text_index_fts USING fts5(
     doc_id,
     page_number,
@@ -138,11 +344,72 @@ CREATE VIRTUAL TABLE IF NOT EXISTS text_index_fts USING fts5(
 )
 """
 
+# v18: external content, только normalized_text индексируется.
+_SCHEMA_TEXT_INDEX_FTS = f"""
+CREATE VIRTUAL TABLE IF NOT EXISTS text_index_fts USING fts5(
+    doc_id UNINDEXED,
+    page_number UNINDEXED,
+    text_content UNINDEXED,
+    normalized_text,
+    content='page_text',
+    content_rowid='rowid',
+    tokenize='{config.FTS_TOKENIZER}',
+    detail=full
+)
+"""
+
+_SCHEMA_PAGE_TEXT_TRIGGERS = (
+    """
+    CREATE TRIGGER IF NOT EXISTS page_text_ai AFTER INSERT ON page_text BEGIN
+      INSERT INTO text_index_fts(rowid, doc_id, page_number, text_content, normalized_text)
+      VALUES (new.rowid, new.doc_id, new.page_number, new.text_content, new.normalized_text);
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS page_text_ad AFTER DELETE ON page_text BEGIN
+      INSERT INTO text_index_fts(
+        text_index_fts, rowid, doc_id, page_number, text_content, normalized_text
+      ) VALUES ('delete', old.rowid, old.doc_id, old.page_number,
+                old.text_content, old.normalized_text);
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS page_text_au AFTER UPDATE ON page_text BEGIN
+      INSERT INTO text_index_fts(
+        text_index_fts, rowid, doc_id, page_number, text_content, normalized_text
+      ) VALUES ('delete', old.rowid, old.doc_id, old.page_number,
+                old.text_content, old.normalized_text);
+      INSERT INTO text_index_fts(rowid, doc_id, page_number, text_content, normalized_text)
+      VALUES (new.rowid, new.doc_id, new.page_number, new.text_content, new.normalized_text);
+    END
+    """,
+)
+
+_SCHEMA_TEXT_INDEX_PAGE_MAP = """
+CREATE TABLE IF NOT EXISTS text_index_page_map (
+    rowid INTEGER PRIMARY KEY,
+    doc_id TEXT NOT NULL,
+    page_number INTEGER NOT NULL,
+    UNIQUE(doc_id, page_number)
+)
+"""
+"""Обычный индекс rowid ↔ doc_id/page_number для быстрых операций
+удаления/перезаписи FTS-страниц. FTS5 не индексирует UNINDEXED
+колонку doc_id, поэтому поиск rowid по doc_id через virtual table
+приводил к полному сканированию и достигал сотен секунд.
+"""
+
+_SCHEMA_TEXT_INDEX_PAGE_MAP_DOC_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_text_index_page_map_doc
+ON text_index_page_map (doc_id)
+"""
+
 _SCHEMA_PAGE_TEXT = """
 CREATE TABLE IF NOT EXISTS page_text (
     doc_id TEXT NOT NULL,
     page_number INTEGER NOT NULL,
     text_content TEXT NOT NULL,
+    normalized_text TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (doc_id, page_number),
     FOREIGN KEY (doc_id) REFERENCES documents(doc_id) ON DELETE CASCADE
 )
@@ -179,8 +446,17 @@ CREATE TABLE IF NOT EXISTS scan_state (
     total_files INTEGER NOT NULL DEFAULT 0,
     processed_files INTEGER NOT NULL DEFAULT 0,
     current_file TEXT NOT NULL DEFAULT '',
-    errors INTEGER NOT NULL DEFAULT 0
+    errors INTEGER NOT NULL DEFAULT 0,
+    owner_id TEXT NOT NULL DEFAULT '',
+    heartbeat_at TEXT NOT NULL DEFAULT '',
+    cancel_requested INTEGER NOT NULL DEFAULT 0,
+    state_version INTEGER NOT NULL DEFAULT 0
 )
+"""
+
+_SCHEMA_SCAN_STATE_HEARTBEAT_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_scan_state_status_heartbeat
+ON scan_state(status, heartbeat_at)
 """
 
 _SCHEMA_SCAN_ERRORS = """
@@ -271,6 +547,18 @@ CREATE INDEX IF NOT EXISTS idx_scan_metrics_scan_id
 ON scan_metrics (scan_id)
 """
 
+_SCHEMA_TQR_RESOLUTIONS = """
+CREATE TABLE IF NOT EXISTS tqr_resolutions (
+    doc_id TEXT PRIMARY KEY REFERENCES documents(doc_id) ON DELETE CASCADE,
+    customer_resolution TEXT NOT NULL DEFAULT '',
+    as_resolution TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,
+    extracted_at TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    pages TEXT NOT NULL DEFAULT ''
+)
+"""
+
 _SCHEMA_DOCUMENT_IDENTIFIERS = """
 CREATE TABLE IF NOT EXISTS document_identifiers (
     identifier_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -309,6 +597,148 @@ CREATE VIRTUAL TABLE IF NOT EXISTS identifier_fts USING fts5(
 # ----------------------------------------------------------------------
 # Схемы справочников (коды и псевдонимы с языком)
 # ----------------------------------------------------------------------
+
+_SCHEMA_DOCUMENT_NATIVE_FILES = """
+CREATE TABLE IF NOT EXISTS document_native_files (
+    doc_id TEXT PRIMARY KEY REFERENCES documents(doc_id) ON DELETE CASCADE,
+    file_path TEXT NOT NULL UNIQUE,
+    extension TEXT NOT NULL,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    match_kind TEXT NOT NULL DEFAULT 'exact',
+    confidence REAL NOT NULL DEFAULT 0.0,
+    updated_at TEXT NOT NULL
+)
+"""
+"""Редактируемая копия PDF (одна лучшая на документ)."""
+
+_SCHEMA_NATIVE_PATH_UNIQUE_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS uq_document_native_files_path
+ON document_native_files (file_path)
+"""
+
+_SCHEMA_DOCUMENT_DWG_PDF_LINKS = """
+CREATE TABLE IF NOT EXISTS document_dwg_pdf_links (
+    dwg_path TEXT PRIMARY KEY,
+    pdf_path TEXT,
+    method TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    variant TEXT NOT NULL DEFAULT '',
+    candidates_count INTEGER NOT NULL DEFAULT 0,
+    ambiguous INTEGER NOT NULL DEFAULT 0,
+    policy_version TEXT NOT NULL,
+    created_at TEXT NOT NULL
+)
+"""
+"""Аудит полной карты DWG → PDF; не влияет на UI."""
+
+_SCHEMA_DOCUMENT_DWG_PDF_LINKS_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_document_dwg_pdf_links_pdf
+ON document_dwg_pdf_links (pdf_path)
+"""
+
+_SCHEMA_DOCUMENT_FAMILIES = """
+CREATE TABLE IF NOT EXISTS document_families (
+    family_id TEXT PRIMARY KEY,
+    family_key TEXT NOT NULL UNIQUE,
+    project_code TEXT,
+    object_code TEXT,
+    discipline_code TEXT,
+    document_type TEXT,
+    sequence_code TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+)
+"""
+
+_SCHEMA_DOCUMENT_FAMILY_MEMBERS = """
+CREATE TABLE IF NOT EXISTS document_family_members (
+    doc_id TEXT PRIMARY KEY REFERENCES documents(doc_id) ON DELETE CASCADE,
+    family_id TEXT REFERENCES document_families(family_id),
+    role TEXT NOT NULL CHECK (role IN ('official','as','fd','tqr')),
+    official_revision TEXT,
+    construction_kind TEXT,
+    construction_number TEXT,
+    construction_revision TEXT,
+    parse_source TEXT NOT NULL,
+    parse_confidence REAL NOT NULL DEFAULT 1.0
+)
+"""
+
+_SCHEMA_DOCUMENT_RELATIONS = """
+CREATE TABLE IF NOT EXISTS document_relations (
+    relation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+    target_family_id TEXT REFERENCES document_families(family_id),
+    target_doc_id TEXT REFERENCES documents(doc_id),
+    relation_type TEXT NOT NULL CHECK (
+        relation_type IN ('tqr_affects','tqr_reference','as_base','fd_base')
+    ),
+    raw_target_code TEXT,
+    source TEXT NOT NULL CHECK (
+        source IN ('filename','text','registry','manual')
+    ),
+    confidence REAL NOT NULL DEFAULT 0.0,
+    evidence TEXT,
+    review_status TEXT NOT NULL DEFAULT 'auto' CHECK (
+        review_status IN ('auto','confirmed','rejected','unresolved')
+    ),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(source_doc_id, target_family_id, target_doc_id,
+           relation_type, raw_target_code)
+)
+"""
+
+_SCHEMA_DOCUMENT_FAMILY_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_family_members_family "
+    "ON document_family_members(family_id, role)",
+    "CREATE INDEX IF NOT EXISTS idx_relations_source "
+    "ON document_relations(source_doc_id, relation_type)",
+    "CREATE INDEX IF NOT EXISTS idx_relations_target_family "
+    "ON document_relations(target_family_id, relation_type)",
+    "CREATE INDEX IF NOT EXISTS idx_relations_target_doc "
+    "ON document_relations(target_doc_id, relation_type)",
+)
+
+_SCHEMA_TQR_REGISTRY_ENTRIES_V12 = """
+CREATE TABLE IF NOT EXISTS tqr_registry_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_file TEXT NOT NULL,
+    sheet_name TEXT NOT NULL,
+    excel_row INTEGER NOT NULL,
+    tqr_code TEXT NOT NULL,
+    registry_revision INTEGER,
+    discipline_code TEXT,
+    object_code TEXT,
+    references_raw TEXT,
+    received_at TEXT,
+    response_at TEXT,
+    status TEXT,
+    imported_at TEXT NOT NULL,
+    UNIQUE(tqr_code, registry_revision, sheet_name, excel_row)
+)
+"""
+
+_SCHEMA_TQR_REGISTRY_ENTRIES = """
+CREATE TABLE IF NOT EXISTS tqr_registry_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_file TEXT NOT NULL,
+    sheet_name TEXT NOT NULL,
+    excel_row INTEGER NOT NULL,
+    tqr_code TEXT NOT NULL,
+    registry_revision INTEGER,
+    discipline_code TEXT,
+    object_code TEXT,
+    references_raw TEXT,
+    customer_resolution TEXT NOT NULL DEFAULT '',
+    as_resolution TEXT NOT NULL DEFAULT '',
+    received_at TEXT,
+    response_at TEXT,
+    status TEXT,
+    imported_at TEXT NOT NULL,
+    UNIQUE(tqr_code, registry_revision, sheet_name, excel_row)
+)
+"""
 
 _SCHEMA_OBJECT_REFERENCE = """
 CREATE TABLE IF NOT EXISTS object_reference (
@@ -417,7 +847,56 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #       разделения псевдонимов по языкам (en, ru, NULL).
 #   6 — в таблицу text_index_fts добавлена колонка normalized_text
 #       для нечувствительного к раскладке поиска. Индекс пересоздаётся.
-CURRENT_SCHEMA_VERSION: int = 11
+#   16 — добавлена таблица text_index_page_map для быстрого поиска
+#       rowid FTS по doc_id (устранение полного сканирования FTS).
+#   17 — NOCASE-индекс file_path для пустого списка/сортировки имён.
+#   18 — external-content FTS5: normalized в page_text, индекс без копий текста.
+#   19 — audit-таблица полной карты DWG → PDF.
+#   20 — DocTitle и ObjectCode из RB_DocCard; WBS/discipline синхронизируются.
+#   28 — индексы tag_evidence/tag_relation по doc_id для карточек,
+#        связанных тегов и пакетного ремонта.
+#   29 — scan_state: owner_id, heartbeat_at, cancel_requested,
+#        state_version для авторитетного lifecycle скана.
+CURRENT_SCHEMA_VERSION: int = 29
+MIN_SUPPORTED_SCHEMA_VERSION: int = 1
+
+
+class SchemaState(StrEnum):
+    """Состояние схемы БД относительно текущей версии."""
+
+    NEW = "new"
+    CURRENT = "current"
+    MIGRATABLE = "migratable"
+    FUTURE = "future"
+    TOO_OLD = "too_old"
+
+
+@dataclass(frozen=True)
+class DatabaseIndexStatus:
+    """Проверка наличия данных индекса при старте."""
+
+    documents: int
+    fts_documents: int
+    page_text_pages: int
+    requires_reindex: bool
+    message: str
+
+
+@dataclass(frozen=True)
+class DatabaseSchemaStatus:
+    """Результат проверки версии схемы перед стартом."""
+
+    current_version: int
+    target_version: int
+    minimum_supported_version: int
+    state: SchemaState
+    can_migrate: bool
+    message: str
+
+    @property
+    def requires_reindex(self) -> bool:
+        return self.state in {SchemaState.FUTURE, SchemaState.TOO_OLD}
+
 
 # Минимальная версия SQLite. Начиная с 3.9 доступен FTS5, который
 # используется для полнотекстового поиска. Двухзапросный подход в
@@ -593,12 +1072,25 @@ class DatabaseManager:
         self._db.ensure_table("documents", _SCHEMA_DOCUMENTS)
         self._db.execute_write(_SCHEMA_DOCUMENTS_INDEX)
         self._db.execute_write(_SCHEMA_DOCUMENTS_PATH_INDEX)
+        self._db.execute_write(_SCHEMA_DOCUMENTS_PATH_NOCASE_INDEX)
         self._db.execute_write(_SCHEMA_DOCUMENTS_OBJECT_CODE_INDEX)
         self._db.execute_write(_SCHEMA_DOCUMENTS_DISCIPLINE_CODE_INDEX)
         self._db.execute_write(_SCHEMA_DOCUMENTS_DOCUMENT_TYPE_CODE_INDEX)
         self._db.execute_write(_SCHEMA_DOCUMENTS_UNMATCHED_FLAG_INDEX)
+        self._db.execute_write(_SCHEMA_DOCUMENTS_TITLE_NOCASE_INDEX)
+        self._db.execute_write(_SCHEMA_DOCUMENTS_BASENAME_NOCASE_INDEX)
+        document_columns = {
+            str(row[1]) for row in self._db.execute("PRAGMA table_info(documents)")
+        }
+        if "building_object_code" in document_columns:
+            self._db.execute_write(_SCHEMA_DOCUMENTS_BUILDING_OBJECT_CODE_INDEX)
         self._db.ensure_table("module_registry", _SCHEMA_MODULE_REGISTRY)
         self._db.ensure_table("scan_state", _SCHEMA_SCAN_STATE)
+        scan_columns = {
+            str(row[1]) for row in self._db.execute("PRAGMA table_info(scan_state)")
+        }
+        if "heartbeat_at" in scan_columns:
+            self._db.execute_write(_SCHEMA_SCAN_STATE_HEARTBEAT_INDEX)
 
         # Определяем текущую версию схемы до создания таблиц, которые
         # появились в поздних миграциях. Иначе ensure_table создаст
@@ -616,12 +1108,64 @@ class DatabaseManager:
             self._db.ensure_table("scan_metrics", _SCHEMA_SCAN_METRICS)
             self._db.execute_write(_SCHEMA_SCAN_METRICS_SCAN_ID_INDEX)
         if current_version == 0 or current_version >= 11:
-            self._db.ensure_table(
-                "document_identifiers", _SCHEMA_DOCUMENT_IDENTIFIERS
-            )
+            self._db.ensure_table("document_identifiers", _SCHEMA_DOCUMENT_IDENTIFIERS)
             self._db.execute_write(_SCHEMA_DOCUMENT_IDENTIFIERS_SKELETON_INDEX)
             self._db.execute_write(_SCHEMA_DOCUMENT_IDENTIFIERS_DOC_INDEX)
             self._db.ensure_table("identifier_fts", _SCHEMA_IDENTIFIER_FTS)
+        if current_version == 0 or current_version >= 12:
+            self._db.ensure_table("document_families", _SCHEMA_DOCUMENT_FAMILIES)
+            self._db.ensure_table("document_family_members", _SCHEMA_DOCUMENT_FAMILY_MEMBERS)
+            self._db.ensure_table("document_relations", _SCHEMA_DOCUMENT_RELATIONS)
+            for sql in _SCHEMA_DOCUMENT_FAMILY_INDEXES:
+                self._db.execute_write(sql)
+            self._db.ensure_table("tqr_registry_entries", _SCHEMA_TQR_REGISTRY_ENTRIES)
+        if current_version == 0 or current_version >= 13:
+            self._db.ensure_table("tqr_resolutions", _SCHEMA_TQR_RESOLUTIONS)
+        if current_version == 0 or current_version >= 14:
+            self._db.ensure_table("document_native_files", _SCHEMA_DOCUMENT_NATIVE_FILES)
+        if current_version == 0 or current_version >= 15:
+            self._db.execute_write(_SCHEMA_NATIVE_PATH_UNIQUE_INDEX)
+        if current_version == 0 or current_version >= 22:
+            self._db.ensure_table("suggestion_term", _SCHEMA_SUGGESTION_TERM)
+            self._db.execute_write(_SCHEMA_SUGGESTION_TERM_PREFIX_INDEX)
+        if current_version == 0 or current_version >= 23:
+            self._db.ensure_table(
+                "suggestion_term_context", _SCHEMA_SUGGESTION_TERM_CONTEXT
+            )
+            self._db.execute_write(_SCHEMA_SUGGESTION_TERM_CONTEXT_INDEX)
+            self._db.ensure_table("query_popularity", _SCHEMA_QUERY_POPULARITY)
+            self._db.execute_write(_SCHEMA_QUERY_POPULARITY_INDEX)
+        if current_version == 0 or current_version >= 24:
+            self._db.ensure_table(
+                "suggestion_term_staging", _SCHEMA_SUGGESTION_TERM_STAGING
+            )
+            self._db.ensure_table(
+                "suggestion_term_context_staging",
+                _SCHEMA_SUGGESTION_TERM_CONTEXT_STAGING,
+            )
+        if current_version == 0 or current_version >= 26:
+            self._db.ensure_table("tag_entity", _SCHEMA_TAG_ENTITY)
+            self._db.ensure_table("tag_evidence", _SCHEMA_TAG_EVIDENCE)
+            self._db.ensure_table("tag_relation", _SCHEMA_TAG_RELATION)
+            self._db.ensure_table("tag_alias", _SCHEMA_TAG_ALIAS)
+            self._db.ensure_table("tag_doc_state", _SCHEMA_TAG_DOC_STATE)
+            for sql in (
+                _SCHEMA_TAG_ENTITY_INDEX,
+                _SCHEMA_TAG_EVIDENCE_INDEX,
+                _SCHEMA_TAG_EVIDENCE_DOC_INDEX,
+                _SCHEMA_TAG_EVIDENCE_TAG_DOC_INDEX,
+                _SCHEMA_TAG_RELATION_SOURCE_INDEX,
+                _SCHEMA_TAG_RELATION_DOC_INDEX,
+                _SCHEMA_TAG_RELATION_TARGET_INDEX,
+                _SCHEMA_TAG_ALIAS_TAG_INDEX,
+            ):
+                self._db.execute_write(sql)
+        if current_version == 0 or current_version >= 19:
+            self._db.ensure_table("document_dwg_pdf_links", _SCHEMA_DOCUMENT_DWG_PDF_LINKS)
+            self._db.execute_write(_SCHEMA_DOCUMENT_DWG_PDF_LINKS_INDEX)
+        if 16 <= current_version < 18:
+            self._db.ensure_table("text_index_page_map", _SCHEMA_TEXT_INDEX_PAGE_MAP)
+            self._db.execute_write(_SCHEMA_TEXT_INDEX_PAGE_MAP_DOC_INDEX)
 
         if current_version == 0:
             # Новая база: создаём справочные таблицы с lang
@@ -646,7 +1190,17 @@ class DatabaseManager:
         Этот метод идемпотентен: повторный вызов не создаёт
         дубликатов таблицы и не изменяет существующие данные.
         """
-        self._db.execute_write(_SCHEMA_TEXT_INDEX_FTS)
+        current = self.get_schema_version()
+        if (current == 0 or current >= 18) and not self._db.table_exists("page_text"):
+            # Синтетические/очень старые БД без read-model: external
+            # FTS и триггеры создать нельзя; версия фиксируется миграцией.
+            return
+        if current == 0 or current >= 18:
+            self._db.execute_write(_SCHEMA_TEXT_INDEX_FTS)
+            for trigger_sql in _SCHEMA_PAGE_TEXT_TRIGGERS:
+                self._db.execute_write(trigger_sql)
+        else:
+            self._db.execute_write(_SCHEMA_TEXT_INDEX_FTS_LEGACY)
 
     def get_schema_version(self) -> int:
         """Возвращает текущую версию схемы БД.
@@ -665,12 +1219,115 @@ class DatabaseManager:
             return int(results[0][0])
         return 0
 
-    def migrate(self) -> None:
+    def index_status(self) -> DatabaseIndexStatus:
+        """Проверяет, что для документов есть FTS/page_text.
+
+        Не сравнивает каждый документ: часть PDF может быть без
+        текстового слоя. Предупреждает только о полностью пустом
+        индексе при непустой таблице documents.
+        """
+        try:
+            documents = int(self._db.execute("SELECT COUNT(*) FROM documents")[0][0])
+            # Presence probes are O(1); COUNT(DISTINCT doc_id) over FTS and
+            # COUNT(*) over page_text scan millions of rows on startup.
+            fts_documents = int(
+                bool(self._db.execute("SELECT 1 FROM text_index_fts LIMIT 1"))
+            )
+            page_text_pages = int(bool(self._db.execute("SELECT 1 FROM page_text LIMIT 1")))
+        except Exception:
+            return DatabaseIndexStatus(0, 0, 0, False, "Индекс ещё не создан.")
+        requires_reindex = documents > 0 and (fts_documents == 0 or page_text_pages == 0)
+        if requires_reindex:
+            message = "Документы есть, но текстовый индекс пуст. Требуется повторная индексация."
+        else:
+            message = (
+                f"Индекс: документов={documents}, "
+                f"FTS-документов={fts_documents}, "
+                f"страниц page_text={page_text_pages}."
+            )
+        return DatabaseIndexStatus(
+            documents,
+            fts_documents,
+            page_text_pages,
+            requires_reindex,
+            message,
+        )
+
+    def schema_status(self) -> DatabaseSchemaStatus:
+        """Проверяет совместимость версии БД с текущим кодом."""
+        current = self.get_schema_version()
+        if current == 0:
+            # Если таблица документов уже есть и содержит данные,
+            # отсутствие schema_version означает повреждённую/очень
+            # старую схему. Нельзя молча создавать схему заново.
+            try:
+                has_documents = (
+                    self._db.table_exists("documents")
+                    and int(self._db.execute("SELECT COUNT(*) FROM documents")[0][0]) > 0
+                )
+            except Exception:
+                has_documents = False
+            if has_documents:
+                return DatabaseSchemaStatus(
+                    current,
+                    CURRENT_SCHEMA_VERSION,
+                    MIN_SUPPORTED_SCHEMA_VERSION,
+                    SchemaState.TOO_OLD,
+                    False,
+                    "Версия схемы не определена при наличии документов. "
+                    "Требуется повторная индексация.",
+                )
+            return DatabaseSchemaStatus(
+                current,
+                CURRENT_SCHEMA_VERSION,
+                MIN_SUPPORTED_SCHEMA_VERSION,
+                SchemaState.NEW,
+                True,
+                "База данных будет создана с актуальной схемой.",
+            )
+        if current == CURRENT_SCHEMA_VERSION:
+            return DatabaseSchemaStatus(
+                current,
+                CURRENT_SCHEMA_VERSION,
+                MIN_SUPPORTED_SCHEMA_VERSION,
+                SchemaState.CURRENT,
+                False,
+                "Схема базы данных актуальна.",
+            )
+        if current > CURRENT_SCHEMA_VERSION:
+            return DatabaseSchemaStatus(
+                current,
+                CURRENT_SCHEMA_VERSION,
+                MIN_SUPPORTED_SCHEMA_VERSION,
+                SchemaState.FUTURE,
+                False,
+                "База данных новее программы. Обновите DDS; "
+                "либо выполните повторную индексацию в совместимой версии.",
+            )
+        if current < MIN_SUPPORTED_SCHEMA_VERSION:
+            return DatabaseSchemaStatus(
+                current,
+                CURRENT_SCHEMA_VERSION,
+                MIN_SUPPORTED_SCHEMA_VERSION,
+                SchemaState.TOO_OLD,
+                False,
+                "База данных слишком старая для миграции. Требуется повторная индексация.",
+            )
+        return DatabaseSchemaStatus(
+            current,
+            CURRENT_SCHEMA_VERSION,
+            MIN_SUPPORTED_SCHEMA_VERSION,
+            SchemaState.MIGRATABLE,
+            True,
+            f"Доступна миграция схемы: v{current} → v{CURRENT_SCHEMA_VERSION}.",
+        )
+
+    def migrate(self, progress: Callable[[int, str], None] | None = None) -> None:
         """Применяет миграции схемы БД ядра DDS.
 
         Сравнивает текущую версию схемы в БД с ``CURRENT_SCHEMA_VERSION``
-        и применяет необходимые миграции. Каждая миграция выполняется
-        в транзакции (для версии 6 — атомарно через ``execute_write_many``).
+        и применяет необходимые миграции. Каждая версия миграции
+        выполняется одной транзакцией вместе с записью ``schema_version``.
 
         Если миграция не удалась, транзакция откатывается,
         и метод выбрасывает исключение.
@@ -726,6 +1383,11 @@ class DatabaseManager:
             Создаёт ``document_identifiers`` и trigram-FTS
             ``identifier_fts``; заполнение выполняется отдельным
             инструментом из ``page_text``.
+
+        Args:
+            progress: Необязательный callback ``(target_version, description)``,
+                вызываемый перед каждой миграцией. Используется стартовым
+                репортёром для отображения активности в консоли.
 
         Raises:
             Exception: Если миграция не удалась. Транзакция откатывается.
@@ -790,7 +1452,7 @@ class DatabaseManager:
                 6,
                 [
                     "DROP TABLE IF EXISTS text_index_fts",
-                    _SCHEMA_TEXT_INDEX_FTS.strip(),
+                    _SCHEMA_TEXT_INDEX_FTS_LEGACY.strip(),
                 ],
             ),
             # Версия 7 (ADR-009): отчёт об ошибках сканирования.
@@ -853,24 +1515,244 @@ class DatabaseManager:
                     _SCHEMA_IDENTIFIER_FTS.strip(),
                 ],
             ),
+            # Версия 12: семейства документов, AS/FD/TQR-связи.
+            (
+                12,
+                [
+                    _SCHEMA_DOCUMENT_FAMILIES.strip(),
+                    _SCHEMA_DOCUMENT_FAMILY_MEMBERS.strip(),
+                    _SCHEMA_DOCUMENT_RELATIONS.strip(),
+                    *(_SCHEMA_DOCUMENT_FAMILY_INDEXES),
+                    _SCHEMA_TQR_REGISTRY_ENTRIES_V12.strip(),
+                ],
+            ),
+            # Версия 13: решения Заказчика и АН по TQR.
+            (
+                13,
+                [
+                    _SCHEMA_TQR_RESOLUTIONS.strip(),
+                    "ALTER TABLE tqr_registry_entries ADD COLUMN "
+                    "customer_resolution TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE tqr_registry_entries ADD COLUMN "
+                    "as_resolution TEXT NOT NULL DEFAULT ''",
+                ],
+            ),
+            # Версия 14: редактируемые копии PDF.
+            (
+                14,
+                [_SCHEMA_DOCUMENT_NATIVE_FILES.strip()],
+            ),
+            # Версия 15: native-файл принадлежит только одному PDF.
+            (
+                15,
+                [
+                    "DELETE FROM document_native_files WHERE rowid NOT IN "
+                    "(SELECT MIN(rowid) FROM document_native_files "
+                    "GROUP BY file_path)",
+                    _SCHEMA_NATIVE_PATH_UNIQUE_INDEX.strip(),
+                ],
+            ),
+            # Версия 16: обычный rowid-маппинг для FTS-страниц.
+            (
+                16,
+                [
+                    _SCHEMA_TEXT_INDEX_PAGE_MAP.strip(),
+                    _SCHEMA_TEXT_INDEX_PAGE_MAP_DOC_INDEX.strip(),
+                    "INSERT OR REPLACE INTO text_index_page_map "
+                    "(rowid, doc_id, page_number) "
+                    "SELECT rowid, doc_id, page_number FROM text_index_fts",
+                ],
+            ),
+            # Версия 17: индекс для пустого списка и сортировки имён.
+            (
+                17,
+                [_SCHEMA_DOCUMENTS_PATH_NOCASE_INDEX.strip()],
+            ),
+            # Версия 18: external-content FTS5.
+            (
+                18,
+                [
+                    "ALTER TABLE page_text ADD COLUMN normalized_text TEXT NOT NULL DEFAULT ''",
+                    "UPDATE page_text SET normalized_text = COALESCE(("
+                    "SELECT f.normalized_text FROM text_index_fts f "
+                    "WHERE f.doc_id = page_text.doc_id "
+                    "AND f.page_number = page_text.page_number"
+                    "), '')",
+                    "DROP TABLE IF EXISTS text_index_fts",
+                    "DROP TABLE IF EXISTS text_index_page_map",
+                    _SCHEMA_TEXT_INDEX_FTS.strip(),
+                    *(_SCHEMA_PAGE_TEXT_TRIGGERS),
+                    "INSERT INTO text_index_fts(text_index_fts) VALUES('rebuild')",
+                ],
+            ),
+            # Версия 19: audit-таблица полной карты DWG → PDF.
+            (
+                19,
+                [
+                    _SCHEMA_DOCUMENT_DWG_PDF_LINKS.strip(),
+                    _SCHEMA_DOCUMENT_DWG_PDF_LINKS_INDEX.strip(),
+                ],
+            ),
+            # Версия 20: DocTitle/ObjectCode из RB_DocCard.
+            (
+                20,
+                [
+                    "ALTER TABLE documents ADD COLUMN doc_title TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE documents ADD COLUMN building_object_code TEXT",
+                    _SCHEMA_DOCUMENTS_BUILDING_OBJECT_CODE_INDEX.strip(),
+                ],
+            ),
+            # Версия 21: prefix indexes for search suggestions.
+            (
+                21,
+                [
+                    _SCHEMA_DOCUMENTS_TITLE_NOCASE_INDEX.strip(),
+                    _SCHEMA_DOCUMENTS_BASENAME_NOCASE_INDEX.strip(),
+                ],
+            ),
+            # Версия 22: materialized term dictionary.
+            (
+                22,
+                [
+                    _SCHEMA_SUGGESTION_TERM.strip(),
+                    _SCHEMA_SUGGESTION_TERM_PREFIX_INDEX.strip(),
+                ],
+            ),
+            # Версия 23: context terms, popularity, feedback metrics.
+            (
+                23,
+                [
+                    _SCHEMA_SUGGESTION_TERM_CONTEXT.strip(),
+                    _SCHEMA_SUGGESTION_TERM_CONTEXT_INDEX.strip(),
+                    _SCHEMA_QUERY_POPULARITY.strip(),
+                    _SCHEMA_QUERY_POPULARITY_INDEX.strip(),
+                ],
+            ),
+            # Версия 24: staging tables for atomic dictionary swap.
+            (
+                24,
+                [
+                    _SCHEMA_SUGGESTION_TERM_STAGING.strip(),
+                    _SCHEMA_SUGGESTION_TERM_CONTEXT_STAGING.strip(),
+                ],
+            ),
+            # Версия 25: curated WBS backfill from RB_DocCard.
+            (
+                25,
+                [
+                    "INSERT OR IGNORE INTO object_reference (code, description) "
+                    f"VALUES ('{code}', '{description.replace(chr(39), chr(39) * 2)}')"
+                    for code, description in WBS_BACKFILL.items()
+                ]
+                + [
+                    "INSERT OR IGNORE INTO object_reference_alias "
+                    f"(alias, code, lang) VALUES ('{description.replace(chr(39), chr(39) * 2)}', "
+                    f"'{code}', 'en')"
+                    for code, description in WBS_BACKFILL.items()
+                ],
+            ),
+            # Версия 26: tag cards and evidence graph.
+            (
+                26,
+                [
+                    _SCHEMA_TAG_ENTITY.strip(),
+                    _SCHEMA_TAG_EVIDENCE.strip(),
+                    _SCHEMA_TAG_RELATION.strip(),
+                    _SCHEMA_TAG_ALIAS.strip(),
+                    _SCHEMA_TAG_ENTITY_INDEX.strip(),
+                    _SCHEMA_TAG_EVIDENCE_INDEX.strip(),
+                    _SCHEMA_TAG_RELATION_SOURCE_INDEX.strip(),
+                    _SCHEMA_TAG_RELATION_TARGET_INDEX.strip(),
+                    _SCHEMA_TAG_ALIAS_TAG_INDEX.strip(),
+                ],
+            ),
+            # Версия 27: incremental tag index state.
+            (
+                27,
+                [
+                    _SCHEMA_TAG_DOC_STATE.strip(),
+                ],
+            ),
+            # Версия 28: doc_id indexes for tag evidence and relations.
+            (
+                28,
+                [
+                    _SCHEMA_TAG_EVIDENCE_DOC_INDEX.strip(),
+                    _SCHEMA_TAG_RELATION_DOC_INDEX.strip(),
+                ],
+            ),
+            # Версия 29: authoritative scan ownership and heartbeat.
+            (
+                29,
+                [
+                    "ALTER TABLE scan_state ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE scan_state ADD COLUMN heartbeat_at TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE scan_state ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0",
+                    "ALTER TABLE scan_state ADD COLUMN state_version INTEGER NOT NULL DEFAULT 0",
+                    "UPDATE scan_state SET heartbeat_at = started_at "
+                    "WHERE heartbeat_at = ''",
+                    "CREATE INDEX IF NOT EXISTS idx_scan_state_status_heartbeat "
+                    "ON scan_state(status, heartbeat_at)",
+                ],
+            ),
         ]
 
         for target_version, sql_statements in migrations:
             if target_version <= current:
                 continue
 
-            if target_version == 6:
-                # Атомарное выполнение DROP и CREATE.
-                self._db.execute_write_many([(sql, ()) for sql in sql_statements])
-            else:
-                for sql in sql_statements:
-                    self._db.execute_write(sql)
+            # Миграция v16 заполняет маппинг из text_index_fts.
+            # В тестах/старых БД FTS-таблица могла ещё не создаваться.
+            if progress is not None:
+                progress(target_version, f"миграция схемы до v{target_version}")
+            if target_version >= 16:
+                self.ensure_fts_schema()
 
-            self._db.execute_write(
-                "INSERT INTO schema_version (version, applied_at, description) "
-                "VALUES (?, datetime('now'), ?)",
-                (target_version, f"Миграция схемы до версии {target_version}"),
+            if target_version >= 18:
+                table_names = {
+                    str(row[0])
+                    for row in self._db.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                }
+                if "page_text" not in table_names:
+                    # Синтетические/очень старые БД без read-model:
+                    # фиксируем версию, но не создаём external FTS.
+                    sql_statements = []
+            pending: list[tuple[str, tuple]] = []
+            for sql in sql_statements:
+                # Повторный запуск после аварийного завершения может
+                # встретить уже добавленную колонку. Пропускаем её,
+                # чтобы миграция была идемпотентной.
+                if "idx_documents_path_nocase" in sql:
+                    document_columns = {
+                        str(row[1]) for row in self._db.execute("PRAGMA table_info(documents)")
+                    }
+                    if "file_path" not in document_columns:
+                        # Синтетические/очень старые БД без file_path
+                        # не могут создать индекс; схема v17 всё равно
+                        # фиксируется.
+                        continue
+                if "ADD COLUMN" in sql:
+                    before, after = sql.split("ADD COLUMN", 1)
+                    table = before.split("ALTER TABLE", 1)[1].strip().split()[0]
+                    table = table.strip('"`')
+                    column = after.strip().split()[0].strip('"`')
+                    existing_columns = {
+                        str(row[1]) for row in self._db.execute(f"PRAGMA table_info({table})")
+                    }
+                    if column in existing_columns:
+                        continue
+                pending.append((sql, ()))
+
+            # Версия схемы и все DDL/DML одной транзакции: при
+            # SIGKILL/ошибке не остаётся частично применённой миграции.
+            pending.append(
+                (
+                    "INSERT INTO schema_version (version, applied_at, description) "
+                    "VALUES (?, datetime('now'), ?)",
+                    (target_version, f"Миграция схемы до версии {target_version}"),
+                )
             )
+            self._db.execute_write_many(pending)
 
     def ensure_all(self) -> None:
         """Создаёт полную схему БД ядра DDS.
@@ -892,6 +1774,9 @@ class DatabaseManager:
                 минимальным требованиям (см.
                 ``_check_sqlite_capabilities``).
         """
+        status = self.schema_status()
+        if status.state in {SchemaState.FUTURE, SchemaState.TOO_OLD}:
+            raise RuntimeError(status.message)
         self._check_sqlite_capabilities()
         self.ensure_core_schema()
         self.ensure_fts_schema()

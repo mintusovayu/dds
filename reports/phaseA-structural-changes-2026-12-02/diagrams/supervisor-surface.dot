@@ -1,0 +1,17 @@
+digraph SUP {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.75];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  client [label="client / maintenance UI", fillcolor="#243b53"];
+  sup [label="supervisor\nbind 127.0.0.1 по умолчанию\nDDS_SUPERVISOR_ALLOW_REMOTE opt-in", fillcolor="#3a2b4a", color="#bc8cff"];
+  public [label="PUBLIC\n/healthz\n/api/bootstrap/status\n(ready, phase, worker_alive, elapsed)", fillcolor="#1f3a2d", color="#56d364"];
+  token [label="TOKEN REQUIRED\n/api/bootstrap/status full\nlog_tail · crash history · paths\n/api/bootstrap/backups\nrestore · backup · migrate · retry", fillcolor="#3d2b1f", color="#e3b341"];
+  proxy [label="application proxy\nall other requests", fillcolor="#1f3a2d"];
+  client -> sup;
+  sup -> public [label="без токена"];
+  sup -> token [label="X-DDS-Supervisor-Token\nhmac.compare_digest"];
+  sup -> proxy [label="ready"];
+  note [shape=note, label="Убрано из публичного ответа:\nlog_tail, backup paths, crash history,\nfs paths. Admin mutations fail closed.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  token -> note [style=dashed, arrowhead=none];
+}

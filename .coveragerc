@@ -1,0 +1,17 @@
+[run]
+source = dds_core,dds_web
+parallel = True
+branch = True
+omit =
+    */tests/*
+    */tools/*
+
+[paths]
+source =
+    dds_core
+    dds_web
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:

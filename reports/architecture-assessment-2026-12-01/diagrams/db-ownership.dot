@@ -1,0 +1,22 @@
+digraph DB {
+  graph [rankdir=LR, bgcolor="#10161c", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.7];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  web [label="web process\nAPI + background leader", fillcolor="#1f3a2d"];
+  scan [label="scan worker\nprimary + secondary", fillcolor="#4a341f"];
+  bg [label="leader background\nrelations/native/tag", fillcolor="#3d2b1f"];
+  sup [label="supervisor admin\nbackup / restore", fillcolor="#3a2b4a"];
+  db [label="documents / page_text / FTS\nrelations / tag tables", shape=cylinder, fillcolor="#203040", color="#58a6ff"];
+  side1 [label="auth.sqlite", shape=cylinder];
+  side2 [label="events.sqlite", shape=cylinder];
+  side3 [label="commands.sqlite", shape=cylinder];
+  lease [label="leader.lock", shape=cylinder];
+  web -> db [label="search/card writes"];
+  scan -> db [label="batch writes / secondary"];
+  bg -> db [label="full refreshes"];
+  sup -> db [label="restore replaces file"];
+  web -> side1; web -> side2; web -> side3; web -> lease;
+  scan -> side2; scan -> side3; scan -> lease [style=dashed label="not gated"];
+  conflict [shape=note, label="Multiple writers, process-local locks:\nsecondary rebuild can run in web and worker;\nrestore can replace DB under live worker", fillcolor="#3d1f1f", color="#f85149", fontcolor="#f85149"];
+  db -> conflict [style=dashed, arrowhead=none];
+}

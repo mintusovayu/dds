@@ -1,0 +1,19 @@
+digraph WORKER {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.38, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  web [label="application worker\nuvicorn / lifespan", fillcolor="#1f3a2d", color="#56d364"];
+  sup [label="ScanWorkerSupervisor\ntry/finally\nreaper", fillcolor="#1f3a2d", color="#56d364"];
+  pg [label="process group\nstart_new_session=True", fillcolor="#3a2b4a", color="#bc8cff"];
+  sw [label="scan-worker\nSIGTERM handler\nmodules initialized", fillcolor="#1f3a2d", color="#56d364"];
+  pdf [label="PDF subprocesses\nforkserver", fillcolor="#3d2b1f", color="#e3b341"];
+  stop [label="stop / cancel\nterminate group\nwait kill", fillcolor="#3d2b1f", color="#e3b341"];
+  db [label="DB / command / event stores\nclosed after drain", shape=cylinder, fillcolor="#203040"];
+  web -> sup -> pg -> sw -> pdf;
+  web -> stop [label="shutdown"];
+  stop -> pg [label="SIGTERM → SIGKILL", color="#f85149"];
+  sw -> db [label="drain"];
+  note [shape=note, label="Positive:\n• worker не остаётся orphan\n• SIGTERM отменяет scan\n• потомки reaped\n• modules доступны secondary", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  sup -> note [style=dashed, arrowhead=none];
+}

@@ -629,3 +629,43 @@ def test_plan_is_picklable() -> None:
     assert restored == plan
     assert isinstance(restored, DocumentIndexPlan)
     assert isinstance(restored.pages, tuple)
+
+
+def test_result_reports_annotations_only_for_textless_document() -> None:
+    """PDF без текста: только счётчик аннотаций, без их текста."""
+    from dds_core.application.index_plan_builder import build_index_plan_result
+
+    class _DocWithAnnotations(_StubTextDocument):
+        def get_page_annotation_count(self, page_index: int) -> int:
+            assert page_index in (0, 1)
+            return 2 if page_index == 0 else 1
+
+    doc = _DocWithAnnotations(pages=["", ""])
+    result = build_index_plan_result(
+        **_make_params(),
+        text_extractor=_StubTextExtractor(doc),
+    )
+    assert result.plan is not None
+    assert result.plan.pages == ()
+    assert result.has_annotations is True
+    assert result.annotation_count == 3
+    assert doc.close_called is True
+
+
+def test_result_textless_without_annotations() -> None:
+    """PDF без текста и без аннотаций: флаг false, счётчик 0."""
+    from dds_core.application.index_plan_builder import build_index_plan_result
+
+    class _DocWithoutAnnotations(_StubTextDocument):
+        def get_page_annotation_count(self, page_index: int) -> int:
+            _ = page_index
+            return 0
+
+    doc = _DocWithoutAnnotations(pages=[""])
+    result = build_index_plan_result(
+        **_make_params(),
+        text_extractor=_StubTextExtractor(doc),
+    )
+    assert result.plan is not None
+    assert result.has_annotations is False
+    assert result.annotation_count == 0

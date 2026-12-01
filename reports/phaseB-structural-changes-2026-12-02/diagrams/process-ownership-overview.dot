@@ -1,0 +1,16 @@
+digraph OWN {
+  graph [rankdir=TB, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.35];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  sup [label="supervisor\nloopback · token", fillcolor="#3a2b4a", color="#bc8cff"];
+  web [label="web worker\nResourceStack · BackgroundTaskRegistry", fillcolor="#1f3a2d", color="#56d364"];
+  sw [label="scan-worker\nprocess group · SIGTERM · reaper", fillcolor="#1f3a2d", color="#56d364"];
+  q [label="scan command queue\none consumer", fillcolor="#243b53"];
+  lease [label="secondary lease\none owner", fillcolor="#3a2b4a", color="#bc8cff"];
+  db [label="SQLite\nWAL", shape=cylinder, fillcolor="#203040"];
+  tasks [label="background tasks\ncancel → await → drain", fillcolor="#1f3a2d"];
+  sup -> web; web -> q; q -> sw; web -> lease; sw -> lease;
+  web -> tasks; web -> db; sw -> db; lease -> db;
+  note [shape=note, label="Положительный сдвиг:\nроли процессов явные,\nвладельцы исключительные,\nshutdown детерминированный", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  web -> note [style=dashed, arrowhead=none];
+}

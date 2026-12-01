@@ -49,8 +49,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..domain.interfaces import IDatabase
 from ..domain.reference_repository import ReferenceRepository
+from ..domain.repositories import IDocumentMetadataRepository
 from .file_name_parser import ParsedFileName, parse_file_name
 
 # ----------------------------------------------------------------------
@@ -112,7 +112,7 @@ class DocumentMetadataService:
 
     def __init__(
         self,
-        db: IDatabase,
+        repository: IDocumentMetadataRepository,
         object_repo: ReferenceRepository,
         discipline_repo: ReferenceRepository,
         document_type_repo: ReferenceRepository,
@@ -129,11 +129,15 @@ class DocumentMetadataService:
                 используется :func:`parse_file_name`. Замена возможна
                 для тестирования.
         """
-        self._db = db
+        self._repository = repository
         self._object_repo = object_repo
         self._discipline_repo = discipline_repo
         self._document_type_repo = document_type_repo
         self._parser = parser
+
+    def has_pending_documents(self) -> bool:
+        """Проверяет, есть ли документы без заполненных фильтров."""
+        return self._repository.has_pending_documents()
 
     def update_all_documents(self) -> int:
         """Обновляет метаданные всех документов одним батчем.
@@ -172,104 +176,49 @@ class DocumentMetadataService:
         document_type_codes = self._document_type_repo.get_codes()
 
         # 2. Выборка всех документов.
-        rows = self._db.execute("SELECT doc_id, file_path FROM documents")
+        rows = self._repository.documents()
 
-        # 3. Построение списка UPDATE-запросов без выполнения.
-        queries: list[tuple[str, tuple]] = [
-            self._build_update_query(
-                str(row[0]),
-                str(row[1]),
+        # 3. Построение значений без SQL.
+        updates = [
+            self._build_update_values(
+                doc_id,
+                file_path,
                 object_codes,
                 discipline_codes,
                 document_type_codes,
             )
-            for row in rows
+            for doc_id, file_path in rows
         ]
 
         # 4. Один batch-write вместо N отдельных транзакций.
-        if queries:
-            self._db.execute_write_many(queries)
+        self._repository.update_metadata(updates)
 
         return len(rows)
 
-    def _build_update_query(
+    def _build_update_values(
         self,
         doc_id: str,
         file_path: str,
         object_codes: set[str],
         discipline_codes: set[str],
         document_type_codes: set[str],
-    ) -> tuple[str, tuple]:
-        """Строит UPDATE-запрос для одного документа без выполнения.
-
-        Метод вынесен отдельно, чтобы :meth:`update_all_documents`
-        мог аккумулировать список запросов и выполнить их одним
-        батчем через ``execute_write_many``. Это устраняет N
-        отдельных транзакций и N ``COMMIT``.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Вызов парсера для ``file_path``.                    |
-        +---+-----------------------------------------------------+
-        | 2 | Если ``is_valid`` ложно — формируется UPDATE,       |
-        |   | устанавливающий все коды в ``NULL``, а              |
-        |   | ``unmatched_flag`` в ``1``.                         |
-        +---+-----------------------------------------------------+
-        | 3 | Если имя валидно — для каждого из трёх кодов         |
-        |   | выполняется разрешение через                        |
-        |   | :meth:`_resolve_code` с предзагруженными            |
-        |   | множествами кодов.                                  |
-        +---+-----------------------------------------------------+
-        | 4 | Формируется UPDATE с полученными значениями         |
-        |   | и ``unmatched_flag`` = 1, если хотя бы один код      |
-        |   | не разрешён.                                        |
-        +---+-----------------------------------------------------+
-
-        Args:
-            doc_id: Идентификатор документа.
-            file_path: Относительный путь к файлу.
-            object_codes: Предзагруженное множество кодов объектов.
-            discipline_codes: Предзагруженное множество кодов
-                дисциплин.
-            document_type_codes: Предзагруженное множество кодов
-                типов документов.
-
-        Returns:
-            Кортеж ``(SQL-запрос, параметры)`` для передачи в
-            ``execute_write_many``.
-        """
+    ) -> tuple[str, str | None, str | None, str | None, int]:
+        """Возвращает значения UPDATE без SQL-синтаксиса."""
         parsed = self._parser(file_path)
-
         if not parsed.is_valid:
-            return (
-                (
-                    "UPDATE documents SET object_code = NULL, "
-                    "discipline_code = NULL, document_type_code = NULL, "
-                    "unmatched_flag = 1 WHERE doc_id = ?"
-                ),
-                (doc_id,),
-            )
+            return (doc_id, None, None, None, 1)
 
         object_resolved = self._resolve_code(
-            parsed.object_code,
-            self._object_repo,
-            codes=object_codes,
+            parsed.object_code, self._object_repo, codes=object_codes
         )
         discipline_resolved = self._resolve_code(
-            parsed.discipline_code,
-            self._discipline_repo,
-            codes=discipline_codes,
+            parsed.discipline_code, self._discipline_repo, codes=discipline_codes
         )
         document_type_resolved = self._resolve_code(
             parsed.document_type_code,
             self._document_type_repo,
             codes=document_type_codes,
         )
-
-        # Флаг несоответствия, если хотя бы одно разрешение не удалось.
         unmatched = (
             0
             if (
@@ -279,19 +228,12 @@ class DocumentMetadataService:
             )
             else 1
         )
-
         return (
-            (
-                "UPDATE documents SET object_code = ?, discipline_code = ?, "
-                "document_type_code = ?, unmatched_flag = ? WHERE doc_id = ?"
-            ),
-            (
-                object_resolved.code,
-                discipline_resolved.code,
-                document_type_resolved.code,
-                unmatched,
-                doc_id,
-            ),
+            doc_id,
+            object_resolved.code,
+            discipline_resolved.code,
+            document_type_resolved.code,
+            unmatched,
         )
 
     def _resolve_code(
@@ -300,6 +242,7 @@ class DocumentMetadataService:
         repo: ReferenceRepository,
         *,
         codes: set[str] | None = None,
+        auto_register_object: bool = False,
     ) -> _ResolvedCode:
         """Разрешает значение в канонический код.
 
@@ -353,5 +296,18 @@ class DocumentMetadataService:
         alias_code = repo.resolve_alias(value)
         if alias_code is not None:
             return _ResolvedCode(alias_code, True)
+
+        # New documents may use a WBS code added after the reference
+        # dictionary was populated. Register standard 4-digit WBS codes
+        # without overwriting an existing description.
+        if (
+            auto_register_object
+            and len(value) == 4
+            and value.isdigit()
+            and hasattr(repo, "add_code")
+        ):
+            repo.add_code(value)
+            codes.add(value)
+            return _ResolvedCode(value, True)
 
         return _ResolvedCode(None, False)

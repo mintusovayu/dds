@@ -84,11 +84,7 @@ def build_snippet(
     if end - start < max_length:
         start = max(0, end - max_length)
 
-    visible = [
-        (left, right)
-        for left, right in intervals
-        if left >= start and right <= end
-    ]
+    visible = [(left, right) for left, right in intervals if left >= start and right <= end]
     parts: list[str] = []
     cursor = start
     for left, right in visible:
@@ -101,7 +97,5 @@ def build_snippet(
     snippet = "".join(parts)
     prefix = "..." if start > 0 else ""
     suffix = "..." if end < len(original) else ""
-    original_terms = tuple(
-        dict.fromkeys(original[left:right] for left, right in visible)
-    )
+    original_terms = tuple(dict.fromkeys(original[left:right] for left, right in visible))
     return f"{prefix}{snippet}{suffix}", original_terms

@@ -61,9 +61,11 @@ from __future__ import annotations
 
 import importlib
 import json
+import logging
 import os
+import re
 
-from ..domain.interfaces import IDatabase, IModule
+from ..domain.database import IDatabase
 from ..domain.models import (
     ModuleConfig,
     ModuleDependency,
@@ -71,6 +73,9 @@ from ..domain.models import (
     ModuleStatus,
     ScanPhase,
 )
+from ..domain.modules import IModule
+
+_LOGGER = logging.getLogger(__name__)
 
 # ----------------------------------------------------------------------
 # Загрузчик модулей
@@ -312,7 +317,11 @@ class ModuleLoader:
             raise RuntimeError(f"Модуль '{manifest.module_name}': ошибка инициализации.") from e
 
         # Шаг 5: Проверка managed_tables
-        managed_tables = module.get_managed_tables()
+        try:
+            managed_tables = self._validate_managed_tables(module.get_managed_tables())
+        except ValueError as exc:
+            self._rollback_module(module, manifest)
+            raise RuntimeError(f"Модуль '{manifest.module_name}': {exc}") from exc
         for table_name in managed_tables:
             if not self._db.table_exists(table_name):
                 self._rollback_module(module, manifest)
@@ -370,9 +379,12 @@ class ModuleLoader:
             try:
                 module.shutdown()
             except Exception:
-                # Подавление ошибки: модуль выгружается
-                # независимо от результата shutdown.
-                pass
+                # Модуль выгружается независимо от результата shutdown,
+                # но сбой важен для диагностики.
+                _LOGGER.exception(
+                    "Ошибка shutdown() модуля %s при выгрузке",
+                    module_name,
+                )
 
             del self._loaded_modules[module_name]
 
@@ -466,6 +478,23 @@ class ModuleLoader:
     # Внутренние методы
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _is_valid_table_name(name: object) -> bool:
+        """Проверяет, что имя таблицы является безопасным SQLite-идентификатором."""
+        return isinstance(name, str) and bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name))
+
+    @classmethod
+    def _validate_managed_tables(cls, tables: object) -> list[str]:
+        """Валидирует список управляемых таблиц из manifest/модуля."""
+        if not isinstance(tables, list):
+            raise ValueError("managed_tables должен быть списком строк.")
+        result: list[str] = []
+        for table in tables:
+            if not cls._is_valid_table_name(table):
+                raise ValueError(f"Некорректное имя управляемой таблицы: {table!r}")
+            result.append(str(table))
+        return result
+
     def _parse_manifest(self, manifest_path: str) -> ModuleManifest:
         """Разбирает ``manifest.json``.
 
@@ -535,7 +564,7 @@ class ModuleLoader:
                 )
 
         # Валидация взаимосвязей
-        managed_tables = data.get("managed_tables", [])
+        managed_tables = self._validate_managed_tables(data.get("managed_tables", []))
         data_version = data.get("data_version", 0)
 
         if managed_tables and data_version == 0:
@@ -629,11 +658,24 @@ class ModuleLoader:
             module.cleanup()
         except Exception:
             # cleanup() не удался — удаляем таблицы напрямую
-            for table_name in manifest.managed_tables:
+            try:
+                tables = self._validate_managed_tables(manifest.managed_tables)
+            except ValueError:
+                # Manifest уже невалиден; rollback не должен
+                # маскировать исходную ошибку новым исключением.
+                return
+            for table_name in tables:
+                # Имя уже прошло строгую проверку; кавычки защищают
+                # от совпадения с зарезервированным словом SQLite.
                 try:
-                    self._db.execute_write(f"DROP TABLE IF EXISTS {table_name}")
+                    self._db.execute_write(f'DROP TABLE IF EXISTS "{table_name}"')
                 except Exception:
-                    pass
+                    # rollback не должен маскировать исходную ошибку,
+                    # но сбой DROP важно оставить в журнале.
+                    _LOGGER.exception(
+                        "Не удалось удалить управляемую таблицу %s при rollback",
+                        table_name,
+                    )
 
     def _apply_migrations(
         self,

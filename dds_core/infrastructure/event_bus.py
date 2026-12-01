@@ -67,7 +67,7 @@ from __future__ import annotations
 
 import asyncio
 
-from ..domain.events import Event
+from ..domain.events import Event, EventStreamGap
 
 
 class Subscription:
@@ -118,6 +118,7 @@ class Subscription:
         self._bus = bus
         self.event_types = event_types
         self.queue: asyncio.Queue[Event] = asyncio.Queue(maxsize=max_queue_size)
+        self.dropped_events: int = 0
 
     async def get(self) -> Event:
         """
@@ -211,6 +212,7 @@ class AsyncEventBus:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._dropped_events_total: int = 0
         self._subscriber_dropped_events_total: int = 0
+        self._subscriber_gap_events_total: int = 0
 
     def publish(self, event: Event) -> None:
         """
@@ -256,6 +258,18 @@ class AsyncEventBus:
             try:
                 self._queue.put_nowait(event)
             except asyncio.QueueFull:
+                if self._is_terminal(event):
+                    # Never lose a terminal scan event: make room by
+                    # discarding the oldest non-terminal event.
+                    try:
+                        self._queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        pass
+                    try:
+                        self._queue.put_nowait(event)
+                        return
+                    except asyncio.QueueFull:
+                        pass
                 # Очередь переполнена — событие отбрасывается.
                 # Увеличиваем счётчик потерь для диагностики.
                 self._dropped_events_total += 1
@@ -452,6 +466,7 @@ class AsyncEventBus:
             "dropped_events_total": self._dropped_events_total,
             "subscriber_count": len(self._subscribers),
             "subscriber_dropped_total": self._subscriber_dropped_events_total,
+            "subscriber_gap_total": self._subscriber_gap_events_total,
             "running": 1 if self._running else 0,
         }
 
@@ -494,10 +509,47 @@ class AsyncEventBus:
                     try:
                         sub.queue.put_nowait(event)
                     except asyncio.QueueFull:
+                        if self._is_terminal(event):
+                            try:
+                                sub.queue.get_nowait()
+                            except asyncio.QueueEmpty:
+                                pass
+                            try:
+                                sub.queue.put_nowait(event)
+                                continue
+                            except asyncio.QueueFull:
+                                pass
                         # Переполнение у конкретного подписчика.
                         # Событие пропускается только для него.
-                        # Увеличиваем счётчик потерь для диагностики.
                         self._subscriber_dropped_events_total += 1
+                        sub.dropped_events += 1
+                        gap = EventStreamGap(
+                            correlation_id=event.correlation_id,
+                            source="AsyncEventBus",
+                            stage="backpressure",
+                            dropped=sub.dropped_events,
+                        )
+                        try:
+                            if sub.queue.full():
+                                oldest = sub.queue.get_nowait()
+                                if self._is_terminal(oldest):
+                                    # Never displace a queued terminal event
+                                    # with a gap marker.
+                                    sub.queue.put_nowait(oldest)
+                                    continue
+                            sub.queue.put_nowait(gap)
+                            sub.dropped_events = 0
+                            self._subscriber_gap_events_total += 1
+                        except (asyncio.QueueEmpty, asyncio.QueueFull):
+                            pass
+
+    @staticmethod
+    def _is_terminal(event: Event) -> bool:
+        return event.event_type in {
+            "scan.completed",
+            "scan.cancelled",
+            "scan.secondary.completed",
+        }
 
     @staticmethod
     def _matches(sub: Subscription, event: Event) -> bool:

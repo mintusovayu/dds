@@ -85,8 +85,7 @@ def verify_database(
             return results
 
         state = conn.execute(
-            "SELECT status, total_files, processed_files, errors "
-            "FROM scan_state WHERE scan_id = ?",
+            "SELECT status, total_files, processed_files, errors FROM scan_state WHERE scan_id = ?",
             (scan_id,),
         ).fetchone()
         if state is None:
@@ -175,12 +174,8 @@ def verify_database(
                 (scan_id,),
             ).fetchone()[0]
         )
-        ident_count = int(
-            conn.execute("SELECT count(*) FROM document_identifiers").fetchone()[0]
-        )
-        ident_fts = int(
-            conn.execute("SELECT count(*) FROM identifier_fts").fetchone()[0]
-        )
+        ident_count = int(conn.execute("SELECT count(*) FROM document_identifiers").fetchone()[0])
+        ident_fts = int(conn.execute("SELECT count(*) FROM identifier_fts").fetchone()[0])
         results.append(
             _check(
                 "identifier_fts_parity",

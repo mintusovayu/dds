@@ -88,6 +88,22 @@ class SqliteReferenceRepository:
         self._main_table_name = main_table_name
         self._alias_table_name = alias_table_name
 
+    def add_code(self, code: str, description: str = "") -> None:
+        """Registers a code if it is not present yet."""
+        self._db.execute_write(
+            f"INSERT OR IGNORE INTO {self._main_table_name} "
+            "(code, description) VALUES (?, ?)",
+            (code, description),
+        )
+
+    def add_alias(self, alias: str, code: str, lang: str = "en") -> None:
+        """Registers an alias for an existing code."""
+        self._db.execute_write(
+            f"INSERT OR IGNORE INTO {self._alias_table_name} "
+            "(alias, code, lang) VALUES (?, ?, ?)",
+            (alias, code, lang),
+        )
+
     def get_codes(self) -> set[str]:
         """Возвращает множество всех канонических кодов справочника.
 

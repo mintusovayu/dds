@@ -1,0 +1,138 @@
+"""HTTP middleware и обработчики исключений."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Awaitable, Callable, MutableMapping
+from typing import Any
+from urllib.parse import quote
+
+from dds_core.domain.events import RequestCompleted, RequestStarted
+from dds_web.auth import LoginRequiredException
+from dds_web.security import SecurityHeadersMiddleware, is_safe_redirect_path
+from fastapi import Request
+from fastapi.responses import RedirectResponse
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.responses import Response
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+
+async def events_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    """Публикует RequestStarted/RequestCompleted при наличии подписчиков."""
+    event_bus = request.app.state.event_bus
+    publish_http = event_bus.has_subscribers_for_prefix("http.")
+    stats = getattr(request.app.state, "request_stats", None)
+    start_time = time.monotonic()
+    status_code = 500
+    if publish_http:
+        event_bus.publish(RequestStarted(method=request.method, path=request.url.path))
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        return response
+    finally:
+        duration_ms = (time.monotonic() - start_time) * 1000
+        if stats is not None:
+            stats.record(request.method, request.url.path, status_code, duration_ms)
+        if publish_http:
+            event_bus.publish(
+                RequestCompleted(
+                    method=request.method,
+                    path=request.url.path,
+                    status_code=status_code,
+                    duration_ms=duration_ms,
+                )
+            )
+
+
+async def login_required_handler(
+    request: Request,  # noqa: ARG001 — контракт FastAPI exception_handler
+    exc: LoginRequiredException,
+) -> RedirectResponse:
+    """Редиректит на безопасный login URL."""
+    redirect_path = exc.redirect_path
+    if not is_safe_redirect_path(redirect_path):
+        redirect_path = "/"
+    safe_path = quote(redirect_path, safe="/")
+    return RedirectResponse(url=f"/login?next={safe_path}", status_code=303)
+
+
+class StaticCacheMiddleware:
+    """Добавляет Cache-Control для /static без ломки StaticFiles."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http" or not str(scope.get("path", "")).startswith("/static/"):
+            await self.app(scope, receive, send)
+            return
+        versioned = b"v=" in bytes(scope.get("query_string") or b"")
+
+        async def send_with_cache(message: MutableMapping[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers") or [])
+                value = (
+                    b"public, max-age=31536000, immutable" if versioned else b"public, max-age=3600"
+                )
+                headers.append((b"cache-control", value))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_cache)
+
+
+class SelectiveGZipMiddleware:
+    """GZip для обычных ответов, но не для SSE-потоков."""
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        minimum_size: int = 1024,
+        compresslevel: int = 5,
+        excluded_paths: tuple[str, ...] = ("/api/scan/progress",),
+    ) -> None:
+        self.app = app
+        self._excluded = tuple(excluded_paths)
+        self._gzip: ASGIApp = GZipMiddleware(
+            app,
+            minimum_size=minimum_size,
+            compresslevel=compresslevel,
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path") or "")
+        if any(path == excluded or path.startswith(excluded + "/") for excluded in self._excluded):
+            await self.app(scope, receive, send)
+            return
+        await self._gzip(scope, receive, send)
+
+
+def configure_http_app(app: Any, api_router: Any, pages_router: Any) -> None:
+    """Монтирует static, middleware, routers и exception handler."""
+    from pathlib import Path
+
+    from dds_web.auth import LoginRequiredException
+    from dds_web.auto_login import auto_login_middleware
+    from fastapi.staticfiles import StaticFiles
+
+    static_dir = Path(__file__).parent / "static"
+    app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+    app.middleware("http")(events_middleware)
+    app.middleware("http")(auto_login_middleware)
+    app.add_middleware(SelectiveGZipMiddleware)
+    app.add_middleware(StaticCacheMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_exception_handler(
+        LoginRequiredException,
+        login_required_handler,
+    )
+    app.include_router(api_router)
+    app.include_router(pages_router)

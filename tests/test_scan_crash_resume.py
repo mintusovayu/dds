@@ -69,6 +69,7 @@ async def main(db_path: str, rd_directory: str, scan_id: int) -> None:
     # Небольшой батч: документы появляются в БД по ходу скана,
     # что даёт окно для SIGKILL в середине работы.
     core_config.SCAN_COMMIT_INTERVAL = 5
+    core_config.SCAN_BATCH_SIZE = 5
     db = SQLiteAdapter(db_path)
     DatabaseManager(db).ensure_all()
     db.execute_write(

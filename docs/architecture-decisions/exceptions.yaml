@@ -176,6 +176,9 @@ contracts:
       # Composition root: единственная точка доступа к subprocess-
       # worker'ам. Обоснование — в exception_lifecycle ниже и в ADR-004.
       - "dds_web.lifespan -> dds_core.subprocess_tasks.pdf_workers"
+      # Отдельный scan-worker также является composition root:
+      # он передаёт build_index_plan_in_subprocess в ProcessTaskRunner.
+      - "dds_web.bootstrap.scan_worker -> dds_core.subprocess_tasks.pdf_workers"
 
 
   # -------------------------------------------------------------------
@@ -280,3 +283,11 @@ exception_lifecycle:
       (build_index_plan_in_subprocess) для pickle-сериализации в
       дочерний процесс. Обоснование и альтернативы — в ADR-004;
       переход к DocumentIndexPlan — в ADR-005.
+  - contract: subprocess-tasks-isolation
+    import: "dds_web.bootstrap.scan_worker -> dds_core.subprocess_tasks.pdf_workers"
+    permanent: true
+    rationale: >
+      Отдельный scan-worker — второй composition root: он создаёт
+      ProcessTaskRunner и передаёт build_index_plan_in_subprocess.
+      Без этого импорта scan-worker не может выполнять извлечение
+      текста в дочерних процессах.

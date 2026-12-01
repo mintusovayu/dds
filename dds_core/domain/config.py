@@ -46,6 +46,25 @@
 
 from __future__ import annotations
 
+from .native_formats import NATIVE_FILE_EXTENSIONS as _NATIVE_FILE_EXTENSIONS
+
+# ======================================================================
+# 0. Версия приложения
+# ======================================================================
+
+APP_VERSION: str = "1.1.89"
+
+# Политика audit-карты DWG → PDF. legacy сохраняет текущий native-UI;
+# shadow заполняет audit без смены UI; v1 выбирает native через v1.
+DWG_PDF_MATCH_POLICY_DEFAULT: str = "legacy"
+DWG_PDF_MATCH_POLICY_ENV: str = "DDS_DWG_PDF_POLICY"
+"""Семантическая версия приложения DDS.
+
+Значение попадает в ``app.started`` и должно изменяться при выпуске
+новой версии, чтобы по логу можно было однозначно определить сборку.
+Версия схемы БД учитывается отдельно (``CURRENT_SCHEMA_VERSION``).
+"""
+
 # ======================================================================
 # 1. База данных
 # ======================================================================
@@ -105,7 +124,7 @@ DB_SYNCHRONOUS_MODE: str = "NORMAL"
 Значение: ``"NORMAL"``.
 """
 
-DB_CACHE_SIZE_PAGES: int = -65536
+DB_CACHE_SIZE_PAGES: int = -4096
 """
 Размер кэша страниц БД в килобайтах.
 
@@ -155,7 +174,7 @@ SQLite автоматически усечёт WAL-журнал после оч�
 аварии).
 """
 
-DB_READ_CONNECTIONS: int = 4
+DB_READ_CONNECTIONS: int = 16
 """
 Количество соединений в пуле чтения.
 
@@ -194,11 +213,53 @@ SCAN_FILE_EXTENSIONS: tuple[str, ...] = (".pdf",)
 Значение: ``(".pdf",)``.
 """
 
+NATIVE_FILE_EXTENSIONS: tuple[str, ...] = _NATIVE_FILE_EXTENSIONS
+"""
+Расширения редактируемых копий PDF-документов.
+
+Используются только для ассоциации с PDF; сами файлы не индексируются.
+"""
+
 SCAN_COMMIT_INTERVAL: int = 500
+SCAN_BATCH_SIZE: int = 100
+SCAN_HEARTBEAT_INTERVAL_SECONDS: int = 15
+SCAN_STALE_HEARTBEAT_SECONDS: int = 120
+"""Максимальное число планов в одной операции flush.
+
+На целевом диске пачка из 500 документов не укладывалась в
+60-секундный таймаут записи, что приводило к потере целых пачек.
+Меньшая пачка снижает время одной транзакции и риск таймаута.
+Значение должно быть не больше ``SCAN_COMMIT_INTERVAL``.
+"""
+
+SCAN_EVENT_RETENTION_SECONDS: int = 7 * 24 * 60 * 60
+SCAN_EVENT_CLEANUP_INTERVAL_SECONDS: int = 3600
 """
 Количество документов в одной транзакции при батчевой записи.
 
 Значение: ``500`` документов.
+"""
+
+SCAN_REMOVE_MISSING_DOCUMENTS: bool = True
+"""
+Удалять документы, чьи файлы больше не найдены в каталоге РД.
+
+Удаление выполняется только после полностью успешного первичного
+сканирования и только если доля исчезнувших документов не превышает
+``SCAN_REMOVE_MISSING_MAX_RATIO``. Это защищает от ошибочного
+удаления всего индекса при временно недоступном/пустом каталоге.
+
+Значение: ``True``.
+"""
+
+SCAN_REMOVE_MISSING_MAX_RATIO: float = 0.2
+"""
+Максимальная доля исчезнувших документов для автоматической очистки.
+
+Если доля выше порога, автоматическая очистка пропускается и
+требуется явная диагностика/ручная очистка.
+
+Значение: ``0.2`` (20 %).
 """
 
 SKIP_EMPTY_TEXT_PAGES: bool = True
@@ -231,6 +292,9 @@ MAX_DOCUMENT_PAGES: int = 10000
 """
 
 INDEX_STATUS_CACHE_TTL_SECONDS: int = 300
+
+# Период фонового обновления связей при появлении новых documents.
+RELATION_REFRESH_INTERVAL_SECONDS: int = 15
 """
 Время жизни кэша состояния индексации (в секундах).
 
@@ -249,11 +313,11 @@ INDEX_STATUS_MIN_REFRESH_INTERVAL_SECONDS: int = 30
 # 3. Параллельная обработка (Фаза 3)
 # ======================================================================
 
-SCAN_HASH_WORKERS: int = 8
+SCAN_HASH_WORKERS: int = 16
 """
 Количество потоков для параллельного хеширования файлов.
 
-Значение: ``8`` потоков.
+Значение: ``16`` потоков (для 16-ядерной машины; I/O-bound hash).
 """
 
 SCAN_SORT_FILES: bool = False
@@ -268,6 +332,15 @@ SCAN_SORT_FILES: bool = False
 """
 
 HASH_PREFETCH: bool = False
+
+# Максимальный размер PDF, который hash-воркер передаёт в extraction
+# в памяти (один проход по диску вместо двух). 0 — отключить.
+HASH_STREAM_CACHE_MAX_BYTES: int = 2 * 1024 * 1024
+"""
+Максимальный размер файла, байты которого hash-воркер передаёт
+в extraction. 0 — отключить передачу (PDF будет открыт по пути).
+2 МиБ покрывает ~93 % документов корпуса.
+"""
 """
 Выдавать ``POSIX_FADV_WILLNEED`` перед чтением файла (A/B).
 
@@ -277,11 +350,11 @@ HASH_PREFETCH: bool = False
 Значение: ``False``.
 """
 
-SCAN_EXTRACT_WORKERS: int = 10
+SCAN_EXTRACT_WORKERS: int = 12
 """
 Количество процессов для параллельного извлечения текста.
 
-Значение: ``10`` процессов.
+Значение: ``12`` процессов.
 """
 
 SCAN_QUEUE_MAX_SIZE: int = 100
@@ -291,19 +364,25 @@ SCAN_QUEUE_MAX_SIZE: int = 100
 Значение: ``100`` файлов.
 """
 
-API_EXECUTOR_MAX_WORKERS: int = 4
+API_EXECUTOR_MAX_WORKERS: int = 32
 """
 Количество потоков в пуле исполнителя для веб-запросов (API).
 
 Значение: ``4`` потока.
 """
 
-SCAN_EXECUTOR_MAX_WORKERS: int = 16
+SCAN_EXECUTOR_MAX_WORKERS: int = 32
+
+# Отдельный пул для интерактивного предпросмотра (рендер,
+# подсветка, WordIndex). Не конкурирует со сканированием.
+PREVIEW_EXECUTOR_MAX_WORKERS: int = 16
+RENDER_MAX_CONCURRENCY: int = 8
+RENDER_QUEUE_TIMEOUT_SECONDS: float = 5.0
 """
 Количество потоков в пуле исполнителя для сканирования
 и индексации.
 
-Значение: ``16`` потоков.
+Значение: ``32`` потока.
 """
 
 # ----------------------------------------------------------------------
@@ -387,6 +466,21 @@ FTS_TOKENIZER: str = "unicode61"
 """
 
 SEARCH_DEFAULT_LIMIT: int = 50
+SEARCH_CANDIDATE_LIMIT: int = 5000
+
+# Короткий кэш результатов: горячие запросы сотен пользователей
+# не должны каждый раз сканировать FTS.
+SEARCH_RESULT_CACHE_SIZE: int = 128
+SEARCH_RESULT_CACHE_TTL_SECONDS: float = 15.0
+SEARCH_ENRICHMENT_CACHE_SIZE: int = 5000
+SEARCH_ENRICHMENT_CACHE_TTL_SECONDS: float = 15.0
+SEARCH_SUGGESTION_CACHE_SIZE: int = 512
+SEARCH_SUGGESTION_CACHE_TTL_SECONDS: float = 30.0
+
+# Кэш read-model карточки документа. Карточка читается из family/
+# members/relations и повторно запрашивается при навигации.
+CARD_CACHE_SIZE: int = 128
+CARD_CACHE_TTL_SECONDS: float = 30.0
 """
 Максимальное количество результатов поиска по умолчанию.
 
@@ -602,7 +696,7 @@ OPERATION_TIMEOUTS: dict[str, float] = {
     # Аутентификация
     "auth.login": 10.0,
     # SSE
-    "sse.subscription_wait": 60.0,
+    "sse.subscription_wait": 15.0,
 }
 """
 Реестр таймаутов блокирующих операций (в секундах).
@@ -654,6 +748,11 @@ DEFAULT_REFERENCES_JSON_PATH: str = "docs/default_references.json"
 # ======================================================================
 
 MAX_RENDER_PIXELS: int = 20_000_000
+
+# LRU-кэш готовых PNG страниц; ограничен числом записей.
+RENDER_CACHE_ENTRIES: int = 64
+RENDER_CACHE_MAX_BYTES: int = 256 * 1024 * 1024
+RENDER_DISK_CACHE_MAX_BYTES: int = 2 * 1024 * 1024 * 1024
 """
 Максимальное количество пикселей в рендере страницы.
 

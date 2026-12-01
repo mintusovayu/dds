@@ -125,6 +125,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import socket
 import threading
 import time
 import uuid
@@ -134,40 +136,44 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ..domain import config
+from ..domain.database import IDatabase
+from ..domain.documents import ITextExtractor, ITextIndexer
+from ..domain.event_bus import IEventBus
 from ..domain.events import (
     ScanCancelled,
     ScanCancelRequested,
     ScanCompleted,
-    ScanSecondaryCompleted,
-    ScanSecondaryProgressUpdated,
-    ScanSecondaryStarted,
+    ScanProgressUpdated,
     ScanStarted,
 )
-from ..domain.interfaces import (
-    IDatabase,
-    IDocumentCache,
-    IEventBus,
-    IHasher,
-    IIdentifierIndexer,
-    IModuleLifecycle,
-    IProcessTaskRunner,
-    IScanErrorRepository,
-    IScanMetricsRepository,
-    IScanner,
-    ITextExtractor,
-    ITextIndexer,
-)
+from ..domain.maintenance import INativeFileService
 from ..domain.models import (
-    DocumentInfo,
-    IndexState,
     IndexStatus,
     ScanPhase,
     ScanProgress,
     ScanStatus,
 )
+from ..domain.modules import IModuleLifecycle
+from ..domain.relations import IDocumentRelationService
+from ..domain.repositories import (
+    IIdentifierIndexer,
+    IScanErrorRepository,
+    IScanMetricsRepository,
+    IScanStateRepository,
+)
+from ..domain.scanning import (
+    IDocumentCache,
+    IHasher,
+    IProcessTaskRunner,
+    IScanner,
+)
 from .async_utils import run_blocking_in_executor
 from .document_metadata_service import DocumentMetadataService
+from .index_status_service import IndexStatusService
 from .scan_pipeline import ScanPipeline
+from .scan_records import ScanRecordService
+from .scan_status_service import ScanStatusService
+from .secondary_scan_service import SecondaryScanService
 
 # ----------------------------------------------------------------------
 # Оркестратор сканирования
@@ -367,6 +373,7 @@ class ScanOrchestrator:
     def __init__(
         self,
         db: IDatabase,
+        scan_state_repository: IScanStateRepository,
         scanner: IScanner,
         hasher: IHasher,
         text_extractor: ITextExtractor,
@@ -378,9 +385,14 @@ class ScanOrchestrator:
         scan_executor: Executor | None = None,
         document_cache: IDocumentCache | None = None,
         document_metadata_service: DocumentMetadataService | None = None,
+        document_relation_service: IDocumentRelationService | None = None,
+        native_file_service: INativeFileService | None = None,
         scan_error_repository: IScanErrorRepository | None = None,
         scan_metrics_repository: IScanMetricsRepository | None = None,
         identifier_indexer: IIdentifierIndexer | None = None,
+        suggestion_terms_rebuild: Callable[[], int] | None = None,
+        suggestion_context_rebuild: Callable[[], int] | None = None,
+        tag_index_rebuild: Callable[[], int] | None = None,
     ) -> None:
         """
         Инициализирует оркестратор сканирования.
@@ -441,6 +453,12 @@ class ScanOrchestrator:
         +----------------------+--------------------------------------+
         """
         self._db = db
+        self._scan_state_repository = scan_state_repository
+        self._scan_status_service = ScanStatusService(scan_state_repository)
+        self._scan_owner_id = f"{socket.gethostname()}:{os.getpid()}"
+        self._scan_records = ScanRecordService(
+            scan_state_repository, owner_id=self._scan_owner_id
+        )
         self._scanner = scanner
         self._hasher = hasher
         self._text_extractor = text_extractor
@@ -450,14 +468,38 @@ class ScanOrchestrator:
         self._scan_executor = scan_executor
         self._document_cache = document_cache
         self._document_metadata_service = document_metadata_service
+        self._document_relation_service = document_relation_service
+        self._native_file_service = native_file_service
+        self._secondary_scan_service = SecondaryScanService(
+            records=self._scan_records,
+            state_repository=scan_state_repository,
+            metadata_service=document_metadata_service,
+            relation_service=document_relation_service,
+            native_service=native_file_service,
+            module_lifecycle=module_lifecycle,
+            event_bus=event_bus,
+        )
         self._scan_error_repository = scan_error_repository
         self._scan_metrics_repository = scan_metrics_repository
         self._identifier_indexer = identifier_indexer
+        self._suggestion_terms_rebuild = suggestion_terms_rebuild
+        self._suggestion_context_rebuild = suggestion_context_rebuild
+        self._tag_index_rebuild = tag_index_rebuild
         self._process_runner = process_runner
         self._index_plan_worker = index_plan_worker
 
         self._cancel_requested = False
+        self._cancel_pending = False
+        self._secondary_active = False
+        self._terminal_published: set[tuple[int, str]] = set()
+        self._secondary_lock = threading.Lock()
+        self._secondary_lease: Any | None = None
+        self._secondary_required_lock = threading.Lock()
+        self._secondary_required_at: float = 0.0
+        self._secondary_required_value: bool = False
+        self._rd_directory: str = ""
         self._current_pipeline: ScanPipeline | None = None
+        self._drain_pipeline: ScanPipeline | None = None
         self._current_scan_id: int = 0
         self._current_correlation_id: str = ""
 
@@ -465,9 +507,13 @@ class ScanOrchestrator:
         self._last_scan_progress: ScanProgress | None = None
 
         # Кэш состояния индексации
-        self._index_status_cache: IndexStatus | None = None
-        self._index_status_at: float = 0.0
-        self._index_status_lock = threading.Lock()
+        self._index_status_service = IndexStatusService(
+            scanner=scanner,
+            hasher=hasher,
+            indexer=indexer,
+            scan_state_repository=scan_state_repository,
+            scan_error_repository=scan_error_repository,
+        )
 
     # ------------------------------------------------------------------
     # Первичное сканирование
@@ -584,6 +630,8 @@ class ScanOrchestrator:
                 Пробрасывается после завершения записи в ``scan_state``
                 и публикации событий ``ScanCompleted`` и ``ScanCancelled``.
         """
+        pending_cancel = self._cancel_pending
+        self._cancel_pending = False
         self._cancel_requested = False
         self._rd_directory = rd_directory
         scan_started_at = datetime.now(UTC).isoformat()
@@ -600,6 +648,7 @@ class ScanOrchestrator:
             ScanPhase.PRIMARY,
         )
         self._current_scan_id = scan_id
+        heartbeat_task = asyncio.create_task(self._heartbeat_loop(scan_id))
 
         # Публикация события начала сканирования
         self._event_bus.publish(
@@ -612,6 +661,24 @@ class ScanOrchestrator:
                 rd_directory=rd_directory,
             )
         )
+
+        if pending_cancel:
+            progress = ScanProgress(phase=ScanPhase.PRIMARY, status=ScanStatus.INTERRUPTED)
+            await run_blocking_in_executor(
+                self._scan_executor,
+                self._complete_scan_record,
+                scan_id,
+                progress,
+            )
+            self._publish_scan_completed(correlation_id, scan_id, progress)
+            self._publish_scan_cancelled(correlation_id, scan_id)
+            self._last_scan_progress = progress
+            heartbeat_task.cancel()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
+            return progress
 
         # Создать параллельный конвейер сканирования.
         # process_runner и index_plan_worker обязательны: потоковый
@@ -633,6 +700,7 @@ class ScanOrchestrator:
             scan_metrics_repository=self._scan_metrics_repository,
         )
         self._current_pipeline = pipeline
+        self._drain_pipeline = pipeline
 
         try:
             progress = await pipeline.run_async(
@@ -655,14 +723,7 @@ class ScanOrchestrator:
             # Публикация события завершения сканирования
             self._publish_scan_completed(correlation_id, scan_id, progress)
             # Публикация события отмены сканирования
-            self._event_bus.publish(
-                ScanCancelled(
-                    correlation_id=correlation_id,
-                    source="ScanOrchestrator",
-                    stage="primary_scan",
-                    scan_id=scan_id,
-                )
-            )
+            self._publish_scan_cancelled(correlation_id, scan_id)
             # Сохранить прогресс в памяти перед пробросом
             self._last_scan_progress = progress
             # Пробросить CancelledError для предотвращения
@@ -686,7 +747,28 @@ class ScanOrchestrator:
             self._last_scan_progress = progress
             return progress
         finally:
+            heartbeat_task.cancel()
+            try:
+                await heartbeat_task
+            except asyncio.CancelledError:
+                pass
             self._current_pipeline = None
+
+        await self._remove_missing_documents(pipeline, progress)
+        finalizing_heartbeat = asyncio.create_task(self._heartbeat_loop(scan_id))
+        try:
+            await self._rebuild_identifier_index(
+                progress,
+                scan_started_at=scan_started_at,
+                correlation_id=correlation_id,
+                scan_id=scan_id,
+            )
+        finally:
+            finalizing_heartbeat.cancel()
+            try:
+                await finalizing_heartbeat
+            except asyncio.CancelledError:
+                pass
 
         # Успешное завершение (или завершение с внутренними ошибками конвейера)
         # Завершить запись о сканировании.
@@ -699,38 +781,120 @@ class ScanOrchestrator:
         # Публикация события завершения сканирования
         self._publish_scan_completed(correlation_id, scan_id, progress)
 
-        # Пост-скан rebuild identifier-индекса: выполняется вне
-        # критического flush, чтобы не срывать таймауты записи.
-        if self._identifier_indexer is not None and progress.status in (
-            ScanStatus.COMPLETED,
-            ScanStatus.COMPLETED_WITH_ERRORS,
-        ):
-            try:
-                await run_blocking_in_executor(
-                    self._scan_executor,
-                    self._identifier_indexer.rebuild_changed_since,
-                    scan_started_at,
-                )
-            except Exception as e:
-                _logger.warning(
-                    "Не удалось перестроить identifier-индекс: %s", e
-                )
-
         # Публикация события отмены, если сканирование прервано
         # кооперативно (через флаг _cancel_requested)
         if progress.status == ScanStatus.INTERRUPTED:
-            self._event_bus.publish(
-                ScanCancelled(
-                    correlation_id=correlation_id,
-                    source="ScanOrchestrator",
-                    stage="primary_scan",
-                    scan_id=scan_id,
-                )
-            )
+            self._publish_scan_cancelled(correlation_id, scan_id)
 
         # Сохранение детальной статистики в памяти
         self._last_scan_progress = progress
         return progress
+
+    async def _heartbeat_loop(self, scan_id: int) -> None:
+        """Keeps scan_state.heartbeat_at fresh while the scan is alive."""
+        interval = max(5, int(config.SCAN_HEARTBEAT_INTERVAL_SECONDS))
+        while True:
+            await asyncio.sleep(interval)
+            await run_blocking_in_executor(
+                self._scan_executor,
+                self._scan_state_repository.touch_scan,
+                scan_id,
+                datetime.now(UTC).isoformat(),
+            )
+
+    async def _remove_missing_documents(
+        self,
+        pipeline: ScanPipeline,
+        progress: ScanProgress,
+    ) -> None:
+        """Удаляет из индекса документы, чьих файлов больше нет в каталоге."""
+        if not (
+            config.SCAN_REMOVE_MISSING_DOCUMENTS
+            and progress.status == ScanStatus.COMPLETED
+            and progress.total_files > 0
+        ):
+            return
+        try:
+            removed, skipped = await run_blocking_in_executor(
+                self._scan_executor,
+                self._indexer.remove_missing_documents,
+                pipeline.scanned_paths,
+            )
+            if removed:
+                _logger.info(
+                    "Удалено документов, чьих файлов нет в каталоге: %d",
+                    removed,
+                )
+            if skipped:
+                _logger.warning(
+                    "Автоматическая очистка пропущена: исчезло %d "
+                    "документов (слишком большая доля); требуется "
+                    "ручная диагностика.",
+                    skipped,
+                )
+        except Exception as e:
+            _logger.warning(
+                "Не удалось удалить документы, отсутствующие в каталоге: %s",
+                e,
+            )
+
+    async def _rebuild_identifier_index(
+        self,
+        progress: ScanProgress,
+        *,
+        scan_started_at: str,
+        correlation_id: str,
+        scan_id: int,
+    ) -> None:
+        """Перестраивает identifier-индекс как этап finalizing."""
+        identifier_indexer = self._identifier_indexer
+        final_status = progress.status
+        if identifier_indexer is None or final_status not in (
+            ScanStatus.COMPLETED,
+            ScanStatus.COMPLETED_WITH_ERRORS,
+        ):
+            return
+        if getattr(self, "_cancel_requested", False):
+            progress.status = ScanStatus.INTERRUPTED
+            progress.stage = "cancelled"
+            return
+        progress.status = ScanStatus.RUNNING
+        progress.stage = "finalizing"
+        self._last_scan_progress = progress
+        self._event_bus.publish(
+            ScanProgressUpdated(
+                correlation_id=correlation_id,
+                source="ScanOrchestrator",
+                stage="finalizing",
+                scan_id=scan_id,
+                phase=progress.phase.value,
+                processed_files=progress.processed_files,
+                total_files=progress.total_files,
+                current_file="",
+                status=ScanStatus.RUNNING.value,
+                indexed_files=progress.indexed_files,
+                duplicate_files=progress.duplicate_files,
+                skipped_files=progress.skipped_files,
+                error_files=progress.error_files,
+                elapsed_seconds=progress.elapsed_seconds,
+                rate_files_per_second=progress.rate_files_per_second,
+                eta_seconds=progress.eta_seconds,
+            )
+        )
+        try:
+            await run_blocking_in_executor(
+                self._scan_executor,
+                identifier_indexer.rebuild_changed_since,
+                scan_started_at,
+            )
+        except Exception as e:
+            _logger.warning("Не удалось перестроить identifier-индекс: %s", e)
+        if getattr(self, "_cancel_requested", False):
+            progress.status = ScanStatus.INTERRUPTED
+            progress.stage = "cancelled"
+            return
+        progress.status = final_status
+        progress.stage = "done"
 
     def _publish_scan_completed(
         self, correlation_id: str, scan_id: int, progress: ScanProgress
@@ -751,6 +915,10 @@ class ScanOrchestrator:
             scan_id: Идентификатор записи сканирования.
             progress: Итоговый прогресс сканирования.
         """
+        key = (scan_id, "completed")
+        if key in self._terminal_published:
+            return
+        self._terminal_published.add(key)
         self._event_bus.publish(
             ScanCompleted(
                 correlation_id=correlation_id,
@@ -765,157 +933,142 @@ class ScanOrchestrator:
                 duplicate_files=progress.duplicate_files,
                 skipped_files=progress.skipped_files,
                 error_files=progress.error_files,
+                elapsed_seconds=progress.elapsed_seconds,
             )
         )
+
+        if self._suggestion_terms_rebuild and progress.indexed_files > 0:
+            try:
+                loop = asyncio.get_running_loop()
+                loop.run_in_executor(None, self._rebuild_suggestion_terms)
+            except RuntimeError:
+                self._rebuild_suggestion_terms()
+        if self._tag_index_rebuild and progress.indexed_files > 0:
+            try:
+                loop = asyncio.get_running_loop()
+                loop.run_in_executor(None, self._rebuild_tag_index)
+            except RuntimeError:
+                self._rebuild_tag_index()
+
+    def _publish_scan_cancelled(self, correlation_id: str, scan_id: int) -> None:
+        key = (scan_id, "cancelled")
+        if key in self._terminal_published:
+            return
+        self._terminal_published.add(key)
+        self._event_bus.publish(
+            ScanCancelled(
+                correlation_id=correlation_id,
+                source="ScanOrchestrator",
+                stage="primary_scan",
+                scan_id=scan_id,
+            )
+        )
+
+    def _rebuild_tag_index(self) -> None:
+        """Rebuilds tag entities/evidence after a successful scan."""
+        callback = self._tag_index_rebuild
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception as exc:  # pragma: no cover - defensive
+            _logger.warning("Не удалось перестроить индекс тегов: %s", exc)
+
+    def _rebuild_suggestion_terms(self) -> None:
+        """Rebuilds the term dictionary in a background executor."""
+        callback = self._suggestion_terms_rebuild
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception as exc:  # pragma: no cover - defensive
+            _logger.warning("Не удалось перестроить словарь подсказок: %s", exc)
 
     # ------------------------------------------------------------------
     # Вторичное сканирование
     # ------------------------------------------------------------------
 
+    def _ensure_secondary_service(self) -> SecondaryScanService:
+        service = getattr(self, "_secondary_scan_service", None)
+        if service is None:
+            service = SecondaryScanService(
+                records=self._scan_records,
+                state_repository=self._scan_state_repository,
+                metadata_service=self._document_metadata_service,
+                relation_service=self._document_relation_service,
+                native_service=self._native_file_service,
+                module_lifecycle=self._module_lifecycle,
+                event_bus=self._event_bus,
+                cancel_check=self.is_cancel_requested,
+            )
+            self._secondary_scan_service = service
+        return service
+
+    def secondary_recovery_required(self) -> bool:
+        """Проверяет необходимость вторичной фазы с коротким кэшем.
+
+        Проверка ``has_pending_documents`` читает ``documents`` и может
+        занимать сотни миллисекунд на большой БД. Раньше она вызывалась
+        из ``/api/scan/status`` в event loop на каждый polling и
+        сериализовала запросы. Кэш + single-flight lock убирают
+        повторные тяжёлые чтения при всплеске клиентов.
+        """
+        lock = getattr(self, "_secondary_required_lock", None)
+        if lock is None:
+            return self._ensure_secondary_service().required()
+        now = time.monotonic()
+        with lock:
+            if now - self._secondary_required_at < 5.0:
+                return self._secondary_required_value
+            value = self._ensure_secondary_service().required()
+            self._secondary_required_value = value
+            self._secondary_required_at = time.monotonic()
+            return value
+
+    def _invalidate_secondary_required_cache(self) -> None:
+        lock = getattr(self, "_secondary_required_lock", None)
+        if lock is None:
+            return
+        with lock:
+            self._secondary_required_at = 0.0
+
+    def set_secondary_lease(self, lease: Any | None) -> None:
+        """Injects a cross-process lease for secondary ownership."""
+        self._secondary_lease = lease
+
     def run_secondary_scans(self) -> dict[str, int]:
-        """
-        Запускает вторичное сканирование: обновление метаданных и модули.
+        """Делегирует вторичную фазу SecondaryScanService."""
+        with self._secondary_lock:
+            lease = getattr(self, "_secondary_lease", None)
+            if lease is not None and not lease.acquire():
+                print("WARNING:  secondary уже выполняется другим процессом; пропуск")
+                return {}
+            try:
+                return self._run_secondary_locked()
+            finally:
+                if lease is not None:
+                    lease.release()
 
-        Вторичное сканирование начинается с обновления метаданных
-        документов (заполнение полей фильтрации на основе парсинга
-        имён файлов), если сервис обновления метаданных доступен.
-        Затем передаёт список проиндексированных документов модулям
-        для дополнительной обработки.
+    def _run_secondary_locked(self) -> dict[str, int]:
+        self._secondary_active = True
+        try:
+            return self._run_secondary_body()
+        finally:
+            self._secondary_active = False
 
-        В процессе выполнения публикуются события:
-        - ``ScanSecondaryStarted`` в начале.
-        - ``ScanSecondaryProgressUpdated`` при обновлении метаданных
-          и прогрессе обработки модулей.
-        - ``ScanSecondaryCompleted`` по завершении.
-
-        Восстановление ``rd_directory`` (скорректированный план,
-        шаг 4.3 рефакторинга v5.0):
-        Ранее в событие ``ScanSecondaryStarted`` передавалось
-        ``rd_directory=""`` (пустая строка), что не соответствовало
-        контракту события. Теперь передаётся актуальное значение
-        ``self._rd_directory``, сохранённое в ``run_primary_scan``.
-
-        Примечание:
-        Метод ``run_secondary_scans`` НЕ создаёт запись
-        в ``scan_state``. Управление состоянием вторичного
-        сканирования является ответственностью
-        ``ModuleLifecycle``, а не ``ScanOrchestrator``.
-
-        Примечание (Фаза 4):
-        Метод является синхронным. При вызове из асинхронного
-        контекста должен вызываться через ``run_in_executor``
-        с использованием ``scan_executor`` для предотвращения
-        блокировки event loop.
-
-        Returns:
-            Словарь: имя модуля -> количество обработанных
-            документов.
-        """
-        # 1. Получение списка документов
-        documents = self._get_indexed_documents()
-        total_documents = len(documents)
-
-        # 2. Публикация события начала вторичного сканирования.
-        #    rd_directory берётся из состояния оркестратора —
-        #    значение установлено в run_primary_scan.
-        self._event_bus.publish(
-            ScanSecondaryStarted(
-                correlation_id=self._current_correlation_id,
-                source="ScanOrchestrator",
-                stage="secondary_scan",
-                scan_id=self._current_scan_id,
-                rd_directory=self._rd_directory or "",
-            )
+    def _run_secondary_body(self) -> dict[str, int]:
+        self._invalidate_secondary_required_cache()
+        result = self._ensure_secondary_service().run(
+            self._current_correlation_id,
+            self._rd_directory,
         )
-
-        # 3. Публикация начального прогресса (этап обновления метаданных)
-        self._event_bus.publish(
-            ScanSecondaryProgressUpdated(
-                correlation_id=self._current_correlation_id,
-                source="ScanOrchestrator",
-                stage="metadata_update",
-                scan_id=self._current_scan_id,
-                processed_documents=0,
-                total_documents=total_documents,
-                module_name="",
-                progress_percent=0.0,
-            )
-        )
-
-        # 4. Обновление метаданных документов
-        processed_metadata = self.refresh_document_metadata()
-        if processed_metadata is None:
-            processed_metadata = 0
-
-        # 5. Публикация завершения этапа обновления метаданных
-        self._event_bus.publish(
-            ScanSecondaryProgressUpdated(
-                correlation_id=self._current_correlation_id,
-                source="ScanOrchestrator",
-                stage="metadata_update",
-                scan_id=self._current_scan_id,
-                processed_documents=processed_metadata,
-                total_documents=total_documents,
-                module_name="",
-                progress_percent=(
-                    (processed_metadata / total_documents * 100) if total_documents > 0 else 0.0
-                ),
-            )
-        )
-
-        # 6. Обработка модулями
-        if not documents:
-            self._event_bus.publish(
-                ScanSecondaryCompleted(
-                    correlation_id=self._current_correlation_id,
-                    source="ScanOrchestrator",
-                    stage="secondary_scan",
-                    scan_id=self._current_scan_id,
-                    status="completed",
-                    processed_documents=0,
-                    total_documents=0,
-                    errors=0,
-                )
-            )
-            return {}
-
-        # Callback для публикации прогресса по модулям.
-        # `current_doc_id` не используется — сигнатура обязательна
-        # по контракту `IModuleLifecycle.run_secondary_scans(on_progress=...)`.
-        def on_module_progress(module_name, processed, total, current_doc_id):  # noqa: ARG001
-            self._event_bus.publish(
-                ScanSecondaryProgressUpdated(
-                    correlation_id=self._current_correlation_id,
-                    source="ScanOrchestrator",
-                    stage="modules",
-                    scan_id=self._current_scan_id,
-                    processed_documents=processed,
-                    total_documents=total,
-                    module_name=module_name,
-                    progress_percent=((processed / total * 100) if total > 0 else 0.0),
-                )
-            )
-
-        module_results = self._module_lifecycle.run_secondary_scans(
-            documents,
-            on_progress=on_module_progress,
-        )
-
-        # 7. Публикация завершения вторичного сканирования
-        self._event_bus.publish(
-            ScanSecondaryCompleted(
-                correlation_id=self._current_correlation_id,
-                source="ScanOrchestrator",
-                stage="secondary_scan",
-                scan_id=self._current_scan_id,
-                status="completed",
-                processed_documents=total_documents,
-                total_documents=total_documents,
-                errors=0,
-            )
-        )
-
-        return module_results
+        self._current_scan_id = result.scan_id
+        self._current_correlation_id = result.correlation_id
+        self._invalidate_secondary_required_cache()
+        relation_service = getattr(self, "_document_relation_service", None)
+        if relation_service is not None and hasattr(relation_service, "invalidate_card_cache"):
+            relation_service.invalidate_card_cache()
+        return result.module_results
 
     def refresh_document_metadata(self) -> int | None:
         """Обновляет метаданные документов на основе парсинга имён.
@@ -938,41 +1091,13 @@ class ScanOrchestrator:
             return None
         return self._document_metadata_service.update_all_documents()
 
-    def _get_indexed_documents(self) -> list[DocumentInfo]:
-        """
-        Возвращает список проиндексированных документов.
-
-        Примечание (Фаза 4):
-        Метод является синхронным и выполняет блокирующую
-        операцию чтения из БД. При вызове из асинхронного
-        контекста должен вызываться через ``run_in_executor``.
-
-        Returns:
-            Список ``DocumentInfo`` для всех документов в таблице
-            ``documents``.
-        """
-        results = self._db.execute(
-            "SELECT doc_id, file_path, file_hash, file_size, "
-            "page_count, indexed_at, last_modified FROM documents"
-        )
-        documents: list[DocumentInfo] = []
-        for row in results:
-            documents.append(
-                DocumentInfo(
-                    doc_id=str(row[0]),
-                    file_path=str(row[1]),
-                    file_hash=str(row[2]),
-                    file_size=int(row[3]),
-                    page_count=int(row[4]),
-                    indexed_at=str(row[5]),
-                    last_modified=str(row[6]),
-                )
-            )
-        return documents
-
     # ------------------------------------------------------------------
     # Управление сканированием
     # ------------------------------------------------------------------
+
+    def is_cancel_requested(self) -> bool:
+        """Returns the cooperative cancel flag for secondary/finalizing."""
+        return bool(getattr(self, "_cancel_requested", False))
 
     def cancel_scan(self) -> None:
         """
@@ -1008,8 +1133,9 @@ class ScanOrchestrator:
         текущей операции перед остановкой. Метод является
         синхронным и не блокирует event loop.
         """
-        self._cancel_requested = True
-        if self._current_pipeline is not None:
+        if self._current_pipeline is not None or getattr(self, "_secondary_active", False):
+            self._cancel_requested = True
+            self._cancel_pending = False
             self._event_bus.publish(
                 ScanCancelRequested(
                     correlation_id=self._current_correlation_id,
@@ -1018,566 +1144,72 @@ class ScanOrchestrator:
                     scan_id=self._current_scan_id,
                 )
             )
-            self._current_pipeline.cancel()
+            if self._current_pipeline is not None:
+                self._current_pipeline.cancel()
+        else:
+            # No active pipeline: remember the request for the next
+            # queue start. It must not be silently reset at run start.
+            self._cancel_pending = True
+
+    def set_scan_event_store(self, store: object | None) -> None:
+        """Подключает общий журнал scan-событий для queue-статуса."""
+        self._scan_status_service.set_event_store(store)  # type: ignore[arg-type]
 
     def get_scan_status(self) -> ScanProgress:
-        """
-        Возвращает статус текущего или последнего сканирования.
-
-        Живой прогресс (скорректированный план):
-        Если ``_current_pipeline`` не равен ``None`` (сканирование
-        активно), возвращается живой прогресс из памяти конвейера.
-        Это обеспечивает мгновенный доступ к актуальному прогрессу
-        без обращения к БД.
-
-        Если сканирование не активно, но есть сохранённый прогресс
-        в ``_last_scan_progress`` (от последнего завершённого
-        сканирования), возвращается он. Это позволяет сохранить
-        детальную разбивку (indexed, duplicate, skipped, error),
-        которая не хранится в таблице ``scan_state``.
-
-        Если ни конвейер, ни кэш не доступны, читается последняя
-        запись из таблицы ``scan_state`` (базовые поля).
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Если ``_current_pipeline is not None``:             |
-        |   | → возврат ``_current_pipeline.get_progress()``.     |
-        +---+-----------------------------------------------------+
-        | 2 | Если ``_last_scan_progress is not None``:           |
-        |   | → возврат ``_last_scan_progress``.                  |
-        +---+-----------------------------------------------------+
-        | 3 | Иначе: чтение последней записи из ``scan_state``.   |
-        +---+-----------------------------------------------------+
-        | 4 | Если записей нет → возврат статуса ``IDLE``.        |
-        +---+-----------------------------------------------------+
-        | 5 | Формирование ``ScanProgress`` из записи БД.         |
-        +---+-----------------------------------------------------+
-
-        Примечание (Фаза 4):
-        Метод является синхронным. При активном сканировании
-        чтение прогресса из памяти конвейера является быстрой
-        операцией. При отсутствии активного сканирования метод
-        выполняет блокирующую операцию чтения из БД. При вызове
-        из асинхронного контекста должен вызываться через
-        ``run_in_executor``.
-
-        Returns:
-            ``ScanProgress`` с статусом текущего или последнего
-            сканирования. Если сканирований не было, возвращает
-            статус ``IDLE``.
-        """
-        # 1. Живой прогресс из конвейера
-        if self._current_pipeline is not None:
-            return self._current_pipeline.get_progress()
-
-        # 2. Кэш детальной статистики последнего сканирования
-        if self._last_scan_progress is not None:
-            return self._last_scan_progress
-
-        # 3. Последняя запись из БД (базовые поля)
-        results = self._db.execute(
-            "SELECT phase, status, total_files, processed_files, "
-            "current_file, errors FROM scan_state "
-            "ORDER BY scan_id DESC LIMIT 1"
+        """Делегирует разрешение статуса в ScanStatusService."""
+        return self._scan_status_service.get_status(
+            self._current_pipeline, self._last_scan_progress
         )
-        if not results:
-            return ScanProgress(status=ScanStatus.IDLE)
-
-        row = results[0]
-        return ScanProgress(
-            phase=ScanPhase(str(row[0])),
-            status=ScanStatus(str(row[1])),
-            total_files=int(row[2]),
-            processed_files=int(row[3]),
-            current_file=str(row[4]),
-            error_files=int(row[5]),
-        )
-
-    # ------------------------------------------------------------------
-    # Сброс зависших записей сканирования
-    # ------------------------------------------------------------------
 
     def reset_stale_running_scans(self) -> None:
-        """
-        Помечает старые записи ``running`` в ``scan_state``
-        как ``interrupted``.
+        """Делегирует сброс зависших записей в ScanStatusService."""
+        self._scan_status_service.reset_stale()
 
-        Вызывается при старте приложения для восстановления
-        после аварийного завершения. Если процесс был завершён
-        без корректного shutdown, записи со статусом ``running``
-        остаются в БД и могут блокировать новый запуск сканирования.
+    async def drain_writers(self, timeout: float = 30.0) -> None:
+        """Waits for in-flight index writes before DB close/new scan."""
+        pipeline = getattr(self, "_drain_pipeline", None)
+        if pipeline is None:
+            pipeline = self._current_pipeline
+        if pipeline is None:
+            return
+        await pipeline.drain_writers(timeout=timeout)
+        self._drain_pipeline = None
 
-        Операции:
+    def get_document_count(self) -> int:
+        """Возвращает число документов в БД для статус-бара."""
+        return self._scan_state_repository.document_count()
 
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Формирование ``completed_at`` (ISO 8601, UTC).      |
-        +---+-----------------------------------------------------+
-        | 2 | ``UPDATE scan_state SET status = 'interrupted',     |
-        |   | completed_at = ... WHERE status = 'running'``.      |
-        +---+-----------------------------------------------------+
-
-        Примечание:
-        Метод является синхронным и выполняет блокирующую
-        операцию записи в БД. Вызывается при старте приложения
-        через ``run_in_executor`` или напрямую (вне асинхронного
-        контекста).
-
-        Метод идемпотентен: повторный вызов не изменяет данные,
-        если записей со статусом ``running`` нет.
-        """
-        completed_at = datetime.now(UTC).isoformat()
-        self._db.execute_write(
-            "UPDATE scan_state SET status = ?, completed_at = ? WHERE status = ?",
-            (ScanStatus.INTERRUPTED.value, completed_at, ScanStatus.RUNNING.value),
-        )
+    def is_index_refreshing(self) -> bool:
+        """Идёт ли пересчёт состояния индекса."""
+        return self._index_status_service.is_refreshing()
 
     # ------------------------------------------------------------------
     # Кэшированное состояние индексации
     # ------------------------------------------------------------------
 
-    def get_cached_index_status(self, rd_directory: str) -> IndexStatus:  # noqa: ARG002
-        """
-        Возвращает кэшированное состояние индексации.
-
-        Не выполняет тяжёлых операций (сканирование каталога,
-        чтение всей таблицы ``documents``, хеширование файлов).
-        Возвращает кэш, если он актуален (возраст меньше
-        ``INDEX_STATUS_CACHE_TTL_SECONDS``).
-
-        Если кэш пуст или устарел, возвращает заглушку с
-        состоянием ``IndexState.UNKNOWN`` и сообщением о
-        необходимости обновления.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Захват ``_index_status_lock``.                      |
-        +---+-----------------------------------------------------+
-        | 2 | Если кэш существует и возраст < TTL:                |
-        |   | → возврат кэша.                                     |
-        +---+-----------------------------------------------------+
-        | 3 | Иначе: возврат заглушки ``IndexStatus`` с           |
-        |   | состоянием ``UNKNOWN`` и сообщением о               |
-        |   | необходимости обновления.                           |
-        +---+-----------------------------------------------------+
-
-        Примечание:
-        Метод является синхронным и не выполняет блокирующих
-        операций. Может вызываться из асинхронного контекста
-        без ``run_in_executor``.
-
-        Args:
-            rd_directory: Путь к каталогу рабочей документации.
-                Используется для формирования сообщения.
-
-        Returns:
-            ``IndexStatus`` с кэшированным состоянием или заглушкой.
-        """
-        with self._index_status_lock:
-            if self._index_status_cache is not None:
-                age = time.monotonic() - self._index_status_at
-                if age < config.INDEX_STATUS_CACHE_TTL_SECONDS:
-                    return self._index_status_cache
-
-            # Кэш пуст или устарел — вернуть заглушку
-            return IndexStatus(
-                state=IndexState.UNKNOWN,
-                total_files_in_directory=0,
-                indexed_files=0,
-                duplicate_files_on_disk=0,
-                new_files=0,
-                modified_files=0,
-                unindexed_files=0,
-                search_available=False,
-                message="Состояние индекса ещё не рассчитано. Нажмите «Обновить».",
-            )
+    def get_cached_index_status(self, rd_directory: str) -> IndexStatus:
+        """Делегирует кэшированное состояние в IndexStatusService."""
+        return self._index_status_service.get_cached_index_status(rd_directory)
 
     def refresh_index_status(
         self,
         rd_directory: str,
         force: bool = False,
     ) -> IndexStatus:
-        """
-        Выполняет принудительный пересчёт состояния индексации.
-
-        Выполняет тяжёлый расчёт (сканирование каталога, чтение
-        таблицы ``documents``, хеширование изменённых файлов) и
-        сохраняет результат в кэш.
-
-        Защита от слишком частого пересчёта:
-        Если с момента последнего пересчёта прошло меньше
-        ``INDEX_STATUS_MIN_REFRESH_INTERVAL_SECONDS`` и ``force``
-        не установлен, возвращается кэшированный результат.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Если ``force == False``: проверка минимального      |
-        |   | интервала. Если интервал не соблюдён и кэш          |
-        |   | существует → возврат кэша.                          |
-        +---+-----------------------------------------------------+
-        | 2 | Вызов ``_calculate_index_status(rd_directory)``     |
-        |   | → тяжёлый расчёт.                                   |
-        +---+-----------------------------------------------------+
-        | 3 | Захват ``_index_status_lock``.                      |
-        +---+-----------------------------------------------------+
-        | 4 | Сохранение результата в кэш.                        |
-        +---+-----------------------------------------------------+
-        | 5 | Обновление ``_index_status_at``.                    |
-        +---+-----------------------------------------------------+
-        | 6 | Освобождение блокировки → возврат результата.       |
-        +---+-----------------------------------------------------+
-
-        Примечание:
-        Метод является синхронным и выполняет блокирующие
-        операции (сканирование каталога, чтение из БД,
-        хеширование файлов). При вызове из асинхронного
-        контекста должен вызываться через ``run_in_executor``
-        с использованием ``scan_executor``.
-
-        Args:
-            rd_directory: Путь к каталогу рабочей документации.
-            force: Если ``True``, пересчёт выполняется независимо
-                от минимального интервала.
-
-        Returns:
-            ``IndexStatus`` с фактическим состоянием индексации.
-        """
-        # Проверка минимального интервала
-        if not force:
-            with self._index_status_lock:
-                if self._index_status_at > 0:
-                    elapsed = time.monotonic() - self._index_status_at
-                    if (
-                        elapsed < config.INDEX_STATUS_MIN_REFRESH_INTERVAL_SECONDS
-                        and self._index_status_cache is not None
-                    ):
-                        return self._index_status_cache
-
-        # Тяжёлый расчёт
-        result = self._calculate_index_status(rd_directory)
-
-        # Сохранение в кэш
-        with self._index_status_lock:
-            self._index_status_cache = result
-            self._index_status_at = time.monotonic()
-
-        return result
-
-    # ------------------------------------------------------------------
-    # Фактическое состояние индексации (тяжёлый расчёт)
-    # ------------------------------------------------------------------
-
-    def _calculate_index_status(self, rd_directory: str) -> IndexStatus:
-        """
-        Вычисляет фактическое состояние индексации системы.
-
-        Анализирует данные в БД и файловой системе для определения
-        реального состояния индексации. Это источник истины для
-        отображения состояния системы.
-
-        Исправление "пропавших 5%" (Дубликаты на диске):
-        Если файл на диске отсутствует в БД по пути, метод не
-        считает его сразу "новым". Сначала вычисляется его хеш.
-        Если хеш совпадает с уже проиндексированным документом,
-        файл учитывается как ``duplicate_files_on_disk``.
-        Это обеспечивает математический баланс:
-        ``Total = Indexed + Duplicates + New + Modified``.
-
-        Примечание (Фаза 4):
-        Метод является синхронным и выполняет блокирующие операции
-        (сканирование каталога, чтение из БД, хеширование файлов).
-        При вызове из асинхронного контекста должен вызываться
-        через ``run_in_executor``.
-
-        Примечание (скорректированный план):
-        Метод является приватным. Публичный доступ к состоянию
-        индексации осуществляется через ``get_cached_index_status``
-        и ``refresh_index_status``.
-
-        Ленивое хеширование (Фаза 2 оптимизации):
-        При сравнении файлов на диске с данными в БД сначала
-        проверяются метаданные файла (размер и дата последнего
-        изменения). Если метаданные совпадают с сохранёнными
-        значениями ``cached_size`` и ``cached_mtime``, файл
-        считается проиндексированным без хеширования. Хеширование
-        выполняется только для файлов, метаданные которых
-        изменились. Это значительно ускоряет определение состояния
-        индексации для больших каталогов РД.
-
-        Логика определения состояния:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Сканировать каталог РД и получить список файлов.    |
-        +---+-----------------------------------------------------+
-        | 2 | Получить список проиндексированных документов из    |
-        |   | БД (включая сохранённые метаданные).                |
-        +---+-----------------------------------------------------+
-        | 3 | Для каждого файла на диске:                         |
-        |   | a. Если пути нет в БД → вычислить хеш.              |
-        |   |    - Если хеш есть в БД → ``duplicate_files_on_disk``|
-        |   |    - Иначе → ``new_files``.                         |
-        |   | b. Если путь есть в БД → сравнить метаданные.       |
-        |   |    - Если совпадают → ``indexed_files``.            |
-        |   |    - Если нет → вычислить хеш.                      |
-        |   |      * Если хеш изменился → ``modified_files``.     |
-        |   |      * Если хеш совпал → ``indexed_files``.         |
-        +---+-----------------------------------------------------+
-        | 4 | Определить состояние и сформировать сообщение.      |
-        +---+-----------------------------------------------------+
-
-        Для документов, проиндексированных до применения миграции
-        версии 2, поля ``cached_size`` и ``cached_mtime`` содержат
-        значения по умолчанию (0 и пустая строка). Это приведёт
-        к хешированию файла при первом определении состояния
-        после миграции.
-
-        Args:
-            rd_directory: Путь к каталогу рабочей документации.
-
-        Returns:
-            ``IndexStatus`` с фактическим состоянием индексации.
-        """
-        # Сканировать каталог РД
-        try:
-            files = self._scanner.scan_directory(rd_directory)
-        except Exception:
-            return IndexStatus(
-                state=IndexState.EMPTY,
-                total_files_in_directory=0,
-                indexed_files=0,
-                duplicate_files_on_disk=0,
-                new_files=0,
-                modified_files=0,
-                unindexed_files=0,
-                search_available=False,
-                message="Каталог РД недоступен.",
-            )
-
-        total_files_in_directory = len(files)
-
-        indexed_docs = self._db.execute(
-            "SELECT file_path, file_hash, cached_size, cached_mtime FROM documents"
-        )
-        indexed_by_path: dict[str, tuple[str, int, str]] = {}
-        for row in indexed_docs:
-            indexed_by_path[str(row[0])] = (
-                str(row[1]),
-                int(row[2]),
-                str(row[3]),
-            )
-
-        indexed_files = 0
-        duplicate_files_on_disk = 0
-        new_files = 0
-        modified_files = 0
-
-        for file_path in files:
-            relative_path = self._scanner.get_relative_path(
-                file_path,
-                rd_directory,
-            )
-
-            if relative_path not in indexed_by_path:
-                # Файла нет в БД по пути. Проверяем, не является ли он дубликатом.
-                try:
-                    current_hash = self._hasher.compute_hash(file_path)
-                    existing_by_hash = self._indexer.get_document_by_hash(current_hash)
-                    if existing_by_hash is not None:
-                        duplicate_files_on_disk += 1
-                    else:
-                        new_files += 1
-                except Exception:
-                    # Если не удалось хешировать (битый файл), считаем новым/ошибочным
-                    new_files += 1
-                continue
-
-            stored_hash, cached_size, cached_mtime = indexed_by_path[relative_path]
-            file_info = self._scanner.get_file_info(file_path)
-            current_size = file_info.get("file_size", 0)
-            current_mtime = file_info.get("last_modified", "")
-
-            # Проверка ленивого хеширования
-            if cached_size == current_size and cached_mtime == current_mtime:
-                indexed_files += 1
-                continue
-
-            # Метаданные изменились, проверяем хеш
-            try:
-                current_hash = self._hasher.compute_hash(file_path)
-            except Exception:
-                modified_files += 1
-                continue
-
-            if current_hash != stored_hash:
-                modified_files += 1
-            else:
-                # Метаданные изменились, но хеш совпал (например, пересохранение без изменений)
-                indexed_files += 1
-
-        unindexed_files = new_files + modified_files
-
-        # Исправление search_available: базируемся на наличии документов в БД,
-        # а не на indexed_files (файлы на диске)
-        existing_doc = self._db.execute("SELECT 1 FROM documents LIMIT 1")
-        search_available = len(existing_doc) > 0
-
-        # Определение состояния и сообщения
-        if total_files_in_directory == 0:
-            state = IndexState.NO_SOURCE_FILES
-            message = "В каталоге РД нет файлов для индексации."
-        elif indexed_files == 0 and duplicate_files_on_disk == 0 and total_files_in_directory > 0:
-            state = IndexState.EMPTY
-            message = (
-                f"Сканирование не выполнялось. "
-                f"В каталоге РД {total_files_in_directory} файлов. "
-                f"Запустите сканирование."
-            )
-        elif unindexed_files == 0:
-            if indexed_files > 0:
-                state = IndexState.FULLY_INDEXED
-                msg_parts = [
-                    f"Индексация завершена. {indexed_files} уникальных файлов проиндексированы."
-                ]
-                if duplicate_files_on_disk > 0:
-                    msg_parts.append(f"Обнаружено {duplicate_files_on_disk} дубликатов на диске.")
-                msg_parts.append("Поиск доступен.")
-                message = " ".join(msg_parts)
-            else:
-                # Все файлы на диске — дубликаты, оригиналы отсутствуют
-                state = IndexState.NEEDS_UPDATE
-                message = (
-                    f"Все {duplicate_files_on_disk} файлов на диске являются дубликатами "
-                    f"ранее проиндексированных документов. "
-                    f"Запустите сканирование для переиндексации."
-                )
-        elif indexed_files > 0 and unindexed_files > 0:
-            state = IndexState.PARTIALLY_INDEXED
-            message = (
-                f"Индексация не завершена. "
-                f"{indexed_files} из {total_files_in_directory} файлов "
-                f"проиндексировано. "
-                f"Запустите сканирование для индексации "
-                f"оставшихся {unindexed_files} файлов."
-            )
-        else:
-            state = IndexState.NEEDS_UPDATE
-            if indexed_files == 0:
-                message = (
-                    f"Обнаружено {unindexed_files} новых или изменённых файлов"
-                    + (
-                        f" и {duplicate_files_on_disk} дубликатов"
-                        if duplicate_files_on_disk > 0
-                        else ""
-                    )
-                    + ". Запустите сканирование для создания индекса."
-                )
-            else:
-                message = (
-                    "Обнаружены новые или изменённые файлы. "
-                    "Запустите сканирование для обновления индекса."
-                )
-
-        return IndexStatus(
-            state=state,
-            total_files_in_directory=total_files_in_directory,
-            indexed_files=indexed_files,
-            duplicate_files_on_disk=duplicate_files_on_disk,
-            new_files=new_files,
-            modified_files=modified_files,
-            unindexed_files=unindexed_files,
-            search_available=search_available,
-            message=message,
-        )
-
-    # ------------------------------------------------------------------
-    # Вспомогательные методы для работы с scan_state
-    # ------------------------------------------------------------------
+        """Делегирует пересчёт состояния в IndexStatusService."""
+        return self._index_status_service.refresh_index_status(rd_directory, force=force)
 
     def _create_scan_record(self, phase: ScanPhase) -> int:
-        """
-        Создаёт запись о сканировании в таблице ``scan_state``.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Формирование ``started_at`` (ISO 8601, UTC).        |
-        +---+-----------------------------------------------------+
-        | 2 | Вызов ``execute_write_returning_id`` для             |
-        |   | атомарной вставки и получения ``scan_id``.          |
-        +---+-----------------------------------------------------+
-        | 3 | Возврат ``scan_id``.                                |
-        +---+-----------------------------------------------------+
-
-        Args:
-            phase: Фаза сканирования.
-
-        Returns:
-            ``scan_id`` созданной записи.
-        """
-        started_at = datetime.now(UTC).isoformat()
-        return self._db.execute_write_returning_id(
-            "INSERT INTO scan_state "
-            "(phase, status, started_at, completed_at, total_files, "
-            " processed_files, current_file, errors) "
-            "VALUES (?, ?, ?, '', 0, 0, '', 0)",
-            (phase.value, ScanStatus.RUNNING.value, started_at),
-        )
+        """Делегирует создание записи в ScanRecordService."""
+        return self._scan_records.create(phase)
 
     def _complete_scan_record(
         self,
         scan_id: int,
         progress: ScanProgress,
     ) -> None:
-        """
-        Завершает запись о сканировании.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Формирование ``completed_at`` (ISO 8601, UTC).      |
-        +---+-----------------------------------------------------+
-        | 2 | ``UPDATE scan_state SET status, completed_at,       |
-        |   | total_files, processed_files, current_file,         |
-        |   | errors WHERE scan_id``.                             |
-        +---+-----------------------------------------------------+
-
-        Args:
-            scan_id: Идентификатор записи сканирования.
-            progress: Итоговый прогресс сканирования.
-        """
-        completed_at = datetime.now(UTC).isoformat()
-        self._db.execute_write(
-            "UPDATE scan_state SET "
-            "status = ?, completed_at = ?, total_files = ?, "
-            "processed_files = ?, current_file = ?, errors = ? "
-            "WHERE scan_id = ?",
-            (
-                progress.status.value,
-                completed_at,
-                progress.total_files,
-                progress.processed_files,
-                progress.current_file,
-                progress.error_files,
-                scan_id,
-            ),
-        )
+        """Делегирует завершение записи в ScanRecordService."""
+        self._scan_records.complete(scan_id, progress)
 
     # ------------------------------------------------------------------
     # Методы-делегаты для диагностического API

@@ -121,6 +121,15 @@
         this._renderItem = options.renderItem;
         this._onSelect = options.onSelect;
         this._onInputChange = options.onInputChange || null; // опциональный колбэк
+        this._onEnter = options.onEnter || null;
+        this._onConfirm = options.onConfirm || null;
+        this._onArrowDown = options.onArrowDown || null;
+        this._onArrowUp = options.onArrowUp || null;
+
+        // Подтверждённый выбор: только он переживает потерю фокуса.
+        this._confirmed = false;
+        // Клик по выпадающему списку не должен очищать поле на blur.
+        this._pointerSelecting = false;
 
         // Индекс выделенного элемента (для навигации с клавиатуры)
         this._highlightedIndex = -1;
@@ -148,6 +157,10 @@
         // Обработчики событий
         this._input.addEventListener("input", this._onInput);
         this._input.addEventListener("keydown", this._handleKeyDown);
+        this._input.addEventListener("blur", this._onBlur.bind(this));
+        this._dropdown.addEventListener("mousedown", function () {
+            this._pointerSelecting = true;
+        }.bind(this));
         document.addEventListener("click", this._onDocumentClick);
 
         // Обработчик фокуса для отладки
@@ -168,6 +181,7 @@
         this._isInternalUpdate = true;
         this._input.value = "";
         this._isInternalUpdate = false;
+        this._confirmed = false;
         this._hideDropdown();
     };
 
@@ -189,6 +203,10 @@
         // Вызываем внешний колбэк только при пользовательском вводе
         if (!this._isInternalUpdate && typeof this._onInputChange === "function") {
             this._onInputChange(query);
+        }
+        // Пользовательский ввод отменяет предыдущее подтверждение.
+        if (!this._isInternalUpdate) {
+            this._confirmed = false;
         }
         // Сбрасываем флаг после обработки
         this._isInternalUpdate = false;
@@ -242,6 +260,10 @@
         this._dropdown.innerHTML = html;
         this._dropdown.style.display = "block";
         this._input.setAttribute("aria-expanded", "true");
+        var wrapper = this._input.closest(".autocomplete-wrapper");
+        if (wrapper) wrapper.classList.add("autocomplete-wrapper--open");
+        var sidebar = this._input.closest(".sidebar");
+        if (sidebar) sidebar.classList.add("sidebar--autocomplete-open");
 
         // Привязываем обработчики клика к элементам
         var self = this;
@@ -252,10 +274,16 @@
                 self._selectItem(index);
                 e.stopPropagation();
             });
+            itemElements[j].addEventListener("mouseenter", function () {
+                self._highlightedIndex = parseInt(this.getAttribute("data-index"), 10);
+                self._updateHighlight();
+            });
         }
+        this._pointerSelecting = false;
 
-        // Сбрасываем выделение
-        this._highlightedIndex = -1;
+        // Первый элемент сразу доступен для Enter, но остаётся
+        // визуально выделенным для клавиатурной навигации.
+        this._highlightedIndex = this._currentItems.length > 0 ? 0 : -1;
         this._updateHighlight();
     };
 
@@ -293,6 +321,8 @@
         }
 
         // Вызываем колбэк выбора
+        this._confirmed = true;
+        this._pointerSelecting = false;
         this._onSelect(item);
 
         // Скрываем список
@@ -300,6 +330,10 @@
 
         // Сбрасываем флаг после завершения
         this._isInternalUpdate = false;
+
+        if (typeof this._onConfirm === "function") {
+            this._onConfirm(item);
+        }
     };
 
     /**
@@ -310,34 +344,97 @@
      */
     AutocompleteField.prototype._handleKeyDown = function (event) {
         var dropdownVisible = this._dropdown.style.display === "block";
-        if (!dropdownVisible) return;
+
+        if (event.key === "Enter") {
+            event.preventDefault();
+            if (dropdownVisible && this._currentItems.length > 0) {
+                if (this._highlightedIndex < 0) {
+                    this._highlightedIndex = 0;
+                }
+                this._selectItem(this._highlightedIndex);
+                return;
+            }
+            this._hideDropdown();
+            if (typeof this._onEnter === "function") {
+                this._onEnter();
+            }
+            return;
+        }
+
+        if (event.key === "Escape") {
+            event.preventDefault();
+            this._hideDropdown();
+            if (!this._confirmed && this._input.value) {
+                this._isInternalUpdate = true;
+                this._input.value = "";
+                this._isInternalUpdate = false;
+                if (typeof this._onInputChange === "function") {
+                    this._onInputChange("");
+                }
+            }
+            return;
+        }
+
+        if (!dropdownVisible) {
+            if (event.key === "ArrowDown" && typeof this._onArrowDown === "function") {
+                event.preventDefault();
+                this._onArrowDown();
+                return;
+            }
+            if (event.key === "ArrowUp" && typeof this._onArrowUp === "function") {
+                event.preventDefault();
+                this._onArrowUp();
+                return;
+            }
+            return;
+        }
 
         switch (event.key) {
             case "ArrowDown":
                 event.preventDefault();
-                if (this._highlightedIndex < this._currentItems.length - 1) {
-                    this._highlightedIndex++;
+                if (this._currentItems.length > 0) {
+                    if (this._highlightedIndex < 0) {
+                        this._highlightedIndex = 0;
+                    } else if (this._highlightedIndex < this._currentItems.length - 1) {
+                        this._highlightedIndex++;
+                    }
                     this._updateHighlight();
                 }
                 break;
             case "ArrowUp":
                 event.preventDefault();
-                if (this._highlightedIndex > 0) {
-                    this._highlightedIndex--;
+                if (this._currentItems.length > 0) {
+                    if (this._highlightedIndex < 0) {
+                        this._highlightedIndex = this._currentItems.length - 1;
+                    } else if (this._highlightedIndex > 0) {
+                        this._highlightedIndex--;
+                    }
                     this._updateHighlight();
                 }
                 break;
-            case "Enter":
-                event.preventDefault();
-                if (this._highlightedIndex >= 0) {
-                    this._selectItem(this._highlightedIndex);
-                }
-                break;
-            case "Escape":
-                event.preventDefault();
-                this._hideDropdown();
-                break;
         }
+    };
+
+    /**
+     * Очищает неподтверждённый ввод при уходе фокуса.
+     *
+     * @param {FocusEvent} event — событие потери фокуса.
+     */
+    AutocompleteField.prototype._onBlur = function (event) {
+        // Клик по элементу списка: не очищаем до обработки click.
+        if (this._pointerSelecting) {
+            this._pointerSelecting = false;
+            return;
+        }
+        if (!this._confirmed && this._input.value) {
+            this._isInternalUpdate = true;
+            this._input.value = "";
+            this._isInternalUpdate = false;
+            if (typeof this._onInputChange === "function") {
+                this._onInputChange("");
+            }
+        }
+        this._hideDropdown();
     };
 
     /**
@@ -348,6 +445,9 @@
         for (var i = 0; i < items.length; i++) {
             if (i === this._highlightedIndex) {
                 items[i].classList.add("autocomplete-item--highlighted");
+                if (items[i].scrollIntoView) {
+                    items[i].scrollIntoView({ block: "nearest" });
+                }
             } else {
                 items[i].classList.remove("autocomplete-item--highlighted");
             }
@@ -361,6 +461,10 @@
         this._dropdown.style.display = "none";
         this._dropdown.innerHTML = "";
         this._input.setAttribute("aria-expanded", "false");
+        var wrapper = this._input.closest(".autocomplete-wrapper");
+        if (wrapper) wrapper.classList.remove("autocomplete-wrapper--open");
+        var sidebar = this._input.closest(".sidebar");
+        if (sidebar) sidebar.classList.remove("sidebar--autocomplete-open");
         this._highlightedIndex = -1;
         this._currentItems = [];
     };

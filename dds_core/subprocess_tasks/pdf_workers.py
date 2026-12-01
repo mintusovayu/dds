@@ -99,6 +99,7 @@ def build_index_plan_in_subprocess(
     file_size: int,
     last_modified: str,
     abs_file_path: str,
+    file_bytes: bytes | None = None,
 ) -> IndexPlanResult:
     """Строит план индексации документа в дочернем процессе.
 
@@ -189,7 +190,23 @@ def build_index_plan_in_subprocess(
             last_modified=last_modified,
             abs_file_path=abs_file_path,
             text_extractor=extractor,
+            file_bytes=file_bytes,
         )
+        # Байты могли быть неполными/повреждёнными (файл изменился
+        # между hash и extraction). Пустой/ошибочный план — повод
+        # один раз перечитать файл по пути.
+        if file_bytes is not None and (result.plan is None or not result.plan.pages):
+            retry = build_index_plan_result(
+                doc_id=doc_id,
+                file_path=file_path,
+                file_hash=file_hash,
+                file_size=file_size,
+                last_modified=last_modified,
+                abs_file_path=abs_file_path,
+                text_extractor=extractor,
+            )
+            if retry.plan is not None and retry.plan.pages:
+                result = retry
     except Exception as e:
         return IndexPlanResult(
             error_code=ScanErrorCode.INDEX_PLAN_ERROR,
@@ -202,4 +219,6 @@ def build_index_plan_in_subprocess(
         message=result.message,
         page_errors=result.page_errors,
         worker_ms=(time.monotonic() - started) * 1000,
+        has_annotations=result.has_annotations,
+        annotation_count=result.annotation_count,
     )

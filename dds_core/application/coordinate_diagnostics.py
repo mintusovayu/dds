@@ -120,9 +120,10 @@
 
 from __future__ import annotations
 
+import math
 from itertools import chain
 
-from ..domain.models import WordIndex
+from ..domain.models import WordEntry, WordIndex
 
 # ----------------------------------------------------------------------
 # Диагностика системы координат
@@ -220,11 +221,20 @@ def diagnose_word_index(
           - ``"none"`` — не сработал ни один признак (или
             страница пустая).
     """
-    # Шаг 1: сбор WordEntry из by_normalized.
-    entries = list(chain.from_iterable(index.by_normalized.values()))
+    # Шаг 1: сбор WordEntry из by_normalized без повторов.
+    # Alias-токены могут ссылаться на один и тот же WordEntry;
+    # повторный учёт искажал бы веса OOB/Dominance.
+    entries: list[WordEntry] = []
+    seen_entries: set[int] = set()
+    for entry in chain.from_iterable(index.by_normalized.values()):
+        marker = id(entry)
+        if marker in seen_entries:
+            continue
+        seen_entries.add(marker)
+        entries.append(entry)
 
-    # Шаг 2: пустая страница.
-    if not entries:
+    # Шаг 2: пустая/повреждённая страница.
+    if not entries or index.page_width <= 0 or index.page_height <= 0:
         return False, "none"
 
     # Шаг 3: подсчёт признаков.
@@ -354,6 +364,10 @@ def transform_bbox(
     x0, y0, x1, y1 = bbox
 
     # Защита от некорректного входа.
+    if not all(math.isfinite(v) for v in (x0, y0, x1, y1, page_height)):
+        return bbox
+    if page_height <= 0:
+        return bbox
     if x1 <= x0 or y1 <= y0:
         return bbox
 
@@ -368,3 +382,39 @@ def transform_bbox(
         return bbox
 
     return nx0, ny0, nx1, ny1
+
+
+def transform_bbox_for_rotation(
+    bbox: tuple[float, float, float, float],
+    page_width: float,
+    page_height: float,
+    rotation: int,
+) -> tuple[float, float, float, float]:
+    """Переводит bbox из неразвёрнутой системы PDF в отображаемую.
+
+    ``page_width``/``page_height`` — размеры уже повёрнутой страницы
+    (``page.rect``). Для rotation 90/270 неразвёрнутые размеры
+    меняются местами; формулы используют отображаемые W/H.
+    """
+    normalized = int(rotation) % 360
+    if normalized == 0 or normalized not in (90, 180, 270):
+        return bbox
+    x0, y0, x1, y1 = bbox
+    if page_width <= 0 or page_height <= 0:
+        return bbox
+    if not all(math.isfinite(v) for v in (x0, y0, x1, y1, page_width, page_height)):
+        return bbox
+    if x1 <= x0 or y1 <= y0:
+        return bbox
+    if normalized == 90:
+        result = (page_width - y1, x0, page_width - y0, x1)
+    elif normalized == 180:
+        result = (page_width - x1, page_height - y1, page_width - x0, page_height - y0)
+    else:  # 270
+        result = (y0, page_height - x1, y1, page_height - x0)
+    nx0, ny0, nx1, ny1 = result
+    if not all(math.isfinite(v) for v in result):
+        return bbox
+    if nx1 <= nx0 or ny1 <= ny0:
+        return bbox
+    return result

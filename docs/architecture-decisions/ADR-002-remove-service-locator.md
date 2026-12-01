@@ -7,7 +7,7 @@
 | Статус | accepted |
 | Supersedes | — |
 | Superseded-by | — |
-| Связанные ADR | ADR-001 (Temporary stderr Lock) |
+| Связанные ADR | ADR-001 (Temporary stderr Lock), ADR-003 (Domain Text Normalization) |
 | Фаза внедрения | 2 |
 
 ---
@@ -330,8 +330,9 @@ FastAPI подставляет `Request` автоматически. `CtxDep` и
   сохранены).
 - Добавлен один тестовый файл (`tests/test_api_context_dependency.py`,
   8 тестов).
-- В `DEPRECATIONS.yaml` появятся две записи: `set_context` и
-  `set_auth_service` с `removed_in_phase: 2`.
+- В `DEPRECATIONS.yaml` были добавлены две записи: `set_context` и
+  `set_auth_service` с `removed_in_phase: 2` (удалены в Фазе 4 по
+  grace-периоду).
 
 ### Известные ограничения
 

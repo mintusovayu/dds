@@ -14,7 +14,7 @@ Deep Doc Search — тема «Forest» (лесная, зелёная).
 Скорректированный план (шаг 5.2 рефакторинга v5.0):
 
 Исправлена переменная ``--bg-badge-muted``: значение
-``#6E7A72 33`` (с пробелом) не является валидным CSS-цветом
+``#6E7A7233`` (с пробелом) не является валидным CSS-цветом
 с альфа-каналом — токен ``33`` отделён от hex-значения
 пробелом и не распознаётся как суффикс прозрачности.
 Валидное значение — ``#6E7A7233`` (RRGGBBAA, 8 hex-символов).
@@ -66,10 +66,4 @@ Deep Doc Search — тема «Forest» (лесная, зелёная).
 .status-bar__dot--running {
     background-color: #6DB48A;
     animation: pulse 1.5s infinite;
-}
-
-.filter-applied {
-    border-color: #8FCBA8 !important;
-    box-shadow: 0 0 0 1px #8FCBA8;
-    color: #8FCBA8;
 }

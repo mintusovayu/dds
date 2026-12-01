@@ -88,6 +88,9 @@ import-linter>=2.0
 # через контракты (например, tuple vs list в SearchResult.pages).
 mypy>=1.13.0
 
+# Поиск неиспользуемых функций/классов/переменных.
+vulture>=2.16.0
+
 # Линтер и форматтер. Заменяет flake8 + isort + black.
 ruff>=0.1.0
 

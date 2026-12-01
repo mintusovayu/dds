@@ -87,9 +87,5 @@ def test_rebuild_changed_since_updates_only_new_docs(db: SQLiteAdapter) -> None:
     )
     added = indexer.rebuild_changed_since("2026-01-02T12:00:00+00:00")
     assert added == 1
-    assert db.execute(
-        "SELECT count(*) FROM document_identifiers WHERE doc_id='d1'"
-    )[0][0] == 1
-    assert db.execute(
-        "SELECT count(*) FROM document_identifiers WHERE doc_id='d3'"
-    )[0][0] == 1
+    assert db.execute("SELECT count(*) FROM document_identifiers WHERE doc_id='d1'")[0][0] == 1
+    assert db.execute("SELECT count(*) FROM document_identifiers WHERE doc_id='d3'")[0][0] == 1

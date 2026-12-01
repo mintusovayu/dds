@@ -21,7 +21,7 @@ JavaScript для интерактивности.
 
 Разделение пулов потоков (скорректированный план):
 Все блокирующие операции веб-запросов выполняются через
-``ctx.api_executor`` вместо дефолтного пула потоков. Это
+``deps.api_executor`` вместо дефолтного пула потоков. Это
 предотвращает конкуренцию между веб-запросами и фоновым
 сканированием за потоки.
 
@@ -142,16 +142,17 @@ except ImportError:
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.domain import config as core_config
 
-from .api import APIContext, get_context
 from .auth import (
     AUTO_LOGIN_OPT_OUT_COOKIE_NAME,
     SESSION_COOKIE_NAME,
-    AuthService,
+    AuthServiceProtocol,
     LoginRequiredDep,
     extract_all_tokens,
     get_auth_service,
 )
+from .context import PageDepsDep
 from .security import (
+    client_ip,
     is_safe_redirect_path,
     should_use_secure_cookie,
 )
@@ -177,6 +178,27 @@ _GIT_REV_PARSE_TIMEOUT_SECONDS: float = 2.0
 """
 
 
+def _static_content_hash() -> str:
+    """Returns a short hash of shipped JS/CSS, so rebuilding assets busts cache."""
+    import hashlib
+    from pathlib import Path as _Path
+
+    root = _Path(__file__).resolve().parent / "static"
+    entries: list[_Path] = []
+    for folder in (root / "js", root / "css"):
+        if folder.is_dir():
+            entries.extend(
+                path for path in folder.iterdir() if path.is_file() and path.suffix in {".js", ".css"}
+            )
+    if not entries:
+        return ""
+    digest = hashlib.sha256()
+    for path in sorted(entries, key=lambda item: item.as_posix()):
+        digest.update(path.name.encode("utf-8"))
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:8]
+
+
 def _compute_build_hash() -> str:
     """Возвращает короткий идентификатор сборки для cache-busting.
 
@@ -189,7 +211,9 @@ def _compute_build_hash() -> str:
     |   | и непуста — возвращается её значение, обрезанное    |
     |   | до ``_BUILD_HASH_MAX_LENGTH``.                      |
     +---+-----------------------------------------------------+
-    | 2 | Короткий git-хеш ``HEAD`` (``git rev-parse          |
+    | 2 | SHA-256 содержимого собранных JS/CSS (8 символов).   |
+    +---+-----------------------------------------------------+
+    | 3 | Короткий git-хеш ``HEAD`` (``git rev-parse          |
     |   | --short=8 HEAD``). Если команда успешна и вернула   |
     |   | непустой stdout — возвращается результат.           |
     +---+-----------------------------------------------------+
@@ -237,6 +261,10 @@ def _compute_build_hash() -> str:
     if env_value:
         return env_value[:_BUILD_HASH_MAX_LENGTH]
 
+    content_hash = _static_content_hash()
+    if content_hash:
+        return content_hash
+
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--short=8", "HEAD"],
@@ -256,7 +284,7 @@ def _compute_build_hash() -> str:
         # Во всех случаях — fallback.
         pass
 
-    return "dev"
+    return core_config.APP_VERSION
 
 
 # ----------------------------------------------------------------------
@@ -274,11 +302,10 @@ templates = Jinja2Templates(directory=_TEMPLATES_DIR)
 # правится только этот модуль. См. ADR-006.
 templates.env.globals["build_hash"] = _compute_build_hash()
 
-# Типизированная зависимость для контекста API
-CtxDep = Annotated[APIContext, Depends(get_context)]
+# Типизированная зависимость для страничных handler-ов
 
 # Типизированная зависимость для сервиса аутентификации
-AuthDep = Annotated[AuthService, Depends(get_auth_service)]
+AuthDep = Annotated[AuthServiceProtocol, Depends(get_auth_service)]
 
 # ----------------------------------------------------------------------
 # Router страниц
@@ -296,7 +323,7 @@ async def index_page(
     request: Request,
     *,
     session: LoginRequiredDep,
-    ctx: CtxDep,
+    deps: PageDepsDep,
 ) -> HTMLResponse:
     """Единый интерфейс с вкладками (референс — VS Code).
 
@@ -375,8 +402,8 @@ async def index_page(
     """
     loop = asyncio.get_running_loop()
     scan_status = await loop.run_in_executor(
-        ctx.api_executor,
-        ctx.scan_orchestrator.get_scan_status,
+        deps.api_executor,
+        deps.scan_orchestrator.get_scan_status,
     )
     return templates.TemplateResponse(
         request=request,
@@ -386,6 +413,8 @@ async def index_page(
             "session": session,
             "scan_status": scan_status,
             "user_role": session.role.value,
+            "database_mode": getattr(deps, "database_mode", "normal"),
+            "database_warning": getattr(deps, "degraded_reason", ""),
         },
     )
 
@@ -486,7 +515,7 @@ async def login_submit(
     next: str = Form(default="/"),
     *,
     auth: AuthDep,
-    ctx: CtxDep,
+    deps: PageDepsDep,
 ) -> RedirectResponse:
     """Обрабатывает форму входа.
 
@@ -510,7 +539,7 @@ async def login_submit(
     публикуется событие ``OperationTimedOut`` на уровне WARNING,
     а клиенту возвращается HTTP 504.
 
-    Проверка ``ctx.event_bus``
+    Проверка ``deps.event_bus``
     (скорректированный план по типизации):
     ``APIContext.event_bus`` имеет тип ``IEventBus | None``:
     в тестах и сценариях без шины допускается ``None``. Обработчик
@@ -526,7 +555,7 @@ async def login_submit(
     | 1  | ``is_safe_redirect_path(next)`` → проверка         |
     |    | безопасности пути редиректа.                       |
     +----+----------------------------------------------------+
-    | 2  | Проверка ``ctx.event_bus is None`` → HTTP 503.    |
+    | 2  | Проверка ``deps.event_bus is None`` → HTTP 503.    |
     +----+----------------------------------------------------+
     | 3  | ``run_with_timeout(run_in_executor(api_executor,   |
     |    | auth.login), operation="auth.login")``             |
@@ -588,18 +617,30 @@ async def login_submit(
     if not is_safe_redirect_path(next):
         next = "/"
 
+    security_settings = getattr(request.app.state, "security_settings", None)
+    rate_limiter = getattr(request.app.state, "login_rate_limiter", None)
+    login_client_ip = client_ip(request, security_settings)
+    if rate_limiter is not None and not rate_limiter.allowed(login_client_ip):
+        from urllib.parse import quote
+
+        safe_next = quote(next, safe="/")
+        return RedirectResponse(
+            url=f"/login?error=Слишком+много+попыток&next={safe_next}",
+            status_code=303,
+        )
+
     # Явная проверка и сужение типа: ``APIContext.event_bus``
     # объявлен как ``IEventBus | None`` (опциональная зависимость
     # для тестов). В production-пути ``lifespan.py`` всегда
     # передаёт полноценную шину, но обработчик обязан проверить
     # её наличие — это устраняет неконтролируемый AttributeError
     # и обеспечивает корректный тип для run_with_timeout.
-    if ctx.event_bus is None:
+    if deps.event_bus is None:
         raise HTTPException(
             status_code=503,
             detail="Шина событий не инициализирована.",
         )
-    event_bus = ctx.event_bus
+    event_bus = deps.event_bus
 
     try:
         # Блокирующая операция хеширования пароля.
@@ -609,7 +650,7 @@ async def login_submit(
         loop = asyncio.get_running_loop()
         token = await run_with_timeout(
             loop.run_in_executor(
-                ctx.api_executor,
+                deps.api_executor,
                 auth.login,
                 username,
                 password,
@@ -621,7 +662,9 @@ async def login_submit(
         )
 
         # Определить флаг secure для cookie
-        secure_flag = should_use_secure_cookie(request)
+        secure_flag = should_use_secure_cookie(request, security_settings)
+        if rate_limiter is not None:
+            rate_limiter.reset(login_client_ip)
 
         # Создать redirect и установить cookie
         response = RedirectResponse(url=next, status_code=303)
@@ -651,6 +694,8 @@ async def login_submit(
     except ValueError:
         from urllib.parse import quote
 
+        if rate_limiter is not None:
+            rate_limiter.record_failure(login_client_ip)
         safe_next = quote(next, safe="/")
         return RedirectResponse(
             url=f"/login?error=Неверный+логин+или+пароль&next={safe_next}",

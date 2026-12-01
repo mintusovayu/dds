@@ -54,7 +54,210 @@
 
 from __future__ import annotations
 
+import ipaddress
+import threading
+import time
+from dataclasses import dataclass
 from typing import Any
+
+
+@dataclass(frozen=True)
+class SecuritySettings:
+    """Настройки безопасности из секции ``security`` config.json."""
+
+    headers_enabled: bool = True
+    trusted_proxies: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
+    login_max_attempts: int = 5
+    login_window_seconds: int = 900
+    hsts_seconds: int = 31536000
+    csp: str = (
+        "default-src 'self'; "
+        "img-src 'self' data: blob:; "
+        "style-src 'self' 'unsafe-inline'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "connect-src 'self' ws: wss:; "
+        "object-src 'none'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
+
+
+def parse_security_settings(config: dict[str, Any]) -> SecuritySettings:
+    """Парсит и валидирует секцию ``security``."""
+    raw = config.get("security") or {}
+    if not isinstance(raw, dict):
+        raise ValueError("security должен быть объектом.")
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    values = raw.get("trusted_proxies", [])
+    if not isinstance(values, list):
+        raise ValueError("security.trusted_proxies должен быть списком CIDR.")
+    for value in values:
+        try:
+            networks.append(ipaddress.ip_network(str(value), strict=False))
+        except ValueError as exc:
+            raise ValueError(f"Некорректный trusted proxy CIDR: {value}") from exc
+    try:
+        max_attempts = int(raw.get("login_max_attempts", 5))
+        window = int(raw.get("login_window_seconds", 900))
+        hsts = int(raw.get("hsts_seconds", 31536000))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("security login/hsts значения должны быть целыми.") from exc
+    if max_attempts < 0 or window <= 0 or hsts < 0:
+        raise ValueError("security login/hsts значения вне допустимого диапазона.")
+    return SecuritySettings(
+        headers_enabled=bool(raw.get("headers_enabled", True)),
+        trusted_proxies=tuple(networks),
+        login_max_attempts=max_attempts,
+        login_window_seconds=window,
+        hsts_seconds=hsts,
+        csp=str(raw.get("csp") or SecuritySettings.csp),
+    )
+
+
+def _client_host(request: Any) -> str:
+    return str(getattr(getattr(request, "client", None), "host", "") or "")
+
+
+def is_trusted_proxy(host: str, settings: SecuritySettings | None) -> bool:
+    if settings is None or not host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in settings.trusted_proxies)
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
+_INTERNAL_CLIENT_IP_HEADER = "X-DDS-Client-IP"
+
+
+def _valid_ip(value: str) -> str:
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return ""
+
+
+def client_ip(request: Any, settings: SecuritySettings | None = None) -> str:
+    """Returns a canonical client IP.
+
+    The application never trusts client-supplied ``X-Forwarded-For``.
+    It accepts only:
+
+    - ``X-DDS-Client-IP`` from the local supervisor/loopback;
+    - ``X-Real-IP`` from a configured trusted reverse proxy;
+    - otherwise the direct peer address.
+    """
+    direct = _client_host(request)
+    headers = getattr(request, "headers", {}) or {}
+    if direct in _LOOPBACK_HOSTS:
+        internal = _valid_ip(str(headers.get(_INTERNAL_CLIENT_IP_HEADER, "") or ""))
+        if internal:
+            return internal
+    if is_trusted_proxy(direct, settings):
+        real = _valid_ip(str(headers.get("X-Real-IP", "") or ""))
+        if real:
+            return real
+    return direct
+
+
+def request_is_https(request: Any, settings: SecuritySettings | None = None) -> bool:
+    """HTTPS напрямую или X-Forwarded-Proto от trusted proxy."""
+    scheme = str(getattr(getattr(request, "url", None), "scheme", "") or "")
+    if scheme == "https":
+        return True
+    direct = _client_host(request)
+    if not is_trusted_proxy(direct, settings):
+        return False
+    forwarded = str(getattr(request, "headers", {}).get("X-Forwarded-Proto", "") or "")
+    return forwarded.lower() == "https"
+
+
+class LoginRateLimiter:
+    """Потокобезопасный in-memory limiter попыток входа."""
+
+    def __init__(self, max_attempts: int = 5, window_seconds: int = 900) -> None:
+        self.max_attempts = max_attempts
+        self.window_seconds = window_seconds
+        self._failures: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _prune(self, key: str, now: float) -> list[float]:
+        values = [
+            stamp for stamp in self._failures.get(key, []) if now - stamp < self.window_seconds
+        ]
+        if values:
+            self._failures[key] = values
+        else:
+            self._failures.pop(key, None)
+        return values
+
+    def allowed(self, key: str) -> bool:
+        if self.max_attempts <= 0:
+            return True
+        now = time.monotonic()
+        with self._lock:
+            return len(self._prune(key, now)) < self.max_attempts
+
+    def record_failure(self, key: str) -> None:
+        if self.max_attempts <= 0:
+            return
+        now = time.monotonic()
+        with self._lock:
+            values = self._prune(key, now)
+            values.append(now)
+            self._failures[key] = values
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._failures.pop(key, None)
+
+
+class SecurityHeadersMiddleware:
+    """Добавляет базовые security headers к HTTP-ответам."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        app_state = getattr(scope.get("app"), "state", None)
+        settings = getattr(app_state, "security_settings", None) or SecuritySettings()
+
+        async def send_with_headers(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers") or [])
+                values = [
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"same-origin"),
+                    (b"permissions-policy", b"geolocation=(), microphone=(), camera=()"),
+                    (b"cross-origin-opener-policy", b"same-origin"),
+                ]
+                if settings.headers_enabled:
+                    values.extend(
+                        [
+                            (b"content-security-policy", settings.csp.encode("utf-8")),
+                        ]
+                    )
+                if scope.get("scheme") == "https" and settings.hsts_seconds > 0:
+                    values.append(
+                        (
+                            b"strict-transport-security",
+                            f"max-age={settings.hsts_seconds}".encode("ascii"),
+                        )
+                    )
+                existing = {key.lower() for key, _ in headers}
+                headers.extend((key, value) for key, value in values if key not in existing)
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
 
 # ----------------------------------------------------------------------
 # Безопасность редиректов
@@ -169,7 +372,7 @@ def is_safe_redirect_path(path: str) -> bool:
 # ----------------------------------------------------------------------
 
 
-def should_use_secure_cookie(request: Any) -> bool:
+def should_use_secure_cookie(request: Any, settings: SecuritySettings | None = None) -> bool:
     """Определяет, нужно ли устанавливать флаг ``secure`` у cookie.
 
     Флаг ``secure`` гарантирует, что cookie передаётся только
@@ -245,10 +448,11 @@ def should_use_secure_cookie(request: Any) -> bool:
         ``True``, если соединение защищено (HTTPS).
         ``False`` в противном случае.
     """
-    # Проверка заголовка X-Forwarded-Proto (за обратным прокси)
-    forwarded_proto = request.headers.get("X-Forwarded-Proto", "")
-    if forwarded_proto.lower() == "https":
-        return True
-
-    # Проверка схемы запроса напрямую
-    return request.url.scheme == "https"
+    if settings is None:
+        # Совместимость со старыми вызовами без конфигурации:
+        # доверяем X-Forwarded-Proto (так было до trusted proxies).
+        forwarded = str(getattr(request, "headers", {}).get("X-Forwarded-Proto", "") or "")
+        if forwarded.lower() == "https":
+            return True
+        return str(getattr(getattr(request, "url", None), "scheme", "")) == "https"
+    return request_is_https(request, settings)

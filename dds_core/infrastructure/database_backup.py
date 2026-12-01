@@ -1,0 +1,237 @@
+"""Создание и материализация сжатых backup SQLite."""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import lzma
+import shutil
+import sqlite3
+import subprocess
+import time
+from pathlib import Path
+
+from .database_diagnostics import inspect_sqlite
+
+_ZSTD = shutil.which("zstd")
+
+
+def _gzip_compress(source: Path, target: Path) -> None:
+    with source.open("rb") as src, gzip.open(target, "wb", compresslevel=9) as dst:
+        shutil.copyfileobj(src, dst, length=1024 * 1024)
+
+
+def compress_database(source: str, target: str) -> str:
+    """Сжимает готовый SQLite-файл в .xz (stdlib lzma)."""
+    source_path = Path(source)
+    target_path = Path(target)
+    if target_path.suffix.lower() == ".xz":
+        with source_path.open("rb") as src, lzma.open(target_path, "wb", preset=6) as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+        return str(target_path)
+    # Fallback для старых вызовов: gzip.
+    gzip_target = target_path.with_suffix(".gz")
+    _gzip_compress(source_path, gzip_target)
+    return str(gzip_target)
+
+
+def decompress_database(source: str, target: str) -> None:
+    """Восстанавливает SQLite-файл из .xz/.zst/.gz."""
+    source_path = Path(source)
+    target_path = Path(target)
+    suffix = source_path.suffix.lower()
+    if suffix == ".xz":
+        with lzma.open(source_path, "rb") as src, target_path.open("wb") as dst:
+            shutil.copyfileobj(src, dst, length=1024 * 1024)
+        return
+    if suffix in {".zst", ".zstd"}:
+        if not _ZSTD:
+            raise RuntimeError("zstd не установлен")
+        subprocess.run(
+            [str(_ZSTD), "-q", "-f", "-d", "-o", str(target_path), str(source_path)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        return
+    with gzip.open(source_path, "rb") as src, target_path.open("wb") as dst:
+        shutil.copyfileobj(src, dst, length=1024 * 1024)
+
+
+def is_compressed(path: str) -> bool:
+    return Path(path).suffix.lower() in {".zst", ".zstd", ".gz", ".xz"}
+
+
+def copy_database(source_path: str, target_path: str) -> None:
+    """Делает консистентную копию SQLite через backup API."""
+    target = Path(target_path)
+    if target.exists():
+        target.unlink()
+    source = sqlite3.connect(f"file:{Path(source_path)}?mode=ro", uri=True, timeout=30)
+    destination = sqlite3.connect(str(target))
+    try:
+        source.backup(destination)
+    finally:
+        destination.close()
+        source.close()
+
+
+def materialize_source(source: str, target: str) -> None:
+    """Готовит обычный SQLite-файл из plain или сжатого backup."""
+    if is_compressed(source):
+        decompress_database(source, target)
+    else:
+        # Копирование через SQLite backup API делает снимок консистентным.
+        # copy_database is defined below
+
+        copy_database(source, target)
+
+
+def sha256_file(path: str | Path) -> str:
+    """Возвращает SHA-256 файла потоково."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _metadata_path(backup_path: str | Path) -> Path:
+    return Path(str(backup_path) + ".json")
+
+
+def verify_backup_file(path: str | Path) -> dict:
+    """Проверяет целостность backup и его метаданные.
+
+    Проверка не распаковывает backup, если metadata отсутствует;
+    для backup DDS metadata обязательна.
+    """
+    backup = Path(path)
+    if not backup.is_file():
+        raise ValueError(f"Backup не найден: {backup}")
+    meta_path = _metadata_path(backup)
+    if not meta_path.is_file():
+        raise ValueError(f"Нет metadata backup: {meta_path}")
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Metadata backup повреждена: {meta_path}") from exc
+    expected = str(meta.get("sha256") or "")
+    # Старые backup DDS были созданы без sha256. Они остаются
+    # совместимыми; для новых backup checksum обязателен и проверяется.
+    if expected:
+        actual = sha256_file(backup)
+        if actual != expected:
+            raise ValueError(
+                f"SHA-256 backup не совпадает: ожидалось {expected}, получено {actual}"
+            )
+    return meta
+
+
+def prune_backups(backup_dir: str | Path, keep: int) -> list[str]:
+    """Удаляет старые backup, оставляя ``keep`` последних.
+
+    Удаляются только ``dds_backup_*`` и их ``.json``; текущий/чужие
+    файлы не трогаются. ``keep <= 0`` отключает очистку.
+    """
+    if keep <= 0:
+        return []
+    directory = Path(backup_dir)
+    if not directory.is_dir():
+        return []
+    files = sorted(
+        (
+            path
+            for path in directory.glob("dds_backup_*")
+            if path.is_file() and not path.name.endswith(".json")
+        ),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    removed: list[str] = []
+    for path in files[keep:]:
+        path.unlink(missing_ok=True)
+        _metadata_path(path).unlink(missing_ok=True)
+        removed.append(str(path))
+    return removed
+
+
+def create_compressed_backup(
+    db_path: str,
+    backup_dir: str,
+    *,
+    keep: int = 0,
+) -> dict:
+    """Создаёт сжатый backup работающей БД и проверяет его."""
+    source_path = Path(db_path)
+    if not source_path.is_file():
+        raise FileNotFoundError(f"База данных не найдена: {db_path}")
+    directory = Path(backup_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    source_size = source_path.stat().st_size
+    free = shutil.disk_usage(directory).free
+    # plain snapshot + проверочная копия + сжатый файл
+    required = source_size * 2 + 128 * 1024 * 1024
+    if free < required:
+        raise OSError(
+            f"Недостаточно места для backup: нужно ~{required // (1024 * 1024)} МБ, "
+            f"свободно {free // (1024 * 1024)} МБ"
+        )
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    # Уникальный suffix при двух запусках в одну секунду.
+    suffix = 0
+    while (directory / f"dds_backup_{stamp}.db.xz").exists():
+        suffix += 1
+        stamp = f"{stamp}_{suffix}"
+    plain = directory / f".dds_backup_{stamp}.db"
+    compressed = directory / f"dds_backup_{stamp}.db.xz"
+    source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True, timeout=30)
+    target = sqlite3.connect(str(plain))
+    try:
+        source.backup(target)
+    finally:
+        target.close()
+        source.close()
+    try:
+        result_path = compress_database(str(plain), str(compressed))
+        check_path = directory / f".dds_backup_{stamp}.check.db"
+        materialize_source(result_path, str(check_path))
+        checked = inspect_sqlite(str(check_path))
+        check_path.unlink(missing_ok=True)
+        if checked.get("quick_check") != "ok":
+            Path(result_path).unlink(missing_ok=True)
+            raise RuntimeError("Проверка сжатого backup не прошла quick_check")
+        compressed_path = Path(result_path)
+        compressed_size = compressed_path.stat().st_size
+        meta = {
+            "source": str(db_path),
+            "backup": str(result_path),
+            "created_at": stamp,
+            "schema_version": checked.get("schema_version"),
+            "documents": checked.get("documents"),
+            "source_size_bytes": source_size,
+            "size_bytes": compressed_size,
+            "compression_ratio": (
+                round(source_size / compressed_size, 4) if compressed_size else None
+            ),
+            "sha256": sha256_file(compressed_path),
+            "quick_check": checked.get("quick_check"),
+            "compression": (
+                "xz"
+                if compressed_path.suffix == ".xz"
+                else ("zstd" if compressed_path.suffix == ".zst" else "gzip")
+            ),
+        }
+        _metadata_path(result_path).write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        removed = prune_backups(directory, keep)
+        if removed:
+            meta["pruned_backups"] = removed
+            _metadata_path(result_path).write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        return meta
+    finally:
+        plain.unlink(missing_ok=True)

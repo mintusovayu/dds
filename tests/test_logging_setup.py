@@ -14,10 +14,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 
-from dds_web.lifespan import configure_dds_logging, resolve_log_level
+from dds_web.lifespan import configure_dds_logging, resolve_log_file_path, resolve_log_level
 
 
 def _cleanup_dds_handlers(logger: logging.Logger) -> None:
@@ -55,6 +56,10 @@ def test_configure_dds_logging_writes_child_records(tmp_path: Path) -> None:
         assert "buffer-lost" in content
         assert "dds.scan_pipeline" in content
         assert "dds.events" in content
+        lines = [line for line in content.splitlines() if line]
+        assert lines
+        for line in lines:
+            assert json.loads(line)["level"] in {"INFO", "WARNING", "ERROR"}
     finally:
         _cleanup_dds_handlers(logger)
 
@@ -70,3 +75,21 @@ def test_configure_dds_logging_is_idempotent(tmp_path: Path) -> None:
         assert logger.level == logging.DEBUG
     finally:
         _cleanup_dds_handlers(logger)
+
+
+def test_resolve_log_file_path_defaults_to_dds_logs(monkeypatch) -> None:
+    monkeypatch.delenv("DDS_LOG_FILE", raising=False)
+    assert resolve_log_file_path({"dds": {"log_directory": "dds_logs"}}) == "dds_logs/dds.log"
+    assert resolve_log_file_path({"dds": {}}) == "dds_logs/dds.log"
+
+
+def test_resolve_log_file_path_env_override(monkeypatch) -> None:
+    monkeypatch.setenv("DDS_LOG_FILE", "/tmp/custom.log")
+    assert resolve_log_file_path({"dds": {"log_directory": "ignored"}}) == "/tmp/custom.log"
+
+
+def test_resolve_log_file_path_relative_to_config(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.json"
+    assert resolve_log_file_path({"dds": {"log_directory": "logs"}}, str(config_path)) == str(
+        tmp_path / "logs" / "dds.log"
+    )

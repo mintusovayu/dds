@@ -106,9 +106,7 @@ def test_metrics_fk_requires_scan_state(db: SQLiteAdapter) -> None:
     """Метрика с несуществующим scan_id отклоняется."""
     repo = SqliteScanMetricsRepository(db)
     with pytest.raises(sqlite3.IntegrityError):
-        repo.record_many(
-            [ScanMetrics(scan_id=999_999, stage="total", duration_ms=1.0)]
-        )
+        repo.record_many([ScanMetrics(scan_id=999_999, stage="total", duration_ms=1.0)])
 
 
 def test_migration_v8_to_v10(tmp_path: Path) -> None:
@@ -121,6 +119,9 @@ def test_migration_v8_to_v10(tmp_path: Path) -> None:
             version INTEGER NOT NULL,
             applied_at TEXT NOT NULL,
             description TEXT
+        );
+        CREATE TABLE documents (
+            doc_id TEXT PRIMARY KEY
         );
         CREATE TABLE scan_state (
             scan_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,9 +166,7 @@ def test_migration_v8_to_v10(tmp_path: Path) -> None:
             "file_size",
         } <= columns
         assert db.table_exists("scan_metrics")
-        metric_columns = {
-            row[1] for row in db.execute("PRAGMA table_info(scan_metrics)")
-        }
+        metric_columns = {row[1] for row in db.execute("PRAGMA table_info(scan_metrics)")}
         assert {
             "p99_file_ms",
             "max_file_ms",

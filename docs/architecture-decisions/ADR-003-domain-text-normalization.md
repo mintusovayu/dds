@@ -8,7 +8,7 @@
 | Статус | accepted |
 | Supersedes | — |
 | Superseded-by | — |
-| Связанные ADR | ADR-001 (Temporary stderr Lock), ADR-002 (Remove Service Locator) |
+| Связанные ADR | ADR-001 (Temporary stderr Lock), ADR-002 (Remove Service Locator), ADR-005 (DocumentIndexPlan), ADR-006 (Server-side Terms), ADR-008 (Read-side SQL cleanup) |
 | Фаза внедрения | 3 |
 
 ---

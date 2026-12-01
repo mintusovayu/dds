@@ -92,15 +92,14 @@ application-слой больше не содержит SQL-строк ни на
 from __future__ import annotations
 
 import threading
+import time
 from collections import OrderedDict
 
 from ..domain import config
-from ..domain.interfaces import (
-    IDocumentRepository,
-    IIdentifierRepository,
-    ISearchBackend,
-)
 from ..domain.models import Document, PageHit, SearchFilters, SearchResult
+from ..domain.repositories import IDocumentRepository, IIdentifierRepository
+from ..domain.search import ISearchBackend
+from .file_name_parser import parse_document_name
 from .identifier_extraction import (
     confusable_query_variants,
     is_identifier_query,
@@ -229,6 +228,16 @@ class SearchEngine:
         self._page_text_cache_lock = threading.Lock()
         self._page_text_cache_size: int = config.PAGE_TEXT_CACHE_SIZE
 
+        # Краткоживущий кэш результатов для повторяющихся запросов.
+        self._search_cache: OrderedDict[
+            tuple[str, int, int, str], tuple[float, list[SearchResult], int]
+        ] = OrderedDict()
+        self._search_cache_lock = threading.Lock()
+        self._search_cache_size = config.SEARCH_RESULT_CACHE_SIZE
+        self._search_cache_ttl = config.SEARCH_RESULT_CACHE_TTL_SECONDS
+        self._search_build_locks: dict[tuple[str, int, int, str], threading.Lock] = {}
+        self._search_build_locks_guard = threading.Lock()
+
     def search(
         self,
         query: str,
@@ -260,9 +269,7 @@ class SearchEngine:
         """
         # Не выбрасываем исключение при пустом запросе.
         query = query.strip() if query else ""
-        identifier_results = self._search_identifiers(
-            query, filters, limit, offset
-        )
+        identifier_results = self._search_identifiers(query, filters, limit, offset)
         if identifier_results is not None:
             return identifier_results[0]
         return self._backend.search(
@@ -278,6 +285,70 @@ class SearchEngine:
         filters: SearchFilters | None = None,
         limit: int = config.SEARCH_DEFAULT_LIMIT,
         offset: int = 0,
+    ) -> tuple[list[SearchResult], int]:
+        """Поиск с краткоживущим кэшем и single-flight."""
+        query = query.strip() if query else ""
+        if not query:
+            return self._search_with_count_uncached(query, filters, limit, offset)
+        key = self._search_cache_key(query, filters, limit, offset)
+        now = time.monotonic()
+        with self._search_cache_lock:
+            cached = self._search_cache.get(key)
+            if cached is not None and now - cached[0] <= self._search_cache_ttl:
+                self._search_cache.move_to_end(key)
+                return cached[1], cached[2]
+        with self._search_build_locks_guard:
+            lock = self._search_build_locks.setdefault(key, threading.Lock())
+        try:
+            with lock:
+                now = time.monotonic()
+                with self._search_cache_lock:
+                    cached = self._search_cache.get(key)
+                    if cached is not None and now - cached[0] <= self._search_cache_ttl:
+                        return cached[1], cached[2]
+                result = self._search_with_count_uncached(query, filters, limit, offset)
+                with self._search_cache_lock:
+                    self._search_cache[key] = (time.monotonic(), result[0], result[1])
+                    self._search_cache.move_to_end(key)
+                    while len(self._search_cache) > self._search_cache_size:
+                        self._search_cache.popitem(last=False)
+                return result
+        finally:
+            with self._search_build_locks_guard:
+                if self._search_build_locks.get(key) is lock:
+                    self._search_build_locks.pop(key, None)
+
+    @staticmethod
+    def _search_cache_key(
+        query: str,
+        filters: SearchFilters | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[str, int, int, str]:
+        filter_key = repr(
+            (
+                filters.file_path_pattern if filters else None,
+                filters.module_filters if filters else {},
+                filters.object_code if filters else None,
+                filters.discipline_code if filters else None,
+                filters.document_type_code if filters else None,
+                filters.unmatched_only if filters else False,
+                filters.roles if filters else (),
+                filters.file_name_pattern if filters else None,
+                filters.sort_by if filters else "relevance",
+                filters.latest_revisions_only if filters else False,
+                filters.doc_id if filters else None,
+                filters.page_limit if filters else 0,
+            )
+        )
+        return query, limit, offset, filter_key
+
+    def _search_with_count_uncached(
+        self,
+        query: str,
+        filters: SearchFilters | None,
+        limit: int,
+        offset: int,
     ) -> tuple[list[SearchResult], int]:
         """Выполняет поиск документов с подсчётом общего количества.
 
@@ -306,9 +377,7 @@ class SearchEngine:
         """
         query = query.strip() if query else ""
 
-        identifier_results = self._search_identifiers(
-            query, filters, limit, offset
-        )
+        identifier_results = self._search_identifiers(query, filters, limit, offset)
         if identifier_results is not None:
             return identifier_results
 
@@ -336,6 +405,11 @@ class SearchEngine:
 
         return results, total
 
+    def invalidate_search_cache(self) -> None:
+        """Сбрасывает краткоживущий кэш результатов после изменения БД."""
+        with self._search_cache_lock:
+            self._search_cache.clear()
+
     @staticmethod
     def _filters_empty(filters: SearchFilters | None) -> bool:
         if filters is None:
@@ -347,6 +421,10 @@ class SearchEngine:
             or filters.discipline_code
             or filters.document_type_code
             or filters.unmatched_only
+            or filters.roles
+            or filters.file_name_pattern
+            or filters.latest_revisions_only
+            or filters.sort_by != "relevance"
         )
 
     def _search_identifiers(
@@ -404,9 +482,7 @@ class SearchEngine:
         for doc_id, document in selected:
             pages: list[PageHit] = []
             for page_number in sorted(pages_by_doc[doc_id]):
-                original = self.get_page_text(
-                    doc_id, page_number, document.file_hash
-                )
+                original = self.get_page_text(doc_id, page_number, document.file_hash)
                 snippet, terms = build_snippet(original, query)
                 pages.append(
                     PageHit(
@@ -421,6 +497,8 @@ class SearchEngine:
                     file_path=document.file_path,
                     pages=pages,
                     relevance_score=0.0,
+                    last_modified=document.last_modified,
+                    standard_name=parse_document_name(document.file_path).standard_name,
                 )
             )
         return results, total

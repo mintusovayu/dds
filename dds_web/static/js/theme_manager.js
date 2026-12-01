@@ -98,6 +98,7 @@
     var STYLESHEET_ELEMENT_ID = "theme-stylesheet";
     var THEMES_API_URL = "/api/themes";
     var THEME_NAME_PATTERN = /^[a-zA-Z0-9-]+$/;
+    var THEME_ALIASES = {coffe: "coffee"};
 
     /* ==============================================================
        2. Внутреннее состояние
@@ -117,12 +118,38 @@
      * @returns {string|null} — значение или null, если ключ отсутствует
      *   или localStorage недоступен.
      */
+    function _cookieGet(key) {
+        var prefix = key + "=";
+        var parts = document.cookie ? document.cookie.split("; ") : [];
+        for (var i = 0; i < parts.length; i++) {
+            if (parts[i].indexOf(prefix) === 0) {
+                try {
+                    return decodeURIComponent(parts[i].slice(prefix.length));
+                } catch (e) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    function _cookieSet(key, value) {
+        document.cookie = key + "=" + encodeURIComponent(value) +
+            "; Path=/; SameSite=Lax";
+    }
+
+    function _cookieRemove(key) {
+        document.cookie = key + "=; Path=/; SameSite=Lax; Max-Age=0";
+    }
+
     function _storageGet(key) {
         try {
-            return window.localStorage.getItem(key);
+            var value = window.localStorage.getItem(key);
+            if (value !== null && value !== "") return value;
         } catch (e) {
-            return null;
+            // fall through to cookie
         }
+        return _cookieGet(key);
     }
 
     /**
@@ -137,6 +164,7 @@
         } catch (e) {
             // localStorage может быть недоступен (режим инкогнито и т.п.)
         }
+        _cookieSet(key, value);
     }
 
     /**
@@ -150,6 +178,7 @@
         } catch (e) {
             // Игнорируем ошибки доступа
         }
+        _cookieRemove(key);
     }
 
     /**
@@ -180,7 +209,8 @@
      * @returns {string} — безопасное имя темы.
      */
     function _normalizeThemeName(name) {
-        return _isValidThemeName(name) ? name : DEFAULT_THEME;
+        if (!_isValidThemeName(name)) return DEFAULT_THEME;
+        return THEME_ALIASES[name] || name;
     }
 
     /**
@@ -250,8 +280,13 @@
                     // Проверяем сохранённую тему
                     var saved = _storageGet(THEME_STORAGE_KEY);
                     if (saved !== null) {
-                        if (!_isValidThemeName(saved) || validThemes.indexOf(saved) === -1) {
-                            // Сохранённая тема недоступна: сбрасываем на дефолт
+                        var normalized = _normalizeThemeName(saved);
+                        if (normalized !== saved && validThemes.indexOf(normalized) !== -1) {
+                            // Миграция старого имени (coffe → coffee).
+                            self.applyTheme(normalized);
+                        } else if (!_isValidThemeName(saved) ||
+                                   validThemes.indexOf(saved) === -1) {
+                            // Сохранённая тема недоступна: сбрасываем на дефолт.
                             _storageRemove(THEME_STORAGE_KEY);
                             self.applyTheme(DEFAULT_THEME);
                         }
@@ -261,8 +296,10 @@
                     return validThemes.slice();
                 })
                 .catch(function () {
-                    // В случае ошибки возвращаем тему по умолчанию
-                    _cachedThemes = [DEFAULT_THEME];
+                    // Не кэшируем неудачный ответ: следующий вызов
+                    // (повторное открытие настроек) должен повторить
+                    // запрос. Иначе клиент навсегда остаётся с одной
+                    // тёмной темой после временного сбоя /api/themes.
                     return [DEFAULT_THEME];
                 });
         },
@@ -298,8 +335,16 @@
             var link = _getStylesheetLink();
             if (link) {
                 var hash = _getBuildHash();
-                var suffix = hash ? ("?v=" + hash) : "";
+                var suffix = hash ? ("?v=" + encodeURIComponent(hash)) : "";
+                // Firefox/FireDragon может агрессивно переиспользовать
+                // stylesheet при смене href. Уникальный параметр заставляет
+                // браузер загрузить именно новый CSS, а не старый из кеша.
+                suffix += (suffix ? "&" : "?") + "theme=" + Date.now();
                 link.href = "/static/css/theme-" + safeName + ".css" + suffix;
+                link.setAttribute("data-theme", safeName);
+                if (document.documentElement) {
+                    document.documentElement.setAttribute("data-theme", safeName);
+                }
             }
             _currentTheme = safeName;
             _storageSet(THEME_STORAGE_KEY, safeName);

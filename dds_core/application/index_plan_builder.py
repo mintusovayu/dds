@@ -75,13 +75,13 @@ import time
 from datetime import UTC, datetime
 
 from ..domain import config
+from ..domain.documents import ITextExtractor
 from ..domain.index_plan import (
     DocumentIndexPlan,
     IndexPlanResult,
     PageError,
     PageRecord,
 )
-from ..domain.interfaces import ITextExtractor
 from ..domain.models import ScanErrorCode
 from ..domain.text_normalization import normalize_text
 
@@ -225,6 +225,7 @@ def build_index_plan_result(
     last_modified: str,
     abs_file_path: str,
     text_extractor: ITextExtractor,
+    file_bytes: bytes | None = None,
 ) -> IndexPlanResult:
     """Строит план индексации и классифицирует ошибку.
 
@@ -279,6 +280,14 @@ def build_index_plan_result(
     # диски). FileNotFoundError и повреждённые файлы не повторяем.
     for attempt in range(2):
         try:
+            opener_bytes = getattr(text_extractor, "open_document_from_bytes", None)
+            if file_bytes is not None and callable(opener_bytes):
+                try:
+                    document = opener_bytes(file_bytes, abs_file_path)
+                    break
+                except Exception:
+                    # Байты могли быть повреждены/неполны — пробуем путь.
+                    file_bytes = None
             document = text_extractor.open_document(abs_file_path)
             break
         except FileNotFoundError as e:
@@ -369,6 +378,13 @@ def build_index_plan_result(
                 )
             )
 
+        annotation_count = 0
+        if not pages and page_count > 0:
+            annotation_counter = getattr(document, "get_page_annotation_count", None)
+            if callable(annotation_counter):
+                for page_num in range(page_count):
+                    annotation_count += annotation_counter(page_num)
+
         return IndexPlanResult(
             plan=DocumentIndexPlan(
                 doc_id=doc_id,
@@ -381,6 +397,8 @@ def build_index_plan_result(
                 pages=tuple(pages),
             ),
             page_errors=tuple(page_error_list),
+            has_annotations=annotation_count > 0,
+            annotation_count=annotation_count,
         )
     except Exception as e:
         return IndexPlanResult(

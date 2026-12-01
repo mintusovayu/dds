@@ -71,6 +71,15 @@ class MetadataFilterQueryBuilder:
         conditions: list[str] = []
         params: list[object] = []
 
+        # Режим «поиск по имени» имеет приоритет над всеми
+        # остальными фильтрами.
+        if filters.file_name_pattern:
+            value = filters.file_name_pattern
+            escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            conditions.append("d.file_path LIKE ? ESCAPE '\\'")
+            params.append(f"%{escaped}%")
+            return conditions, tuple(params)
+
         # Режим «только несоответствующие» – приоритетный.
         if filters.unmatched_only:
             conditions.append("d.unmatched_flag = 1")
@@ -88,5 +97,56 @@ class MetadataFilterQueryBuilder:
         if filters.document_type_code:
             conditions.append("d.document_type_code = ?")
             params.append(filters.document_type_code)
+
+        # Режим «Только теги»: документ должен содержать тег с
+        # заданным текстовым префиксом/фрагментом в текстовом слое.
+        # Это ограничение применяется поверх FTS-запроса.
+        if filters.tags_only and filters.tag_query:
+            value = filters.tag_query.strip()
+            if value:
+                escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                # Use the tag index instead of scanning every page text.
+                # Tags are normalized and queried by prefix; this lets
+                # SQLite use idx_tag_evidence_tag_doc.
+                conditions.append(
+                    "EXISTS (SELECT 1 FROM tag_evidence te "
+                    "WHERE te.doc_id = d.doc_id "
+                    "AND te.tag LIKE ? ESCAPE '\\')"
+                )
+                params.append(f"{escaped}%")
+
+        allowed_roles = tuple(role for role in filters.roles if role in {"fd", "as", "tqr"})
+        if allowed_roles:
+            placeholders = ", ".join("?" for _ in allowed_roles)
+            conditions.append(
+                "EXISTS (SELECT 1 FROM document_family_members m "
+                "WHERE m.doc_id = d.doc_id "
+                f"AND m.role IN ({placeholders}))"
+            )
+            params.extend(allowed_roles)
+
+        if filters.latest_revisions_only:
+            # Оставляем все AS/FD/TQR и не-семейные документы,
+            # но для official-документов — только самый новый
+            # в своей семье (по last_modified, затем doc_id).
+            conditions.append(
+                "("
+                "NOT EXISTS (SELECT 1 FROM document_family_members lm "
+                "WHERE lm.doc_id = d.doc_id) "
+                "OR EXISTS (SELECT 1 FROM document_family_members lm "
+                "WHERE lm.doc_id = d.doc_id AND lm.role <> 'official') "
+                "OR NOT EXISTS ("
+                "SELECT 1 FROM document_family_members lm "
+                "JOIN documents dx ON dx.doc_id = lm.doc_id "
+                "WHERE lm.family_id = ("
+                "SELECT lm0.family_id FROM document_family_members lm0 "
+                "WHERE lm0.doc_id = d.doc_id AND lm0.role = 'official' "
+                "LIMIT 1"
+                ") AND lm.role = 'official' "
+                "AND (dx.last_modified > d.last_modified "
+                "OR (dx.last_modified = d.last_modified AND dx.doc_id > d.doc_id))"
+                ")"
+                ")"
+            )
 
         return conditions, tuple(params)

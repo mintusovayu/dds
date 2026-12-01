@@ -101,7 +101,7 @@ def _strip_punctuation(value: str) -> str:
     return value.strip(".,;:!?()[]{}\"'«»")
 
 
-def _deterministic_rows(conn, sample_size: int) -> list[tuple]:
+def _deterministic_rows(conn: Any, sample_size: int) -> list[tuple]:
     """Детерминированная выборка страниц (без ORDER BY RANDOM)."""
     total = int(conn.execute("SELECT count(*) FROM page_text").fetchone()[0])
     if total == 0:
@@ -287,9 +287,7 @@ def _evaluate_mode(
         try:
             if mode == "identifier" and case.kind != "natural" and is_identifier_query(case.query):
                 identifier_hits = identifier_repo.search(case.query, limit=k)
-                results = [
-                    _SimpleHit(hit.doc_id, hit.page_number) for hit in identifier_hits
-                ]
+                results = [_SimpleHit(hit.doc_id, hit.page_number) for hit in identifier_hits]
             elif mode == "confusable" and case.kind != "natural":
                 variants = _confusable_variants(case.query)
                 results, _ = engine.search_with_count(
@@ -372,7 +370,9 @@ def main() -> None:
     parser.add_argument("--cases", type=int, default=120)
     parser.add_argument("--natural", type=int, default=30)
     parser.add_argument("--limit", type=int, default=10)
-    parser.add_argument("--mode", choices=("baseline", "confusable", "identifier", "all"), default="both")
+    parser.add_argument(
+        "--mode", choices=("baseline", "confusable", "identifier", "all"), default="both"
+    )
     args = parser.parse_args()
 
     cases = _make_queries(args.db, args.cases)
@@ -380,9 +380,7 @@ def main() -> None:
 
     db = SQLiteAdapter(args.db, read_connections=2)
     document_repository = SqliteDocumentRepository(db)
-    baseline_engine = SearchEngine(
-        FTS5SearchBackend(db), document_repository
-    )
+    baseline_engine = SearchEngine(FTS5SearchBackend(db), document_repository)
     identifier_repo = SqliteIdentifierRepository(db)
     try:
         modes = (
@@ -395,9 +393,7 @@ def main() -> None:
             else ("baseline", "confusable", "identifier")
         )
         metrics = {
-            mode: _evaluate_mode(
-                baseline_engine, identifier_repo, cases, mode, args.limit
-            )
+            mode: _evaluate_mode(baseline_engine, identifier_repo, cases, mode, args.limit)
             for mode in modes
         }
         if len(modes) >= 2:
@@ -414,9 +410,7 @@ def main() -> None:
                 for mode in modes[1:]:
                     empty_buckets[mode] = []
                 bucket = by_kind.setdefault(case.kind, empty_buckets)
-                bucket["baseline"].append(
-                    1 if base["recall_at_k"] > 0 else 0
-                )
+                bucket["baseline"].append(1 if base["recall_at_k"] > 0 else 0)
                 for mode in modes[1:]:
                     candidate = _evaluate_mode(
                         baseline_engine,
@@ -425,14 +419,10 @@ def main() -> None:
                         mode,
                         args.limit,
                     )
-                    bucket[mode].append(
-                        1 if candidate["recall_at_k"] > 0 else 0
-                    )
+                    bucket[mode].append(1 if candidate["recall_at_k"] > 0 else 0)
             for kind, buckets in sorted(by_kind.items()):
                 for mode in modes[1:]:
-                    delta, low, high = _bootstrap_delta(
-                        buckets["baseline"], buckets[mode]
-                    )
+                    delta, low, high = _bootstrap_delta(buckets["baseline"], buckets[mode])
                     metrics[f"delta:{mode}:{kind}"] = {
                         "delta_recall": delta,
                         "ci95_low": low,
@@ -441,15 +431,17 @@ def main() -> None:
         query_hash = hashlib.sha256(
             "\n".join(f"{case.kind}:{case.query}" for case in cases).encode("utf-8")
         ).hexdigest()
-        print(__import__("json").dumps(
-            {
-                "cases": len(cases),
-                "query_set_sha256": query_hash,
-                "metrics": metrics,
-            },
-            ensure_ascii=False,
-            indent=2,
-        ))
+        print(
+            __import__("json").dumps(
+                {
+                    "cases": len(cases),
+                    "query_set_sha256": query_hash,
+                    "metrics": metrics,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
     finally:
         db.close()
 

@@ -14,7 +14,7 @@ Deep Doc Search — тема «Ocean» (океан, приглушённый б�
 Скорректированный план (шаг 5.2 рефакторинга v5.0):
 
 Исправлена переменная ``--bg-badge-muted``: значение
-``#6E7A84 33`` (с пробелом) не является валидным CSS-цветом
+``#6E7A8433`` (с пробелом) не является валидным CSS-цветом
 с альфа-каналом — токен ``33`` отделён от hex-значения пробелом
 и не распознаётся как суффикс прозрачности. Валидное значение —
 ``#6E7A8433`` (RRGGBBAA, 8 hex-символов).
@@ -66,10 +66,4 @@ Deep Doc Search — тема «Ocean» (океан, приглушённый б�
 .status-bar__dot--running {
     background-color: #6BA8C4;
     animation: pulse 1.5s infinite;
-}
-
-.filter-applied {
-    border-color: #8FC4DC !important;
-    box-shadow: 0 0 0 1px #8FC4DC;
-    color: #8FC4DC;
 }

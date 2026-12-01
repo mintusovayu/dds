@@ -33,7 +33,7 @@ Deep Doc Search — тема «Nord» (приглушённый сине-сер�
     --bg-badge-error: #BF616A33;
     --bg-badge-warning: #EBCB8B33;
     --bg-badge-info: #81A1C133;
-    --bg-badge-muted: #4C566A 33;
+    --bg-badge-muted: #4C566A33;
 
     /* ── Цвета текста и элементов ── */
     --fg-primary: #ECEFF4;
@@ -58,10 +58,4 @@ Deep Doc Search — тема «Nord» (приглушённый сине-сер�
 .status-bar__dot--running {
     background-color: #88C0D0;
     animation: pulse 1.5s infinite;
-}
-
-.filter-applied {
-    border-color: #88C0D0 !important;
-    box-shadow: 0 0 0 1px #88C0D0;
-    color: #88C0D0;
 }

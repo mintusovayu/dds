@@ -1,0 +1,26 @@
+digraph CHIP {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО: чип удалён — поиск остался старым"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    b1 [label="chip click", fillcolor="#3d1f1f", color="#f85149"];
+    b2 [label="clearFilter()", fillcolor="#3d1f1f", color="#f85149"];
+    b3 [label="render() только UI", fillcolor="#3d1f1f", color="#f85149"];
+    b4 [label="таблица показывает\nстарый applied snapshot", fillcolor="#3d1f1f", color="#f85149"];
+    b1 -> b2 -> b3 -> b4;
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ: чип = новый запрос"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    a1 [label="chip click", fillcolor="#1f3a2d", color="#56d364"];
+    a2 [label="clearFilter()", fillcolor="#1f3a2d", color="#56d364"];
+    a3 [label="performSearch(query, 1)", fillcolor="#1f3a2d", color="#56d364"];
+    a4 [label="новый applied snapshot\nтаблица/URL согласованы", fillcolor="#1f3a2d", color="#56d364"];
+    a1 -> a2 -> a3 -> a4;
+  }
+
+  note [shape=note, label="Удаление любого фильтра\nсбрасывает страницу на 1\nи перезапускает поиск.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  a3 -> note [style=dashed, arrowhead=none];
+}

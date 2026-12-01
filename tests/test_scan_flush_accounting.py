@@ -835,14 +835,14 @@ def test_hash_registration_is_atomic(
         event_bus,
         tmp_path,
     )
-    pipeline._document_cache = _HashCache()  # type: ignore[assignment]
+    pipeline._hash_service._document_cache = _HashCache()  # type: ignore[assignment]
     barrier = threading.Barrier(8)
     results: list[tuple[str | None, bool]] = []
     lock = threading.Lock()
 
     def worker() -> None:
         barrier.wait()
-        result = pipeline._resolve_doc_for_hash("same-hash", "")
+        result = pipeline._hash_service._resolve_doc_for_hash("same-hash", "")
         with lock:
             results.append(result)
 

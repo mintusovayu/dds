@@ -1,0 +1,12 @@
+<service>
+  <id>dds</id>
+  <name>Deep Doc Search</name>
+  <description>DDS — поиск по рабочей документации</description>
+  <executable>C:\DDS\.venv\Scripts\python.exe</executable>
+  <arguments>C:\DDS\run.py --config C:\DDS\config.json</arguments>
+  <workingdirectory>C:\DDS</workingdirectory>
+  <startmode>Automatic</startmode>
+  <stoptimeout>30 sec</stoptimeout>
+  <onfailure action="restart" delay="5 sec"/>
+  <logpath>C:\DDS\dds_logs</logpath>
+</service>

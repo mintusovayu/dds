@@ -32,11 +32,6 @@
 |                                  | «Только содержание» для          |
 |                                  | управления логикой поиска.       |
 +----------------------------------+----------------------------------+
-| Добавлен чекбокс                 | Чекбокс «Только несоответствующие»|
-|                                  | остаётся без изменений, но его   |
-|                                  | поведение доработано (взаимные   |
-|                                  | состояния с другими чекбоксами). |
-+----------------------------------+----------------------------------+
 | Убраны пояснительные подсказки   | Удалены текстовые описания под   |
 |                                  | чекбоксами. Чекбоксы расположены |
 |                                  | вертикально, каждый с подписью.  |
@@ -67,15 +62,13 @@
 |                                  | в ``AppInit()`` (``app.js``).    |
 |                                  | Инлайн-скрипт удалён.            |
 +----------------------------------+----------------------------------+
-| Убраны элементы индекса          | Из статус-бара удалён элемент    |
-|                                  | ``#statusbar-index``.            |
+| Статус-бар разделён              | ``#statusbar-index`` и           |
+|                                  | ``#statusbar-job`` — отдельно    |
+|                                  | от ``#statusbar-scan``.          |
 +----------------------------------+----------------------------------+
 | Перенос информации о поиске      | Добавлены элементы               |
 |                                  | ``#statusbar-query``,            |
-|                                  | ``#statusbar-object``,           |
-|                                  | ``#statusbar-discipline``,       |
-|                                  | ``#statusbar-type``,             |
-|                                  | ``#statusbar-unmatched`` и       |
+|                                  | ``#statusbar-filters`` и         |
 |                                  | ``#statusbar-results-count``     |
 |                                  | в статус-бар.                    |
 +----------------------------------+----------------------------------+
@@ -340,66 +333,132 @@ fragment'а извлекается **только** ``<tr>`` через
 
 {% block title %}Deep Doc Search{% endblock %}
 
+{% block mobile_toolbar %}
+<div class="mobile-toolbar">
+    <button type="button" id="mobile-filters-toggle" class="mobile-toolbar__btn"
+            aria-controls="filters-sidebar" aria-expanded="false">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M4 6h16M7 12h10M10 18h4"></path>
+        </svg>
+        Фильтры
+    </button>
+    <span class="mobile-toolbar__brand">DDS</span>
+</div>
+{% endblock %}
+
 {# ==================================================================
 Боковая панель: фильтры поиска
 ================================================================== #}
 {% block sidebar %}
-<div class="sidebar__header">Фильтры поиска</div>
+<div class="sidebar__header">
+    <button type="button" id="mobile-filters-close" class="sidebar__mobile-close"
+            aria-label="Закрыть фильтры">×</button>
+</div>
 <div class="sidebar__content">
     <!-- Фильтр по объекту (единое поле с автодополнением) -->
-    <div class="sidebar__section">
-        <div class="sidebar__section-title">Объект</div>
+    <div class="sidebar__section filter-standard-section" data-filter-accent="object">
+        <div class="sidebar__section-title">WBS</div>
         <div class="autocomplete-wrapper" id="filter-object-wrapper">
-            <input type="text" id="filter-object" class="input autocomplete-input" placeholder="Код или псевдоним"
+            <input type="text" id="filter-object" class="input autocomplete-input" placeholder="Код"
                 autocomplete="off">
             <div class="autocomplete-dropdown" id="filter-object-dropdown"></div>
         </div>
     </div>
 
     <!-- Фильтр по дисциплине (единое поле с автодополнением) -->
-    <div class="sidebar__section">
+    <div class="sidebar__section filter-standard-section" data-filter-accent="discipline">
         <div class="sidebar__section-title">Дисциплина</div>
         <div class="autocomplete-wrapper" id="filter-discipline-wrapper">
-            <input type="text" id="filter-discipline" class="input autocomplete-input" placeholder="Код или псевдоним"
+            <input type="text" id="filter-discipline" class="input autocomplete-input" placeholder="Код"
                 autocomplete="off">
             <div class="autocomplete-dropdown" id="filter-discipline-dropdown"></div>
         </div>
     </div>
 
     <!-- Фильтр по типу документа (единое поле с автодополнением) -->
-    <div class="sidebar__section">
+    <div class="sidebar__section filter-standard-section" data-filter-accent="document_type">
         <div class="sidebar__section-title">Тип документа</div>
         <div class="autocomplete-wrapper" id="filter-document-type-wrapper">
             <input type="text" id="filter-document-type" class="input autocomplete-input"
-                placeholder="Код или псевдоним" autocomplete="off">
+                placeholder="Код" autocomplete="off">
             <div class="autocomplete-dropdown" id="filter-document-type-dropdown"></div>
         </div>
     </div>
 
-    <!-- Группа чекбоксов (вертикальное расположение, без подсказок) -->
+    <!-- Поиск по имени файла: отдельный режим, не входит в общую группу.
+         Кнопка «Сбросить фильтры» удалена: её роль выполняет чип
+         «Сбросить всё» над результатами. -->
+    <div class="sidebar__section filter-name-section" id="filter-name-section"
+         data-filter-accent="file_name">
+        <div class="sidebar__section-title">Имя файла</div>
+        <input type="text" id="filter-file-name" class="input filter-name-input"
+            placeholder="имя файла" autocomplete="off">
+        <div class="filter-name-note" id="filter-name-note" hidden></div>
+    </div>
+
+    <!-- Режимы «Только»: два центрированных ряда иконок. -->
     <div class="sidebar__section">
         <div class="filter-checkbox-group">
-            <label class="sidebar__section-title">
-                <input type="checkbox" id="search-filter-only" />
-                Только фильтр
-            </label>
-            <label class="sidebar__section-title">
-                <input type="checkbox" id="search-content-only" />
-                Только содержание
-            </label>
-            <label class="sidebar__section-title">
-                <input type="checkbox" id="filter-unmatched-only" />
-                Только несоответствующие
-            </label>
+            <div class="filter-role-row filter-role-row--codes">
+                <label class="filter-role-tile filter-role-tile--code" title="Только TQR"
+                       aria-label="Только TQR">
+                    <input type="checkbox" id="filter-tqr-only" class="filter-role-input"
+                           aria-label="Только TQR">
+                    <span class="filter-role-code" aria-hidden="true">TQR</span>
+                </label>
+                <label class="filter-role-tile filter-role-tile--code" title="Только FD"
+                       aria-label="Только FD">
+                    <input type="checkbox" id="filter-fd-only" class="filter-role-input"
+                           aria-label="Только FD">
+                    <span class="filter-role-code" aria-hidden="true">FD</span>
+                </label>
+                <label class="filter-role-tile filter-role-tile--code" title="Только AS"
+                       aria-label="Только AS">
+                    <input type="checkbox" id="filter-as-only" class="filter-role-input"
+                           aria-label="Только AS">
+                    <span class="filter-role-code" aria-hidden="true">AS</span>
+                </label>
+            </div>
+            <div class="filter-role-row filter-role-row--modes">
+                <label class="filter-role-tile" title="Только фильтр" aria-label="Только фильтр">
+                    <input type="checkbox" id="search-filter-only" class="filter-role-input"
+                           aria-label="Только фильтр">
+                    <span class="filter-role-symbol filter-role-symbol--filter" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" focusable="false">
+                            <path d="M4 5h16l-6 7v6l-4 2v-8z"></path>
+                        </svg>
+                    </span>
+                </label>
+                <label class="filter-role-tile filter-content-only" title="Только содержание"
+                       aria-label="Только содержание">
+                    <input type="checkbox" id="search-content-only" class="filter-role-input"
+                           aria-label="Только содержание">
+                    <span class="filter-role-symbol filter-role-symbol--content" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" focusable="false">
+                            <path d="M6 3h9l3 3v15H6z"></path>
+                            <path d="M15 3v4h4"></path>
+                            <path d="M9 11h6"></path>
+                            <path d="M9 15h6"></path>
+                        </svg>
+                    </span>
+                </label>
+                <label class="filter-role-tile filter-tags-only" title="Только теги"
+                       aria-label="Только теги">
+                    <input type="checkbox" id="search-tags-only" class="filter-role-input"
+                           aria-label="Только теги">
+                    <span class="filter-role-symbol filter-role-symbol--tags" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" focusable="false">
+                            <path d="M9 3L7 21"></path>
+                            <path d="M17 3l-2 18"></path>
+                            <path d="M4 9h17"></path>
+                            <path d="M3 15h17"></path>
+                        </svg>
+                    </span>
+                </label>
+            </div>
         </div>
     </div>
 
-    <!-- Кнопка сброса фильтров -->
-    <div class="sidebar__section mt-2">
-        <button id="btn-reset-filters" class="btn btn--ghost btn--sm btn--block">
-            Сбросить фильтры
-        </button>
-    </div>
 </div>
 {% endblock %}
 
@@ -418,19 +477,104 @@ fragment'а извлекается **только** ``<tr>`` через
 Центральная область: содержимое вкладок
 ================================================================== #}
 {% block content %}
+{% if database_mode == "recovery" %}
+<div class="alert alert--warning" role="alert">
+    DDS работает на аварийной recovery-БД. Исходная база данных не изменяется.
+    {% if database_warning %}<br>Причина: {{ database_warning }}{% endif %}
+    <br><a href="/api/database/health">Диагностика БД</a>
+    <div class="database-recovery" id="database-recovery">
+        <button type="button" class="btn btn--sm" id="db-restore-open">
+            Восстановить из backup
+        </button>
+        <span class="database-recovery__status" id="db-restore-status"></span>
+        <div class="database-recovery__form" id="db-restore-form" hidden>
+            <select id="db-restore-select" class="input"></select>
+            <button type="button" class="btn btn--primary btn--sm" id="db-restore-submit">
+                Восстановить
+            </button>
+        </div>
+    </div>
+</div>
+{% endif %}
 <!-- ================================================================
  Панель поиска (вкладка «Поиск»)
  ================================================================ -->
 <div class="tab-panel" id="panel-search" data-panel-id="search">
     <!-- Форма поиска -->
-    <div class="card">
+    <div class="card" id="search-panel-card">
         <form id="search-form" class="search-form">
-            <button type="submit" class="btn btn--primary">Искать</button>
-            <input type="text" id="search-input" name="q"
-                placeholder="Введите поисковый запрос. Синтаксис FTS5: гидрошпонка, гидрошпонка AND корпус, &quot;корпус крупного дробления&quot;, гидро*"
-                autofocus autocomplete="off" class="input input--search">
+            <button type="submit" id="search-submit" class="btn btn--primary">Искать</button>
+            <button type="button" id="save-search" class="search-icon-btn shrink-0"
+                    title="Сохранить поиск" aria-label="Сохранить поиск">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.9z"></path>
+                </svg>
+            </button>
+            <div class="search-autocomplete" id="search-autocomplete">
+                <input type="text" id="search-input" name="q"
+                    placeholder="Введите поисковый запрос. Синтаксис FTS5: гидрошпонка, гидрошпонка AND корпус, &quot;корпус крупного дробления&quot;, гидро*"
+                    autofocus autocomplete="off" class="input input--search"
+                    role="combobox" aria-autocomplete="list"
+                    aria-expanded="false" aria-controls="search-suggestions"
+                    aria-haspopup="listbox">
+                <div id="search-suggestions" class="search-suggestions"
+                     role="listbox" aria-label="Подсказки поиска" hidden></div>
+            </div>
+            <div class="search-sort-controls" role="group" aria-label="Параметры списка результатов">
+                <div class="search-sort-widget" id="search-sort-widget">
+                    <button type="button" id="search-sort-trigger"
+                            class="search-sort-select"
+                            aria-haspopup="listbox" aria-expanded="false"
+                            aria-label="Сортировка результатов">
+                        <span id="search-sort-label">По релевантности</span>
+                        <span class="search-sort-arrow" aria-hidden="true"></span>
+                    </button>
+                    <ul id="search-sort-menu" class="search-sort-menu" role="listbox" hidden>
+                        <li role="option" data-value="relevance" aria-selected="true">По релевантности</li>
+                        <li role="option" data-value="date_desc" aria-selected="false">Сначала новые</li>
+                        <li role="option" data-value="date_asc" aria-selected="false">Сначала старые</li>
+                        <li role="option" data-value="name_asc" aria-selected="false">По алфавиту А–Я</li>
+                        <li role="option" data-value="name_desc" aria-selected="false">По алфавиту Я–А</li>
+                    </ul>
+                    <select id="search-sort" class="search-sort-native" tabindex="-1" aria-hidden="true">
+                        <option value="relevance">По релевантности</option>
+                        <option value="date_desc">Сначала новые</option>
+                        <option value="date_asc">Сначала старые</option>
+                        <option value="name_asc">По алфавиту А–Я</option>
+                        <option value="name_desc">По алфавиту Я–А</option>
+                    </select>
+                </div>
+                <label class="search-latest-label"
+                       title="Скрывает устаревшие официальные ревизии; AS/FD/TQR остаются в списке">
+                    <input type="checkbox" id="search-latest-only">
+                    <span class="search-latest-text">только новые<br>ревизии</span>
+                </label>
+            </div>
+            <button type="button" id="reset-filters-inline" class="search-icon-btn search-icon-btn--reset shrink-0 hidden"
+                    title="Сбросить все фильтры" aria-label="Сбросить все фильтры">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M3 5h18l-7 8v6l-4 2v-8z"></path>
+                    <path d="M4 19L20 5"></path>
+                </svg>
+            </button>
         </form>
+
+        <!-- Единая строка действий и чипов; показывается только при наличии чипов. -->
+        <div id="active-filters" class="search-chip-row hidden">
+            <button type="button" id="active-filters-clear" class="search-icon-btn search-icon-btn--reset"
+                    title="Сбросить все фильтры" aria-label="Сбросить все фильтры">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M3 5h18l-7 8v6l-4 2v-8z"></path>
+                    <path d="M4 19L20 5"></path>
+                </svg>
+            </button>
+            <div id="active-filters-list" class="search-chip-row__active"></div>
+            <div id="saved-searches-inline" class="saved-searches-inline search-chip-row__saved"></div>
+        </div>
     </div>
+
+    <!-- Карточка тега: появляется при вводе точного тега -->
+    <div id="tag-card" class="tag-card hidden" aria-live="polite"></div>
 
     <!-- Результаты поиска -->
     <div id="search-results-container" class="hidden">
@@ -440,6 +584,16 @@ fragment'а извлекается **только** ``<tr>`` через
                 Ничего не найдено. Попробуйте изменить запрос
                 или убрать фильтры.
             </div>
+            <div id="search-empty-state" class="search-empty-state hidden">
+                <div class="search-empty-state__block">
+                    <h4>Недавние документы</h4>
+                    <div id="recent-docs-list" class="search-empty-state__list"></div>
+                </div>
+                <div class="search-empty-state__block">
+                    <h4>Сохранённые поиски</h4>
+                    <div id="saved-searches-list" class="search-empty-state__list"></div>
+                </div>
+            </div>
 
             <!-- Таблица результатов -->
             <div id="search-results-wrapper" class="hidden">
@@ -447,7 +601,11 @@ fragment'а извлекается **только** ``<tr>`` через
                     <thead>
                         <tr>
                             <th>Документ</th>
-                            <th>Страницы</th>
+                            <th class="search-flag-col search-object-col" title="ObjectCode">O</th>
+                            <th class="search-flag-col" title="Влияющие TQR">T</th>
+                            <th class="search-flag-col" title="Влияющие AS">A</th>
+                            <th class="search-flag-col" title="Полевое проектирование">F</th>
+                            <th class="search-pages-col" title="Страницы">Стр.</th>
                             <th>Фрагмент</th>
                         </tr>
                     </thead>
@@ -459,18 +617,61 @@ fragment'а извлекается **только** ``<tr>`` через
                              списком страниц. -->
                     </tbody>
                 </table>
-                <!-- Пагинация -->
-                <div id="search-pagination" class="pagination"></div>
             </div>
 
-            <!-- Индикатор загрузки -->
-            <div id="search-loading" class="text-center hidden">
-                <p class="text-muted">Выполняется поиск…</p>
+            <!-- Таблица результатов режима «Только теги». -->
+            <div id="tag-results-wrapper" class="hidden">
+                <table class="table tag-results-table">
+                    <thead>
+                        <tr>
+                            <th>Тег</th>
+                            <th>Что это</th>
+                            <th>Где</th>
+                            <th>Тип</th>
+                            <th>Уверенность</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tag-results-body"></tbody>
+                </table>
+            </div>
+            <div id="tag-no-results" class="alert alert--info hidden">
+                Теги не найдены. Введите код тега, например 1550-XV-0008.
+            </div>
+            <div id="tag-pagination" class="pagination hidden"></div>
+
+            <!-- Пагинация: вне прокручиваемой таблицы, всегда видна. -->
+            <div id="search-pagination" class="pagination"></div>
+
+            <!-- Индикатор загрузки: старые результаты не исчезают -->
+            <div id="search-loading" class="search-loading hidden">
+                <div class="search-loading__bar"></div>
+                <div class="search-loading__text">
+                    <span>Выполняется поиск…</span>
+                    <button type="button" id="search-cancel" class="btn btn--ghost">
+                        Отменить
+                    </button>
+                </div>
+                <div class="search-skeleton" aria-hidden="true">
+                    <span class="search-skeleton__row"></span>
+                    <span class="search-skeleton__row"></span>
+                    <span class="search-skeleton__row"></span>
+                </div>
             </div>
 
             <!-- Сообщение об ошибке -->
             <div id="search-error" class="alert alert--error hidden"></div>
         </div>
+    </div>
+</div>
+
+<!-- Модальная карточка тега (document card → related tags) -->
+<div id="tag-card-modal" class="tag-card-modal hidden" role="dialog"
+     aria-modal="true" aria-label="Карточка тега">
+    <div class="tag-card-modal__backdrop" data-tag-modal-close="1"></div>
+    <div class="tag-card-modal__panel">
+        <button type="button" class="tag-card-modal__close" data-tag-modal-close="1"
+                aria-label="Закрыть карточку тега">×</button>
+        <div id="tag-card-modal-content"></div>
     </div>
 </div>
 
@@ -503,11 +704,45 @@ fragment'а извлекается **только** ``<tr>`` через
     <table>
         <tbody>
             <tr class="search-doc-row" data-expanded="false" aria-expanded="false">
-                <td>
+                <td class="search-document-cell">
+                    <span class="search-file-actions">
+                        <button type="button" class="file-action" data-download-kind="pdf"
+                            title="Скачать PDF" aria-label="Скачать PDF">
+                            <svg class="file-action__icon" viewBox="0 0 24 24" aria-hidden="true"
+                                focusable="false">
+                                <path d="M12 3v11m0 0l-4-4m4 4l4-4"></path>
+                                <path d="M5 19h14"></path>
+                            </svg>
+                        </button>
+                        <button type="button" class="file-action file-action--native"
+                            data-download-kind="native" disabled
+                            title="Редактируемая копия не найдена"
+                            aria-label="Редактируемая копия не найдена">
+                            <svg class="file-action__icon" viewBox="0 0 24 24" aria-hidden="true"
+                                focusable="false">
+                                <path d="M4 20l4-1L19 8l-3-3L5 16l-1 4z"></path>
+                                <path d="M14 5l3 3"></path>
+                                <path d="M17 13v6m0 0l-2-2m2 2l2-2"></path>
+                            </svg>
+                        </button>
+                    </span>
                     <a href="#" class="search-result-link"></a>
+                    <div class="search-result-date" title="Дата последнего изменения"></div>
                     <div class="download-progress" style="display: none;">
                         <div class="download-progress-bar"></div>
                     </div>
+                </td>
+                <td class="search-flag-cell search-object-cell" title="ObjectCode">
+                    <span class="search-object-code"></span>
+                </td>
+                <td class="search-flag-cell" data-flag="tqr">
+                    <span class="search-flag"></span>
+                </td>
+                <td class="search-flag-cell" data-flag="as">
+                    <span class="search-flag"></span>
+                </td>
+                <td class="search-flag-cell" data-flag="fd">
+                    <span class="search-flag"></span>
                 </td>
                 <td class="search-pages-cell">
                     <button type="button" class="search-expand-btn" aria-expanded="false"
@@ -544,26 +779,41 @@ fragment'а извлекается **только** ``<tr>`` через
 Панель статуса: левая часть
 ================================================================== #}
 {% block statusbar_left %}
-<span class="status-bar__item" id="statusbar-scan">
+<span class="status-bar__item" id="statusbar-connection" role="status"
+      aria-live="polite" aria-atomic="true" data-quality="unknown">
+    Связь: …
+</span>
+<span class="status-bar__item" id="statusbar-scan" role="status" aria-live="polite" aria-atomic="true">
     Сканирование: —
 </span>
+<span class="status-bar__item" id="statusbar-index" role="button" tabindex="0"
+      aria-live="polite" aria-atomic="true" aria-label="Состояние индекса"
+      title="Состояние индекса">
+    Индекс: —
+</span>
+<span class="status-bar__item" id="statusbar-job" role="button" tabindex="0"
+      aria-live="polite" aria-atomic="true" aria-label="Активные операции"
+      hidden></span>
+<span class="status-bar__item" id="statusbar-operation" role="status"
+      aria-live="polite" aria-atomic="true" hidden></span>
+{% if database_mode is defined and database_mode == "recovery" %}
+<span class="status-bar__item status-bar__item--warning" id="statusbar-db"
+      title="{{ database_warning|default('') }}">
+    БД: recovery
+</span>
+{% endif %}
 <span class="status-bar__item" id="statusbar-query">
     Запрос: —
 </span>
-<span class="status-bar__item" id="statusbar-object">
-    Объект: —
-</span>
-<span class="status-bar__item" id="statusbar-discipline">
-    Дисциплина: —
-</span>
-<span class="status-bar__item" id="statusbar-type">
-    Тип: —
-</span>
-<span class="status-bar__item" id="statusbar-unmatched">
-    Несоответств.: —
+<span class="status-bar__item" id="statusbar-filters" title="Активные фильтры поиска">
+    Фильтры: —
 </span>
 <span class="status-bar__item" id="statusbar-results-count">
-    Результатов: —
+    Документов: —
+</span>
+<span class="status-bar__item status-bar__item--warning" id="statusbar-warnings"
+      title="Операционные предупреждения" hidden>
+    ⚠ 0
 </span>
 {% endblock %}
 
@@ -582,6 +832,8 @@ fragment'а извлекается **только** ``<tr>`` через
 {% endif %}
 {% endblock %}
 
+
+
 {# ==================================================================
 Контейнер для панели настроек
 Размещается перед закрывающим </body>.
@@ -591,11 +843,34 @@ fragment'а извлекается **только** ``<tr>`` через
 {% block settings_container %}
 <!-- Контейнер для модального окна настроек.
  Создаётся динамически через SettingsModule.open(). -->
+{# Панель операций: фоновая проверка индекса/БД #}
+<section id="operations-panel" class="operations-panel" hidden
+         aria-label="Операции" role="dialog" aria-modal="false">
+    <div class="operations-panel__header">
+        <strong>Операции</strong>
+        <button type="button" id="operations-close" class="operations-panel__close"
+                aria-label="Закрыть панель операций">✕</button>
+    </div>
+    <div id="operations-status" class="operations-panel__status">
+        Нет активных операций.
+    </div>
+    <div class="operations-panel__actions">
+        <button type="button" id="operations-index" class="btn btn--primary">
+            Проверить индекс
+        </button>
+        <button type="button" id="operations-db" class="btn">
+            Проверить БД
+        </button>
+        <button type="button" id="operations-settings" class="btn btn--ghost">
+            Настройки
+        </button>
+    </div>
+</section>
 {% endblock %}
 
 {# ==================================================================
 JavaScript: подключение модульных скриптов
-Все скрипты подключаются с ?v={{ build_hash }} для cache-busting.
+Все скрипты подключаются с ?v={{ build_hash }}-3 для cache-busting.
 ================================================================== #}
 {% block scripts %}
 <!-- Установка флага отладки: отключено в production -->
@@ -604,15 +879,9 @@ JavaScript: подключение модульных скриптов
 </script>
 
 <!-- Подключение модульных скриптов в порядке зависимости -->
-<script src="/static/js/debug_utils.js?v={{ build_hash }}"></script>
-<script src="/static/js/ui_state_manager.js?v={{ build_hash }}"></script>
-<script src="/static/js/sse.js?v={{ build_hash }}"></script>
-<script src="/static/js/document.js?v={{ build_hash }}"></script>
-<script src="/static/js/autocomplete.js?v={{ build_hash }}"></script>
-<script src="/static/js/filter_coordinator.js?v={{ build_hash }}"></script>
-<script src="/static/js/search.js?v={{ build_hash }}"></script>
-<script src="/static/js/settings.js?v={{ build_hash }}"></script>
-<script src="/static/js/app.js?v={{ build_hash }}"></script>
+<script src="/static/js/dds-core.bundle.js?v={{ build_hash }}-3"></script>
+<script src="/static/js/dds-settings.bundle.js?v={{ build_hash }}-3"></script>
+<script src="/static/js/dds-app.bundle.js?v={{ build_hash }}-3"></script>
 
 <!-- Данные для инициализации модулей -->
 <div id="main-init-data" data-scan-status="{{ scan_status.status.value if scan_status else 'idle' }}"

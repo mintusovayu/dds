@@ -1,0 +1,808 @@
+/* DDS responsive and mobile overrides. Loaded after base.css. */
+
+/* ==================================================================
+Mobile layout (<=768px)
+====================================================================
+Отдельный слой responsive-стилей. Не меняет desktop-разметку:
+на широком экране все mobile-элементы скрыты.
+================================================================== */
+.mobile-toolbar,
+.mobile-backdrop,
+.sidebar__mobile-close,
+.doc-mobile-set-toggle {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    html,
+    body {
+        max-width: 100%;
+        overflow: hidden;
+    }
+
+    .app-container,
+    .editor-area,
+    .editor-content {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .mobile-toolbar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 48px;
+        padding: 4px 8px;
+        background: var(--bg-sidebar);
+        border-bottom: 1px solid var(--border-subtle);
+        flex: 0 0 48px;
+        z-index: 40;
+    }
+
+    .mobile-toolbar__btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 40px;
+        padding: 0 12px;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius);
+        background: var(--bg-input);
+        color: var(--fg-primary);
+        font: inherit;
+        font-size: var(--font-size-sm);
+        cursor: pointer;
+    }
+
+    .mobile-toolbar__btn:active {
+        background: var(--bg-hover);
+    }
+
+    .mobile-toolbar__btn .icon {
+        width: 18px;
+        height: 18px;
+    }
+
+    .mobile-toolbar__brand {
+        margin-left: auto;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: var(--fg-muted);
+    }
+
+    .mobile-backdrop {
+        position: fixed;
+        inset: 0;
+        display: block;
+        background: rgba(0, 0, 0, 0.58);
+        z-index: 1900;
+    }
+
+    .mobile-backdrop[hidden] {
+        display: none;
+    }
+
+    /* Фильтры — off-canvas drawer, а не исчезающая desktop-колонка. */
+    .sidebar {
+        display: flex;
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: min(88vw, 360px);
+        min-width: 0;
+        max-width: 360px;
+        height: 100dvh;
+        z-index: 2000;
+        transform: translateX(-105%);
+        transition: transform 0.2s ease;
+        box-shadow: none;
+        overflow: visible;
+        padding-top: env(safe-area-inset-top, 0);
+    }
+
+    body.mobile-filters-open .sidebar {
+        transform: translateX(0);
+        box-shadow: 8px 0 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .sidebar__header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 48px;
+        padding: 6px 8px 6px 12px;
+        font-size: 12px;
+    }
+
+    .sidebar__mobile-close {
+        display: inline-flex;
+        margin-left: auto;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        border: 0;
+        border-radius: var(--radius);
+        background: transparent;
+        color: var(--fg-primary);
+        font-size: 28px;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .sidebar__content {
+        padding: 0 10px calc(16px + env(safe-area-inset-bottom, 0));
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .sidebar .btn--sm,
+    .sidebar .input {
+        min-height: 44px;
+    }
+
+    .settings-fab {
+        left: auto;
+        right: 10px;
+        bottom: calc(var(--statusbar-height) + 10px + env(safe-area-inset-bottom, 0));
+        width: 44px;
+        height: 44px;
+    }
+
+    .settings-fab .icon {
+        width: 22px;
+        height: 22px;
+    }
+
+    .editor-content {
+        padding: 8px;
+        overflow-x: hidden;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .tab-bar {
+        height: 42px;
+        min-height: 42px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        flex-wrap: nowrap;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .tab {
+        min-width: 92px;
+        max-width: 72vw;
+        padding: 0 10px;
+    }
+
+    .tab__label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* Форма поиска: поле ввода первым, кнопка на всю ширину. */
+    #search-form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 8px;
+        align-items: stretch;
+    }
+
+    #search-form > .btn--primary {
+        grid-row: 2;
+        width: 100%;
+        min-height: 44px;
+        order: 0;
+    }
+
+    #search-input {
+        grid-row: 1;
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+        order: -1;
+    }
+
+    .search-sort-controls {
+        grid-row: 3;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding-left: 0;
+    }
+
+    .search-sort-widget,
+    .search-latest-label {
+        min-height: 40px;
+    }
+
+    .search-latest-text br {
+        display: none;
+    }
+
+    .search-latest-text {
+        font-size: 11px;
+    }
+
+    #search-results-container .card {
+        padding: 0;
+        background: transparent;
+        border: 0;
+    }
+
+    /* Результаты: таблица превращается в карточки документов. */
+    #search-results-wrapper {
+        overflow: visible;
+    }
+
+    #search-results-wrapper table,
+    #search-results-wrapper tbody {
+        display: block;
+        width: 100%;
+    }
+
+    #search-results-wrapper thead {
+        display: none;
+    }
+
+    #search-results-wrapper tr.search-doc-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        margin: 8px 0;
+        padding: 9px 10px;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius);
+        background: var(--bg-sidebar);
+        width: 100%;
+    }
+
+    #search-results-wrapper tr.search-doc-row:hover td,
+    #search-results-wrapper tr.search-doc-row.active td,
+    #search-results-wrapper tr.search-doc-row[data-expanded="true"] td {
+        background: transparent;
+    }
+
+    #search-results-wrapper td {
+        display: block;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: none !important;
+        padding: 0;
+        border: 0;
+        background: transparent !important;
+    }
+
+    #search-results-wrapper td.search-document-cell {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 4px;
+        flex: 1 1 100%;
+        position: relative;
+        padding-right: 0;
+    }
+
+    #search-results-wrapper td.search-document-cell .search-file-actions {
+        order: 2;
+        margin-left: auto;
+        margin-right: 0;
+    }
+
+    #search-results-wrapper td.search-document-cell .search-result-link {
+        order: 1;
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        font-size: var(--font-size);
+        line-height: 1.35;
+    }
+
+    #search-results-wrapper td.search-document-cell .search-result-date {
+        order: 3;
+        position: static;
+        flex: 1 1 100%;
+        margin: 0 0 0 0;
+        padding-left: 0;
+        white-space: normal;
+        line-height: 1.2;
+    }
+
+    #search-results-wrapper td.search-document-cell .download-progress {
+        order: 4;
+        flex: 1 1 100%;
+    }
+
+    #search-results-wrapper td.search-flag-cell {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        flex: 0 0 auto;
+        min-height: 24px;
+        font-size: 11px;
+    }
+
+    #search-results-wrapper td.search-flag-cell[data-flag="tqr"]::before {
+        content: "T";
+    }
+
+    #search-results-wrapper td.search-flag-cell[data-flag="as"]::before {
+        content: "A";
+    }
+
+    #search-results-wrapper td.search-flag-cell[data-flag="fd"]::before {
+        content: "F";
+    }
+
+    #search-results-wrapper td.search-flag-cell::before {
+        color: var(--fg-muted);
+        font-size: 10px;
+        font-weight: 700;
+    }
+
+    #search-results-wrapper td.search-flag-cell .search-flag:empty {
+        display: none;
+    }
+
+    #search-results-wrapper td.search-pages-cell {
+        flex: 1 1 auto;
+        display: flex;
+        justify-content: flex-end;
+        align-items: center;
+        min-height: 28px;
+    }
+
+    #search-results-wrapper .search-expand-btn {
+        min-height: 32px;
+        padding: 2px 4px;
+    }
+
+    #search-results-wrapper td.search-snippet-cell {
+        flex: 1 1 100%;
+        margin-top: 2px;
+        font-size: var(--font-size-sm);
+        line-height: 1.45;
+    }
+
+    #search-results-wrapper td.search-snippet-cell .snippet {
+        display: -webkit-box;
+        -webkit-line-clamp: 3;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+    }
+
+    #search-results-wrapper .file-action {
+        width: 34px;
+        height: 34px;
+    }
+
+    #search-results-wrapper .search-children-row,
+    #search-results-wrapper .search-children-row > td,
+    #search-results-wrapper .search-children-container {
+        display: block;
+        width: 100%;
+    }
+
+    #search-results-wrapper .search-page-row {
+        padding: 8px 8px 8px 18px;
+        gap: 8px;
+    }
+
+    #search-results-wrapper .search-page-number {
+        flex: 0 0 48px;
+    }
+
+    #search-results-wrapper .search-page-row .snippet {
+        display: block;
+        overflow: visible;
+    }
+
+    /* Заголовок/метаданные документа. */
+    #document-panels-container .card {
+        padding: 8px;
+    }
+
+    .doc-header {
+        display: block;
+        margin-bottom: 6px;
+    }
+
+    .doc-title-block {
+        max-width: 100%;
+        width: 100%;
+    }
+
+    .doc-title-block .card__title {
+        margin-bottom: 4px;
+        font-size: 14px;
+    }
+
+    .doc-meta-inline {
+        margin-top: 4px;
+        font-size: 11px;
+        line-height: 1.35;
+    }
+
+    .doc-view-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin: 5px 0;
+    }
+
+    .doc-header-downloads {
+        margin-left: 0;
+    }
+
+    .page-view-switch button {
+        min-height: 38px;
+    }
+
+    .doc-mobile-set-toggle {
+        display: inline-flex;
+        align-items: center;
+        min-height: 38px;
+        margin-left: auto;
+        padding: 4px 10px;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius);
+        background: var(--bg-input);
+        color: var(--fg-primary);
+        font: inherit;
+        font-size: var(--font-size-sm);
+    }
+
+    .doc-body {
+        display: block;
+        width: 100%;
+    }
+
+    .doc-main {
+        min-width: 0;
+        width: 100%;
+    }
+
+    .doc-set-panel {
+        display: none;
+        position: static;
+        width: auto;
+        height: auto;
+        max-height: 60vh;
+        min-height: 0;
+        margin: 8px 0 0;
+        padding: 8px;
+        overflow: auto;
+        border-radius: var(--radius);
+        background: var(--bg-sidebar);
+    }
+
+    .doc-body.mobile-set-open .doc-set-panel {
+        display: block;
+    }
+
+    .doc-set-panel .doc-card__set-summary,
+    .doc-set-panel .doc-card__set-toolbar {
+        position: static;
+        top: auto;
+    }
+
+    .doc-set-panel .doc-card__set-row {
+        flex-wrap: wrap;
+        white-space: normal;
+    }
+
+    .doc-nav-controls {
+        align-items: flex-start;
+        gap: 6px;
+        margin-bottom: 6px;
+    }
+
+    .doc-nav {
+        flex: 1 1 100%;
+    }
+
+    .doc-nav-checks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        width: 100%;
+    }
+
+    .doc-checkbox-label {
+        white-space: normal;
+        min-height: 34px;
+    }
+
+    .doc-page-controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+    }
+
+    .doc-pager,
+    .doc-zoom-controls {
+        max-width: 100%;
+    }
+
+    .doc-nav-btn {
+        min-width: 32px;
+        height: 32px;
+    }
+
+    .page-text {
+        max-height: 50vh;
+        padding: 10px;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+    }
+
+    .doc-page-fullscreen-btn {
+        width: 36px;
+        height: 36px;
+    }
+
+    /* Полоса статуса: только значимые элементы. */
+    .status-bar {
+        padding: 0 6px;
+        gap: 4px;
+        font-size: 10px;
+    }
+
+    .status-bar__left,
+    .status-bar__right {
+        gap: 7px;
+        min-width: 0;
+    }
+
+    #statusbar-scan,
+    #statusbar-query,
+    #statusbar-filters,
+    .status-bar__right .status-bar__item {
+        display: none;
+    }
+
+    #statusbar-connection {
+        max-width: 125px;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    #statusbar-results-count {
+        max-width: 110px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .status-bar__logout-form {
+        margin-left: auto;
+    }
+
+    .status-bar__logout-btn {
+        min-width: 32px;
+        min-height: 24px;
+    }
+
+    /* Панель настроек — на весь экран. */
+    .settings-overlay {
+        padding: 0;
+        align-items: stretch;
+    }
+
+    .settings-modal {
+        width: 100%;
+        max-width: none;
+        height: 100dvh;
+        max-height: none;
+        border-radius: 0;
+        border-left: 0;
+        border-right: 0;
+    }
+
+    .settings-layout {
+        min-height: 0;
+        flex: 1;
+    }
+
+    .settings-nav {
+        flex: 0 0 auto;
+        overflow-x: auto;
+        flex-wrap: nowrap;
+    }
+
+    .settings-nav-item {
+        min-height: 40px;
+        white-space: nowrap;
+    }
+
+    .settings-modal-body {
+        overflow-y: auto;
+    }
+
+    .login-container {
+        min-height: calc(100dvh - var(--statusbar-height));
+        padding: 12px;
+    }
+
+    .login-form {
+        max-width: none;
+        padding: 18px;
+    }
+}
+
+@media (max-width: 480px) {
+    .mobile-toolbar__brand {
+        display: none;
+    }
+
+    .editor-content {
+        padding: 6px;
+    }
+
+    .doc-title-block .card__title {
+        font-size: 13px;
+    }
+
+    .doc-meta-inline {
+        max-height: 4.2em;
+        overflow: hidden;
+    }
+
+    .status-bar__item {
+        font-size: 10px;
+    }
+
+    #statusbar-connection {
+        max-width: 105px;
+    }
+}
+
+/* Логи в настройках */
+.settings-logs-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.settings-logs-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+.settings-logs-table th,
+.settings-logs-table td {
+    padding: 6px 8px;
+    overflow-wrap: anywhere;
+}
+
+.settings-logs-table th:last-child,
+.settings-logs-table td:last-child {
+    width: 92px;
+    text-align: right;
+}
+
+@media (max-width: 768px) {
+    .settings-logs-table,
+    .settings-logs-table tbody,
+    .settings-logs-table tr,
+    .settings-logs-table td {
+        display: block;
+        width: 100%;
+    }
+
+    .settings-logs-table thead {
+        display: none;
+    }
+
+    .settings-logs-table tr {
+        margin: 8px 0;
+        padding: 8px;
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius);
+    }
+
+    .settings-logs-table td {
+        padding: 2px 0;
+        text-align: left !important;
+    }
+
+    .settings-logs-table td:last-child {
+        margin-top: 6px;
+        width: auto;
+    }
+}
+
+/* ObjectCode (O) — тот же размер, что T/A/F */
+#search-results-wrapper th.search-object-col,
+#search-results-wrapper td.search-object-cell {
+    text-align: center;
+}
+
+.search-object-cell .search-object-code {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    overflow-wrap: normal;
+    white-space: nowrap;
+    text-align: center;
+    font-weight: 700;
+    font-size: 10px;
+    line-height: 1.1;
+}
+
+@media (max-width: 768px) {
+    #search-results-wrapper td.search-object-cell {
+        flex: 0 0 28px;
+        width: 28px;
+        min-width: 28px;
+        max-width: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+
+    #search-results-wrapper td.search-object-cell .search-object-code {
+        width: auto;
+        font-size: 9px;
+    }
+
+    #search-results-wrapper td.search-object-cell::before {
+        content: "O";
+        margin-right: 2px;
+        color: var(--fg-muted);
+        font-size: 10px;
+        font-weight: 700;
+    }
+}
+
+.settings-rb-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.settings-rb-preview {
+    margin-top: 10px;
+    padding: 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-sidebar);
+}
+
+/* T/A/F/O: фиксированная узкая колонка без 10px padding.
+   Иначе content-box равен 0 и значения смещаются относительно заголовка. */
+#search-results-wrapper th.search-flag-col,
+#search-results-wrapper td.search-flag-cell {
+    width: 20px;
+    min-width: 20px;
+    max-width: 20px;
+    padding-left: 0;
+    padding-right: 0;
+    text-align: center;
+}
+
+#search-results-wrapper td.search-object-cell .search-object-code {
+    display: block;
+    width: 100%;
+    text-align: center;
+    font-size: 9px;
+    letter-spacing: -0.2px;
+}
+
+/* Final mobile O sizing: must override the desktop 20px block above. */
+@media (max-width: 768px) {
+    #search-results-wrapper td.search-object-cell {
+        flex: 0 0 28px;
+        width: 28px;
+        min-width: 28px;
+        max-width: 28px;
+    }
+}

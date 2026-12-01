@@ -79,9 +79,3 @@ Deep Doc Search — пурпурная тема (вариант на основ�
     animation: pulse 1.5s infinite;
     /* сохраняем анимацию */
 }
-
-.filter-applied {
-    border-color: #C56CF0 !important;
-    box-shadow: 0 0 0 1px #C56CF0;
-    color: #C56CF0;
-}

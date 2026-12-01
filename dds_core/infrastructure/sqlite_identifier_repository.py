@@ -85,16 +85,13 @@ class SqliteIdentifierRepository:
         # Два фрагмента достаточно: опечатка почти всегда оставляет
         # целым префикс или суффикс, а лишние LIKE-запросы дороги.
         # Suffix обычно селективнее (коды часто различаются в конце).
-        fragments = (
-            [skeleton] if len(skeleton) <= 8 else [skeleton[-8:], skeleton[:8]]
-        )
+        fragments = [skeleton] if len(skeleton) <= 8 else [skeleton[-8:], skeleton[:8]]
         found: dict[int, None] = {}
         for fragment in dict.fromkeys(fragments):
             if len(fragment) < 3:
                 continue
             rows = self._db.execute(
-                "SELECT rowid FROM identifier_fts "
-                "WHERE skeleton LIKE ? LIMIT 100",
+                "SELECT rowid FROM identifier_fts WHERE skeleton LIKE ? LIMIT 100",
                 (f"%{fragment}%",),
             )
             for row in rows:
@@ -107,8 +104,7 @@ class SqliteIdentifierRepository:
             return list(found)[:200]
         # Prefix fallback для случая, когда фрагмент не попал в trigram.
         rows = self._db.execute(
-            "SELECT identifier_id FROM document_identifiers "
-            "WHERE skeleton LIKE ? LIMIT 200",
+            "SELECT identifier_id FROM document_identifiers WHERE skeleton LIKE ? LIMIT 200",
             (f"{skeleton}%",),
         )
         return [int(row[0]) for row in rows]

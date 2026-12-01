@@ -17,10 +17,7 @@ class SqliteIdentifierIndexer:
         """Очищает и заново строит индекс; возвращает число записей."""
         self._db.execute_write("DELETE FROM identifier_fts")
         self._db.execute_write("DELETE FROM document_identifiers")
-        doc_ids = [
-            str(row[0])
-            for row in self._db.execute("SELECT doc_id FROM documents")
-        ]
+        doc_ids = [str(row[0]) for row in self._db.execute("SELECT doc_id FROM documents")]
         return self._rebuild_docs(doc_ids)
 
     def rebuild_changed_since(self, since_iso: str) -> int:
@@ -50,9 +47,7 @@ class SqliteIdentifierIndexer:
             )
             pages_by_doc: dict[str, list[tuple]] = {}
             for doc_id, page_number, text in page_rows:
-                pages_by_doc.setdefault(str(doc_id), []).append(
-                    (int(page_number), str(text))
-                )
+                pages_by_doc.setdefault(str(doc_id), []).append((int(page_number), str(text)))
             for doc_id in chunk:
                 self._db.execute_write(
                     "DELETE FROM identifier_fts WHERE rowid IN "

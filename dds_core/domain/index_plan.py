@@ -211,6 +211,9 @@ class IndexPlanResult:
         page_errors: Ошибки отдельных страниц, которые были
             пропущены при частичном успехе (ADR-011).
         worker_ms: Время извлечения внутри subprocess (без fork/IPC).
+        has_annotations: В PDF найдены аннотации (считаем только факт,
+            без извлечения их текста).
+        annotation_count: Общее количество аннотаций (только счётчик).
     """
 
     plan: DocumentIndexPlan | None = None
@@ -218,3 +221,5 @@ class IndexPlanResult:
     message: str = ""
     page_errors: tuple[PageError, ...] = ()
     worker_ms: float = 0.0
+    has_annotations: bool = False
+    annotation_count: int = 0

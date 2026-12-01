@@ -15,11 +15,8 @@
  * +----------------------------------+----------------------------------+
  * | Добавлены поля поиска            | В статус-бар добавлены элементы  |
  * |                                  | ``#statusbar-query``,             |
- * |                                  | ``#statusbar-object``,            |
- * |                                  | ``#statusbar-discipline``,        |
- * |                                  | ``#statusbar-type``,              |
- * |                                  | ``#statusbar-unmatched`` и        |
- * |                                  | ``#statusbar-results-count``.    |
+ * |                                  | ``#statusbar-filters`` и          |
+ * |                                  | ``#statusbar-results-count``.     |
  * +----------------------------------+----------------------------------+
  * | Новая логика статуса сканирования| Статус сканирования формируется  |
  * |                                  | на основе состояния индекса.     |
@@ -396,12 +393,18 @@
      */
     var AppState = {
         activeTabId: "search",
-        openDocuments: []
+        openDocuments: [],
+        fullscreenDocId: null,
+        backgroundCardDocId: null,
+        fullscreenSession: null
     };
 
     /* ==============================================================
        4. Управление вкладками
        ============================================================== */
+
+    var _docBaseName = window.DocumentCard.baseName;
+    var _downloadFile = window.DocumentCard.downloadFile;
 
     var TabManager = {
         /**
@@ -426,56 +429,13 @@
             var targetPanel = this.getPanelElement(tabId);
             if (targetPanel) {
                 targetPanel.style.display = "block";
+                targetPanel.classList.add("active");
             }
             AppState.activeTabId = tabId;
-            this._updateActivityBarState(tabId);
-        },
-
-        /**
-         * Обновляет активное состояние иконок Activity Bar.
-         *
-         * Иконка поиска активна при открытой вкладке поиска
-         * или любой вкладке документа. Иконка настроек управляется
-         * отдельно из ``settings.js``.
-         *
-         * Если панель настроек открыта, обновление иконки поиска
-         * пропускается, чтобы не конфликтовать с временным
-         * состоянием, установленным ``settings.js``.
-         *
-         * @param {string} tabId — идентификатор активной вкладки.
-         * @private
-         */
-        _updateActivityBarState: function (tabId) {
-            // Если панель настроек открыта, не трогаем иконку поиска:
-            // settings.js временно управляет её активным состоянием.
-            if (window.SettingsModule &&
-                typeof window.SettingsModule.isOpen === "function" &&
-                window.SettingsModule.isOpen()) {
-                return;
-            }
-            var isSearchActive = (tabId === "search") || (tabId.indexOf("doc-") === 0);
-            this._applySearchIconState(isSearchActive);
-        },
-
-        /**
-         * Устанавливает активное состояние иконки поиска Activity Bar.
-         * Единая точка изменения класса ``active`` на ``#activity-search``.
-         *
-         * Используется как внутренней логикой ``TabManager``,
-         * так и публичным API ``DDSApp.setSearchIconActive``,
-         * вызываемым из ``settings.js``.
-         *
-         * @param {boolean} isActive — если ``true``, класс ``active``
-         *   добавляется; если ``false`` — снимается.
-         * @private
-         */
-        _applySearchIconState: function (isActive) {
-            var searchIcon = document.getElementById("activity-search");
-            if (!searchIcon) return;
-            if (isActive) {
-                searchIcon.classList.add("active");
-            } else {
-                searchIcon.classList.remove("active");
+            if (document.body) {
+                document.body.classList.toggle(
+                    "search-panel-active", tabId === "search"
+                );
             }
         },
 
@@ -515,9 +475,15 @@
          *     для подсветки на рендере. Формируется в ``search.js``
          *     из сниппетов FTS5.
          */
+        downloadFile: _downloadFile,
         openDocumentTab: function (docId, fileName, pageNumber, options) {
+            // Инженеру нужно видеть имя файла, а не технический id
+            // и не полный путь в заголовке вкладки/карточки.
+            fileName = _docBaseName(fileName) || fileName || docId;
             var tabId = "doc-" + docId;
             var existingTab = this.getTabElement(tabId);
+            var wasOpen = !!existingTab;
+            this._closeTransientFullscreenTab(docId);
             if (existingTab) {
                 // Обновление существующей вкладки.
                 var rec = window.DDSApp.getDocumentRecord(docId);
@@ -552,16 +518,21 @@
                         if (label) label.classList.add("is-disabled");
                     } else {
                         navAllCheckbox.disabled = false;
-                        navAllCheckbox.checked = (rec.navAllPages !== false);
+                        navAllCheckbox.checked = rec.navAllPages === true;
                         if (label) label.classList.remove("is-disabled");
                     }
                 }
 
+                this._bindFullscreenControls(docId);
                 this.switchTab(tabId);
                 var renderer = window.DDSApp.ensureRenderer(docId);
                 DocumentLoader.loadDocument(
                     docId, fileName, pageNumber, newOptions, renderer
                 );
+                this._trackFullscreenTab(docId, wasOpen);
+                if (AppState.fullscreenDocId !== null) {
+                    this.enterFullscreen(docId);
+                }
                 return;
             }
 
@@ -617,6 +588,7 @@
             // атрибута ``for`` — связь с ``<input>`` обеспечивается
             // вложенностью.
             var navAllDisabledAttr = hasMatches ? "" : " disabled";
+            var navAllCheckedAttr = hasMatches ? "" : " checked";
             var filterLabelClass = hasMatches
                 ? "doc-checkbox-label"
                 : "doc-checkbox-label is-disabled";
@@ -627,28 +599,83 @@
             panel.style.display = "none";
             panel.innerHTML =
                 '<div class="card">' +
-                '  <div class="card__title">Документ: ' +
-                escapeHtml(fileName) +
-                "</div>" +
-                '  <div id="doc-view-switch-' + docId + '"></div>' +
-                '  <div class="doc-render-controls">' +
-                '    <label class="doc-checkbox-label" ' +
-                '           id="doc-transform-label-' + docId + '">' +
-                '      <input type="checkbox" id="doc-transform-' + docId + '" disabled>' +
-                '      Ротация координат' +
-                '    </label>' +
-                '  </div>' +
-                '  <div id="doc-meta-' + docId + '"></div>' +
-                '  <div class="doc-nav-controls">' +
-                '    <div id="doc-nav-' + docId + '" class="doc-nav"></div>' +
-                '    <label class="' + filterLabelClass + '">' +
-                '      <input type="checkbox" id="doc-nav-all-' + docId + '"' +
-                '             checked' + navAllDisabledAttr + '>' +
-                '      Навигация по всем страницам' +
-                '    </label>' +
-                '  </div>' +
-                '  <div id="doc-text-' + docId + '" class="page-text">' +
+                '  <div class="doc-body no-set" id="doc-body-' + docId + '">' +
+                '    <div class="doc-main">' +
+                '      <div class="doc-header">' +
+                '        <div class="doc-title-block">' +
+                '          <div class="card__title" id="doc-title-' + docId + '">' +
+                '            <span class="doc-title__label">Документ:</span>' +
+                '            <span class="doc-title__code">' + escapeHtml(fileName) + "</span>" +
+                '            <span class="doc-title__revs"></span>' +
+                "          </div>" +
+                '          <div class="doc-view-row">' +
+                '            <div id="doc-view-switch-' + docId + '"></div>' +
+                '            <span id="doc-header-downloads-' + docId + '" ' +
+                '                  class="doc-header-downloads"></span>' +
+                '            <button type="button" class="doc-mobile-set-toggle" ' +
+                '                    id="doc-mobile-set-' + docId + '" ' +
+                '                    data-doc-id="' + docId + '" ' +
+                '                    aria-controls="doc-set-' + docId + '" ' +
+                '                    aria-expanded="false">Комплект</button>' +
+                "          </div>" +
+                "        </div>" +
+                '        <div id="doc-meta-' + docId + '" class="doc-meta-inline"></div>' +
+                "      </div>" +
+                '      <div id="doc-card-' + docId + '" class="doc-card">' +
+                '        <div class="doc-card__loading">Загрузка карточки…</div>' +
+                "      </div>" +
+                '      <div class="doc-nav-controls">' +
+                '        <div id="doc-nav-' + docId + '" class="doc-nav"></div>' +
+                '        <div class="doc-nav-checks">' +
+                '          <label class="doc-checkbox-label" ' +
+                '                 id="doc-transform-label-' + docId + '">' +
+                '            <input type="checkbox" id="doc-transform-' + docId + '" disabled>' +
+                '            Ротация координат' +
+                '          </label>' +
+                '          <label class="' + filterLabelClass + '">' +
+                '            <input type="checkbox" id="doc-nav-all-' + docId + '"' +
+                '                   ' + navAllCheckedAttr +
+                navAllDisabledAttr + '>' +
+                '            Навигация по всем страницам' +
+                '          </label>' +
+                '        </div>' +
+                '      </div>' +
+                '      <div class="doc-page-area">' +
+                '        <div id="doc-text-' + docId + '" class="page-text">' +
                 "Загрузка…</div>" +
+                '        <div class="doc-page-controls">' +
+                '          <button type="button" class="doc-page-btn doc-page-fullscreen-btn" ' +
+                '                  id="doc-page-fullscreen-' + docId + '" ' +
+                '                  title="Полноэкранный просмотр" aria-label="Полноэкранный просмотр">' +
+                '            <svg viewBox="0 0 24 24" class="doc-action-icon" aria-hidden="true">' +
+                '              <path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"></path>' +
+                '            </svg>' +
+                '          </button>' +
+                '          <span class="doc-fullscreen-actions">' +
+                '            <button type="button" class="doc-page-btn doc-fullscreen-card" ' +
+                '                    id="doc-card-open-' + docId + '" ' +
+                '                    title="Открыть отдельной карточкой" ' +
+                '                    aria-label="Открыть отдельной карточкой">' +
+                '              <svg viewBox="0 0 24 24" class="doc-action-icon" aria-hidden="true">' +
+                '                <rect x="3" y="4" width="18" height="16" rx="2"></rect>' +
+                '                <path d="M3 9h18M8 4v5"></path>' +
+                '              </svg>' +
+                '            </button>' +
+                '            <button type="button" class="doc-page-btn doc-fullscreen-exit" ' +
+                '                    id="doc-fullscreen-exit-' + docId + '" ' +
+                '                    title="Вернуться в обычный режим" ' +
+                '                    aria-label="Вернуться в обычный режим">' +
+                '              <svg viewBox="0 0 24 24" class="doc-action-icon" aria-hidden="true">' +
+                '                <path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"></path>' +
+                '              </svg>' +
+                '            </button>' +
+                '          </span>' +
+                '        </div>' +
+                '        <span class="doc-fullscreen-hint" id="doc-fullscreen-hint-' + docId + '" hidden></span>' +
+                '      </div>' +
+                "    </div>" +
+                '    <aside id="doc-set-' + docId + '" class="doc-set-panel" hidden></aside>' +
+                "  </div>" +
                 "</div>";
 
             var container = document.getElementById("document-panels-container");
@@ -668,9 +695,11 @@
                 renderer: renderer,
                 viewMode: viewMode,
                 _abortController: new AbortController(),
-                navAllPages: true,
+                navAllPages: !hasMatches,
                 pageCount: undefined,
             });
+
+            window.DocumentCard.load(docId);
 
             // Установить переключатель режимов.
             var switchContainer = document.getElementById("doc-view-switch-" + docId);
@@ -728,8 +757,168 @@
                 });
             }
 
+            this._bindFullscreenControls(docId);
             this.switchTab(tabId);
             DocumentLoader.loadDocument(docId, fileName, pageNumber, options, renderer);
+            this._trackFullscreenTab(docId, wasOpen);
+            if (AppState.fullscreenDocId !== null) {
+                this.enterFullscreen(docId);
+            }
+        },
+
+        _closeTransientFullscreenTab: function (targetDocId) {
+            var session = AppState.fullscreenSession;
+            if (!session || !session.currentDocId) return;
+            var current = session.currentDocId;
+            if (current === targetDocId) return;
+            if (current === session.initialDocId) return;
+            if (session.pinned[current]) return;
+            if (!session.temporary[current]) return;
+            this.closeDocumentTab("doc-" + current, { keepFullscreen: true });
+        },
+
+        _trackFullscreenTab: function (docId, wasOpen) {
+            var session = AppState.fullscreenSession;
+            if (!session) return;
+            session.currentDocId = docId;
+            if (!wasOpen && docId !== session.initialDocId) {
+                session.temporary[docId] = true;
+            }
+        },
+
+        _refitDocumentPage: function (docId) {
+            var self = this;
+            // Ждём перерасчёт layout (fixed fullscreen / возврат),
+            // затем применяем fit-width к уже отрисованной странице.
+            requestAnimationFrame(function () {
+                var rec = window.DDSApp.getDocumentRecord(docId);
+                if (rec && rec.renderer &&
+                    typeof rec.renderer.resetZoom === "function") {
+                    rec.renderer.resetZoom();
+                }
+            });
+        },
+
+        _bindFullscreenControls: function (docId) {
+            var self = this;
+            var open = document.getElementById("doc-page-fullscreen-" + docId);
+            if (open && open.dataset.bound !== "true") {
+                open.dataset.bound = "true";
+                open.addEventListener("click", function () {
+                    self.enterFullscreen(docId);
+                });
+            }
+            var exit = document.getElementById("doc-fullscreen-exit-" + docId);
+            if (exit && exit.dataset.bound !== "true") {
+                exit.dataset.bound = "true";
+                exit.addEventListener("click", function () {
+                    self.exitFullscreen();
+                });
+            }
+            var card = document.getElementById("doc-card-open-" + docId);
+            if (card && card.dataset.bound !== "true") {
+                card.dataset.bound = "true";
+                card.addEventListener("click", function () {
+                    self.openCardFromFullscreen(docId);
+                });
+            }
+        },
+
+        enterFullscreen: function (docId) {
+            var panel = this.getPanelElement("doc-" + docId);
+            if (!panel) return;
+            if (!AppState.fullscreenSession) {
+                AppState.fullscreenSession = {
+                    initialDocId: docId,
+                    currentDocId: docId,
+                    pinned: {},
+                    temporary: {}
+                };
+            } else {
+                AppState.fullscreenSession.currentDocId = docId;
+            }
+            var previous = document.querySelector(".tab-panel.is-fullscreen");
+            if (previous && previous !== panel) {
+                previous.classList.remove("is-fullscreen");
+            }
+            AppState.fullscreenDocId = docId;
+            panel.classList.add("is-fullscreen");
+            document.body.classList.add("doc-fullscreen-active");
+            this.switchTab("doc-" + docId);
+            this._refitDocumentPage(docId);
+        },
+
+        exitFullscreen: function () {
+            var session = AppState.fullscreenSession;
+            var keep = {};
+            if (session) {
+                keep[session.initialDocId] = true;
+                if (session.currentDocId) {
+                    keep[session.currentDocId] = true;
+                }
+                Object.keys(session.pinned).forEach(function (docId) {
+                    keep[docId] = true;
+                });
+            }
+            var panel = document.querySelector(".tab-panel.is-fullscreen");
+            if (panel) {
+                panel.classList.remove("is-fullscreen");
+            }
+            document.body.classList.remove("doc-fullscreen-active");
+            var currentDoc = AppState.activeTabId && AppState.activeTabId.indexOf("doc-") === 0
+                ? AppState.activeTabId.substring(4)
+                : null;
+            AppState.fullscreenDocId = null;
+            AppState.backgroundCardDocId = null;
+            AppState.fullscreenSession = null;
+            if (session) {
+                Object.keys(session.temporary).forEach(function (docId) {
+                    if (keep[docId]) return;
+                    if (AppState.openDocuments.some(function (rec) {
+                        return rec.docId === docId;
+                    })) {
+                        TabManager.closeDocumentTab("doc-" + docId, {
+                            keepFullscreen: true
+                        });
+                    }
+                });
+            }
+            if (currentDoc) {
+                this._refitDocumentPage(currentDoc);
+            }
+            var hint = document.querySelectorAll(".doc-fullscreen-hint");
+            for (var i = 0; i < hint.length; i++) {
+                hint[i].hidden = true;
+                hint[i].textContent = "";
+            }
+        },
+
+        openCardFromFullscreen: function (docId) {
+            var rec = window.DDSApp.getDocumentRecord(docId);
+            if (!rec) return;
+            AppState.backgroundCardDocId = docId;
+            var session = AppState.fullscreenSession;
+            if (session) {
+                session.pinned[docId] = true;
+            }
+            var btn = document.getElementById("doc-card-open-" + docId);
+            if (btn) {
+                btn.classList.add("is-pinned");
+                btn.title = "Карточка закреплена";
+            }
+            // Карточка уже загружается вкладкой; при необходимости
+            // обновляем её и оставляем скрытой до выхода из fullscreen.
+            if (window.DocumentCard && typeof window.DocumentCard.load === "function") {
+                window.DocumentCard.load(docId);
+            }
+            var hint = document.getElementById("doc-fullscreen-hint-" + docId);
+            if (hint) {
+                hint.textContent = "Карточка закреплена";
+                hint.hidden = false;
+                setTimeout(function () {
+                    hint.hidden = true;
+                }, 2500);
+            }
         },
 
         /**
@@ -749,7 +938,12 @@
          *
          * @param {string} tabId — идентификатор вкладки (``doc-{docId}``).
          */
-        closeDocumentTab: function (tabId) {
+        closeDocumentTab: function (tabId, closeOptions) {
+            var closingDocId = tabId.replace("doc-", "");
+            var keepFullscreen = !!(closeOptions && closeOptions.keepFullscreen);
+            if (!keepFullscreen && AppState.fullscreenDocId === closingDocId) {
+                this.exitFullscreen();
+            }
             var tab = this.getTabElement(tabId);
             if (tab) {
                 tab.remove();
@@ -778,9 +972,6 @@
 
             if (AppState.activeTabId === tabId) {
                 this.switchTab("search");
-            } else {
-                // Пересчитать активное состояние иконки без смены вкладки
-                this._updateActivityBarState(AppState.activeTabId);
             }
         },
 
@@ -797,320 +988,12 @@
        5. Обновление статуса сканирования
        ============================================================== */
 
-    function updateScanStatusHint(forceRefresh) {
-        var statusEl = document.getElementById("statusbar-scan");
-        if (statusEl && forceRefresh) {
-            statusEl.textContent = "Сканирование: обновление";
-        }
-
-        var url = "/api/index/status";
-        if (forceRefresh) {
-            url += "?refresh=true";
-        }
-        fetch(url)
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("Ошибка получения состояния");
-                }
-                return response.json();
-            })
-            .then(function (data) {
-                var statusEl = document.getElementById("statusbar-scan");
-                if (!statusEl) return;
-                var state = data.state;
-                var text = "Сканирование: —";
-                switch (state) {
-                    case "fully_indexed":
-                        text = "Сканирование не требуется";
-                        break;
-                    case "needs_update":
-                    case "partially_indexed":
-                    case "empty":
-                        text = "Требуется сканирование";
-                        break;
-                    case "no_source_files":
-                        text = "Нет файлов для сканирования";
-                        break;
-                    default:
-                        text = "Сканирование: —";
-                }
-                statusEl.textContent = text;
-            })
-            .catch(function () {
-                var statusEl = document.getElementById("statusbar-scan");
-                if (statusEl) {
-                    statusEl.textContent = "Сканирование: —";
-                }
-            });
-    }
-
-    /* ==============================================================
-       6. Обновление статуса поиска (расширенная версия)
-       ============================================================== */
-
-    /**
-     * Обновляет информацию о поиске в статус-баре.
-     *
-     * Поле ``total`` — количество уникальных документов
-     * (серверная группировка результатов поиска). Подпись в
-     * статус-баре — «Документов: N».
-     *
-     * @param {string} query — фактически использованный поисковый запрос.
-     * @param {number} total — общее количество документов.
-     * @param {Object} [appliedFilters] — объект с фактически применёнными
-     *   фильтрами: { object_code, discipline_code, document_type_code,
-     *   unmatched_only }.
-     *   Если не передан, фильтры считаются пустыми.
-     */
-    function updateSearchStatus(query, total, appliedFilters) {
-        var queryEl = document.getElementById("statusbar-query");
-        var objectEl = document.getElementById("statusbar-object");
-        var disciplineEl = document.getElementById("statusbar-discipline");
-        var typeEl = document.getElementById("statusbar-type");
-        var unmatchedEl = document.getElementById("statusbar-unmatched");
-        var countEl = document.getElementById("statusbar-results-count");
-
-        if (queryEl) {
-            queryEl.textContent = query ? 'Запрос: "' + query + '"' : "Запрос: —";
-        }
-
-        appliedFilters = appliedFilters || {};
-        if (objectEl) {
-            objectEl.textContent = appliedFilters.object_code
-                ? 'Объект: "' + appliedFilters.object_code + '"'
-                : "Объект: —";
-        }
-        if (disciplineEl) {
-            disciplineEl.textContent = appliedFilters.discipline_code
-                ? 'Дисциплина: "' + appliedFilters.discipline_code + '"'
-                : "Дисциплина: —";
-        }
-        if (typeEl) {
-            typeEl.textContent = appliedFilters.document_type_code
-                ? 'Тип: "' + appliedFilters.document_type_code + '"'
-                : "Тип: —";
-        }
-        if (unmatchedEl) {
-            unmatchedEl.textContent = appliedFilters.unmatched_only
-                ? "Несоответств.: да"
-                : "Несоответств.: —";
-        }
-
-        if (countEl) {
-            countEl.textContent = typeof total === "number"
-                ? "Документов: " + total
-                : "Документов: —";
-        }
-    }
-
-    /* ==============================================================
-       7. Мониторинг сканирования через SSE
-       ============================================================== */
-
-    var _scanMonitoringStarted = false;
-
-    function startScanMonitoring() {
-        if (typeof SSEModule === "undefined") {
-            return;
-        }
-        if (!_scanMonitoringStarted) {
-            _scanMonitoringStarted = true;
-
-            SSEModule.onProgress(function (data) {
-                var statusbarScan = document.getElementById("statusbar-scan");
-                if (!statusbarScan) return;
-                var percent = data.progress_percent || 0;
-                var stageLabels = {
-                    directory_scan: "обход каталога",
-                    hashing: "хеширование",
-                    extracting: "извлечение текста",
-                    finalizing: "завершение",
-                    done: "завершено"
-                };
-                var text = "Сканирование: " + percent.toFixed(1) + "%";
-                if (data.stage && stageLabels[data.stage]) {
-                    text += " · " + stageLabels[data.stage];
-                }
-                if (data.eta_seconds !== null &&
-                    typeof data.eta_seconds !== "undefined") {
-                    text += " · ~" + Math.max(1, Math.ceil(data.eta_seconds / 60)) +
-                        " мин";
-                }
-                var safeText = (typeof DocumentUtils !== "undefined" &&
-                    DocumentUtils.escapeHtml)
-                    ? DocumentUtils.escapeHtml(text)
-                    : text;
-                statusbarScan.innerHTML =
-                    '<span class="status-bar__dot status-bar__dot--running"></span> ' +
-                    safeText;
-            });
-
-            SSEModule.onComplete(function (data) {
-                var statusbarScan = document.getElementById("statusbar-scan");
-                if (statusbarScan) {
-                    var statusText = data.status || "завершено";
-                    var displayStatus = statusText;
-                    if (statusText === "completed") displayStatus = "завершено";
-                    else if (statusText === "completed_with_errors") {
-                        displayStatus = "завершено с ошибками";
-                    }
-                    else if (statusText === "interrupted") displayStatus = "прервано";
-                    else if (statusText === "error") displayStatus = "ошибка";
-                    statusbarScan.textContent = "Сканирование: " + displayStatus;
-                    setTimeout(function () {
-                        updateScanStatusHint(true);
-                    }, 5000);
-                }
-                if (typeof UIStateManager !== "undefined") {
-                    UIStateManager.update({ scan_status: data.status });
-                }
-            });
-
-            SSEModule.onSecondaryStarted(function (data) {
-                var statusbarScan = document.getElementById("statusbar-scan");
-                if (statusbarScan) {
-                    statusbarScan.innerHTML =
-                        '<span class="status-bar__dot status-bar__dot--running"></span> ' +
-                        "Сканирование: вторичная обработка…";
-                }
-            });
-
-            SSEModule.onSecondaryProgress(function (data) {
-                var statusbarScan = document.getElementById("statusbar-scan");
-                if (!statusbarScan) return;
-                var percent = data.progress_percent || 0;
-                var stageText = data.stage === "modules" && data.module_name
-                    ? " (" + data.module_name + ")"
-                    : "";
-                statusbarScan.innerHTML =
-                    '<span class="status-bar__dot status-bar__dot--running"></span> ' +
-                    "Сканирование: вторичная обработка " +
-                    percent.toFixed(1) + "%" + stageText;
-            });
-
-            SSEModule.onSecondaryCompleted(function (data) {
-                var statusbarScan = document.getElementById("statusbar-scan");
-                if (statusbarScan) {
-                    var statusText = data.status || "завершено";
-                    var displayStatus = statusText;
-                    if (statusText === "completed") displayStatus = "завершено";
-                    else if (statusText === "completed_with_errors") {
-                        displayStatus = "завершено с ошибками";
-                    }
-                    else if (statusText === "error") displayStatus = "ошибка";
-                    statusbarScan.textContent = "Сканирование: " + displayStatus + " (вторичная обработка завершена)";
-                    setTimeout(function () {
-                        updateScanStatusHint(true);
-                    }, 5000);
-                }
-                if (typeof UIStateManager !== "undefined") {
-                    UIStateManager.update({ scan_status: "idle" });
-                }
-            });
-        }
-        SSEModule.connect();
-    }
+    var updateSearchStatus = window.ScanMonitor.updateSearchStatus;
+    var startScanMonitoring = window.ScanMonitor.start;
 
     /* ==============================================================
        8. Условная панель прокрутки
        ============================================================== */
-
-    function setupConditionalScrollbar() {
-        var content = document.querySelector(".editor-content");
-        if (!content) return;
-
-        var updateScrollState = function () {
-            if (content.scrollHeight > content.clientHeight) {
-                content.classList.add("has-scroll");
-                content.classList.remove("no-scroll");
-            } else {
-                content.classList.add("no-scroll");
-                content.classList.remove("has-scroll");
-            }
-        };
-
-        updateScrollState();
-
-        var mutationObserver = new MutationObserver(function () {
-            clearTimeout(mutationObserver._timeout);
-            mutationObserver._timeout = setTimeout(updateScrollState, 100);
-        });
-        mutationObserver.observe(content, {
-            childList: true,
-            subtree: true,
-            characterData: true
-        });
-
-        var resizeObserver = new ResizeObserver(function () {
-            clearTimeout(resizeObserver._timeout);
-            resizeObserver._timeout = setTimeout(updateScrollState, 100);
-        });
-        resizeObserver.observe(content);
-
-        window._scrollObservers = {
-            mutation: mutationObserver,
-            resize: resizeObserver
-        };
-    }
-
-    /* ==============================================================
-       9. Инициализация панели статуса
-       ============================================================== */
-
-    function initStatusBar() {
-        fetch("/api/scan/status")
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("Ошибка получения статуса сканирования");
-                }
-                return response.json();
-            })
-            .then(function (data) {
-                if (typeof UIStateManager !== "undefined") {
-                    UIStateManager.update({ scan_status: data.status });
-                }
-                if (data.status === "running") {
-                    startScanMonitoring();
-                } else {
-                    updateScanStatusHint(true);
-                }
-            })
-            .catch(function () {
-                updateScanStatusHint(false);
-            });
-    }
-
-    /* ==============================================================
-       10. Управление активным состоянием иконки поиска
-       ============================================================== */
-
-    /**
-     * Устанавливает активное состояние иконки поиска Activity Bar.
-     * Делегирует вызов в единый приватный метод
-     * ``TabManager._applySearchIconState``, который является
-     * единственной точкой изменения класса ``active``.
-     *
-     * Метод предназначен для внешних модулей (например,
-     * ``settings.js``), которым требуется временно снять
-     * активное состояние иконки поиска при открытии панели
-     * настроек и восстановить его при закрытии.
-     *
-     * @param {boolean} isActive — если ``true``, класс ``active``
-     *   добавляется; если ``false`` — снимается.
-     */
-    function setSearchIconActive(isActive) {
-        TabManager._applySearchIconState(isActive);
-    }
-
-    /**
-     * Возвращает текущее активное состояние иконки поиска.
-     *
-     * @returns {boolean} — ``true``, если иконка активна.
-     */
-    function getSearchIconActive() {
-        var searchIcon = document.getElementById("activity-search");
-        return searchIcon ? searchIcon.classList.contains("active") : false;
-    }
 
     /* ==============================================================
        11. Публичный фасад window.DDSApp
@@ -1155,8 +1038,6 @@
 
         updateSearchStatus: updateSearchStatus,
         startScanMonitoring: startScanMonitoring,
-        setSearchIconActive: setSearchIconActive,
-        getSearchIconActive: getSearchIconActive,
 
         /**
          * Открывает вкладку документа с опциональным набором
@@ -1361,10 +1242,11 @@
         }
 
         // Шаг 6: Инициализация панели статуса.
-        initStatusBar();
+        window.AppUI.initStatusBar();
+        window.AppUI.setupDatabaseRecovery();
 
         // Шаг 7: Настройка условной панели прокрутки.
-        setupConditionalScrollbar();
+        window.AppUI.setupConditionalScrollbar();
 
         // Шаг 8: Начальное переключение на вкладку «Поиск».
         TabManager.switchTab("search");
@@ -1385,6 +1267,73 @@
             e.preventDefault();
             if (rec.renderer && typeof rec.renderer.resetZoom === "function") {
                 rec.renderer.resetZoom();
+            }
+        });
+
+        // Esc — единый выход из полноэкранного просмотра.
+        document.addEventListener("keydown", function (e) {
+            if (e.key !== "Escape" || !AppState.fullscreenSession) return;
+            e.preventDefault();
+            TabManager.exitFullscreen();
+        });
+
+        // Acrobat-like клавиатурная навигация активной вкладки.
+        document.addEventListener("keydown", function (e) {
+            var rec = window.DDSApp.getActiveDocumentRecord();
+            if (!rec || !rec.pageCount) return;
+            var tag = (e.target && e.target.tagName || "").toLowerCase();
+            var editable = tag === "input" || tag === "textarea" ||
+                tag === "select" || (e.target && e.target.isContentEditable);
+            var key = e.key;
+            var ctrl = e.ctrlKey || e.metaKey;
+
+            if (ctrl && key.toLowerCase() === "g") {
+                e.preventDefault();
+                var pageInput = document.getElementById("doc-page-input-" + rec.docId);
+                if (pageInput) {
+                    pageInput.focus();
+                    pageInput.select();
+                }
+                return;
+            }
+            if (editable) return;
+
+            var go = function (page) {
+                if (page < 0 || page >= rec.pageCount) return;
+                e.preventDefault();
+                DocumentLoader.loadDocument(
+                    rec.docId, rec.fileName, page, rec.options, rec.renderer
+                );
+            };
+
+            if (key === "PageDown" || key === "ArrowRight") {
+                go(rec.page + 1);
+                return;
+            }
+            if (key === "PageUp" || key === "ArrowLeft") {
+                go(rec.page - 1);
+                return;
+            }
+            if (key === "Home" && !ctrl) {
+                go(0);
+                return;
+            }
+            if (key === "End" && !ctrl) {
+                go(rec.pageCount - 1);
+                return;
+            }
+            if (ctrl && (key === "+" || key === "=")) {
+                e.preventDefault();
+                if (rec.renderer && typeof rec.renderer.setZoom === "function") {
+                    rec.renderer.setZoom(rec.renderer.getZoom() + 0.1);
+                }
+                return;
+            }
+            if (ctrl && key === "-") {
+                e.preventDefault();
+                if (rec.renderer && typeof rec.renderer.setZoom === "function") {
+                    rec.renderer.setZoom(rec.renderer.getZoom() - 0.1);
+                }
             }
         });
     }

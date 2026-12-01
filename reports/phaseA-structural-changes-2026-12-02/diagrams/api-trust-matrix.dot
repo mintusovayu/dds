@@ -1,0 +1,15 @@
+digraph API {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  ingress [label="canonical IP\n(supervisor → app)", fillcolor="#1f3a2d"];
+  auth [label="require_api_session\nall /api", fillcolor="#1f3a2d", color="#56d364"];
+  pub [label="PUBLIC\n/api/healthz\n/api/readyz", fillcolor="#243b53"];
+  session [label="SESSION\nsearch · documents · tags\nreference · modules · index\nscan status/SSE", fillcolor="#1f3a2d"];
+  admin [label="ADMIN\nscan start/cancel/refresh\nsettings · logs · imports\ndatabase · diagnostics · metrics", fillcolor="#3d2b1f", color="#e3b341"];
+  noauth [label="NO SESSION\n→ 401", fillcolor="#3d1f1f", color="#f85149"];
+  ingress -> auth;
+  auth -> pub; auth -> session; auth -> admin; auth -> noauth;
+  note [shape=note, label="Route inventory:\nвсе /api, кроме health/ready,\nобязаны иметь auth dependency.\nAdmin inventory отдельно проверяет\nscan/settings/logs/imports/database.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  auth -> note [style=dashed, arrowhead=none];
+}

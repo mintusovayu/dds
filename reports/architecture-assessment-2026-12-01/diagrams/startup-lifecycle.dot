@@ -1,0 +1,29 @@
+digraph START {
+  graph [rankdir=TB, bgcolor="#10161c", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.3];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  s0 [label="supervisor start\nmaintenance :PORT\nadmin token", fillcolor="#3a2b4a"];
+  s1 [label="spawn app worker\n--worker --internal-port"];
+  w0 [label="preflight database\nschema status / backup / recovery"];
+  w1 [label="startup_runtime"];
+  w2 [label="create_runtime\nevent bus · api/scan/preview executors\nProcessTaskRunner"];
+  w3 [label="scan event journal + relay\ncommand store"];
+  w4 [label="ScanWorkerSupervisor.start\n(if DDS_SCAN_QUEUE=1)"];
+  w5 [label="create_components\nensure_all · references · TQR\nrelations startup refresh"];
+  w6 [label="initialize_modules"];
+  w7 [label="auth store + auth service\nauto-login middleware"];
+  w8 [label="leader lease acquire"];
+  w9 [label="bind API context / app state"];
+  w10 [label="leader background tasks\nsession cleanup · secondary recovery\nnative/relation/tag refresh"];
+  w11 [label="serve API / readyz"];
+  s1 -> w0 -> w1 -> w2 -> w3 -> w4 -> w5 -> w6 -> w7 -> w8 -> w9 -> w10 -> w11;
+  w11 -> shutdown [label="SIGTERM / stop"];
+  shutdown [label="shutdown_runtime\ncancel scan · drain writers\nexecutors · DB · event bus", fillcolor="#3d1f1f", color="#f85149"];
+  w4 -> scan [label="spawn"];
+  scan [label="scan worker\nSIGTERM handler missing\nfinally not guaranteed", fillcolor="#4a341f", color="#e3b341"];
+  note1 [shape=note, label="startup is not transactional:\nif create_components/modules/startup\nraises, Starlette does not call shutdown;\nspawned worker/resources leak", fillcolor="#3d2b1f", color="#e3b341", fontcolor="#e6edf3"];
+  note2 [shape=note, label="leader lease is acquired after\nscan worker autostart; every web process\nmay spawn its own scan worker", fillcolor="#3d2b1f", color="#e3b341", fontcolor="#e6edf3"];
+  w5 -> note1 [style=dashed, arrowhead=none];
+  w4 -> note2 [style=dashed, arrowhead=none];
+}

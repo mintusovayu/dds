@@ -1,0 +1,124 @@
+# Phase F: Reproducibility and legacy — частично завершена
+
+Дата: 2026-12-02
+Версия: 1.1.89
+Схема: 29
+
+## Статус
+
+| Стадия | Статус | Результат |
+|---|---|---|
+| F-01 commit/clean checkout | 🔴 blocked | 486 незакоммиченных файлов; коммит не создавался |
+| F-02 CI gates | 🟢 | clean checkout, coverage, Node SSE, bundle |
+| F-03 architecture rules | 🟢 | бюджеты, create_task rule, coverage gate |
+| F-04 legacy cleanup | 🟢 | config/systemd/docs/auth aliases |
+| F-05 observability | 🟢 | `subscriber_gap_total` |
+
+## F-01. Reproducible checkout — blocked
+
+Текущее состояние:
+
+```text
+branch: agent/fix-scan-flush-accounting
+dirty files: 486
+commit: отсутствует
+```
+
+Причина: глобальное правило проекта — не коммитить без явной
+просьбы. Без коммита clean checkout и release-from-git невозможны.
+
+CI настроен на checkout, но проверить его можно только после
+коммита/пуша.
+
+## F-02. CI gates
+
+`.github/workflows/code-quality.yml`:
+
+- checkout;
+- setup Python/Node;
+- ruff/mypy/lint-imports;
+- coverage run с `COVERAGE_PROCESS_START`;
+- `coverage combine/json`;
+- `coverage report --fail-under=80`;
+- `tools/check_coverage_gate.py --line 80 --branch 68`;
+- Node SSE tests;
+- bundle build/check.
+
+Локальный эквивалент:
+
+```text
+line coverage ....... 80.96%
+branch coverage ..... 68.58%
+unit/API ............ 1209 passed
+```
+
+Branch 75% — цель, но не достигнута; gate 68% — baseline.
+
+## F-03. Architecture rules
+
+- module budgets расширены;
+- `startup.py` не использует `asyncio.create_task`;
+- coverage gate;
+- route/auth/SQL/layer guards остаются;
+- `test_architecture_rules.py` — 10 тестов.
+
+## F-04. Legacy cleanup
+
+- `config.json.example`:
+  - добавлен `tqr_registry_path`;
+  - валидируется тестом config-contract.
+- systemd:
+  - `DDS_STARTUP_STATUS_FILE=/opt/dds/dds_base/startup-status.json`;
+  - writable path внутри `dds_base`.
+- deployment docs:
+  - единый `/opt/dds` вместо `/opt/dds/python`;
+  - multi-worker wording обновлён.
+- удалены неиспользуемые:
+  - `CurrentSessionDep`;
+  - `AdminPageDep`;
+  - `OptionalSessionDep`.
+- ADR-031 добавлен.
+
+## F-05. Observability
+
+Event bus stats:
+
+```json
+{
+  "subscriber_dropped_total": N,
+  "subscriber_gap_total": M
+}
+```
+
+`subscriber_gap_total` позволяет видеть gap-события в
+`/api/system/metrics`.
+
+## Проверки
+
+```text
+unit/API .......................... 1209 passed
+smoke/Playwright .................. 95 passed
+Node SSE tests .................... 2 passed
+ruff .............................. clean
+mypy .............................. 253 files, strict
+lint-imports ...................... 5/5 kept
+docs consistency .................. 0 errors
+```
+
+## Release
+
+```text
+dist/dds-1.1.89.zip
+SHA-256: b19c30527ae03dea66d6c8bc603abe9bf8c5284d02364e938aadf6e7950d55d2
+files: 244
+verify: OK
+```
+
+## Вывод
+
+F-02…F-05 закрыты.
+**F-01 не закрыт:** clean checkout/release-from-git невозможны без
+коммита. Поэтому **Phase F не завершена полностью**, к Phase G
+переходить рано.
+
+Также остаются D-01/D-04 и branch 75%.

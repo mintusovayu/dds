@@ -1,0 +1,29 @@
+digraph SECONDARY {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО: два secondary writer"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    bw [label="web leader\nrelation/native/tag refresh", fillcolor="#3d1f1f", color="#f85149"];
+    bs [label="scan-worker\nsecondary", fillcolor="#3d1f1f", color="#f85149"];
+    bdb [label="documents / relations\nдвойная запись", shape=cylinder, fillcolor="#3d1f1f", color="#f85149"];
+    bw -> bdb; bs -> bdb;
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ: secondary lease"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    aw [label="web leader", fillcolor="#1f3a2d", color="#56d364"];
+    as [label="scan-worker", fillcolor="#1f3a2d", color="#56d364"];
+    lease [label="<db>.secondary.lock\nacquire / release", fillcolor="#3a2b4a", color="#bc8cff"];
+    one [label="один secondary runner", fillcolor="#1f3a2d", color="#56d364"];
+    db [label="SQLite", shape=cylinder, fillcolor="#203040"];
+    aw -> lease [label="try"];
+    as -> lease [label="try"];
+    lease -> one [label="winner"];
+    one -> db;
+  }
+
+  rule [shape=note, label="Проигравший пропускает secondary;\nповторная попытка позже.\nИнвариант: один writer.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  lease -> rule [style=dashed, arrowhead=none];
+}

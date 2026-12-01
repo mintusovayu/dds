@@ -1,0 +1,25 @@
+digraph UI {
+  graph [rankdir=LR, bgcolor="#10161c", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  form [label="FilterCoordinator\nform values", fillcolor="#243b53"];
+  applied [label="applied snapshot\nlastApiFilters", fillcolor="#3d2b1f", color="#e3b341"];
+  chips [label="SearchPanel chips", fillcolor="#1f3a2d"];
+  search [label="SearchModule\nperformSearch", fillcolor="#1f3a2d"];
+  table [label="results table\npage_size / offset", fillcolor="#1f3a2d"];
+  tags [label="TagSearchModule\ntags-only table", fillcolor="#243b53"];
+  card [label="TagCard / DocumentCard\nmodals", fillcolor="#243b53"];
+  sse [label="SSEModule\nEventSource", fillcolor="#3a2b4a"];
+  poll [label="polling timers\nscan/status · index/status", fillcolor="#3d2b1f"];
+  form -> applied [label="new search"];
+  applied -> chips [label="render"];
+  form -> chips [label="filter change\n(no search)"];
+  search -> table; applied -> search;
+  table -> tags [label="tags-only mode"];
+  tags -> card [label="click tag"];
+  sse -> table [label="progress/complete"];
+  poll -> table;
+  race [shape=note, label="Sources of truth conflict:\nform vs applied snapshot vs chips;\npage_size measured from viewport;\nSSE + timers + manual reconnect", fillcolor="#3d1f1f", color="#f85149", fontcolor="#f85149"];
+  chips -> race [style=dashed, arrowhead=none];
+  table -> race [style=dashed, arrowhead=none];
+}

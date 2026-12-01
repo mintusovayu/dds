@@ -107,6 +107,47 @@ class FileHasher:
                 f"Доступные алгоритмы: {sorted(hashlib.algorithms_available)}"
             )
 
+    def compute_hash_with_bytes(
+        self,
+        file_path: str,
+        max_cache_bytes: int,
+    ) -> tuple[str, bytes | None]:
+        """Считает SHA-256 и попутно возвращает содержимое файла.
+
+        Байты возвращаются только если файл не больше
+        ``max_cache_bytes``; иначе ``None``. Это позволяет передать
+        уже прочитанный PDF в extraction-воркер и не читать файл
+        второй раз с холодного диска.
+        """
+        hasher = hashlib.new(self._algorithm)
+        chunks = bytearray()
+        cache = max_cache_bytes > 0
+        bytes_read = 0
+        with open(file_path, "rb") as f:
+            try:
+                os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_SEQUENTIAL)
+                if config.HASH_PREFETCH:
+                    os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_WILLNEED)
+            except (AttributeError, OSError):
+                pass
+            while True:
+                chunk = f.read(self._chunk_size)
+                if not chunk:
+                    break
+                hasher.update(chunk)
+                bytes_read += len(chunk)
+                if cache:
+                    if bytes_read > max_cache_bytes:
+                        chunks.clear()
+                        cache = False
+                    else:
+                        chunks.extend(chunk)
+        if bytes_read == 0:
+            raise ValueError(
+                f"Файл пуст (0 байт): {file_path}. Пустые файлы не подлежат индексированию."
+            )
+        return hasher.hexdigest(), bytes(chunks) if cache else None
+
     def compute_hash(self, file_path: str) -> str:
         """Вычисляет хеш файла.
 

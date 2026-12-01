@@ -1,0 +1,17 @@
+digraph SSE_POLL {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  sse [label="SSEModule\nодин EventSource\nlastEventId", fillcolor="#1f3a2d", color="#56d364"];
+  scan [label="scan_monitor\nprogress/status", fillcolor="#1f3a2d"];
+  fallback [label="fallback /api/scan/status", fillcolor="#3d2b1f", color="#e3b341"];
+  hidden [label="document.hidden", fillcolor="#3a2b4a", color="#bc8cff"];
+  settings [label="settings polling\n5s, skip hidden", fillcolor="#1f3a2d", color="#56d364"];
+  sse -> scan;
+  scan -> fallback [label="SSE error"];
+  hidden -> fallback [label="stop polling", color="#f85149"];
+  hidden -> settings [label="skip tick", color="#f85149"];
+  note [shape=note, label="Скрытая вкладка не создаёт\nфоновый трафик; SSE остаётся\nединственным live-каналом.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  hidden -> note [style=dashed, arrowhead=none];
+}

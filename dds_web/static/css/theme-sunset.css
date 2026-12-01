@@ -33,7 +33,7 @@ Deep Doc Search — тема «Sunset» (закат, тёплые янтарны
     --bg-badge-error: #B85C5C33;
     --bg-badge-warning: #C4A05033;
     --bg-badge-info: #B88F6033;
-    --bg-badge-muted: #7A6E60 33;
+    --bg-badge-muted: #7A6E6033;
 
     /* ── Цвета текста и элементов ── */
     --fg-primary: #F0E6D8;
@@ -58,10 +58,4 @@ Deep Doc Search — тема «Sunset» (закат, тёплые янтарны
 .status-bar__dot--running {
     background-color: #C89060;
     animation: pulse 1.5s infinite;
-}
-
-.filter-applied {
-    border-color: #DCA87A !important;
-    box-shadow: 0 0 0 1px #DCA87A;
-    color: #DCA87A;
 }

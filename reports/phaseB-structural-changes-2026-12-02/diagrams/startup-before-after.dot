@@ -1,0 +1,29 @@
+digraph START_DELTA {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", pad=0.35, nodesep=0.35, ranksep=0.5];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3", margin=0.10];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО Phase B: startup без rollback"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    b1 [label="event bus / executors\nсозданы", fillcolor="#3d1f1f", color="#f85149"];
+    b2 [label="scan-worker\nзапущен ДО components", fillcolor="#3d1f1f", color="#f85149"];
+    b3 [label="create_components\nможет упасть", fillcolor="#3d1f1f", color="#f85149"];
+    b4 [label="исключение\nshutdown не вызван", fillcolor="#3d1f1f", color="#f85149"];
+    leak [label="утечка:\nпроцессы · БД · executors · lock", fillcolor="#3d1f1f", color="#f85149"];
+    b1 -> b2 -> b3 -> b4 -> leak;
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ Phase B: ResourceStack"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    a1 [label="ResourceStack\nLIFO register", fillcolor="#1f3a2d", color="#56d364"];
+    a2 [label="runtime + components\nсначала", fillcolor="#1f3a2d", color="#56d364"];
+    a3 [label="scan-worker\nпосле components", fillcolor="#1f3a2d", color="#56d364"];
+    a4 [label="startup error\n→ stack.aclose()", fillcolor="#1f3a2d", color="#56d364"];
+    a5 [label="все ресурсы закрыты\nв обратном порядке", fillcolor="#1f3a2d", color="#56d364"];
+    a1 -> a2 -> a3 -> a4 -> a5;
+  }
+
+  rule [shape=note, label="Инвариант:\nресурс нельзя использовать,\nпока он не зарегистрирован\nдля rollback", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  a1 -> rule [style=dashed, arrowhead=none];
+  a5 -> a4 [style=invis];
+}

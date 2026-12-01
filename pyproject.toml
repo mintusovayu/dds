@@ -14,7 +14,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dds"
-version = "1.0.0"
+version = "1.1.89"
 description = "Deep Doc Search — система поиска и анализа рабочей документации"
 requires-python = ">=3.12"
 readme = "README.md"
@@ -106,8 +106,8 @@ warn_unused_configs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 no_implicit_optional = true
-check_untyped_defs = false      # постепенно ужесточается в ходе рефакторинга
-disallow_untyped_defs = false   # то же
+check_untyped_defs = true       # включено после аудита: ошибок нет
+disallow_untyped_defs = true    # включено после аудита: сигнатуры аннотированы
 ignore_missing_imports = true
 follow_imports = "silent"
 show_error_codes = true

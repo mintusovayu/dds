@@ -66,9 +66,7 @@ def test_identifier_query_uses_identifier_index() -> None:
     identifiers = _Identifiers()
     engine = SearchEngine(backend, _Documents(), identifiers)  # type: ignore[arg-type]
 
-    results, total = engine.search_with_count(
-        "TAG-1", filters=SearchFilters(), limit=10, offset=0
-    )
+    results, total = engine.search_with_count("TAG-1", filters=SearchFilters(), limit=10, offset=0)
 
     assert total == 1
     assert results[0].doc_id == "doc-1"
@@ -83,9 +81,7 @@ def test_natural_query_falls_back_to_fts() -> None:
     identifiers = _Identifiers()
     engine = SearchEngine(backend, _Documents(), identifiers)  # type: ignore[arg-type]
 
-    results, total = engine.search_with_count(
-        "насос", filters=SearchFilters(), limit=10, offset=0
-    )
+    results, total = engine.search_with_count("насос", filters=SearchFilters(), limit=10, offset=0)
 
     assert results == []
     assert total == 0

@@ -105,8 +105,7 @@ def _insert_page(
         (doc_id, page_number, text, text.lower()),
     )
     adapter.execute_write(
-        "INSERT OR REPLACE INTO page_text "
-        "(doc_id, page_number, text_content) VALUES (?, ?, ?)",
+        "INSERT OR REPLACE INTO page_text (doc_id, page_number, text_content) VALUES (?, ?, ?)",
         (doc_id, page_number, text),
     )
 

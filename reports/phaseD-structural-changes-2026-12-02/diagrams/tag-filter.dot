@@ -1,0 +1,24 @@
+digraph TAG_FILTER {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО: LIKE по page_text"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    b1 [label="documents d", fillcolor="#3d1f1f", color="#f85149"];
+    b2 [label="EXISTS page_text\nLIKE '%tag%'", fillcolor="#3d1f1f", color="#f85149"];
+    b3 [label="33 с на stage4", fillcolor="#3d1f1f", color="#f85149"];
+    b1 -> b2 -> b3;
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ: tag_evidence prefix"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    a1 [label="documents d", fillcolor="#1f3a2d", color="#56d364"];
+    a2 [label="EXISTS tag_evidence\nWHERE tag LIKE 'TAG%'", fillcolor="#1f3a2d", color="#56d364"];
+    a3 [label="idx_tag_evidence_tag_doc\n(tag, doc_id)", fillcolor="#3a2b4a", color="#bc8cff"];
+    a1 -> a2 -> a3;
+  }
+
+  note [shape=note, label="Семантика: prefix, не substring.\nИндекс используется query planner.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  a3 -> note [style=dashed, arrowhead=none];
+}

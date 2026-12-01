@@ -1,0 +1,26 @@
+digraph EVENTS {
+  graph [rankdir=LR, bgcolor="#10161c", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.65];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  producers [label="producers\nScanPipeline · orchestrator\nDB · HTTP · auth", fillcolor="#243b53"];
+  bus [label="AsyncEventBus\nqueue 1000\nterminal preserved", fillcolor="#1f3a2d", color="#56d364"];
+  log [label="LoggingSubscriber\n22 mapped types only", fillcolor="#3d2b1f", color="#e3b341"];
+  journal [label="ScanEventJournal\nstop() cancels, no drain", fillcolor="#3d2b1f", color="#e3b341"];
+  store [label="scan_events SQLite\noutbox / retention", shape=cylinder, fillcolor="#203040"];
+  relay [label="ScanEventRelay\ncursor=max_id\nbatch 100", fillcolor="#203040"];
+  ssebus [label="sse_event_bus\nqueue 1000", fillcolor="#3a2b4a"];
+  sse [label="SSE /api/scan/progress\nqueue 10\nreplay only Last-Event-ID", fillcolor="#3a2b4a", color="#bc8cff"];
+  client [label="browser EventSource\nmanual reconnect = NEW object\nno Last-Event-ID", fillcolor="#4a1f1f", color="#f85149"];
+  producers -> bus;
+  bus -> log [label="mapping filter"];
+  bus -> journal;
+  journal -> store [label="1 commit/event"];
+  store -> relay;
+  relay -> ssebus [label="publish + event_id"];
+  ssebus -> sse;
+  store -> sse [style=dashed label="replay ≤200" color="#e3b341"];
+  sse -> client;
+  client -> sse [style=dashed label="reconnect loses last id" color="#f85149"];
+  risk [shape=note, label="Gaps:\n• manual reconnect never sends Last-Event-ID\n• replay one batch only\n• queue 10 drops silently\n• journal not drained on shutdown\n• logging misses secondary/module\n• outbox failure = silent empty stream", fillcolor="#3d1f1f", color="#f85149", fontcolor="#f85149"];
+  sse -> risk [style=dashed, arrowhead=none];
+}

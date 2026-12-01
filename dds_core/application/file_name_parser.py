@@ -111,8 +111,9 @@ def parse_file_name(file_path: str) -> ParsedFileName:
         ParsedFileName(object_code=None, discipline_code=None,
                        document_type_code=None, is_valid=False)
     """
-    # 1. Базовое имя файла
-    basename = Path(file_path).name
+    # 1. Базовое имя файла. Windows-пути могут содержать ``\``,
+    # который на POSIX не является разделителем для pathlib.
+    basename = Path(str(file_path).replace("\\", "/")).name
     # 2. Имя без расширения
     stem = Path(basename).stem
 
@@ -137,3 +138,200 @@ def parse_file_name(file_path: str) -> ParsedFileName:
         document_type_code=document_type_code,
         is_valid=True,
     )
+
+
+@dataclass(frozen=True)
+class ParsedDocumentName:
+    """Расширенный разбор имени для семейств, AS/FD и TQR."""
+
+    file_name: str
+    standard_name: str = ""
+    family_key: str | None = None
+    role: str = "unknown"
+    object_code: str | None = None
+    discipline_code: str | None = None
+    document_type_code: str | None = None
+    sequence_code: str | None = None
+    official_revision: str | None = None
+    construction_kind: str | None = None
+    construction_number: str | None = None
+    construction_revision: str | None = None
+    is_compound: bool = False
+    is_valid: bool = False
+
+
+_DOCUMENT_NAME_RE = re.compile(
+    r"^(?P<project>[A-Za-z0-9]+)-(?P<object>[A-Za-z0-9]{4})-"
+    r"(?P<discipline>\d{3})-(?P<type>[A-Za-z]{2,6})-"
+    r"(?P<sequence>\d{3})-(?P<revision>[A-Za-z0-9]+)(?P<tail>.*)$"
+)
+_CONSTRUCTION_RE = re.compile(
+    r"^(?P<base>[A-Za-z0-9]+-[A-Za-z0-9]{4}-\d{3}-[A-Za-z]{2,6}-\d{3})-"
+    r"(?P<official_revision>\d+)-(?P<kind>AS|FD)"
+    r"(?P<number>\d{3})-(?P<sheet_revision>[A-Za-z0-9]+)(?P<tail>.*)$",
+    re.IGNORECASE,
+)
+_CONSTRUCTION_SIMPLE_RE = re.compile(
+    r"^(?P<family>[A-Za-z0-9]+-[A-Za-z0-9]{4}-\d{3}-[A-Za-z]{2,6}-\d{3})"
+    r"(?:-(?P<official_revision>\d+))?[-_](?P<kind>AS|FD)"
+    r"(?P<number>\d{3})?[-_ ](?P<sheet_revision>[A-Za-z0-9]+)(?P<tail>.*)$",
+    re.IGNORECASE,
+)
+_A9PK_RE = re.compile(
+    r"^(?P<family>A9PK[A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)-"
+    r"(?P<revision>[A-Za-z0-9]+)(?P<tail>.*)$",
+    re.IGNORECASE,
+)
+_SGC_RE = re.compile(
+    r"^(?P<family>\d{4}-[A-Za-z]{2,6}-[A-Za-z0-9]+-\d{2})-"
+    r"(?P<revision>[A-Za-z0-9]+)(?P<tail>.*)$",
+    re.IGNORECASE,
+)
+_SGC_NO_REVISION_RE = re.compile(
+    r"^(?P<family>\d{4}-[A-Za-z]{2,6}-[A-Za-z0-9]+-\d{2})(?P<tail>.*)$",
+    re.IGNORECASE,
+)
+_TQR_RE = re.compile(
+    r"^(?P<project>[A-Za-z0-9]+)-(?P<object>[A-Za-z0-9]{4})-"
+    r"(?P<discipline>\d{3})-TQR-(?P<sequence>\d{3})-"
+    r"(?P<revision>[A-Za-z0-9]+)$",
+    re.IGNORECASE,
+)
+
+
+def _standard_name(stem: str, match: object) -> str:
+    """Отрезает нестандартный хвост, сохраняя стандартный код."""
+    groups: dict[str, object] = getattr(match, "groupdict", lambda: {})()
+    tail = str(groups.get("tail") or "")
+    if tail and stem.endswith(tail):
+        return stem[: -len(tail)]
+    return stem
+
+
+def parse_document_name(file_path: str) -> ParsedDocumentName:
+    """Разбирает имя на семейство, роль и строительную/запросную часть.
+
+    Поддерживаются:
+
+    - ``1800-object-discipline-type-sequence-revision``;
+    - ``1800-object-discipline-type-sequence-revision-ASnnn-rev``;
+    - ``1800-object-discipline-type-sequence-revision-FDnnn-rev``;
+    - ``1800-object-discipline-TQR-sequence-revision``.
+
+    TQR проверяется до обычного типа, а ``PAS`` не считается AS.
+    """
+    normalized_path = str(file_path).replace("\\", "/")
+    file_name = Path(normalized_path).name
+    stem = Path(file_name).stem
+
+    tqr_match = _TQR_RE.match(stem)
+    if tqr_match:
+        family_key = (
+            f"{tqr_match.group('project')}-{tqr_match.group('object')}-"
+            f"{tqr_match.group('discipline')}-TQR-{tqr_match.group('sequence')}"
+        )
+        return ParsedDocumentName(
+            file_name=stem,
+            standard_name=stem,
+            family_key=family_key,
+            role="tqr",
+            object_code=tqr_match.group("object"),
+            discipline_code=tqr_match.group("discipline"),
+            document_type_code="TQR",
+            sequence_code=tqr_match.group("sequence"),
+            official_revision=tqr_match.group("revision"),
+            is_valid=True,
+        )
+
+    construction_match = _CONSTRUCTION_RE.match(stem)
+    if construction_match:
+        base = construction_match.group("base")
+        return ParsedDocumentName(
+            file_name=stem,
+            standard_name=_standard_name(stem, construction_match),
+            family_key=base,
+            role=construction_match.group("kind").lower(),
+            object_code=base.split("-")[1],
+            discipline_code=base.split("-")[2],
+            document_type_code=base.split("-")[3],
+            sequence_code=base.split("-")[4],
+            official_revision=construction_match.group("official_revision"),
+            construction_kind=construction_match.group("kind").upper(),
+            construction_number=construction_match.group("number"),
+            construction_revision=construction_match.group("sheet_revision"),
+            is_valid=True,
+        )
+
+    construction_simple = _CONSTRUCTION_SIMPLE_RE.match(stem)
+    if construction_simple:
+        base = construction_simple.group("family")
+        return ParsedDocumentName(
+            file_name=stem,
+            standard_name=_standard_name(stem, construction_simple),
+            family_key=base,
+            role=construction_simple.group("kind").lower(),
+            object_code=base.split("-")[1],
+            discipline_code=base.split("-")[2],
+            document_type_code=base.split("-")[3],
+            sequence_code=base.split("-")[4],
+            official_revision=construction_simple.group("official_revision"),
+            construction_kind=construction_simple.group("kind").upper(),
+            construction_number=construction_simple.group("number"),
+            construction_revision=construction_simple.group("sheet_revision"),
+            is_valid=True,
+        )
+
+    a9pk_match = _A9PK_RE.match(stem)
+    if a9pk_match:
+        return ParsedDocumentName(
+            file_name=stem,
+            standard_name=_standard_name(stem, a9pk_match),
+            family_key=a9pk_match.group("family"),
+            role="official",
+            official_revision=a9pk_match.group("revision"),
+            is_valid=True,
+        )
+
+    sgc_match = _SGC_RE.match(stem)
+    if sgc_match:
+        return ParsedDocumentName(
+            file_name=stem,
+            standard_name=_standard_name(stem, sgc_match),
+            family_key=sgc_match.group("family"),
+            role="official",
+            official_revision=sgc_match.group("revision"),
+            is_valid=True,
+        )
+    sgc_no_revision = _SGC_NO_REVISION_RE.match(stem)
+    if sgc_no_revision:
+        return ParsedDocumentName(
+            file_name=stem,
+            standard_name=_standard_name(stem, sgc_no_revision),
+            family_key=sgc_no_revision.group("family"),
+            role="official",
+            is_valid=True,
+        )
+
+    document_match = _DOCUMENT_NAME_RE.match(stem)
+    if document_match:
+        family_key = (
+            f"{document_match.group('project')}-{document_match.group('object')}-"
+            f"{document_match.group('discipline')}-{document_match.group('type')}-"
+            f"{document_match.group('sequence')}"
+        )
+        tail = document_match.group("tail")
+        return ParsedDocumentName(
+            file_name=stem,
+            standard_name=_standard_name(stem, document_match),
+            family_key=family_key,
+            role="official",
+            object_code=document_match.group("object"),
+            discipline_code=document_match.group("discipline"),
+            document_type_code=document_match.group("type"),
+            sequence_code=document_match.group("sequence"),
+            official_revision=document_match.group("revision"),
+            is_compound=bool(tail and tail.startswith("-")),
+            is_valid=True,
+        )
+
+    return ParsedDocumentName(file_name=stem, standard_name=stem)

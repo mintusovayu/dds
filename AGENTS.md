@@ -1,0 +1,98 @@
+# DDS — Deep Doc Search
+
+## Что это
+Полнотекстовый поиск и анализ рабочей документации (РД): индексация PDF (PyMuPDF),
+SQLite FTS5, веб-слой FastAPI + Jinja2 + vanilla JS + SSE.
+Python >= 3.12 (в текущем venv — 3.14). Flat-layout: пакеты лежат в корне репозитория.
+
+## Запуск и данные
+- venv: `.venv` (готов: pytest, pytest-asyncio, ruff, mypy, import-linter, playwright, pre-commit)
+- сервер: `python run.py --config config.json` → `http://<host>:<port>` из конфига (сейчас `0.0.0.0:8000`)
+- `config.json` в `.gitignore`; шаблон — `config.json.example`
+- `rd_directory` = `/run/media/amin/Shared/РД/` — внешний NTFS-раздел, должен быть смонтирован
+- `db_path` = `dds_database.db` — **~1.3 ГБ реальных данных**
+- логи: `dds.log`
+
+## Команды
+Канон — задачи VS Code (`.vscode/tasks.json`); CLI-эквиваленты:
+
+| Что | Команда |
+|---|---|
+| юнит-тесты | `pytest tests --ignore=tests/smoke --ignore=tests/benchmarks -q` |
+| всё (включая smoke и бенчмарки!) | `pytest tests -v` |
+| smoke (поднимает run.py на :8765 + Chromium) | `pytest tests/smoke/ -v -ra --strict-markers --tb=short` |
+| бенчмарки | `pytest tests/benchmarks/bench_fast.py --benchmark-min-rounds=10 -v` |
+| линт / формат | `ruff check .` · `ruff format .` |
+| типы | `mypy dds_core dds_web tools` |
+| архитектурные контракты | `lint-imports` |
+| хуки | `pre-commit run --all-files` |
+
+⚠️ Маркеры `slow`, `smoke`, `benchmark` **объявлены** в `pyproject.toml`, но в тестах
+не проставлены. Поэтому `-m "not slow and not smoke"` ничего не исключает —
+исключать только путями (`--ignore=tests/smoke --ignore=tests/benchmarks`).
+
+## Архитектура
+Зависимости только вниз: `dds_web` → `application` → `domain`; `infrastructure` реализует
+доменные интерфейсы.
+
+**Нормативные правила:** [`docs/architecture-rules.md`](docs/architecture-rules.md).
+Они обязательны для новых изменений; legacy-исключения перечислены там же.
+
+- `dds_core/domain/` — модели, Protocol-интерфейсы, события, `text_normalization`, `index_plan`
+- `dds_core/application/` — сценарии: `search_engine`, `indexer`, `scan_*`,
+  `document_relation_builder`, `document_card_query`, `tqr_resolution_service`,
+  `document_metadata_service`, `module_*`
+- `dds_core/infrastructure/` — SQLite/PyMuPDF: `sqlite_*_repository`, `database`,
+  `fts5_search_backend`, `pymupdf_text_extractor`, `process_task_runner`, `event_bus`
+- `dds_core/subprocess_tasks/pdf_workers.py` — изолированная worker-функция;
+  импорт разрешён только composition root
+- `dds_web/api.py` — 43-строчный агрегатор routers
+- `dds_web/routers/` — system/modules/search/reference/auth/index/documents/scan
+- `dds_web/schemas/` — Pydantic-схемы API
+- `dds_web/context.py` — `APIContext`/`CtxDep`/`require_event_bus`
+- `dds_web/bootstrap/components.py` — сборка компонентов
+- `dds_web/lifespan.py` — startup/shutdown и фоновые задачи
+- `dds_web/static/js/*` — vanilla JS, IIFE + `window.DDSApp`
+
+Ключевые инварианты (детали — `docs/architecture.md`):
+- `IDocumentRepository` — read-side контракт (ADR-008), симметричный `IIndexWriter`.
+- Термины подсветки извлекает сервер (`snippet_builder`); клиент не парсит маркеры FTS5 (ADR-006).
+- Cache-busting: `{{ build_hash }}` через `templates.env.globals` (`DDS_BUILD_HASH` → content hash JS/CSS → git short hash → `dev`).
+- `AbortController` на вкладку вместо счётчика `_seq` (ADR-007).
+- `ProcessTaskRunner`: process-per-task, `forkserver`, `_safe_put` с явным `pickle.dumps` (ADR-004).
+- Поиск: FTS5 `unicode61` + BM25, JOIN с `documents`, фильтры через `MetadataFilterQueryBuilder`;
+  при `unmatched_only=True` остальные фильтры игнорируются.
+- Сканирование: 2 фазы (текст → метаданные + модули), кооперативная отмена через `asyncio.Event`,
+  события `Scan*` в статус-бар и SSE.
+
+## ADR и архитектурные проверки
+- Журнал: `docs/architecture-decisions/`; индекс — `README.md`; шаблон — `ADR-000-template.md`.
+- Новый ADR: номер не переиспользуется, файл `ADR-NNN-kebab-name.md`, обязательные секции,
+  затем обновить индекс в `README.md`.
+- `.importlinter` **автогенерируется** из `exceptions.yaml`:
+  `python tools/generate_importlinter_config.py`. Руками не править.
+- Проверки: `lint-imports`, `tests/test_architecture_rules.py`,
+  `tools/check_import_linter_exceptions.py`, `tools/check_no_sql_in_contracts.py`,
+  `tools/check_deprecations.py`, `tools/check_module_compatibility.py`,
+  `tools/verify_docs_consistency.py`.
+
+## Тесты
+- `asyncio_mode=auto`, `pythonpath=["."]`, `testpaths=["tests"]`.
+- Smoke Chromium хранится вне репозитория: `~/.cache/ms-playwright`.
+  Не удаляйте этот кэш при очистке проекта; `.playwright` в репозитории
+  не используется.
+- smoke: `tests/smoke/conftest.py` поднимает сервер на 8765 и headless Chromium.
+- бенчмарки: `bench_fast.py`, `bench_slow.py`, baseline в `baseline.json`.
+
+## Бэкап и эксперименты
+Перед изменением схемы, миграцией или массовой записью — снимок БД на внешний диск:
+`sqlite3 dds_database.db ".backup '/run/media/amin/Shared/dds_backup_$(date +%F_%H%M).db'"`
+Свободное место проверять: `df -h /run/media/amin/Shared` (~69 ГБ).
+Эксперименты со сканированием — только на отдельной БД и тестовом каталоге, не на боевой.
+
+## Осторожно
+- `dds_database.db*` (~1.3 ГБ реальных данных): только чтение; схему менять через миграции и
+  `schema_version`, а не вручную.
+- Полное сканирование РД — тяжёлая операция (внешний NTFS); не запускать без явной просьбы.
+- Не трогать: `dds.log`, `__pycache__/`, `.venv/`, `config.json` (секреты в `auth`).
+- `docs/architecture-decisions/*.md` — журнал решений, а не заметки: правки осознанно.

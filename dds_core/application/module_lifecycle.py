@@ -70,16 +70,18 @@
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 
 from ..domain import config
+from ..domain.database import IDatabase
+from ..domain.event_bus import IEventBus
 from ..domain.events import (
     ModuleError,
     ModuleLoaded,
     ModuleLoadFailed,
 )
-from ..domain.interfaces import IDatabase, IEventBus, ISecondaryProcessor
 from ..domain.models import (
     DocumentInfo,
     ModuleConfig,
@@ -88,12 +90,16 @@ from ..domain.models import (
     ModuleStatus,
     ScanPhase,
 )
+from ..domain.modules import ISecondaryProcessor
 from .dependency_checker import DependencyChecker
 from .module_loader import ModuleLoader
 
 # ----------------------------------------------------------------------
 # Управление жизненным циклом модулей
 # ----------------------------------------------------------------------
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class ModuleLifecycle:
@@ -113,7 +119,7 @@ class ModuleLifecycle:
         lifecycle = ModuleLifecycle(
             db=db_adapter,
             modules_directory="/path/to/dds_modules",
-            dds_version="1.0.0",
+            dds_version=config.APP_VERSION,
             event_bus=event_bus,
         )
 
@@ -671,7 +677,11 @@ class ModuleLifecycle:
                     try:
                         processor.request_shutdown()
                     except Exception:
-                        pass
+                        _LOGGER.warning(
+                            "Ошибка request_shutdown() у модуля %s",
+                            module_name,
+                            exc_info=True,
+                        )
 
                     break
 

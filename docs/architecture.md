@@ -73,6 +73,9 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 
 ## Архитектурные принципы
 
+Нормативные правила и актуальный legacy-allowlist:
+[`architecture-rules.md`](architecture-rules.md).
+
 ### Инверсия зависимостей
 
 Все компоненты зависят от абстракций (интерфейсов), а не от конкретных
@@ -105,10 +108,16 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 │     reference_data_initializer,                 │
 │     query_tokenizer,                            │
 │     index_plan_builder,                         │
-│     snippet_terms_extractor,                    │
+│     snippet_builder,                    │
 │     highlights_service,                         │
-│     coordinate_diagnostics,                     │
-│     word_index_cache)                           │
+│     coordinate_diagnostics, word_index_cache,   │
+│     document_relation_service (facade),         │
+│     document_relation_builder,                  │
+│     document_card_query,                        │
+│     tqr_resolution_service,                     │
+│     tqr_reference_extractor,                    │
+│     tqr_resolution_extractor,                   │
+│     render_cache)                               │
 │                                                 │
 │    Зависит от domain/interfaces.py              │
 │    Не знает о конкретных реализациях            │
@@ -125,6 +134,15 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 │     sqlite_reference_repository,                │
 │     sqlite_index_writer,                        │
 │     sqlite_document_repository,                 │
+│     sqlite_document_card_repository,            │
+│     sqlite_document_relation_repository,        │
+│     sqlite_document_metadata_repository,        │
+│     sqlite_scan_state_repository,               │
+│     sqlite_tqr_resolution_repository,           │
+│     sqlite_file_names_exporter,                 │
+│     sqlite_identifier_indexer/repository,       │
+│     sqlite_scan_error/metrics_repository,       │
+│     tqr_registry_importer,                      │
 │     process_task_runner)                        │
 │                                                 │
 │    Реализует интерфейсы из domain/interfaces.py │
@@ -169,7 +187,7 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 - **Построение плана индексации** —
   `dds_core/application/index_plan_builder.py`.
 - **Извлечение терминов подсветки из сниппета** —
-  `dds_core/application/snippet_terms_extractor.py` (Фаза 6, ADR-006).
+  `dds_core/application/snippet_builder.py` (Фаза 6, ADR-006).
 - **Поиск совпадений для подсветки** —
   `dds_core/application/highlights_service.py`.
 - **Диагностика и коррекция системы координат подсветки** —
@@ -210,11 +228,11 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 выглядеть как нарушения «идеальной» слоистой архитектуры, но
 оправданы практическими соображениями.
 
-#### `snippet_terms_extractor`: infrastructure → application
+#### `snippet_builder`: infrastructure → application
 
 Модуль `dds_core/infrastructure/fts5_search_backend.py` импортирует
 функцию `extract_terms_from_snippet` из
-`dds_core/application/snippet_terms_extractor.py` (Фаза 6, ADR-006).
+`dds_core/application/snippet_builder.py` (Фаза 6, ADR-006).
 Формально это infrastructure → application.
 
 Оправдание:
@@ -349,7 +367,7 @@ dds/
 │   │   ├── scan_orchestrator.py
 │   │   ├── scan_pipeline.py
 │   │   ├── search_engine.py
-│   │   ├── snippet_terms_extractor.py
+│   │   ├── snippet_builder.py
 │   │   ├── timeout_guard.py
 │   │   └── word_index_cache.py
 │   ├── infrastructure/
@@ -374,8 +392,30 @@ dds/
 │       └── pdf_workers.py
 ├── dds_web/
 │   ├── api.py
+│   ├── context.py
+│   ├── config_io.py
+│   ├── bootstrap/
+│   │   └── components.py
+│   ├── documents.py
 │   ├── auth.py
 │   ├── auto_login.py
+│   ├── routers/
+│   │   ├── system.py
+│   │   ├── modules.py
+│   │   ├── search.py
+│   │   ├── reference.py
+│   │   ├── auth.py
+│   │   ├── index.py
+│   │   ├── documents.py
+│   │   └── scan.py
+│   ├── schemas/
+│   │   ├── system.py
+│   │   ├── modules.py
+│   │   ├── search.py
+│   │   ├── auth.py
+│   │   ├── index.py
+│   │   ├── documents.py
+│   │   └── scan.py
 │   ├── pages.py
 │   ├── lifespan.py
 │   ├── security.py
@@ -408,7 +448,7 @@ dds/
 │   ├── test_auth_env_password.py
 │   ├── test_document_metadata_batch.py
 │   ├── test_fts5_search_backend.py
-│   ├── test_snippet_terms_extractor.py
+│   ├── test_snippet_builder.py
 │   ├── test_scan_pipeline_cancellation.py
 │   ├── ... (прочие тесты)
 ├── config.json
@@ -536,10 +576,12 @@ dds/
 | last_modified | TEXT | Дата изменения файла |
 | cached_size | INTEGER | Размер файла при индексировании (для ленивого хеширования) |
 | cached_mtime | TEXT | Дата изменения файла при индексировании (для ленивого хеширования) |
-| object_code | TEXT | Код объекта из имени файла |
-| discipline_code | TEXT | Код дисциплины из имени файла |
+| object_code | TEXT | WBS-код (из имени файла; синхронизируется из RB_DocCard) |
+| discipline_code | TEXT | Код дисциплины (синхронизируется из RB_DocCard) |
 | document_type_code | TEXT | Код типа документа из имени файла |
 | unmatched_flag | INTEGER DEFAULT 0 | Флаг несоответствия справочникам |
+| doc_title | TEXT NOT NULL DEFAULT '' | Наименование из RB_DocCard |
+| building_object_code | TEXT | ObjectCode из RB_DocCard (строительный объект) |
 
 **Индексы:**
 - `idx_documents_file_path`
@@ -547,6 +589,7 @@ dds/
 - `idx_documents_discipline_code`
 - `idx_documents_document_type_code`
 - `idx_documents_unmatched_flag`
+- `idx_documents_building_object_code`
 
 (Индекс `idx_documents_file_hash` не создаётся: UNIQUE constraint
 на колонке `file_hash` обеспечивает автоиндекс SQLite.)
@@ -630,6 +673,24 @@ Read-model текста страниц (ADR-010): `doc_id`, `page_number`,
 `hashing`, `extracting`, `writing`, `total`. `errors` привязаны к
 этапу; `config` — JSON-снимок workers/лимитов/commit interval.
 Читается через admin-API.
+
+### Первый скан: один проход по файлу
+
+`FileHasher` может вернуть вместе с SHA-256 уже прочитанные байты
+(до `HASH_STREAM_CACHE_MAX_BYTES`, по умолчанию 2 МиБ). Байты
+передаются в extraction-воркер, и PDF открывается PyMuPDF из памяти,
+без второго чтения с холодного NTFS. Если файл больше лимита или
+открытие из байтов не удалось, используется обычный путь по файлу.
+Параллелизм: 16 hash-воркеров, 12 extraction-процессов, 32 потока
+scan-executor.
+
+### Рендер страниц и подсветка
+
+`GET /render` кэширует PNG в `PageRenderCache` по
+`(file_hash, page, dpi)` (LRU, 32 записи). Для страниц с
+`rotation` 90/180/270 `HighlightsService` пересчитывает bbox из
+неразвёрнутой системы в отображаемую; `transform_confidence` =
+`rotation`. Для rotation 0 сохранена прежняя диагностика аномалий.
 
 ### Таблица `document_identifiers`
 
@@ -919,8 +980,8 @@ LIMIT ? OFFSET ?
 сниппеты; он использует `pages[i].terms` напрямую.
 
 Функция `extract_terms_from_snippet` находится в модуле
-`dds_core/application/snippet_terms_extractor.py`. Она покрыта
-23 unit-тестами (`tests/test_snippet_terms_extractor.py`) и 11
+`dds_core/application/snippet_builder.py`. Она покрыта
+23 unit-тестами (`tests/test_snippet_builder.py`) и 11
 интеграционными (`tests/test_fts5_search_backend.py`).
 
 ### Безопасный рендеринг сниппетов
@@ -1124,7 +1185,8 @@ Cache-busting тем реализован в
 
 **Диагностика.** Два независимых признака: OOB (доля слов за
 границами страницы) и Dominance (доля «вертикальных» слов).
-Комбинирование: оба → `"high"`; один → `"medium"`; ни один →
+Комбинирование: оба → `"high"` (авто-трансформация); один →
+`"medium"` (без авто-трансформации, ручное включение); ни один →
 `"none"`.
 
 **Коррекция.** `transform_bbox` преобразует координаты из bottom-left
@@ -1153,7 +1215,7 @@ WARNING.
 #### Источник терминов для подсветки (Фаза 6, ADR-006)
 
 Термины извлекаются на **сервере** при формировании результатов
-поиска (модуль `dds_core/application/snippet_terms_extractor.py`)
+поиска (модуль `dds_core/application/snippet_builder.py`)
 и передаются клиенту в поле `pages[i].terms` ответа `/api/search`.
 
 Клиент не парсит сниппеты: `search.js` формирует карту
@@ -1171,7 +1233,7 @@ WARNING.
 - хрупкую JS-логику, не покрытую тестами.
 
 Функция `extract_terms_from_snippet` покрыта 23 unit-тестами
-(`tests/test_snippet_terms_extractor.py`) и 11 интеграционными
+(`tests/test_snippet_builder.py`) и 11 интеграционными
 (`tests/test_fts5_search_backend.py`).
 
 #### Визуализация подсветки
@@ -1391,7 +1453,7 @@ middleware `auto_login_middleware` при успешном создании се
   построения индекса и поиска подсветки.
 - `OPERATION_TIMEOUTS["scan.cancel_grace"] = 5.0` — таймаут
   ожидания завершения сканирования при shutdown. Используется
-  в `dds_web/lifespan.py::SHUTDOWN_SCAN_TIMEOUT_SECONDS`.
+  в `dds_web/bootstrap/shutdown.py::SHUTDOWN_SCAN_TIMEOUT_SECONDS`.
 - `COORD_DIAGNOSTICS_ENABLED = True` — глобальный переключатель
   авто-диагностики системы координат.
 - `COORD_TEXT_OOB_THRESHOLD = 0.05` — порог доли слов за границами

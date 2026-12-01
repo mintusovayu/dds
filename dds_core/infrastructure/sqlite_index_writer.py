@@ -77,24 +77,16 @@ write-соединении).
 
 from __future__ import annotations
 
+import sqlite3
+
 from ..domain import config
 from ..domain.index_plan import DocumentIndexPlan
+from ..domain.index_writer import IndexWriteError
 from ..domain.interfaces import IDatabase
 
 # ----------------------------------------------------------------------
 # Шаблоны SQL-запросов
 # ----------------------------------------------------------------------
-
-_SQL_DELETE_FTS = "DELETE FROM text_index_fts WHERE doc_id = ?"
-
-_SQL_FTS_ROWIDS_BY_DOC_IDS = (
-    "SELECT rowid, doc_id FROM text_index_fts WHERE doc_id IN ({placeholders})"
-)
-"""Поиск rowid FTS одним сканом для набора doc_id (ADR-011 perf)."""
-"""Удаление всех страниц документа из FTS-индекса.
-
-Используется перед вставкой новых страниц для чистого upsert.
-"""
 
 _SQL_DELETE_PAGE_TEXT = "DELETE FROM page_text WHERE doc_id = ?"
 """Удаление read-model текста страниц (ADR-010)."""
@@ -120,20 +112,9 @@ _SQL_INSERT_DOCUMENT = (
 хеширования (см. ``dds_core/application/scan_pipeline.py``).
 """
 
-_SQL_INSERT_PAGE = (
-    "INSERT INTO text_index_fts "
-    "(doc_id, page_number, text_content, normalized_text) "
-    "VALUES (?, ?, ?, ?)"
-)
-"""Вставка страницы документа в полнотекстовый индекс.
-
-``text_content`` — оригинальный текст, ``normalized_text`` —
-нормализованная версия (получена в ``build_index_plan``).
-"""
-
 _SQL_INSERT_PAGE_TEXT = (
     "INSERT OR REPLACE INTO page_text "
-    "(doc_id, page_number, text_content) VALUES (?, ?, ?)"
+    "(doc_id, page_number, text_content, normalized_text) VALUES (?, ?, ?, ?)"
 )
 """Вставка страницы в read-model ``page_text`` (ADR-010)."""
 """Вставка страницы документа в полнотекстовый индекс.
@@ -204,11 +185,13 @@ class SqliteIndexWriter:
 
         Raises:
             RuntimeError: Если адаптер БД закрыт.
-            sqlite3.Error: Любая ошибка записи. Транзакция
-                откатывается.
+            IndexWriteError: Доменная ошибка записи. Транзакция откатывается.
         """
         queries = self._plan_to_queries(plan)
-        self._db.execute_write_many(queries)
+        try:
+            self._db.execute_write_many(queries)
+        except (sqlite3.Error, RuntimeError) as exc:
+            raise IndexWriteError("write_plan", exc) from exc
 
     def write_plans_batch(
         self,
@@ -248,20 +231,19 @@ class SqliteIndexWriter:
 
         Raises:
             RuntimeError: Если адаптер БД закрыт.
-            sqlite3.Error: При фатальной ошибке транзакции.
+            IndexWriteError: При фатальной ошибке транзакции.
         """
         if not plans:
             return 0, 0
 
-        fts_rowids = self._existing_fts_rowids([plan.doc_id for plan in plans])
-        document_batches = [
-            self._plan_to_queries(plan, fts_rowids.get(plan.doc_id, []))
-            for plan in plans
-        ]
-        return self._db.execute_write_batched_documents(
-            document_batches,
-            commit_interval=commit_interval,
-        )
+        try:
+            document_batches = [self._plan_to_queries(plan) for plan in plans]
+            return self._db.execute_write_batched_documents(
+                document_batches,
+                commit_interval=commit_interval,
+            )
+        except (sqlite3.Error, RuntimeError) as exc:
+            raise IndexWriteError("write_plans_batch", exc) from exc
 
     def remove_document(self, doc_id: str) -> None:
         """Удаляет документ из индекса.
@@ -290,81 +272,40 @@ class SqliteIndexWriter:
 
         Raises:
             RuntimeError: Если адаптер БД закрыт.
-            sqlite3.Error: Любая ошибка записи.
+            IndexWriteError: Любая ошибка записи.
         """
         queries = [
+            (
+                "DELETE FROM document_relations WHERE source_doc_id = ? OR target_doc_id = ?",
+                (doc_id, doc_id),
+            ),
+            ("DELETE FROM document_family_members WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM tqr_resolutions WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM document_native_files WHERE doc_id = ?", (doc_id,)),
             (
                 "DELETE FROM identifier_fts WHERE rowid IN "
                 "(SELECT identifier_id FROM document_identifiers WHERE doc_id = ?)",
                 (doc_id,),
             ),
             ("DELETE FROM document_identifiers WHERE doc_id = ?", (doc_id,)),
-            (_SQL_DELETE_FTS, (doc_id,)),
+            ("DELETE FROM tag_evidence WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM tag_relation WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM tag_doc_state WHERE doc_id = ?", (doc_id,)),
             (_SQL_DELETE_PAGE_TEXT, (doc_id,)),
             (_SQL_DELETE_DOCUMENT, (doc_id,)),
         ]
-        self._db.execute_write_many(queries)
+        try:
+            self._db.execute_write_many(queries)
+        except (sqlite3.Error, RuntimeError) as exc:
+            raise IndexWriteError("remove_document", exc) from exc
 
     # ------------------------------------------------------------------
     # Вспомогательные методы
     # ------------------------------------------------------------------
 
-    def _existing_fts_rowids(
-        self,
-        doc_ids: list[str],
-    ) -> dict[str, list[int]]:
-        """Возвращает rowid FTS-страниц для существующих документов.
-
-        Один SELECT на батч вместо DELETE ... WHERE doc_id=? для
-        каждого документа: FTS5 не индексирует UNINDEXED-колонку
-        ``doc_id``, поэтому такой DELETE сканирует всю таблицу.
-
-        Args:
-            doc_ids: Идентификаторы документов батча.
-
-        Returns:
-            Словарь ``{doc_id: [rowid, ...]}`` только для документов,
-            у которых есть строки в FTS.
-        """
-        result: dict[str, list[int]] = {}
-        unique_ids = list(dict.fromkeys(doc_ids))
-        for start in range(0, len(unique_ids), 900):
-            chunk = unique_ids[start : start + 900]
-            placeholders = ",".join("?" for _ in chunk)
-            rows = self._db.execute(
-                _SQL_FTS_ROWIDS_BY_DOC_IDS.format(placeholders=placeholders),
-                tuple(chunk),
-            )
-            for row in rows:
-                result.setdefault(str(row[1]), []).append(int(row[0]))
-        return result
-
-    def _fts_delete_queries(
-        self,
-        doc_id: str,
-        fts_rowids: list[int] | None,
-    ) -> list[tuple[str, tuple]]:
-        """Строит DELETE по rowid (быстро) или по doc_id (fallback)."""
-        if fts_rowids is None:
-            return [(_SQL_DELETE_FTS, (doc_id,))]
-        if not fts_rowids:
-            return []
-        queries: list[tuple[str, tuple]] = []
-        for start in range(0, len(fts_rowids), 900):
-            chunk = fts_rowids[start : start + 900]
-            placeholders = ",".join("?" for _ in chunk)
-            queries.append(
-                (
-                    f"DELETE FROM text_index_fts WHERE rowid IN ({placeholders})",
-                    tuple(chunk),
-                )
-            )
-        return queries
-
     def _plan_to_queries(
         self,
         plan: DocumentIndexPlan,
-        fts_rowids: list[int] | None = None,
     ) -> list[tuple[str, tuple]]:
         """Преобразует ``DocumentIndexPlan`` в список SQL-запросов.
 
@@ -400,7 +341,6 @@ class SqliteIndexWriter:
             Список кортежей ``(SQL-запрос, параметры)``.
         """
         queries: list[tuple[str, tuple]] = [
-            *self._fts_delete_queries(plan.doc_id, fts_rowids),
             (_SQL_DELETE_PAGE_TEXT, (plan.doc_id,)),
             (_SQL_DELETE_DOCUMENT, (plan.doc_id,)),
             (
@@ -420,17 +360,7 @@ class SqliteIndexWriter:
         ]
 
         for page in plan.pages:
-            queries.append(
-                (
-                    _SQL_INSERT_PAGE,
-                    (
-                        plan.doc_id,
-                        page.page_number,
-                        page.text,
-                        page.normalized_text,
-                    ),
-                )
-            )
+            # FTS синхронизируется триггерами page_text.
             queries.append(
                 (
                     _SQL_INSERT_PAGE_TEXT,
@@ -438,6 +368,7 @@ class SqliteIndexWriter:
                         plan.doc_id,
                         page.page_number,
                         page.text,
+                        page.normalized_text,
                     ),
                 )
             )

@@ -1,0 +1,13 @@
+digraph TAG_REBUILD {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  b [label="page_text\n2.3M rows", shape=cylinder, fillcolor="#203040"];
+  before [label="fetchall()\nвся выборка в RAM", fillcolor="#3d1f1f", color="#f85149"];
+  after [label="iter_rows(batch=1000)\nпотоковое чтение", fillcolor="#1f3a2d", color="#56d364"];
+  ev [label="tag_evidence\ntag_relation", shape=cylinder, fillcolor="#203040"];
+  b -> before -> ev [color="#f85149"];
+  b -> after -> ev [color="#56d364"];
+  caveat [shape=note, label="Evidence/relations пока\nнакапливаются в памяти;\nполный streaming-write — next step.", fillcolor="#3d2b1f", color="#e3b341", fontcolor="#e6edf3"];
+  after -> caveat [style=dashed, arrowhead=none];
+}

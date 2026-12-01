@@ -6,7 +6,7 @@
 | Автор | mintusovayu |
 | Статус | accepted |
 | Supersedes | — |
-| Superseded-by | — (планируется ADR-004 в Фазе 4) |
+| Superseded-by | — |
 | Связанные ADR | ADR-004 (ProcessTaskRunner) |
 | Фаза внедрения | 1 |
 

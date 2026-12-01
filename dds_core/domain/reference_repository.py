@@ -145,3 +145,12 @@ class ReferenceRepository(Protocol):
             Если псевдонимов нет, возвращается пустой словарь.
         """
         ...
+
+
+    def add_code(self, code: str, description: str = "") -> None:
+        """Registers a previously unknown canonical code."""
+        ...
+
+    def add_alias(self, alias: str, code: str, lang: str = "en") -> None:
+        """Registers an alias for a canonical code."""
+        ...

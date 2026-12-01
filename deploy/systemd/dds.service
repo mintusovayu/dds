@@ -1,0 +1,27 @@
+[Unit]
+Description=Deep Doc Search (DDS)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dds
+Group=dds
+WorkingDirectory=/opt/dds
+ExecStart=/opt/dds/.venv/bin/python /opt/dds/run.py --config /opt/dds/config.json
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+Environment=PYTHONUNBUFFERED=1
+Environment=DDS_STARTUP_STATUS_FILE=/opt/dds/dds_base/startup-status.json
+
+# Защита; при необходимости ослабить для внешнего RD.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/dds/dds_base /opt/dds/dds_logs
+
+[Install]
+WantedBy=multi-user.target

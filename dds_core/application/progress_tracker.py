@@ -28,8 +28,8 @@ from __future__ import annotations
 import threading
 import time
 
+from ..domain.event_bus import IEventBus
 from ..domain.events import ScanProgressUpdated
-from ..domain.interfaces import IEventBus
 from ..domain.models import (
     HashOutcome,
     ScanPhase,

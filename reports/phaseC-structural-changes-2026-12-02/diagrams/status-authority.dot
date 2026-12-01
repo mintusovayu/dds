@@ -1,0 +1,18 @@
+digraph STATUS {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  state [label="scan_state\nAUTHORITATIVE\nscan_id · status · heartbeat", fillcolor="#1f3a2d", color="#56d364"];
+  events [label="scan_events\nfallback only", fillcolor="#3d2b1f", color="#e3b341"];
+  match [label="event.scan_id ==\nstate.scan_id?", fillcolor="#3a2b4a", color="#bc8cff"];
+  yes [label="use live progress", fillcolor="#1f3a2d"];
+  no [label="ignore event\nkeep state", fillcolor="#3d1f1f", color="#f85149"];
+  stale [label="heartbeat stale\n→ interrupted/stale", fillcolor="#3d1f1f", color="#f85149"];
+  state -> match;
+  events -> match;
+  match -> yes [label="yes"];
+  match -> no [label="no"];
+  state -> stale;
+  note [shape=note, label="Убран главный риск:\nчужой scan/progress без scan_id\nне перекрывает состояние.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  no -> note [style=dashed, arrowhead=none];
+}
