@@ -14,21 +14,35 @@
 | F-04 legacy cleanup | 🟢 | config/systemd/docs/auth aliases |
 | F-05 observability | 🟢 | `subscriber_gap_total` |
 
-## F-01. Reproducible checkout — blocked
+## F-01. Reproducible checkout — выполнено
 
-Текущее состояние:
+Создана ветка:
 
 ```text
-branch: agent/fix-scan-flush-accounting
-dirty files: 486
-commit: отсутствует
+branch: agent/phase-f-clean-checkout
+commit: 8cddd5c feat: harden architecture, scans, data and UI state
+commit: fd8f2dc test: make scan-worker e2e independent of local config
 ```
 
-Причина: глобальное правило проекта — не коммитить без явной
-просьбы. Без коммита clean checkout и release-from-git невозможны.
+В коммит включены исходники, тесты, tools, docs, deploy, CI и
+отчёты; большие generated-артефакты и локальные config/DB/логи
+исключены через `.gitignore`.
 
-CI настроен на checkout, но проверить его можно только после
-коммита/пуша.
+Clean checkout проверен через `git archive HEAD` (без рабочего
+дерева):
+
+```text
+ruff ...................... clean
+mypy ...................... 253 files, strict
+lint-imports .............. 5/5
+bundle check .............. актуален
+unit/API .................. 1209 passed
+smoke/Playwright .......... 95 passed
+```
+
+Первый прогон clean checkout выявил зависимость e2e-теста от
+локального `config.json`; тест исправлен отдельным коммитом
+`fd8f2dc`.
 
 ## F-02. CI gates
 
@@ -109,7 +123,7 @@ docs consistency .................. 0 errors
 
 ```text
 dist/dds-1.1.89.zip
-SHA-256: b19c30527ae03dea66d6c8bc603abe9bf8c5284d02364e938aadf6e7950d55d2
+SHA-256: 8bdea1e6a7b6ad535a460de51a49b5d7123b4700b6305f478d62eba482157e05
 files: 244
 verify: OK
 ```
