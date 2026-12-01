@@ -1,4 +1,4 @@
-# Phase F: Reproducibility and legacy — частично завершена
+# Phase F: Reproducibility and legacy — завершена
 
 Дата: 2026-12-02
 Версия: 1.1.89
@@ -8,7 +8,7 @@
 
 | Стадия | Статус | Результат |
 |---|---|---|
-| F-01 commit/clean checkout | 🔴 blocked | 486 незакоммиченных файлов; коммит не создавался |
+| F-01 commit/clean checkout | 🟢 | branch `agent/phase-f-clean-checkout`; clean archive verified |
 | F-02 CI gates | 🟢 | clean checkout, coverage, Node SSE, bundle |
 | F-03 architecture rules | 🟢 | бюджеты, create_task rule, coverage gate |
 | F-04 legacy cleanup | 🟢 | config/systemd/docs/auth aliases |
@@ -130,9 +130,10 @@ verify: OK
 
 ## Вывод
 
-F-02…F-05 закрыты.
-**F-01 не закрыт:** clean checkout/release-from-git невозможны без
-коммита. Поэтому **Phase F не завершена полностью**, к Phase G
-переходить рано.
+F-01…F-05 закрыты.
+Clean checkout и release-from-git проверены.
 
-Также остаются D-01/D-04 и branch 75%.
+**Phase F завершена. К Phase G можно переходить.**
+
+Ограничения: D-01/D-04 и branch 75% остаются незавершёнными;
+target `192.168.0.151` недоступен.
