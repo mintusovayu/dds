@@ -215,6 +215,21 @@ class LoginRateLimiter:
             self._failures.pop(key, None)
 
 
+def _scope_is_https(scope: Any, settings: SecuritySettings) -> bool:
+    """HTTPS directly or X-Forwarded-Proto from a trusted proxy."""
+    if str(scope.get("scheme", "")) == "https":
+        return True
+    client = scope.get("client")
+    peer = str(client[0]) if client else ""
+    if not is_trusted_proxy(peer, settings):
+        return False
+    headers = {
+        key.decode("latin-1").lower(): value.decode("latin-1")
+        for key, value in scope.get("headers", [])
+    }
+    return headers.get("x-forwarded-proto", "").lower() == "https"
+
+
 class SecurityHeadersMiddleware:
     """Добавляет базовые security headers к HTTP-ответам."""
 
@@ -244,7 +259,7 @@ class SecurityHeadersMiddleware:
                             (b"content-security-policy", settings.csp.encode("utf-8")),
                         ]
                     )
-                if scope.get("scheme") == "https" and settings.hsts_seconds > 0:
+                if _scope_is_https(scope, settings) and settings.hsts_seconds > 0:
                     values.append(
                         (
                             b"strict-transport-security",

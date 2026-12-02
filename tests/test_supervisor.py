@@ -492,3 +492,21 @@ def test_run_supervisor_binds_loopback_and_stops(tmp_path, monkeypatch) -> None:
     assert children
     assert status_path.exists()
     assert "stopped" in status_path.read_text(encoding="utf-8")
+
+
+def test_action_token_file_rotates_without_restart(tmp_path, monkeypatch) -> None:
+    from dds_web.bootstrap.supervisor_http import _Handler
+
+    token_file = tmp_path / "supervisor-token.txt"
+    token_file.write_text("first\n", encoding="utf-8")
+    monkeypatch.delenv("DDS_SUPERVISOR_ACTION_TOKEN", raising=False)
+    monkeypatch.setenv("DDS_SUPERVISOR_ACTION_TOKEN_FILE", str(token_file))
+
+    handler = object.__new__(_Handler)
+    handler.headers = {"X-DDS-Supervisor-Token": "first"}
+    assert handler._action_allowed() is True
+
+    token_file.write_text("second\n", encoding="utf-8")
+    assert handler._action_allowed() is False
+    handler.headers["X-DDS-Supervisor-Token"] = "second"
+    assert handler._action_allowed() is True

@@ -313,6 +313,12 @@ class _Handler(BaseHTTPRequestHandler):
         configured, every admin mutation is denied (fail closed).
         """
         token = os.environ.get("DDS_SUPERVISOR_ACTION_TOKEN", "")
+        token_file = os.environ.get("DDS_SUPERVISOR_ACTION_TOKEN_FILE", "")
+        if token_file:
+            try:
+                token = Path(token_file).read_text(encoding="utf-8").strip()
+            except OSError:
+                return False
         if not token:
             return False
         supplied = self.headers.get("X-DDS-Supervisor-Token", "")

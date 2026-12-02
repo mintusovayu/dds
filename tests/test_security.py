@@ -219,3 +219,18 @@ def test_login_rate_limit_is_disabled_by_default() -> None:
     from dds_web.security import SecuritySettings
 
     assert SecuritySettings().login_max_attempts == 0
+
+
+def test_hsts_behind_trusted_proxy_only() -> None:
+    from dds_web.security import SecuritySettings, _scope_is_https
+
+    trusted = SecuritySettings(trusted_proxies=(__import__("ipaddress").ip_network("127.0.0.1/32"),))
+    scope = {
+        "scheme": "http",
+        "client": ("127.0.0.1", 1234),
+        "headers": [(b"x-forwarded-proto", b"https")],
+    }
+    assert _scope_is_https(scope, trusted)
+    untrusted = SecuritySettings()
+    assert not _scope_is_https(scope, untrusted)
+    assert _scope_is_https({**scope, "scheme": "https"}, untrusted)

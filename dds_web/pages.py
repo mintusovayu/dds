@@ -774,7 +774,10 @@ async def logout_submit(
         value="1",
         httponly=True,
         samesite="lax",
-        secure=should_use_secure_cookie(request),
+        secure=should_use_secure_cookie(
+            request,
+            getattr(getattr(request.app, "state", None), "security_settings", None),
+        ),
         max_age=core_config.AUTO_LOGIN_OPT_OUT_TTL_SECONDS,
         path="/",
     )
