@@ -220,6 +220,7 @@ class SystemDeps:
     tqr_registry_importer: Callable[[Path], int] | None = None
     scan_error_repository: IScanErrorRepository | None = None
     rb_doc_card_importer: RbDocCardImporterProtocol | None = None
+    tag_lookup_service: TagLookupService | None = None
 
 
 @dataclass(frozen=True)
@@ -378,6 +379,7 @@ def get_system_deps(ctx: APIContext = Depends(get_context)) -> SystemDeps:
         rd_directory=ctx.rd_directory,
         rd_directory_setter=lambda value: setattr(ctx, "rd_directory", value),
         event_bus=ctx.event_bus,
+        tag_lookup_service=ctx.tag_lookup_service,
         word_index_cache=ctx.word_index_cache,
         file_names_exporter=ctx.file_names_exporter,
         database_maintenance_service=ctx.database_maintenance_service,

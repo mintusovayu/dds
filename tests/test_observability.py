@@ -85,3 +85,24 @@ def test_collect_metrics_missing_backup(tmp_path) -> None:
         thresholds=AlertThresholds(disk_free_min_mb=0),
     )
     assert any(item["code"] == "backup_missing" for item in metrics["alerts"])
+
+
+def test_collect_metrics_runtime_alerts(tmp_path) -> None:
+    metrics = collect_metrics(
+        active_db_path=str(tmp_path / "x.db"),
+        original_db_path=str(tmp_path / "x.db"),
+        config_path=str(tmp_path / "c.json"),
+        log_directory=str(tmp_path / "logs"),
+        scan_status=None,
+        database_health=None,
+        backup_candidates=[],
+        scan_error_stats=None,
+        thresholds=AlertThresholds(disk_free_min_mb=0),
+        event_bus_stats={"dropped_events_total": 1, "subscriber_gap_total": 2},
+        pool_stats={"timeouts_total": 1},
+        query_latency={"p95_ms": 500.0},
+        tag_index_stats={"last_refresh": {"status": "error", "error": "boom"}},
+    )
+    codes = {item["code"] for item in metrics["alerts"]}
+    assert {"event_bus_dropped", "event_bus_gap", "db_pool_timeout", "query_latency_high", "tag_index_error"} <= codes
+    assert metrics["event_bus"]["dropped_events_total"] == 1

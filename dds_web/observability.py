@@ -64,6 +64,9 @@ class AlertThresholds:
     disk_free_min_mb: int = 1024
     backup_max_age_hours: int = 36
     scan_stale_minutes: int = 30
+    query_p95_max_ms: int = 300
+    pool_timeouts_max: int = 0
+    event_bus_dropped_max: int = 0
 
 
 def parse_thresholds(config: dict[str, Any]) -> AlertThresholds:
@@ -77,6 +80,9 @@ def parse_thresholds(config: dict[str, Any]) -> AlertThresholds:
             disk_free_min_mb=int(raw.get("disk_free_min_mb", 1024)),
             backup_max_age_hours=int(raw.get("backup_max_age_hours", 36)),
             scan_stale_minutes=int(raw.get("scan_stale_minutes", 30)),
+            query_p95_max_ms=int(raw.get("query_p95_max_ms", 300)),
+            pool_timeouts_max=int(raw.get("pool_timeouts_max", 0)),
+            event_bus_dropped_max=int(raw.get("event_bus_dropped_max", 0)),
         )
     except (TypeError, ValueError) as exc:
         raise ValueError("observability thresholds должны быть целыми.") from exc
@@ -152,6 +158,10 @@ def collect_metrics(
     backup_candidates: list[dict[str, Any]],
     scan_error_stats: dict[str, int] | None,
     thresholds: AlertThresholds,
+    event_bus_stats: dict[str, int] | None = None,
+    pool_stats: dict[str, Any] | None = None,
+    query_latency: dict[str, Any] | None = None,
+    tag_index_stats: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     db = Path(active_db_path)
     now = time.time()
@@ -185,6 +195,8 @@ def collect_metrics(
             "schema_version": db_health.get("schema_version"),
             "documents": db_health.get("documents"),
             "fts_rows": db_health.get("fts_rows"),
+            "doc_fts_rows": db_health.get("doc_fts_rows"),
+            "fts_parity": db_health.get("fts_parity"),
             "quick_check": db_health.get("quick_check") or "not_checked",
             "error": db_health.get("error", ""),
         },
@@ -199,6 +211,10 @@ def collect_metrics(
             "count": len(candidates),
         },
         "errors": scan_error_stats or {},
+        "event_bus": event_bus_stats or {},
+        "db_pool": pool_stats or {},
+        "query_latency": query_latency or {},
+        "tag_index": tag_index_stats or {},
         "logs": {
             "directory": log_directory,
             "size_bytes": log_size,
@@ -254,6 +270,58 @@ def collect_metrics(
                 "code": "database_error",
                 "severity": "critical",
                 "message": str(db_health["error"]),
+            }
+        )
+    if db_health.get("fts_parity") is False:
+        alerts.append(
+            {
+                "code": "fts_parity",
+                "severity": "critical",
+                "message": "FTS/page_text parity mismatch",
+            }
+        )
+    bus = metrics["event_bus"]
+    if int(bus.get("dropped_events_total") or 0) > thresholds.event_bus_dropped_max:
+        alerts.append(
+            {
+                "code": "event_bus_dropped",
+                "severity": "warning",
+                "message": f"Потеряно событий event bus: {bus.get('dropped_events_total')}",
+            }
+        )
+    if int(bus.get("subscriber_gap_total") or 0) > 0:
+        alerts.append(
+            {
+                "code": "event_bus_gap",
+                "severity": "warning",
+                "message": f"Event bus gaps: {bus.get('subscriber_gap_total')}",
+            }
+        )
+    pool = metrics["db_pool"]
+    if int(pool.get("timeouts_total") or 0) > thresholds.pool_timeouts_max:
+        alerts.append(
+            {
+                "code": "db_pool_timeout",
+                "severity": "warning",
+                "message": f"Read-pool timeouts: {pool.get('timeouts_total')}",
+            }
+        )
+    latency = metrics["query_latency"]
+    p95 = latency.get("p95_ms")
+    if p95 is not None and float(p95) > thresholds.query_p95_max_ms:
+        alerts.append(
+            {
+                "code": "query_latency_high",
+                "severity": "warning",
+                "message": f"Query p95 {p95} ms > {thresholds.query_p95_max_ms} ms",
+            }
+        )
+    if tag_index_stats and tag_index_stats.get("last_refresh", {}).get("status") == "error":
+        alerts.append(
+            {
+                "code": "tag_index_error",
+                "severity": "warning",
+                "message": str(tag_index_stats["last_refresh"].get("error", "")),
             }
         )
     metrics["alerts"] = alerts

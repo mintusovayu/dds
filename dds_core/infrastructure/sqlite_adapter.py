@@ -643,11 +643,14 @@ class SQLiteAdapter:
         Returns:
             Словарь со статистикой пула соединений.
         """
-        return {
+        stats: dict = {
             "read_pool_size": self._read_pool.size if self._read_pool else 0,
             "read_pool_closed": self._read_pool.is_closed if self._read_pool else True,
             "write_connection_active": self._write_connection is not None,
         }
+        if self._read_pool is not None:
+            stats.update(self._read_pool.stats())
+        return stats
 
     def close(self) -> None:
         """Закрывает все соединения с БД.

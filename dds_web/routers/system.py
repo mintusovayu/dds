@@ -79,6 +79,7 @@ async def system_connection(request: Request) -> dict[str, object]:
 @router.get("/system/metrics")
 async def system_metrics(
     *,
+    request: Request,
     deps: SystemDepsDep,
     session: AdminSessionDep,
 ) -> dict[str, object]:
@@ -115,6 +116,26 @@ async def system_metrics(
         error_stats = await loop.run_in_executor(
             deps.api_executor, deps.scan_error_repository.get_stats
         )
+    event_bus_stats = None
+    if deps.event_bus is not None and hasattr(deps.event_bus, "get_queue_stats"):
+        event_bus_stats = deps.event_bus.get_queue_stats()
+    pool_stats = None
+    try:
+        pool_stats = deps.scan_orchestrator.get_pool_stats()
+    except Exception:
+        pool_stats = {}
+    tag_index_stats = None
+    if deps.tag_lookup_service is not None:
+        try:
+            tag_index_stats = deps.tag_lookup_service.stats()
+        except Exception:
+            tag_index_stats = {}
+    request_stats = getattr(request.app.state, "request_stats", None)
+    paths = request_stats.snapshot().get("paths", {}) if request_stats is not None else {}
+    query_latency = {
+        "search": paths.get("GET /api/search", {}),
+        "tags": paths.get("GET /api/tags/search", {}),
+    }
     return collect_metrics(
         active_db_path=active,
         original_db_path=original,
@@ -125,17 +146,22 @@ async def system_metrics(
         backup_candidates=candidates,
         scan_error_stats=error_stats,
         thresholds=thresholds,
+        event_bus_stats=event_bus_stats,
+        pool_stats=pool_stats,
+        query_latency=query_latency,
+        tag_index_stats=tag_index_stats,
     )
 
 
 @router.get("/system/alerts")
 async def system_alerts(
     *,
+    request: Request,
     deps: SystemDepsDep,
     session: AdminSessionDep,
 ) -> dict[str, object]:
     """Только алерты, вычисленные по тем же метрикам."""
-    metrics = await system_metrics(deps=deps, session=session)
+    metrics = await system_metrics(request=request, deps=deps, session=session)
     return {"alerts": metrics.get("alerts", [])}
 
 

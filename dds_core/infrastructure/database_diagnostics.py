@@ -133,6 +133,14 @@ def inspect_database(path: str, deep: bool = False) -> dict:
                     info["doc_fts_rows"] = int(
                         conn.execute("SELECT COUNT(*) FROM document_search_fts").fetchone()[0]
                     )
+                if "page_text" in tables and "text_index_fts" in tables:
+                    info["fts_parity"] = (
+                        info.get("page_text") == info.get("fts_rows")
+                        and (
+                            "documents" not in info
+                            or info.get("documents") == info.get("doc_fts_rows")
+                        )
+                    )
                 if "document_native_files" in tables:
                     info["native_files"] = int(
                         conn.execute("SELECT COUNT(*) FROM document_native_files").fetchone()[0]
