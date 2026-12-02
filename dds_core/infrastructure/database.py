@@ -289,6 +289,38 @@ CREATE INDEX IF NOT EXISTS idx_tag_entity_wbs_type
 ON tag_entity (wbs, type_code)
 """
 
+# v31: trigram FTS over tag_entity for substring searches without
+# scanning 136k tags. External-content keeps the index authoritative.
+_SCHEMA_TAG_SEARCH_FTS = """
+CREATE VIRTUAL TABLE IF NOT EXISTS tag_search_fts USING fts5(
+    tag,
+    content='tag_entity',
+    content_rowid='rowid',
+    tokenize='trigram'
+)
+"""
+
+_SCHEMA_TAG_SEARCH_TRIGGERS = (
+    """
+    CREATE TRIGGER IF NOT EXISTS tag_entity_ai AFTER INSERT ON tag_entity BEGIN
+      INSERT INTO tag_search_fts(rowid, tag) VALUES (new.rowid, new.tag);
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS tag_entity_ad AFTER DELETE ON tag_entity BEGIN
+      INSERT INTO tag_search_fts(tag_search_fts, rowid, tag)
+      VALUES ('delete', old.rowid, old.tag);
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS tag_entity_au AFTER UPDATE OF tag ON tag_entity BEGIN
+      INSERT INTO tag_search_fts(tag_search_fts, rowid, tag)
+      VALUES ('delete', old.rowid, old.tag);
+      INSERT INTO tag_search_fts(rowid, tag) VALUES (new.rowid, new.tag);
+    END
+    """,
+)
+
 _SCHEMA_TAG_EVIDENCE_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_tag_evidence_tag
 ON tag_evidence (tag, confidence DESC)
@@ -895,7 +927,8 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #        state_version для авторитетного lifecycle скана.
 #   30 — contentless page FTS без page_text.normalized_text и
 #        doc-level document_search_fts.
-CURRENT_SCHEMA_VERSION: int = 30
+#   31 — trigram tag_search_fts для substring-поиска тегов.
+CURRENT_SCHEMA_VERSION: int = 31
 MIN_SUPPORTED_SCHEMA_VERSION: int = 1
 
 
@@ -1239,6 +1272,10 @@ class DatabaseManager:
             self._db.execute_write(_SCHEMA_DOCUMENT_SEARCH_FTS)
             for trigger_sql in _SCHEMA_V30_CLEANUP_TRIGGERS:
                 self._db.execute_write(trigger_sql)
+            if current == 0 or current >= 31:
+                self._db.execute_write(_SCHEMA_TAG_SEARCH_FTS)
+                for trigger_sql in _SCHEMA_TAG_SEARCH_TRIGGERS:
+                    self._db.execute_write(trigger_sql)
         elif current >= 18:
             self._db.execute_write(_SCHEMA_TEXT_INDEX_FTS)
             for trigger_sql in _SCHEMA_PAGE_TEXT_TRIGGERS:
@@ -1796,6 +1833,15 @@ class DatabaseManager:
                     "DROP TABLE page_text",
                     "ALTER TABLE page_text_v30 RENAME TO page_text",
                     *(_SCHEMA_V30_CLEANUP_TRIGGERS),
+                ],
+            ),
+            # Версия 31: trigram FTS для substring-поиска тегов.
+            (
+                31,
+                [
+                    _SCHEMA_TAG_SEARCH_FTS.strip(),
+                    *(_SCHEMA_TAG_SEARCH_TRIGGERS),
+                    "INSERT INTO tag_search_fts(tag_search_fts) VALUES('rebuild')",
                 ],
             ),
         ]

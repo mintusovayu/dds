@@ -182,7 +182,7 @@ def test_v21_adds_suggestion_indexes(tmp_path) -> None:
         assert "idx_documents_basename_nocase" in indexes
         assert adapter.execute(
             "SELECT MAX(version) FROM schema_version"
-        )[0][0] == 30
+        )[0][0] == 31
         tables = {
             str(row[0])
             for row in adapter.execute(

@@ -56,7 +56,7 @@ def test_v29_to_v30_removes_normalized_and_builds_doc_fts(tmp_path: Path) -> Non
     db = SQLiteAdapter(str(path))
     try:
         DatabaseManager(db).migrate()
-        assert db.execute("SELECT MAX(version) FROM schema_version")[0][0] == 30
+        assert db.execute("SELECT MAX(version) FROM schema_version")[0][0] == 31
         cols = {str(row[1]) for row in db.execute("PRAGMA table_info(page_text)")}
         assert "normalized_text" not in cols
         fts_sql = str(
@@ -170,7 +170,7 @@ def test_migrate_v30_cli_makes_backup(tmp_path: Path) -> None:
     assert list(backup_dir.glob("dds_backup_*.db.xz"))
     db = SQLiteAdapter(str(path))
     try:
-        assert db.execute("SELECT MAX(version) FROM schema_version")[0][0] == 30
+        assert db.execute("SELECT MAX(version) FROM schema_version")[0][0] == 31
     finally:
         db.close()
 

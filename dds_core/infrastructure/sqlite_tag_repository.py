@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import pickle
 import re
+import tempfile
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -72,6 +75,39 @@ def _field_score(record: dict[str, Any]) -> int:
         "service", "instrument_type", "pid", "location_drawing", "datasheet",
         "io_type", "panel", "equipment", "line", "manufacturer", "model",
     ))
+
+
+class _SpoolList(list[tuple[Any, ...]]):
+    """List-compatible spool that keeps large tag-rebuild rows on disk.
+
+    Extractors call ``append``; the rebuild then iterates the spooled
+    rows lazily. This avoids keeping hundreds of thousands of evidence
+    tuples in RAM while preserving one write transaction.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._file = tempfile.TemporaryFile()  # noqa: SIM115 — closed in close()
+        self._count = 0
+
+    def append(self, item: tuple[Any, ...]) -> None:
+        pickle.dump(item, self._file, protocol=5)
+        self._count += 1
+
+    def __iter__(self) -> Iterator[tuple[Any, ...]]:
+        self._file.flush()
+        self._file.seek(0)
+        while True:
+            try:
+                yield pickle.load(self._file)
+            except EOFError:
+                break
+
+    def __len__(self) -> int:
+        return self._count
+
+    def close(self) -> None:
+        self._file.close()
 
 
 class SqliteTagRepository(ITagRepository):
@@ -193,15 +229,41 @@ class SqliteTagRepository(ITagRepository):
         An empty query returns the whole catalogue. Non-empty queries match
         both a substring of the canonical tag and the exact type code
         (for example ``CC`` finds every CC instrument).
+
+        For 3+ character queries schema31 uses the trigram FTS index
+        ``tag_search_fts`` instead of scanning 136k tags with ``%LIKE%``.
+        Shorter queries and legacy schemas keep the exact previous
+        fallback semantics.
         """
         value = normalize_tag(query)
         limit = max(1, min(int(limit), 500))
         offset = max(0, int(offset))
         order_params: list[object] = []
+        use_fts = (
+            bool(value)
+            and len(value) >= 3
+            and self._db.table_exists("tag_search_fts")
+        )
         if not value:
             where = "1 = 1"
             params: list[object] = []
             order_by = "tag"
+            from_sql = "tag_entity"
+        elif use_fts:
+            match_value = '"' + value.replace('"', '""') + '"'
+            where = (
+                "(t.rowid IN (SELECT rowid FROM tag_search_fts "
+                "WHERE tag_search_fts MATCH ?) OR t.type_code = ?)"
+            )
+            params = [match_value, value]
+            escaped_value = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            order_by = (
+                "CASE WHEN t.tag = ? THEN 0 "
+                "WHEN t.tag LIKE ? ESCAPE '\\' THEN 1 "
+                "WHEN t.type_code = ? THEN 2 ELSE 3 END, length(t.tag), t.tag"
+            )
+            order_params = [value, f"{escaped_value}%", value]
+            from_sql = "tag_entity t"
         else:
             variants = {value}
             compact = re.match(r"^(\d{4})([A-Z]{2,6}.*)$", value)
@@ -223,17 +285,26 @@ class SqliteTagRepository(ITagRepository):
                 "WHEN type_code = ? THEN 2 ELSE 3 END, length(tag), tag"
             )
             order_params = [value, f"{escaped_value}%", value]
-        total_row = self._db.execute(
-            f"SELECT COUNT(*) FROM tag_entity WHERE {where}", tuple(params)
-        )
-        total = int(total_row[0][0]) if total_row else 0
-        rows = self._db.execute(
-            "SELECT tag, kind, wbs, type_code, service, instrument_type, "
-            "equipment, panel, location_drawing, source_title, confidence "
-            "FROM tag_entity "
-            f"WHERE {where} ORDER BY {order_by} LIMIT ? OFFSET ?",
-            (*tuple(params), *tuple(order_params), limit, offset),
-        )
+            from_sql = "tag_entity"
+
+        try:
+            total_row = self._db.execute(
+                f"SELECT COUNT(*) FROM {from_sql} WHERE {where}", tuple(params)
+            )
+            rows = self._db.execute(
+                "SELECT tag, kind, wbs, type_code, service, instrument_type, "
+                "equipment, panel, location_drawing, source_title, confidence "
+                f"FROM {from_sql} "
+                f"WHERE {where} ORDER BY {order_by} LIMIT ? OFFSET ?",
+                (*tuple(params), *tuple(order_params), limit, offset),
+            )
+        except Exception:
+            if not use_fts:
+                raise
+            # A malformed trigram query or an old/incomplete index must
+            # not break tag search; use the legacy substring fallback.
+            return self._search_tags_like(value, limit, offset)
+
         items = [
             TagSearchItem(
                 tag=str(row[0]),
@@ -250,7 +321,43 @@ class SqliteTagRepository(ITagRepository):
             )
             for row in rows
         ]
-        return items, total
+        return items, int(total_row[0][0]) if total_row else 0
+
+    def _search_tags_like(self, value: str, limit: int, offset: int) -> tuple[list[TagSearchItem], int]:
+        """Legacy ``%LIKE%`` path used for short/malformed tag queries."""
+        escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        where = "(tag LIKE ? ESCAPE '\\' OR type_code = ?)"
+        params = (pattern, value)
+        total_row = self._db.execute(
+            f"SELECT COUNT(*) FROM tag_entity WHERE {where}", params
+        )
+        rows = self._db.execute(
+            "SELECT tag, kind, wbs, type_code, service, instrument_type, "
+            "equipment, panel, location_drawing, source_title, confidence "
+            f"FROM tag_entity WHERE {where} "
+            "ORDER BY CASE WHEN tag = ? THEN 0 "
+            "WHEN tag LIKE ? ESCAPE '\\' THEN 1 "
+            "WHEN type_code = ? THEN 2 ELSE 3 END, length(tag), tag LIMIT ? OFFSET ?",
+            (*params, value, f"{escaped}%", value, limit, offset),
+        )
+        return [
+            TagSearchItem(
+                tag=str(row[0]),
+                kind=str(row[1]),
+                wbs=str(row[2]),
+                type_code=str(row[3]),
+                service=str(row[4]),
+                instrument_type=str(row[5]),
+                equipment=str(row[6]),
+                panel=str(row[7]),
+                location_drawing=str(row[8]),
+                source_title=str(row[9]),
+                confidence=str(row[10]),
+            )
+            for row in rows
+        ], int(total_row[0][0]) if total_row else 0
+
 
     # ------------------------------------------------------------------
     # Build side
@@ -258,81 +365,79 @@ class SqliteTagRepository(ITagRepository):
     def rebuild(self) -> int:
         docs = self._documents()
         entities: dict[str, dict[str, Any]] = {}
-        evidence: list[tuple[Any, ...]] = []
-        relations: list[tuple[Any, ...]] = []
+        evidence: _SpoolList = _SpoolList()
+        relations: _SpoolList = _SpoolList()
         aliases: dict[str, tuple[str, str]] = {}
 
-        self._extract_ind(entities, evidence, relations)
-        self._extract_titles(docs, entities, evidence)
-        self._extract_cables(docs, entities, evidence, relations)
-        self._extract_local_aliases(entities, aliases, evidence)
-        self._extract_all_tags(docs, entities, evidence)
-        self._extract_parent_relations(entities, relations)
-        self._extract_building_entities(entities)
+        try:
+            self._extract_ind(entities, evidence, relations)
+            self._extract_titles(docs, entities, evidence)
+            self._extract_cables(docs, entities, evidence, relations)
+            self._extract_local_aliases(entities, aliases, evidence)
+            self._extract_all_tags(docs, entities, evidence)
+            self._extract_parent_relations(entities, relations)
+            self._extract_building_entities(entities)
 
-        now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-        statements: list[tuple[str, tuple[Any, ...]]] = [
-            ("DELETE FROM tag_evidence", ()),
-            ("DELETE FROM tag_relation", ()),
-            ("DELETE FROM tag_alias", ()),
-            ("DELETE FROM tag_entity", ()),
-            ("DELETE FROM tag_doc_state", ()),
-        ]
-        for entity in entities.values():
-            statements.append(
-                (
-                    "INSERT OR REPLACE INTO tag_entity "
-                    "(tag, kind, wbs, type_code, service, instrument_type, "
-                    "equipment, panel, pid, location_drawing, datasheet, io_type, "
-                    "line, manufacturer, model, building, cable_from, cable_to, "
-                    "cable_brand, cable_size, cable_length, source_doc_id, "
-                    "source_page, source_title, source_path, confidence, updated_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                    "?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        entity["tag"], entity["kind"], entity["wbs"], entity["type_code"],
-                        entity["service"], entity["instrument_type"], entity["equipment"],
-                        entity["panel"], entity["pid"], entity["location_drawing"],
-                        entity["datasheet"], entity["io_type"], entity["line"],
-                        entity["manufacturer"], entity["model"], entity["building"],
-                        entity["cable_from"], entity["cable_to"], entity["cable_brand"],
-                        entity["cable_size"], entity["cable_length"], entity["source_doc_id"],
-                        entity["source_page"], entity["source_title"], entity["source_path"],
-                        entity["confidence"], now,
-                    ),
-                )
-            )
-        for doc in docs.values():
-            statements.append(
-                (
-                    "INSERT OR REPLACE INTO tag_doc_state "
-                    "(doc_id, indexed_at, file_hash) VALUES (?, ?, ?)",
-                    (doc["doc_id"], doc["indexed_at"], doc["file_hash"]),
-                )
-            )
-        for item in evidence:
-            statements.append(
-                (
-                    "INSERT OR IGNORE INTO tag_evidence "
-                    "(tag, kind, field, value, doc_id, page, doc_title, file_path, "
-                    "snippet, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    item,
-                )
-            )
-        for alias, (tag, source) in aliases.items():
-            statements.append(
-                ("INSERT OR IGNORE INTO tag_alias (alias, tag, source) VALUES (?, ?, ?)", (alias, tag, source))
-            )
-        for item in relations:
-            statements.append(
-                (
-                    "INSERT OR IGNORE INTO tag_relation "
-                    "(source_tag, target_tag, relation_type, doc_id, page, confidence) "
-                    "VALUES (?, ?, ?, ?, ?, ?)",
-                    item,
-                )
-            )
-        self._db.execute_write_many(statements)
+            now = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
+
+            def statements() -> Iterator[tuple[str, tuple[Any, ...]]]:
+                yield ("DELETE FROM tag_evidence", ())
+                yield ("DELETE FROM tag_relation", ())
+                yield ("DELETE FROM tag_alias", ())
+                yield ("DELETE FROM tag_entity", ())
+                yield ("DELETE FROM tag_doc_state", ())
+                for entity in entities.values():
+                    yield (
+                        "INSERT OR REPLACE INTO tag_entity "
+                        "(tag, kind, wbs, type_code, service, instrument_type, "
+                        "equipment, panel, pid, location_drawing, datasheet, io_type, "
+                        "line, manufacturer, model, building, cable_from, cable_to, "
+                        "cable_brand, cable_size, cable_length, source_doc_id, "
+                        "source_page, source_title, source_path, confidence, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                        "?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            entity["tag"], entity["kind"], entity["wbs"], entity["type_code"],
+                            entity["service"], entity["instrument_type"], entity["equipment"],
+                            entity["panel"], entity["pid"], entity["location_drawing"],
+                            entity["datasheet"], entity["io_type"], entity["line"],
+                            entity["manufacturer"], entity["model"], entity["building"],
+                            entity["cable_from"], entity["cable_to"], entity["cable_brand"],
+                            entity["cable_size"], entity["cable_length"], entity["source_doc_id"],
+                            entity["source_page"], entity["source_title"], entity["source_path"],
+                            entity["confidence"], now,
+                        ),
+                    )
+                for doc in docs.values():
+                    yield (
+                        "INSERT OR REPLACE INTO tag_doc_state "
+                        "(doc_id, indexed_at, file_hash) VALUES (?, ?, ?)",
+                        (doc["doc_id"], doc["indexed_at"], doc["file_hash"]),
+                    )
+                for item in evidence:
+                    yield (
+                        "INSERT OR IGNORE INTO tag_evidence "
+                        "(tag, kind, field, value, doc_id, page, doc_title, file_path, "
+                        "snippet, confidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        item,
+                    )
+                for alias, (tag, source) in aliases.items():
+                    yield (
+                        "INSERT OR IGNORE INTO tag_alias (alias, tag, source) VALUES (?, ?, ?)",
+                        (alias, tag, source),
+                    )
+                for item in relations:
+                    yield (
+                        "INSERT OR IGNORE INTO tag_relation "
+                        "(source_tag, target_tag, relation_type, doc_id, page, confidence) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        item,
+                    )
+
+            self._db.execute_write_many(statements())
+        finally:
+            evidence.close()
+            relations.close()
         return len(entities)
 
     def refresh_incremental(self, doc_ids: set[str] | None = None) -> int:

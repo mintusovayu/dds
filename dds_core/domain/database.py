@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Protocol, runtime_checkable
 
 
@@ -153,7 +154,7 @@ class IDatabase(Protocol):
         """
         ...
 
-    def execute_write_many(self, queries: list[tuple[str, tuple]]) -> None:
+    def execute_write_many(self, queries: Iterable[tuple[str, tuple]]) -> None:
         """
         Выполняет несколько запросов в одной транзакции.
 

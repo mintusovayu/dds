@@ -91,3 +91,24 @@ Start-Service DDS
 
 Do not remove the checkpoint until post-migration hypercare is
 complete.
+
+## Schema 31: tag trigram FTS
+
+For a v30 database use the dedicated offline tool:
+
+```bash
+python tools/migrate_v31.py --db /path/dds_database.db --apply
+```
+
+It creates the compressed backup first, then builds
+`tag_search_fts` and verifies `tag_entity`/`tag_search_fts` counts.
+Post-check:
+
+```sql
+SELECT COUNT(*) FROM tag_entity;
+SELECT COUNT(*) FROM tag_search_fts;
+```
+
+If the target SQLite build does not support the `trigram` tokenizer,
+the migration fails before replacing data; use the v30 release until
+the runtime is upgraded.

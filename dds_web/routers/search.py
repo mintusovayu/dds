@@ -21,6 +21,11 @@ from ..schemas.search import (
 
 router = APIRouter()
 
+# Search responses carry snippets, not full documents. Cap the number of
+# page hits per selected document even when a legacy caller sends
+# page_limit=0 ("all pages"). Full page text has a separate endpoint.
+MAX_PAGE_HITS_PER_DOCUMENT = 100
+
 
 @router.get("/search/suggest/stats")
 async def search_suggest_stats(*, deps: SearchDepsDep) -> dict[str, int]:
@@ -94,7 +99,13 @@ async def search(
         default=None, description="Фильтр по идентификатору документа (для lazy pages)."
     ),
     page_limit: int = Query(
-        default=0, ge=0, le=1000, description="Максимум страниц на документ; 0 — все страницы."
+        default=0,
+        ge=0,
+        le=1000,
+        description=(
+            "Максимум страниц на документ; 0 — до "
+            f"{MAX_PAGE_HITS_PER_DOCUMENT} страниц."
+        ),
     ),
     object_code: str | None = Query(default=None, description="Фильтр по коду объекта"),
     discipline_code: str | None = Query(default=None, description="Фильтр по коду дисциплины"),
@@ -127,6 +138,11 @@ async def search(
 ) -> SearchResponse:
     event_bus = require_event_bus(deps)
     query = q.strip() if q and q.strip() else ""
+    effective_offset = 0 if cursor else offset
+    effective_page_limit = min(
+        page_limit or MAX_PAGE_HITS_PER_DOCUMENT,
+        MAX_PAGE_HITS_PER_DOCUMENT,
+    )
     filters = SearchFilters(
         file_path_pattern=file_path,
         file_name_pattern=file_name.strip() if file_name and file_name.strip() else None,
@@ -146,12 +162,11 @@ async def search(
         sort_by=sort,
         latest_revisions_only=latest_only,
         doc_id=doc_id,
-        page_limit=page_limit,
+        page_limit=effective_page_limit,
         tags_only=tags_only,
         tag_query=query if tags_only else None,
         cursor=cursor,
     )
-    effective_offset = 0 if cursor else offset
     loop = asyncio.get_running_loop()
 
     def _search_bundle() -> tuple[Any, int, dict[str, tuple[bool, bool, bool]], dict[str, tuple]]:

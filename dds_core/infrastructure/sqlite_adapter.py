@@ -76,10 +76,11 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from ..domain import config
 from ..domain.events import DatabaseError, DatabaseQuerySlow
@@ -467,48 +468,13 @@ class SQLiteAdapter:
 
     def execute_write_many(
         self,
-        queries: list[tuple[str, tuple]],
+        queries: Iterable[tuple[str, tuple]],
     ) -> None:
-        """Выполняет несколько запросов в одной транзакции.
+        """Выполняет поток запросов в одной транзакции.
 
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Проверка write-соединения.                          |
-        +---+-----------------------------------------------------+
-        | 2 | Захват ``_write_lock``.                             |
-        +---+-----------------------------------------------------+
-        | 3 | Инициализация ``current_query = ""``.               |
-        +---+-----------------------------------------------------+
-        | 4 | Для каждого запроса:                                |
-        |   | a. ``current_query = query`` — запомнить текущий.   |
-        |   | b. ``execute(query, params)``.                      |
-        +---+-----------------------------------------------------+
-        | 5 | ``commit()``.                                       |
-        +---+-----------------------------------------------------+
-        | 6 | При ошибке: rollback, публикация ``DatabaseError``  |
-        |   | с ``current_query`` (запрос, на котором произошла   |
-        |   | ошибка), проброс исключения.                        |
-        +---+-----------------------------------------------------+
-
-        Примечание:
-            Медленные запросы не отслеживаются для пакета,
-            так как измерение каждого запроса может замедлить запись.
-            Если требуется, можно измерять общую длительность транзакции.
-
-            При ошибке публикуется именно тот запрос, на котором
-            произошло исключение, а не первый запрос пакета. Это
-            обеспечивает точную диагностику.
-
-        Args:
-            queries: Список кортежей ``(запрос, параметры)``.
-
-        Raises:
-            RuntimeError: Если адаптер закрыт.
-            sqlite3.Error: Любой запрос не удался.
-                Вся транзакция откатывается.
+        ``queries`` может быть ленивым генератором: список всех
+        statement-ов не материализуется. Последовательные запросы с
+        одинаковым SQL выполняются через ``executemany``.
         """
         if self._write_connection is None:
             raise RuntimeError("Адаптер закрыт. Запись невозможна.")
@@ -516,26 +482,14 @@ class SQLiteAdapter:
         with self._write_lock:
             current_query = ""
             try:
-                # Группируем последовательные одинаковые SQL через
-                # executemany: relation-rebuild массово вставляет
-                # однотипные family/member/relation-строки.
-                index = 0
-                while index < len(queries):
-                    query, params = queries[index]
+                iterator = iter(queries)
+                for query, group in itertools.groupby(iterator, key=lambda item: item[0]):
                     current_query = query
-                    batch_params = [params]
-                    next_index = index + 1
-                    while (
-                        next_index < len(queries)
-                        and queries[next_index][0] == query
-                    ):
-                        batch_params.append(queries[next_index][1])
-                        next_index += 1
+                    batch_params = [params for _, params in group]
                     if len(batch_params) > 1:
                         self._write_connection.executemany(query, batch_params)
                     else:
-                        self._write_connection.execute(query, params)
-                    index = next_index
+                        self._write_connection.execute(query, batch_params[0])
                 self._write_connection.commit()
             except Exception as e:
                 self._write_connection.rollback()
