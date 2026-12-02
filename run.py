@@ -120,6 +120,7 @@ def _preflight_database(
     ``main()`` включил безопасный recovery-режим.
     """
     from dds_core.infrastructure.database import DatabaseManager
+    from dds_core.infrastructure.database_diagnostics import read_sqlite_header
     from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 
     report = reporter or StartupReporter()
@@ -131,7 +132,7 @@ def _preflight_database(
         # с повреждённым оригиналом.
         candidate = Path(db_path)
         if candidate.is_file():
-            header = candidate.read_bytes()[:16]
+            header = read_sqlite_header(candidate)
             if not header.startswith(b"SQLite format 3"):
                 return {
                     "ok": False,
