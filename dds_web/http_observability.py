@@ -7,11 +7,12 @@ from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
 from urllib.parse import quote
 
+from dds_core.domain.database import DatabasePoolTimeoutError
 from dds_core.domain.events import RequestCompleted, RequestStarted
 from dds_web.auth import LoginRequiredException
 from dds_web.security import SecurityHeadersMiddleware, is_safe_redirect_path
 from fastapi import Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -46,6 +47,18 @@ async def events_middleware(
                     duration_ms=duration_ms,
                 )
             )
+
+
+async def db_pool_timeout_handler(
+    request: Request,  # noqa: ARG001 — контракт FastAPI exception_handler
+    exc: DatabasePoolTimeoutError,
+) -> JSONResponse:
+    """Возвращает 503 вместо бесконечного ожидания read-соединения."""
+    return JSONResponse(
+        status_code=503,
+        content={"detail": str(exc)},
+        headers={"Retry-After": "1"},
+    )
 
 
 async def login_required_handler(
@@ -133,6 +146,10 @@ def configure_http_app(app: Any, api_router: Any, pages_router: Any) -> None:
     app.add_exception_handler(
         LoginRequiredException,
         login_required_handler,
+    )
+    app.add_exception_handler(
+        DatabasePoolTimeoutError,
+        db_pool_timeout_handler,
     )
     app.include_router(api_router)
     app.include_router(pages_router)

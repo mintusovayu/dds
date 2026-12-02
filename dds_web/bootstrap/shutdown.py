@@ -39,6 +39,11 @@ async def shutdown_runtime(app: Any) -> None:
         try:
             await background_registry.stop(timeout=SHUTDOWN_SCAN_TIMEOUT_SECONDS)
             print("INFO:     Фоновые задачи остановлены registry")
+        except TimeoutError as e:
+            # Fail closed: do not close the DB while a background task
+            # may still be using it. Process shutdown will reap the task.
+            print(f"  ✗ КРИТИЧНО: background tasks не остановились: {e}")
+            return
         except Exception as e:
             print(f"  ✗ Ошибка остановки background registry: {e}")
 
@@ -138,12 +143,19 @@ async def shutdown_runtime(app: Any) -> None:
         await process_runner.close(
             shutdown_timeout=core_config.PROCESS_RUNNER_SHUTDOWN_TIMEOUT,
         )
-        api_executor.shutdown(wait=True, cancel_futures=True)
-        scan_executor.shutdown(wait=True, cancel_futures=True)
-        preview_executor.shutdown(wait=True, cancel_futures=True)
-        print("INFO:     ProcessTaskRunner и пулы потоков завершены")
+        print("INFO:     ProcessTaskRunner завершён")
     except Exception as e:
-        print(f"  ✗ Ошибка завершения пулов: {e}")
+        print(f"  ✗ Ошибка завершения ProcessTaskRunner: {e}")
+    for executor_name, executor in (
+        ("api_executor", api_executor),
+        ("scan_executor", scan_executor),
+        ("preview_executor", preview_executor),
+    ):
+        try:
+            executor.shutdown(wait=True, cancel_futures=True)
+        except Exception as e:
+            print(f"  ✗ Ошибка завершения {executor_name}: {e}")
+    print("INFO:     Пулы потоков завершены")
 
     auth_store = getattr(app.state, "auth_store", None)
     if auth_store is not None:

@@ -28,8 +28,15 @@ import queue
 import sqlite3
 from collections.abc import Callable
 
+from ..domain.database import DatabasePoolTimeoutError
+
 # Тип фабрики соединений
 ConnectionFactory = Callable[[str], sqlite3.Connection]
+DEFAULT_ACQUIRE_TIMEOUT_SECONDS = 5.0
+
+
+ConnectionPoolTimeoutError = DatabasePoolTimeoutError
+"""Backward-compatible infrastructure alias."""
 
 
 class ConnectionPool:
@@ -73,6 +80,7 @@ class ConnectionPool:
         db_path: str,
         size: int,
         connection_factory: ConnectionFactory | None = None,
+        acquire_timeout: float = DEFAULT_ACQUIRE_TIMEOUT_SECONDS,
     ) -> None:
         """Инициализирует пул соединений.
 
@@ -107,6 +115,8 @@ class ConnectionPool:
             connection_factory: Опциональная фабрика для создания
                 соединений. Если не указана, используется
                 ``create_sqlite_connection`` из ``connection_factory.py``.
+            acquire_timeout: Максимальное ожидание свободного
+                read-соединения, секунды.
 
         Raises:
             ValueError: Если ``size`` меньше или равен нулю.
@@ -132,6 +142,9 @@ class ConnectionPool:
             factory = connection_factory
 
         self._factory: ConnectionFactory = factory
+        self._acquire_timeout = float(acquire_timeout)
+        if self._acquire_timeout <= 0:
+            raise ValueError("acquire_timeout must be positive")
 
         # Создание очереди и заполнение соединениями.
         self._queue: queue.Queue[sqlite3.Connection] = queue.Queue(maxsize=size)
@@ -171,7 +184,12 @@ class ConnectionPool:
         """
         if self._closed:
             raise RuntimeError("Пул соединений закрыт.")
-        return self._queue.get()
+        try:
+            return self._queue.get(timeout=self._acquire_timeout)
+        except queue.Empty as exc:
+            raise ConnectionPoolTimeoutError(
+                f"Нет свободного read-соединения за {self._acquire_timeout:.1f} с."
+            ) from exc
 
     def release_read(self, conn: sqlite3.Connection) -> None:
         """Возвращает соединение в пул после завершения чтения.

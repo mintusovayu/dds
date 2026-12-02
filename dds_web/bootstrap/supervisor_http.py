@@ -62,6 +62,9 @@ def _canonical_client_ip(peer: str, headers: Any) -> str:
     return str(peer_ip)
 
 
+_MAX_PROXY_BODY_BYTES = 100 * 1024 * 1024
+_MAX_ADMIN_JSON_BYTES = 64 * 1024
+
 _HOP_BY_HOP = {
     "connection",
     "keep-alive",
@@ -169,6 +172,8 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or "0")
         if length <= 0:
             return {}
+        if length > _MAX_ADMIN_JSON_BYTES:
+            raise ValueError("admin JSON body too large")
         raw = self.rfile.read(length)
         try:
             payload = json.loads(raw)
@@ -389,15 +394,24 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _proxy(self, method: str) -> None:
         state = self.supervisor
-        body = b""
+        body_length = 0
         length_header = self.headers.get("Content-Length")
         if length_header:
             try:
                 length = int(length_header)
             except ValueError:
-                length = 0
+                self._send_json(400, {"detail": "invalid Content-Length"})
+                return
+            if length > _MAX_PROXY_BODY_BYTES:
+                self._send_json(413, {"detail": "request body too large"})
+                return
             if length > 0:
-                body = self.rfile.read(length)
+                body_length = length
+        elif method in {"POST", "PUT", "PATCH"}:
+            # Avoid blocking on an unbounded/chunked body: uploads must
+            # declare Content-Length so the proxy can enforce the cap.
+            self._send_json(411, {"detail": "Content-Length required for request body"})
+            return
         peer = self.client_address[0] if self.client_address else ""
         canonical = _canonical_client_ip(peer, self.headers)
         headers = {
@@ -425,7 +439,25 @@ class _Handler(BaseHTTPRequestHandler):
             timeout=proxy_timeout,
         )
         try:
-            connection.request(method, self.path, body=body, headers=headers)
+            if body_length > 0:
+                connection.putrequest(
+                    method,
+                    self.path,
+                    skip_host=True,
+                    skip_accept_encoding=True,
+                )
+                for key, value in headers.items():
+                    connection.putheader(key, value)
+                connection.endheaders()
+                remaining = body_length
+                while remaining > 0:
+                    chunk = self.rfile.read(min(65536, remaining))
+                    if not chunk:
+                        raise OSError("client body ended prematurely")
+                    connection.send(chunk)
+                    remaining -= len(chunk)
+            else:
+                connection.request(method, self.path, headers=headers)
             response = connection.getresponse()
         except Exception as exc:
             state.append_log(f"proxy error: {exc}")

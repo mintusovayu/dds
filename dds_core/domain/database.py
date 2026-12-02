@@ -5,6 +5,10 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 
+class DatabasePoolTimeoutError(RuntimeError):
+    """Не удалось получить read-соединение БД за отведённое время."""
+
+
 @runtime_checkable
 class IDatabase(Protocol):
     """
