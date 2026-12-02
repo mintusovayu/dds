@@ -158,14 +158,24 @@ def verify_database(
             _check("unique_paths", duplicate_paths == 0, f"duplicate_paths={duplicate_paths}")
         )
 
-        # v30 page FTS is contentless: COUNT(*) is not meaningful.
         page_rows = int(conn.execute("SELECT count(*) FROM page_text").fetchone()[0])
-        fts_rows = page_rows
+        fts_rows = int(conn.execute("SELECT count(*) FROM text_index_fts").fetchone()[0])
         results.append(
             _check(
                 "fts_page_text_parity",
                 fts_rows == page_rows,
                 f"fts={fts_rows}, page_text={page_rows}",
+            )
+        )
+        doc_rows = int(conn.execute("SELECT count(*) FROM documents").fetchone()[0])
+        doc_fts_rows = int(
+            conn.execute("SELECT count(*) FROM document_search_fts").fetchone()[0]
+        )
+        results.append(
+            _check(
+                "doc_fts_parity",
+                doc_fts_rows == doc_rows,
+                f"doc_fts={doc_fts_rows}, documents={doc_rows}",
             )
         )
 

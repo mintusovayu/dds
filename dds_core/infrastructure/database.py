@@ -918,6 +918,7 @@ class DatabaseIndexStatus:
     page_text_pages: int
     requires_reindex: bool
     message: str
+    page_fts_pages: int = 0
 
 
 @dataclass(frozen=True)
@@ -1264,30 +1265,44 @@ class DatabaseManager:
         return 0
 
     def index_status(self) -> DatabaseIndexStatus:
-        """Проверяет, что для документов есть FTS/page_text.
+        """Проверяет FTS/page_text parity быстрыми COUNT-запросами.
 
-        Не сравнивает каждый документ: часть PDF может быть без
-        текстового слоя. Предупреждает только о полностью пустом
-        индексе при непустой таблице documents.
+        Contentless FTS5 хранит row count в docsize, поэтому COUNT(*)
+        не читает текстовые колонки. Проверка ловит:
+        - пустой page/doc FTS при непустых данных;
+        - рассинхронизацию page_text / text_index_fts;
+        - рассинхронизацию documents / document_search_fts.
+
+        Для полностью текстового корпуса все три counts должны
+        совпадать; документы без текстового слоя допускают
+        page_text=page_fts=0 при doc_fts=documents.
         """
         try:
             documents = int(self._db.execute("SELECT COUNT(*) FROM documents")[0][0])
-            # Presence probes are O(1); COUNT(DISTINCT doc_id) over FTS and
-            # COUNT(*) over page_text scan millions of rows on startup.
-            # Contentless FTS does not expose stored rows via SELECT,
-            # so use the page_text read-model as the presence signal.
-            page_text_pages = int(bool(self._db.execute("SELECT 1 FROM page_text LIMIT 1")))
-            fts_documents = page_text_pages
+            page_text_pages = int(self._db.execute("SELECT COUNT(*) FROM page_text")[0][0])
+            fts_documents = int(
+                self._db.execute("SELECT COUNT(*) FROM document_search_fts")[0][0]
+            )
+            page_fts_pages = int(self._db.execute("SELECT COUNT(*) FROM text_index_fts")[0][0])
         except Exception:
             return DatabaseIndexStatus(0, 0, 0, False, "Индекс ещё не создан.")
-        requires_reindex = documents > 0 and (fts_documents == 0 or page_text_pages == 0)
+
+        doc_ok = fts_documents == documents
+        page_ok = page_fts_pages == page_text_pages
+        requires_reindex = documents > 0 and (not doc_ok or not page_ok)
         if requires_reindex:
-            message = "Документы есть, но текстовый индекс пуст. Требуется повторная индексация."
+            message = (
+                "FTS/page_text parity нарушена: "
+                f"documents={documents}, doc_fts={fts_documents}, "
+                f"page_text={page_text_pages}, page_fts={page_fts_pages}. "
+                "Требуется повторная индексация."
+            )
         else:
             message = (
                 f"Индекс: документов={documents}, "
                 f"FTS-документов={fts_documents}, "
-                f"страниц page_text={page_text_pages}."
+                f"страниц page_text={page_text_pages}, "
+                f"FTS-страниц={page_fts_pages}."
             )
         return DatabaseIndexStatus(
             documents,
@@ -1295,6 +1310,7 @@ class DatabaseManager:
             page_text_pages,
             requires_reindex,
             message,
+            page_fts_pages,
         )
 
     def schema_status(self) -> DatabaseSchemaStatus:

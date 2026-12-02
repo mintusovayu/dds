@@ -55,3 +55,33 @@ def test_preflight_auto_does_not_read_stdin(tmp_path: Path, monkeypatch) -> None
     monkeypatch.setattr("builtins.input", fail_input)
     result = _preflight_database({"db_path": str(path)}, migration_mode="auto")
     assert result["ok"] is True
+    assert list((tmp_path / "backups").glob("dds_backup_*.db.xz"))
+
+
+def test_preflight_aborts_migration_when_backup_fails(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "nobackup.db"
+    db = SQLiteAdapter(str(path))
+    try:
+        DatabaseManager(db).ensure_all()
+        db.execute_write("DELETE FROM schema_version")
+        db.execute_write(
+            "INSERT INTO schema_version(version, applied_at, description) "
+            "VALUES (15, datetime('now'), 'test')"
+        )
+    finally:
+        db.close()
+
+    def fail_backup(*_args, **_kwargs):
+        raise OSError("simulated backup failure")
+
+    monkeypatch.setattr(
+        "dds_core.infrastructure.database_backup.create_compressed_backup",
+        fail_backup,
+    )
+    result = _preflight_database({"db_path": str(path)}, migration_mode="auto")
+    assert result["ok"] is False
+    check = SQLiteAdapter(str(path))
+    try:
+        assert DatabaseManager(check).get_schema_version() == 15
+    finally:
+        check.close()

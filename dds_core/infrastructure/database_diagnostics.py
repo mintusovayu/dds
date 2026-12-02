@@ -125,10 +125,14 @@ def inspect_database(path: str, deep: bool = False) -> dict:
                     info["page_text"] = int(
                         conn.execute("SELECT COUNT(*) FROM page_text").fetchone()[0]
                     )
-                if "page_text" in tables:
-                    # Contentless FTS stores no rows retrievable by
-                    # COUNT(*); page_text is the authoritative count.
-                    info["fts_rows"] = info.get("page_text", 0)
+                if "text_index_fts" in tables:
+                    info["fts_rows"] = int(
+                        conn.execute("SELECT COUNT(*) FROM text_index_fts").fetchone()[0]
+                    )
+                if "document_search_fts" in tables:
+                    info["doc_fts_rows"] = int(
+                        conn.execute("SELECT COUNT(*) FROM document_search_fts").fetchone()[0]
+                    )
                 if "document_native_files" in tables:
                     info["native_files"] = int(
                         conn.execute("SELECT COUNT(*) FROM document_native_files").fetchone()[0]

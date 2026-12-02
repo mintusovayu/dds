@@ -195,7 +195,7 @@ class SqliteTagRepository(ITagRepository):
         (for example ``CC`` finds every CC instrument).
         """
         value = normalize_tag(query)
-        limit = max(1, min(int(limit), 100))
+        limit = max(1, min(int(limit), 500))
         offset = max(0, int(offset))
         order_params: list[object] = []
         if not value:

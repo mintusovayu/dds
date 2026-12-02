@@ -280,3 +280,20 @@ def test_tag_search_by_type_substring_and_empty_query(tmp_path) -> None:
         }
     finally:
         db.close()
+
+
+def test_tag_search_accepts_large_page_size(tmp_path) -> None:
+    db = SQLiteAdapter(str(tmp_path / "tag_pages.db"))
+    DatabaseManager(db).ensure_all()
+    try:
+        for index in range(120):
+            db.execute_write(
+                "INSERT INTO tag_entity (tag, kind, type_code, updated_at) "
+                "VALUES (?, 'instrument', 'CC', 'now')",
+                (f"1550-CC-{index:04d}",),
+            )
+        items, total = SqliteTagRepository(db).search_tags("", limit=500)
+        assert total == 120
+        assert len(items) == 120
+    finally:
+        db.close()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from dds_core.domain.tags import TagCard
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from ..context import SearchDepsDep
 from ..schemas.tags import (
@@ -22,8 +22,8 @@ router = APIRouter()
 @router.get("/tags/search", response_model=TagSearchResponse)
 async def search_tags(
     q: str,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     *,
     deps: SearchDepsDep,
 ) -> TagSearchResponse:

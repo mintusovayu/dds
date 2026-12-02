@@ -235,3 +235,41 @@ def test_invalid_cursor_falls_back_to_offset(tmp_path: Path) -> None:
         assert [item.doc_id for item in results] == ["d1"]
     finally:
         db.close()
+
+
+def test_index_status_detects_doc_and_page_fts_mismatch(tmp_path: Path) -> None:
+    db = SQLiteAdapter(str(tmp_path / "parity.db"))
+    try:
+        manager = DatabaseManager(db)
+        manager.ensure_all()
+        SqliteIndexWriter(db).write_plan(
+            DocumentIndexPlan(
+                doc_id="d1",
+                file_path="d1.pdf",
+                file_hash="h1",
+                file_size=1,
+                last_modified="2026-01-01",
+                page_count=1,
+                indexed_at="2026-01-01",
+                pages=(PageRecord(0, "гидро", normalize_text("гидро")),),
+            )
+        )
+        assert manager.index_status().requires_reindex is False
+        db.execute_write("DELETE FROM document_search_fts")
+        assert manager.index_status().requires_reindex is True
+        SqliteIndexWriter(db).write_plan(
+            DocumentIndexPlan(
+                doc_id="d1",
+                file_path="d1.pdf",
+                file_hash="h1",
+                file_size=1,
+                last_modified="2026-01-01",
+                page_count=1,
+                indexed_at="2026-01-01",
+                pages=(PageRecord(0, "гидро", normalize_text("гидро")),),
+            )
+        )
+        db.execute_write("DELETE FROM text_index_fts")
+        assert manager.index_status().requires_reindex is True
+    finally:
+        db.close()

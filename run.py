@@ -180,6 +180,27 @@ def _preflight_database(
                     "INFO:     Миграция выполняется автоматически "
                     f"(mode={migration_mode}); интерактивное подтверждение не требуется."
                 )
+            backup_dir = Path(db_path).parent / "backups"
+            backup_keep = int(dds_config.get("backup_keep") or 0)
+            try:
+                from dds_core.infrastructure.database_backup import create_compressed_backup
+
+                report.stage("database", "backup перед миграцией")
+                backup = create_compressed_backup(
+                    db_path,
+                    str(backup_dir),
+                    keep=backup_keep,
+                )
+                print(
+                    "INFO:     Backup перед миграцией: "
+                    f"{backup.get('backup', '')} "
+                    f"(quick_check={backup.get('quick_check', '?')})"
+                )
+            except Exception as exc:
+                print(f"WARNING:  Backup перед миграцией не создан: {exc}")
+                print("          Миграция отменена; DDS запустится в recovery-режиме.")
+                return {"ok": False, "error": f"migration backup: {exc}"}
+
             report.stage("database", "применение миграции")
             report.start_heartbeat()
             try:
