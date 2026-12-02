@@ -24,6 +24,9 @@ def test_v17_to_v18_external_fts(tmp_path: Path) -> None:
         for trigger in ("page_text_ai", "page_text_ad", "page_text_au"):
             adapter.execute_write(f"DROP TRIGGER IF EXISTS {trigger}")
         adapter.execute_write("DROP TABLE text_index_fts")
+        adapter.execute_write(
+            "ALTER TABLE page_text ADD COLUMN normalized_text TEXT NOT NULL DEFAULT ''"
+        )
         adapter.execute_write(_SCHEMA_TEXT_INDEX_FTS_LEGACY)
         adapter.execute_write(
             "INSERT INTO documents (doc_id,file_path,file_hash,file_size,"
@@ -48,10 +51,14 @@ def test_v17_to_v18_external_fts(tmp_path: Path) -> None:
         manager.migrate()
         assert manager.get_schema_version() == CURRENT_SCHEMA_VERSION
         sql = adapter.execute("SELECT sql FROM sqlite_master WHERE name='text_index_fts'")[0][0]
-        assert "content='page_text'" in str(sql)
-        assert adapter.execute("SELECT normalized_text FROM page_text WHERE doc_id='d1'")[0][
-            0
-        ] == normalize_text("гидро")
+        assert "contentless_delete=1" in str(sql)
+        columns = {
+            str(row[1]) for row in adapter.execute("PRAGMA table_info(page_text)")
+        }
+        assert "normalized_text" not in columns
+        assert "document_search_fts" in {
+            str(row[0]) for row in adapter.execute("SELECT name FROM sqlite_master")
+        }
         assert FTS5SearchBackend(adapter).search("гидро")
     finally:
         adapter.close()

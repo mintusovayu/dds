@@ -167,11 +167,12 @@ def test_p0_p1_status_and_filter_markup() -> None:
         assert element in template
 
 
-def test_search_results_use_fixed_page_size() -> None:
+def test_search_results_use_viewport_page_size() -> None:
     source = (JS_DIR / "search.js").read_text(encoding="utf-8")
-    assert "PAGE_SIZE = 24" in source
-    assert "fitResultsToViewport" not in source
-    assert "AUTO_FETCH_MIN" not in source
+    assert "computeResultsPageSize" in source
+    assert "window.DDSResultsLayout" in source
+    assert "SearchState.resultsPerPage = effectiveResultsPageSize()" in source
+    assert "PAGE_SIZE = 24" not in source
     template = (ROOT / "dds_web" / "templates" / "main.html").read_text(encoding="utf-8")
     wrapper = template.index('id="search-results-wrapper"')
     pagination = template.index('id="search-pagination"')
@@ -515,7 +516,8 @@ def test_phase_e_single_search_request_state() -> None:
     assert "pageSize: PAGE_SIZE" in source
     assert "requestId: 0" in source
     assert "SearchRequestState.requestId" in source
-    assert "PAGE_SIZE = 24" in source
+    assert "computeResultsPageSize" in source
+    assert "PAGE_SIZE = 24" not in source
 
 
 def test_phase_e_chip_removal_starts_new_search() -> None:
@@ -535,3 +537,48 @@ def test_phase_e_document_metadata_cache() -> None:
     source = (JS_DIR / "document_loader.js").read_text(encoding="utf-8")
     assert "_metadataCache" in source
     assert "DocumentLoader._metadataCache.get" in source
+
+
+def test_tag_results_use_shared_viewport_layout_and_pagination() -> None:
+    source = (JS_DIR / "tag_results.js").read_text(encoding="utf-8")
+    assert "window.DDSResultsLayout.pageSize" in source
+    assert 'id="tag-pagination"' not in source
+    assert 'class="pagination' not in source
+    assert "data-tag-page" in source
+    assert "window.TagTypeLabels" in source
+    assert "tag-type-code" in source
+    labels = (JS_DIR / "tag_type_labels.js").read_text(encoding="utf-8")
+    assert 'FIT: "Расходомер"' in labels
+    assert "byDescription" in labels
+    design = (ROOT / "dds_web" / "static" / "css" / "design.css").read_text(
+        encoding="utf-8"
+    )
+    assert ".tag-result-what" in design
+    assert "display: table-cell" in design
+
+
+def test_object_code_column_is_readable() -> None:
+    css = (ROOT / "dds_web" / "static" / "css" / "responsive.css").read_text(
+        encoding="utf-8"
+    )
+    assert "width: 52px" in css
+    assert "font-size: 11.5px" in css
+    assert "font-family: var(--font-mono)" in css
+
+
+def test_page_size_control_is_wired_for_documents_and_tags() -> None:
+    search_js = (ROOT / "dds_web" / "static" / "js" / "search.js").read_text(
+        encoding="utf-8"
+    )
+    tag_js = (ROOT / "dds_web" / "static" / "js" / "tag_results.js").read_text(
+        encoding="utf-8"
+    )
+    design_css = (ROOT / "dds_web" / "static" / "css" / "design.css").read_text(
+        encoding="utf-8"
+    )
+    assert "pageSizeOverride" in search_js
+    assert "page-size-input" in search_js
+    assert "search-page-size" in search_js
+    assert "tag-page-size" in tag_js
+    assert "pageSizeControlMarkup" in tag_js
+    assert ".page-size-input.filter-applied" in design_css

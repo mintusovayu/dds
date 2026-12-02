@@ -1,0 +1,49 @@
+/*
+ * DDS theme: Green.
+ * Colour tokens only; geometry and layout live in base.css/design.css.
+ */
+:root {
+    /* surfaces */
+    --bg-activitybar: #06100B;
+    --bg-sidebar: #0F1D16;
+    --bg-editor: #08120E;
+    --bg-tabbar: #0F1D16;
+    --bg-tab-active: #08120E;
+    --bg-tab-inactive: #15271E;
+    --bg-statusbar: #06100B;
+    --bg-input: #15271E;
+    --bg-hover: #1D3327;
+    --bg-selected: #184D34;
+    --bg-button: #2F7D55;
+    --bg-button-hover: #286745;
+    --bg-button-danger: #9F1239;
+    --bg-button-danger-hover: #B91C1C;
+
+    /* translucent badge surfaces */
+    --bg-badge-success: #86EFAC33;
+    --bg-badge-error: #FB718533;
+    --bg-badge-warning: #FBBF2433;
+    --bg-badge-info: #68D39133;
+    --bg-badge-muted: #98B9A633;
+
+    /* text */
+    --fg-primary: #E3F5E9;
+    --fg-secondary: #C2DFCE;
+    --fg-muted: #98B9A6;
+    --fg-active: #E3F5E9;
+    --fg-link: #68D391;
+    --fg-accent: #68D391;
+    --fg-success: #86EFAC;
+    --fg-error: #FB7185;
+    --fg-warning: #FBBF24;
+    --fg-info: #68D391;
+    --fg-statusbar: #C2DFCE;
+    --fg-button: #FFFFFF;
+
+    /* borders and semantic extras */
+    --border-color: #345C47;
+    --border-focus: #68D391;
+    --border-subtle: #244434;
+    --accent-soft: #163A28;
+    --code: #6EE7B7;
+}

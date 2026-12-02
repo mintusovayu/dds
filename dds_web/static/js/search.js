@@ -309,7 +309,7 @@
     var SearchState = {
         currentQuery: "",
         currentPage: 1,
-        resultsPerPage: 24,
+        resultsPerPage: 16,
         requestId: 0,
         lastResults: [],
         sortBy: "relevance",
@@ -318,15 +318,120 @@
         // Фильтры последнего запроса — нужны для lazy-загрузки страниц.
         lastApiFilters: null,
         lastTotal: 0,
+        // Keyset cursors by page; page 1 is always offset-based.
+        cursors: {},
         // Данные дочерних строк, которые ещё не построены.
         pendingChildren: new Map(),
         // Отмена предыдущего поиска при новом запросе.
         searchController: null
     };
 
-    // Fixed page size: pagination must not depend on viewport height.
-    // A single page is one stable API request and one stable offset.
-    var PAGE_SIZE = 24;
+    // Page size is calculated from the real results viewport: the table
+    // must fill the space above the status bar without a vertical scrollbar.
+    var MIN_PAGE_SIZE = 6;
+    var MAX_PAGE_SIZE = 30;
+    var FALLBACK_ROW_HEIGHT = 56;
+    var FALLBACK_HEADER_HEIGHT = 30;
+
+    function computeResultsPageSize() {
+        var form = document.querySelector(".search-form");
+        var formBottom = form ? form.getBoundingClientRect().bottom : 120;
+        // The results card starts below the form and its chip row.
+        var resultsTop = formBottom + 38;
+        var pagination = document.getElementById("search-pagination");
+        var paginationHeight = pagination && pagination.offsetHeight ? pagination.offsetHeight : 34;
+        var statusbar = document.querySelector(".status-bar");
+        var statusbarHeight = statusbar ? statusbar.offsetHeight : 24;
+        var viewportHeight = window.innerHeight || 900;
+        var available = viewportHeight - resultsTop - paginationHeight - statusbarHeight - 24;
+        var tagMode = Boolean(
+            window.FilterCoordinator &&
+            typeof window.FilterCoordinator.isTagsOnlyMode === "function" &&
+            window.FilterCoordinator.isTagsOnlyMode()
+        );
+        var row = document.querySelector(tagMode ? ".tag-result-row" : ".search-doc-row");
+        var fallbackRow = tagMode ? 56 : FALLBACK_ROW_HEIGHT;
+        var rowHeight = row ? row.getBoundingClientRect().height : fallbackRow;
+        if (!rowHeight || rowHeight < 20) rowHeight = fallbackRow;
+        var headerHeight = FALLBACK_HEADER_HEIGHT;
+        var bodyHeight = Math.max(0, available - headerHeight);
+        var size = Math.floor(bodyHeight / rowHeight);
+        return Math.max(MIN_PAGE_SIZE, Math.min(MAX_PAGE_SIZE, size || MIN_PAGE_SIZE));
+    }
+
+    var PAGE_SIZE = computeResultsPageSize();
+
+    // Empty = automatic viewport-based sizing (current behavior).
+    // A positive integer = fixed user-selected page size.
+    var pageSizeOverride = null;
+
+    function effectiveResultsPageSize() {
+        return pageSizeOverride || computeResultsPageSize();
+    }
+
+    function pageSizeOverrideValue() {
+        return pageSizeOverride;
+    }
+
+    function pageSizeControlMarkup(inputId) {
+        var value = pageSizeOverride ? String(pageSizeOverride) : "";
+        var applied = value ? " filter-applied" : "";
+        return (
+            '<label class="page-size-field" title="Элементов на страницу; пусто — автоматически">' +
+            '<input id="' + inputId + '" class="input page-size-input' + applied + '" ' +
+            'type="number" min="1" max="500" step="1" inputmode="numeric" ' +
+            'placeholder="авто" aria-label="Элементов на страницу" value="' + value + '">' +
+            '<span class="page-size-suffix">/стр.</span>' +
+            '</label>'
+        );
+    }
+
+    function bindPageSizeInput(inputId) {
+        var input = document.getElementById(inputId);
+        if (!input) return;
+        input.value = pageSizeOverride ? String(pageSizeOverride) : "";
+        input.classList.toggle("filter-applied", Boolean(pageSizeOverride));
+        input.addEventListener("input", function () {
+            input.classList.toggle("filter-applied", String(input.value).trim() !== "");
+        });
+        input.addEventListener("change", function () {
+            applyPageSize(input.value);
+        });
+    }
+
+    function syncPageSizeInputs() {
+        var inputs = document.querySelectorAll(".page-size-input");
+        for (var i = 0; i < inputs.length; i += 1) {
+            inputs[i].value = pageSizeOverride ? String(pageSizeOverride) : "";
+            inputs[i].classList.toggle("filter-applied", Boolean(pageSizeOverride));
+        }
+    }
+
+    function applyPageSize(rawValue) {
+        var text = String(rawValue == null ? "" : rawValue).trim();
+        var next = null;
+        if (text !== "") {
+            var parsed = Number(text);
+            if (!Number.isFinite(parsed)) {
+                syncPageSizeInputs();
+                return;
+            }
+            next = Math.max(1, Math.min(500, Math.round(parsed)));
+        }
+        pageSizeOverride = next;
+        syncPageSizeInputs();
+        SearchState.resultsPerPage = effectiveResultsPageSize();
+        SearchRequestState.pageSize = SearchState.resultsPerPage;
+        if (SearchState.hasSearched) {
+            if (window.TagSearchModule &&
+                typeof window.TagSearchModule.isActive === "function" &&
+                window.TagSearchModule.isActive()) {
+                window.TagSearchModule.performSearch(SearchState.currentQuery, 1);
+            } else {
+                performSearch(SearchState.currentQuery, 1);
+            }
+        }
+    }
 
     var SearchRequestState = {
         query: "",
@@ -334,11 +439,45 @@
         page: 1,
         pageSize: PAGE_SIZE,
         requestId: 0,
-        sort: "relevance"
+        sort: "relevance",
+        cursor: null
     };
 
     function autoFetchLimit() {
-        return SearchRequestState.pageSize;
+        return effectiveResultsPageSize();
+    }
+
+    /**
+     * Shared viewport sizing for document and tag result tables.
+     * TagSearchModule uses the same value, so both modes paginate alike.
+     */
+    if (typeof window !== "undefined") {
+        window.DDSResultsLayout = {
+            pageSize: effectiveResultsPageSize,
+            pageSizeOverride: pageSizeOverrideValue,
+            setPageSize: applyPageSize,
+            pageSizeControlMarkup: pageSizeControlMarkup,
+            bindPageSizeInput: bindPageSizeInput,
+            pageItems: function (currentPage, totalPages) {
+                var pages = {};
+                var i;
+                for (i = 1; i <= Math.min(3, totalPages); i += 1) pages[i] = true;
+                for (i = Math.max(1, totalPages - 2); i <= totalPages; i += 1) pages[i] = true;
+                for (i = Math.max(1, currentPage - 2);
+                     i <= Math.min(totalPages, currentPage + 2); i += 1) {
+                    pages[i] = true;
+                }
+                var result = [];
+                var previous = 0;
+                Object.keys(pages).map(Number).sort(function (a, b) { return a - b; })
+                    .forEach(function (page) {
+                        if (previous && page - previous > 1) result.push("…");
+                        result.push(page);
+                        previous = page;
+                    });
+                return result;
+            }
+        };
     }
 
     /* ==============================================================
@@ -368,6 +507,9 @@
             }
             if (options.doc_id) {
                 params.append("doc_id", options.doc_id);
+            }
+            if (options.cursor) {
+                params.append("cursor", options.cursor);
             }
             if (filters.latest_only) {
                 params.append("latest_only", "true");
@@ -823,12 +965,63 @@
      * Отображаемое имя: стандартная часть, хвост скрыт «...».
      * Полное имя остаётся в dataset/title.
      */
+    var FILE_TYPE_TONES = {
+        pdf: "pdf",
+        doc: "doc",
+        docx: "doc",
+        xls: "xls",
+        xlsx: "xls",
+        dwg: "dwg",
+        dxf: "dwg",
+        txt: "txt",
+        md: "txt",
+        zip: "zip",
+        rar: "zip",
+        "7z": "zip"
+    };
+
+    function displayFileName(fileName) {
+        return String(fileName || "").replace(/\.[^.]+$/, "");
+    }
+
+    function fileTypeInfo(fileName) {
+        var name = String(fileName || "");
+        var dot = name.lastIndexOf(".");
+        var ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+        return {
+            ext: ext ? ext.slice(0, 4).toUpperCase() : "FILE",
+            tone: FILE_TYPE_TONES[ext] || "generic"
+        };
+    }
+
+    function setFileTypeBadge(row, fileName) {
+        var badge = row.querySelector(".search-file-type");
+        if (!badge) return;
+        var info = fileTypeInfo(fileName);
+        badge.dataset.fileExt = info.ext;
+        badge.dataset.fileTone = info.tone;
+        badge.title = "Тип файла: " + info.ext;
+        var label = badge.querySelector(".search-file-type__label");
+        if (label) label.textContent = info.ext;
+    }
+
+    function alignDateToFileName(row) {
+        var cell = row.querySelector(".search-document-cell");
+        var link = row.querySelector(".search-result-link");
+        var date = row.querySelector(".search-result-date");
+        if (!cell || !link || !date) return;
+        var cellRect = cell.getBoundingClientRect();
+        var linkRect = link.getBoundingClientRect();
+        date.style.left = Math.max(0, linkRect.left - cellRect.left) + "px";
+    }
+
     function standardDisplayName(result, fileName) {
-        var standard = String(result.standard_name || "");
-        var stem = String(fileName).replace(/\.[^.]+$/, "");
-        if (!standard) return fileName;
+        var standard = displayFileName(String(result.standard_name || ""));
+        var shownName = displayFileName(fileName);
+        var stem = shownName;
+        if (!standard) return shownName;
         if (standard.length < stem.length) return standard + "...";
-        return fileName;
+        return shownName;
     }
 
     /**
@@ -856,6 +1049,8 @@
         }
         var actions = tbody.querySelector(".search-file-actions");
         var actionsWidth = actions ? actions.getBoundingClientRect().width : 50;
+        var typeBadge = tbody.querySelector(".search-file-type");
+        var typeWidth = typeBadge ? typeBadge.getBoundingClientRect().width + 5 : 34;
         var cell = tbody.querySelector(".search-document-cell");
         var padding = 20;
         if (cell) {
@@ -865,8 +1060,8 @@
         }
         var table = document.getElementById("search-results-wrapper");
         var maxWidth = table ? table.clientWidth * 0.55 : 600;
-        var width = Math.ceil(maxText + actionsWidth + padding + 8);
-        width = Math.max(250, Math.min(width || 250, maxWidth));
+        var width = Math.ceil(maxText + actionsWidth + typeWidth + padding + 10);
+        width = Math.max(320, Math.min(width || 320, maxWidth));
         th.style.width = width + "px";
         var cells = tbody.querySelectorAll(".search-document-cell");
         for (var j = 0; j < cells.length; j++) {
@@ -915,6 +1110,11 @@
             // terms, подготовленных сервером).
             SearchState.lastResults = data.results || [];
             SearchState.lastTotal = data.total || 0;
+            if (data.next_cursor) {
+                SearchState.cursors[SearchState.currentPage + 1] = data.next_cursor;
+            } else {
+                delete SearchState.cursors[SearchState.currentPage + 1];
+            }
 
             if (SearchState.currentPage === 1 &&
                 data.total > 0 &&
@@ -1075,6 +1275,7 @@
                 link.dataset.pageNumber = String(minPageNumber);
                 link.textContent = standardDisplayName(result, fileName);
                 link.title = filePath || fileName || result.doc_id || "";
+                setFileTypeBadge(tr, fileName);
                 var dateEl = tr.querySelector(".search-result-date");
                 if (dateEl) {
                     dateEl.textContent = DocumentUtils.formatDateOnly(
@@ -1168,6 +1369,7 @@
 
                 // Вставить готовую строку в тело таблицы.
                 tbody.appendChild(tr);
+                alignDateToFileName(tr);
 
                 // ---------- Дочерняя строка-контейнер ----------
                 // Контейнер <tr class="search-children-row"> создаётся
@@ -1691,7 +1893,7 @@
         renderPagination: function (currentPage, totalPages) {
             var container = document.getElementById("search-pagination");
             if (!container) return;
-            if (totalPages <= 1) {
+            if (totalPages <= 1 && !pageSizeOverride) {
                 container.innerHTML = "";
                 container.classList.add("hidden");
                 return;
@@ -1704,18 +1906,17 @@
                     (currentPage - 1) +
                     '">← Пред.</a>';
             }
-            for (var p = 1; p <= totalPages; p++) {
-                if (p === currentPage) {
-                    html += '<span class="current">' + p + "</span>";
-                } else if (
-                    p <= 3 ||
-                    p > totalPages - 3 ||
-                    (p >= currentPage - 2 && p <= currentPage + 2)
-                ) {
-                    html +=
-                        '<a href="#" data-search-page="' + p + '">' + p + "</a>";
-                } else if (p === 4 || p === totalPages - 3) {
+            var pageItems = window.DDSResultsLayout
+                ? window.DDSResultsLayout.pageItems(currentPage, totalPages)
+                : [];
+            for (var i = 0; i < pageItems.length; i += 1) {
+                var p = pageItems[i];
+                if (p === "…") {
                     html += "<span>…</span>";
+                } else if (p === currentPage) {
+                    html += '<span class="current">' + p + "</span>";
+                } else {
+                    html += '<a href="#" data-search-page="' + p + '">' + p + "</a>";
                 }
             }
             if (currentPage < totalPages) {
@@ -1724,14 +1925,17 @@
                     (currentPage + 1) +
                     '">След. →</a>';
             }
+            html += pageSizeControlMarkup("search-page-size");
             container.innerHTML = html;
+            bindPageSizeInput("search-page-size");
 
             var links = container.querySelectorAll("[data-search-page]");
             for (var i = 0; i < links.length; i++) {
                 links[i].addEventListener("click", function (e) {
                     e.preventDefault();
                     var page = parseInt(this.dataset.searchPage, 10);
-                    performSearch(SearchState.currentQuery, page);
+                    var cursor = SearchState.cursors[page];
+                    performSearch(SearchState.currentQuery, page, cursor);
                 });
             }
         },
@@ -1847,18 +2051,25 @@
      * @param {string} query — текст из основного поля поиска.
      * @param {number} page — номер страницы (1-based).
      */
-    function performSearch(query, page) {
+    function performSearch(query, page, cursor) {
         query = query || "";
+        page = page || 1;
+        if (page === 1 && !cursor) {
+            SearchState.cursors = {1: null};
+        }
         var sortSelect = document.getElementById("search-sort");
         var latestCheckbox = document.getElementById("search-latest-only");
         SearchState.sortBy = sortSelect ? sortSelect.value : "relevance";
         SearchState.latestOnly = latestCheckbox ? latestCheckbox.checked : false;
         SearchState.hasSearched = true;
         SearchState.currentQuery = query;
+        SearchState.resultsPerPage = effectiveResultsPageSize();
+        SearchRequestState.pageSize = SearchState.resultsPerPage;
         SearchState.currentPage = page || 1;
         SearchState.requestId += 1;
         SearchRequestState.query = query;
         SearchRequestState.page = SearchState.currentPage;
+        SearchRequestState.cursor = cursor || null;
         SearchRequestState.requestId = SearchState.requestId;
         var requestId = SearchState.requestId;
         SearchRequestState.sort = SearchState.sortBy;
@@ -1945,8 +2156,9 @@
         var apiFilters = appliedFilters;
         SearchState.lastApiFilters = apiFilters;
 
-        var offset =
-            (SearchState.currentPage - 1) * SearchState.resultsPerPage;
+        var offset = cursor
+            ? 0
+            : (SearchState.currentPage - 1) * SearchState.resultsPerPage;
 
         SearchAPI.search(
             actualQuery,
@@ -1955,6 +2167,7 @@
             offset,
             {
                 page_limit: 1,
+                cursor: cursor || undefined,
                 signal: searchController ? searchController.signal : undefined
             }
         )
@@ -2063,6 +2276,24 @@
 
     function initSearch() {
         initSortControl();
+        var resizeTimer = null;
+        window.addEventListener("resize", function () {
+            window.clearTimeout(resizeTimer);
+            resizeTimer = window.setTimeout(function () {
+                var nextSize = effectiveResultsPageSize();
+                if (nextSize === SearchState.resultsPerPage) return;
+                SearchState.resultsPerPage = nextSize;
+                SearchRequestState.pageSize = nextSize;
+                if (window.TagSearchModule &&
+                    typeof window.TagSearchModule.isActive === "function" &&
+                    window.TagSearchModule.isActive()) {
+                    return;
+                }
+                if (SearchState.hasSearched) {
+                    performSearch(SearchState.currentQuery, 1);
+                }
+            }, 160);
+        });
         var sortSelect = document.getElementById("search-sort");
         var latestCheckbox = document.getElementById("search-latest-only");
         function refreshSort() {

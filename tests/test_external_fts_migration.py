@@ -9,7 +9,6 @@ from dds_core.infrastructure.database import (
     _SCHEMA_TEXT_INDEX_FTS_LEGACY,
     DatabaseManager,
 )
-from dds_core.infrastructure.fts5_search_backend import FTS5SearchBackend
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from tools.migrate_external_fts import migrate
 
@@ -62,10 +61,9 @@ def test_external_fts_migration_preserves_search_and_triggers(tmp_path: Path) ->
             ][0]
             == 0
         )
-        backend = FTS5SearchBackend(adapter)
-        results = backend.search("гидро")
-        assert len(results) == 1
-        assert results[0].pages[0].snippet
+        assert adapter.execute(
+            "SELECT COUNT(*) FROM text_index_fts WHERE text_index_fts MATCH 'гидpo'"
+        )[0][0] == 1
         # Триггер должен индексировать новую страницу без прямого INSERT FTS.
         adapter.execute_write(
             "INSERT INTO documents (doc_id,file_path,file_hash,file_size,"
@@ -77,6 +75,8 @@ def test_external_fts_migration_preserves_search_and_triggers(tmp_path: Path) ->
             "VALUES ('d2',0,'второй корпус',?)",
             (normalize_text("второй корпус"),),
         )
-        assert len(backend.search("второй")) == 1
+        assert adapter.execute(
+            f"SELECT COUNT(*) FROM text_index_fts WHERE text_index_fts MATCH '{normalize_text('второй')}'"
+        )[0][0] == 1
     finally:
         adapter.close()

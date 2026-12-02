@@ -42,9 +42,9 @@ def test_tag_repository_builds_ind_card(tmp_path) -> None:
             ]
         )
         db.execute_write(
-            "INSERT INTO page_text (doc_id, page_number, text_content, normalized_text) "
-            "VALUES ('ind1', 50, ?, ?)",
-            (text, text.lower()),
+            "INSERT INTO page_text (doc_id, page_number, text_content) "
+            "VALUES ('ind1', 50, ?)",
+            (text,),
         )
         db.execute_write(
             "INSERT INTO documents (doc_id, file_path, file_hash, document_type_code, "
@@ -133,8 +133,8 @@ def test_tag_repository_resolves_datasheet_local_alias(tmp_path) -> None:
             "doc_title) VALUES ('dst1', 'T3.pdf', 'h1', 'DST', 'TRANSFORMER DATASHEET')"
         )
         db.execute_write(
-            "INSERT INTO page_text (doc_id, page_number, text_content, normalized_text) "
-            "VALUES ('dst1', 0, 'Т3(1410-XFP-0016)', 'т3(1410-xfp-0016)')"
+            "INSERT INTO page_text (doc_id, page_number, text_content) "
+            "VALUES ('dst1', 0, 'Т3(1410-XFP-0016)')"
         )
         repo = SqliteTagRepository(db)
         repo.rebuild()
@@ -192,9 +192,9 @@ def test_cable_schedule_from_to_are_distinct(tmp_path) -> None:
             ]
         )
         db.execute_write(
-            "INSERT INTO page_text (doc_id, page_number, text_content, normalized_text) "
-            "VALUES ('log1', 0, ?, ?)",
-            (text, text.lower()),
+            "INSERT INTO page_text (doc_id, page_number, text_content) "
+            "VALUES ('log1', 0, ?)",
+            (text,),
         )
         repo = SqliteTagRepository(db)
         repo.rebuild()
@@ -221,9 +221,9 @@ def test_fallback_evidence_is_per_document_not_global(tmp_path) -> None:
             )
             text = "1550-BLD-001 Door list 1550-DRS-0001"
             db.execute_write(
-                "INSERT INTO page_text (doc_id, page_number, text_content, normalized_text) "
-                "VALUES (?, 2, ?, ?)",
-                (doc_id, text, text.lower()),
+                "INSERT INTO page_text (doc_id, page_number, text_content) "
+                "VALUES (?, 2, ?)",
+                (doc_id, text),
             )
         repo = SqliteTagRepository(db)
         repo.rebuild()

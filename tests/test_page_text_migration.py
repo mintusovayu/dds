@@ -42,8 +42,8 @@ def test_fresh_db_creates_empty_page_text(db: SQLiteAdapter) -> None:
 def test_repository_reads_from_page_text(db: SQLiteAdapter) -> None:
     _insert_document(db, "doc-1")
     db.execute_write(
-        "INSERT INTO page_text (doc_id, page_number, text_content, normalized_text) "
-        "VALUES ('doc-1', 0, 'page-text', 'page-text')"
+        "INSERT INTO page_text (doc_id, page_number, text_content) "
+        "VALUES ('doc-1', 0, 'page-text')"
     )
     repository = SqliteDocumentRepository(db)
     assert repository.get_page_text("doc-1", 0) == "page-text"

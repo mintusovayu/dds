@@ -360,3 +360,5 @@ ADR не заменяет их; он **дополняет** их ответом 
 - [ADR-030: Data performance guardrails](ADR-030-data-performance-guardrails.md)
 
 - [ADR-031: Reproducible release and legacy cleanup](ADR-031-reproducible-release-and-legacy.md)
+
+- [ADR-032: Contentless FTS и doc-level поиск](ADR-032-contentless-fts-and-doc-search.md)

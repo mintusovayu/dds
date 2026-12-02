@@ -28,7 +28,8 @@ def test_search_loading_supports_cancel(admin_page: Page) -> None:
     page = admin_page
     assert page.locator("#search-loading").count() == 1
     assert page.locator("#search-cancel").count() == 1
-    assert page.locator(".search-skeleton__row").count() == 3
+    assert page.locator(".search-loading__orb").count() == 1
+    assert page.locator(".search-loading__mark").count() == 1
 
 
 def test_active_filter_chips_render(admin_page: Page) -> None:

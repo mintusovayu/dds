@@ -99,12 +99,6 @@ def _insert_page(
 ) -> None:
     """Вставляет страницу в FTS и ``page_text`` (для setup тестов)."""
     adapter.execute_write(
-        "INSERT INTO text_index_fts "
-        "(doc_id, page_number, text_content, normalized_text) "
-        "VALUES (?, ?, ?, ?)",
-        (doc_id, page_number, text, text.lower()),
-    )
-    adapter.execute_write(
         "INSERT OR REPLACE INTO page_text (doc_id, page_number, text_content) VALUES (?, ?, ?)",
         (doc_id, page_number, text),
     )

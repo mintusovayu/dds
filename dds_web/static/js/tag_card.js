@@ -99,9 +99,12 @@
         if (data.confidence === "C" && serviceText.length > 240) {
             serviceText = serviceText.slice(0, 240) + "…";
         }
+        var typeLabel = window.TagTypeLabels
+            ? window.TagTypeLabels.label(data.type_code, data.kind, data.instrument_type)
+            : (data.instrument_type || data.type_code || "");
         var identity = section("Что это", [
             row("Назначение", serviceText),
-            row("Тип", data.instrument_type),
+            row("Тип", typeLabel),
             row("Код типа", data.type_code),
             row("WBS", data.wbs),
             row("Оборудование", data.equipment)

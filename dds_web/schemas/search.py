@@ -42,6 +42,10 @@ class SearchResponse(BaseModel):
     sort: str = Field(default="relevance", description="Применённая сортировка")
     latest_only: bool = Field(default=False, description="Только последние ревизии")
     results: list[SearchResultItem] = Field(description="Сгруппированные результаты поиска")
+    next_cursor: str | None = Field(
+        default=None,
+        description="Keyset-cursor для следующей страницы (relevance)",
+    )
 
 
 class SearchSuggestionItem(BaseModel):

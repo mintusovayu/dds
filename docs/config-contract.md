@@ -39,7 +39,7 @@
   "security": {
     "headers_enabled": true,
     "trusted_proxies": [],
-    "login_max_attempts": 5,
+    "login_max_attempts": 0,
     "login_window_seconds": 900,
     "hsts_seconds": 31536000
   },

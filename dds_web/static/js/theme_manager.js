@@ -78,7 +78,7 @@
  *    ThemeManager.loadThemes().then(function(themes) { ... });
  *
  *    // Применение темы
- *    ThemeManager.applyTheme("purple");
+ *    ThemeManager.applyTheme("green");
  *
  *    // Инициализация при загрузке страницы
  *    ThemeManager.initTheme();
@@ -98,7 +98,7 @@
     var STYLESHEET_ELEMENT_ID = "theme-stylesheet";
     var THEMES_API_URL = "/api/themes";
     var THEME_NAME_PATTERN = /^[a-zA-Z0-9-]+$/;
-    var THEME_ALIASES = {coffe: "coffee"};
+    var THEME_ALIASES = {coffe: "coffee", forest: "green"};
 
     /* ==============================================================
        2. Внутреннее состояние
@@ -328,7 +328,7 @@
          *   до ``AppInit``, unit-тесты без фасада), ``applyTheme``
          *   работает без ``?v=`` — обратная совместимость сохранена.
          *
-         * @param {string} themeName — имя темы (например, "dark", "purple").
+         * @param {string} themeName — имя темы (например, "dark", "green").
          */
         applyTheme: function (themeName) {
             var safeName = _normalizeThemeName(themeName);

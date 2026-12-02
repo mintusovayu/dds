@@ -6,9 +6,15 @@
 (function () {
     "use strict";
 
-    var PER_PAGE = 16;
     var controller = null;
-    var state = { query: "", page: 1, total: 0 };
+    var state = { query: "", page: 1, total: 0, loaded: false };
+
+    function pageSize() {
+        if (window.DDSResultsLayout && typeof window.DDSResultsLayout.pageSize === "function") {
+            return window.DDSResultsLayout.pageSize();
+        }
+        return 16;
+    }
 
     function isActive() {
         return Boolean(
@@ -128,6 +134,11 @@
             tagCell.appendChild(tagButton);
             row.appendChild(tagCell);
 
+            var typeLabel = window.TagTypeLabels
+                ? window.TagTypeLabels.label(
+                    item.type_code, item.kind, item.instrument_type
+                )
+                : (item.instrument_type || item.type_code || "—");
             var what = document.createElement("td");
             what.className = "tag-result-what";
             var primary;
@@ -135,12 +146,12 @@
             if (item.confidence === "C") {
                 primary = item.source_title
                     ? shortContext(item.source_title)
-                    : (item.instrument_type || "—");
+                    : typeLabel;
             } else {
-                primary = item.service || item.instrument_type || "—";
-                secondary = item.service && item.instrument_type ? item.instrument_type : "";
+                primary = item.service || typeLabel;
+                secondary = item.service && typeLabel ? typeLabel : "";
             }
-            what.title = item.service || item.instrument_type || "";
+            what.title = item.service || typeLabel;
             what.appendChild(document.createTextNode(primary));
             if (secondary) {
                 var detail = document.createElement("div");
@@ -162,7 +173,14 @@
 
             var type = document.createElement("td");
             type.className = "tag-result-type";
-            type.textContent = kindLabel(item.kind) + (item.type_code ? " · " + item.type_code : "");
+            type.title = kindLabel(item.kind) + (item.type_code ? " · " + item.type_code : "");
+            type.textContent = typeLabel;
+            if (item.type_code && item.type_code !== typeLabel) {
+                var typeCode = document.createElement("span");
+                typeCode.className = "tag-type-code";
+                typeCode.textContent = item.type_code;
+                type.appendChild(typeCode);
+            }
             row.appendChild(type);
 
             var source = document.createElement("td");
@@ -177,40 +195,54 @@
     function renderPagination(total) {
         var container = document.getElementById("tag-pagination");
         if (!container) { return; }
-        var pages = Math.max(1, Math.ceil(total / PER_PAGE));
-        if (pages <= 1) {
+        var perPage = pageSize();
+        var pages = Math.max(1, Math.ceil(total / perPage));
+        var override = window.DDSResultsLayout &&
+            typeof window.DDSResultsLayout.pageSizeOverride === "function"
+            ? window.DDSResultsLayout.pageSizeOverride()
+            : null;
+        if (pages <= 1 && !override) {
+            container.innerHTML = "";
             container.classList.add("hidden");
-            container.replaceChildren();
             return;
         }
-        container.replaceChildren();
         container.classList.remove("hidden");
-        var prev = document.createElement("button");
-        prev.type = "button";
-        prev.className = "btn btn--sm";
-        prev.textContent = "‹";
-        prev.disabled = state.page <= 1;
-        prev.addEventListener("click", function () { performSearch(state.query, state.page - 1); });
-        container.appendChild(prev);
-        var first = Math.max(1, state.page - 2);
-        var last = Math.min(pages, first + 4);
-        for (var page = first; page <= last; page += 1) {
-            var button = document.createElement("button");
-            button.type = "button";
-            button.className = "btn btn--sm" + (page === state.page ? " btn--primary" : "");
-            button.textContent = String(page);
-            button.addEventListener("click", function () {
-                performSearch(state.query, Number(this.textContent));
-            });
-            container.appendChild(button);
+        var html = "";
+        if (state.page > 1) {
+            html += '<a href="#" data-tag-page="' + (state.page - 1) + '">← Пред.</a>';
         }
-        var next = document.createElement("button");
-        next.type = "button";
-        next.className = "btn btn--sm";
-        next.textContent = "›";
-        next.disabled = state.page >= pages;
-        next.addEventListener("click", function () { performSearch(state.query, state.page + 1); });
-        container.appendChild(next);
+        var items = window.DDSResultsLayout
+            ? window.DDSResultsLayout.pageItems(state.page, pages)
+            : [];
+        for (var i = 0; i < items.length; i += 1) {
+            var p = items[i];
+            if (p === "…") {
+                html += "<span>…</span>";
+            } else if (p === state.page) {
+                html += '<span class="current">' + p + "</span>";
+            } else {
+                html += '<a href="#" data-tag-page="' + p + '">' + p + "</a>";
+            }
+        }
+        if (state.page < pages) {
+            html += '<a href="#" data-tag-page="' + (state.page + 1) + '">След. →</a>';
+        }
+        if (window.DDSResultsLayout &&
+            typeof window.DDSResultsLayout.pageSizeControlMarkup === "function") {
+            html += window.DDSResultsLayout.pageSizeControlMarkup("tag-page-size");
+        }
+        container.innerHTML = html;
+        if (window.DDSResultsLayout &&
+            typeof window.DDSResultsLayout.bindPageSizeInput === "function") {
+            window.DDSResultsLayout.bindPageSizeInput("tag-page-size");
+        }
+        var links = container.querySelectorAll("[data-tag-page]");
+        for (var i = 0; i < links.length; i += 1) {
+            links[i].addEventListener("click", function (event) {
+                event.preventDefault();
+                performSearch(state.query, Number(this.dataset.tagPage));
+            });
+        }
     }
 
     function performSearch(query, page) {
@@ -230,10 +262,12 @@
 
         // Пустой запрос — это весь каталог тегов; поиск по части тега
         // и по типу (например, CC) выполняет API.
+        var perPage = pageSize();
+        state.loaded = true;
         var params = new URLSearchParams();
         params.set("q", query);
-        params.set("limit", String(PER_PAGE));
-        params.set("offset", String((state.page - 1) * PER_PAGE));
+        params.set("limit", String(perPage));
+        params.set("offset", String((state.page - 1) * perPage));
         fetch("/api/tags/search?" + params.toString(), {
             signal: requestController.signal,
             headers: { "Accept": "application/json" }
@@ -274,6 +308,15 @@
                 if (loading) { loading.classList.add("hidden"); }
             });
     }
+
+    var resizeTimer = null;
+    window.addEventListener("resize", function () {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(function () {
+            if (!state.loaded || !isActive()) { return; }
+            performSearch(state.query, 1);
+        }, 180);
+    });
 
     window.TagSearchModule = {
         performSearch: performSearch,

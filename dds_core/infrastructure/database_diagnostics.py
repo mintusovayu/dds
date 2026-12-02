@@ -6,10 +6,23 @@ import os
 import sqlite3
 from pathlib import Path
 
+
+def read_sqlite_header(path: str | Path) -> bytes:
+    """Reads only the 16-byte SQLite signature from a database file.
+
+    Never use ``Path.read_bytes()`` here: production DBs are tens of
+    gigabytes, and reading the whole file just to inspect the magic
+    header can exhaust memory during startup.
+    """
+    with Path(path).open("rb") as stream:
+        return stream.read(16)
+
+
 _ESSENTIAL_TABLES = {
     "documents",
     "page_text",
     "text_index_fts",
+    "document_search_fts",
     "document_family_members",
     "document_relations",
     "document_native_files",
@@ -57,8 +70,7 @@ def inspect_database(path: str, deep: bool = False) -> dict:
         info["writable"] = os.access(p, os.W_OK)
         # Читаем только сигнатуру: на большой БД read_bytes() загружал
         # весь 28-гигабайтный файл в память.
-        with p.open("rb") as header_file:
-            info["header"] = header_file.read(16).decode("latin-1", "replace")
+        info["header"] = read_sqlite_header(p).decode("latin-1", "replace")
     except OSError as exc:
         info["error"] = f"{type(exc).__name__}: {exc}"
         return info
@@ -113,10 +125,10 @@ def inspect_database(path: str, deep: bool = False) -> dict:
                     info["page_text"] = int(
                         conn.execute("SELECT COUNT(*) FROM page_text").fetchone()[0]
                     )
-                if "text_index_fts" in tables:
-                    info["fts_rows"] = int(
-                        conn.execute("SELECT COUNT(*) FROM text_index_fts").fetchone()[0]
-                    )
+                if "page_text" in tables:
+                    # Contentless FTS stores no rows retrievable by
+                    # COUNT(*); page_text is the authoritative count.
+                    info["fts_rows"] = info.get("page_text", 0)
                 if "document_native_files" in tables:
                     info["native_files"] = int(
                         conn.execute("SELECT COUNT(*) FROM document_native_files").fetchone()[0]

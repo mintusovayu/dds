@@ -7,7 +7,7 @@
   "security": {
     "headers_enabled": true,
     "trusted_proxies": ["127.0.0.1/32", "10.0.0.0/8"],
-    "login_max_attempts": 5,
+    "login_max_attempts": 0,
     "login_window_seconds": 900,
     "hsts_seconds": 31536000
   }
@@ -98,7 +98,9 @@ deploy/nginx/dds.conf
 
 In-memory limiter по IP:
 
-- по умолчанию 5 неудачных попыток за 15 минут;
+- по умолчанию **0 — ограничение отключено** (по явному требованию
+  локального интерфейса);
+- при `login_max_attempts > 0` — N неудачных попыток за 15 минут;
 - успешный вход сбрасывает счётчик;
 - при превышении — редирект на `/login` без проверки пароля.
 

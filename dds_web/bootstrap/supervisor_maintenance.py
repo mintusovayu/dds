@@ -203,11 +203,9 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
             <select id="boot-theme" class="input boot-theme-select">
                 <option value="dark">Dark</option>
                 <option value="coffee">Coffee</option>
-                <option value="forest">Forest</option>
+                <option value="green">Green</option>
                 <option value="nord">Nord</option>
                 <option value="ocean">Ocean</option>
-                <option value="purple">Purple</option>
-                <option value="sunset">Sunset</option>
             </select>
         </div>
         <div class="boot-sidebar-footer">
@@ -359,7 +357,7 @@ function render(state) {
     log.scrollTop = log.scrollHeight;
     if (ready) setTimeout(function () { location.reload(); }, 900);
 }
-var themeNames = ["dark", "coffee", "forest", "nord", "ocean", "purple", "sunset"];
+var themeNames = ["dark", "coffee", "green", "nord", "ocean"];
 function bootTheme() {
     try { return window.localStorage.getItem("dds-theme") || "dark"; } catch (e) { return "dark"; }
 }

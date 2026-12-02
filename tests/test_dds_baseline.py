@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dds_core.domain.text_normalization import normalize_text
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from tools.dds_baseline import ReadOnlyDB, build_queries, run_baseline
@@ -38,9 +39,21 @@ def _seed(path: Path) -> None:
         adapter.execute_write(
             "INSERT INTO page_text (doc_id,page_number,text_content) VALUES ('d1',0,'гидро корпус')"
         )
+        rowid = int(
+            adapter.execute(
+                "SELECT rowid FROM page_text WHERE doc_id='d1' AND page_number=0"
+            )[0][0]
+        )
         adapter.execute_write(
-            "INSERT INTO text_index_fts (doc_id,page_number,text_content,normalized_text) "
-            "VALUES ('d1',0,'гидро корпус','гидpo kopnyc')"
+            "INSERT INTO text_index_fts(rowid, normalized_text) VALUES (?, ?)",
+            (rowid, normalize_text("гидро корпус")),
+        )
+        doc_rowid = int(
+            adapter.execute("SELECT rowid FROM documents WHERE doc_id='d1'")[0][0]
+        )
+        adapter.execute_write(
+            "INSERT INTO document_search_fts(rowid, normalized_text) VALUES (?, ?)",
+            (doc_rowid, normalize_text("TDM/1800-1410-214-DTL-001-0.pdf гидро корпус")),
         )
     finally:
         adapter.close()

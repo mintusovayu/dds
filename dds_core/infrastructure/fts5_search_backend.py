@@ -162,6 +162,7 @@ import sqlite3
 
 from ..application.file_name_parser import parse_document_name
 from ..application.metadata_filter_query_builder import MetadataFilterQueryBuilder
+from ..application.search_cursor import decode_cursor
 from ..application.snippet_builder import build_snippet
 from ..domain import config
 from ..domain.interfaces import IDatabase
@@ -302,116 +303,84 @@ class FTS5SearchBackend:
         limit: int = config.SEARCH_DEFAULT_LIMIT,
         offset: int = 0,
     ) -> tuple[list[SearchResult], int]:
-        """Выполняет поиск документов с серверной группировкой.
+        """Выполняет doc-level поиск и подтягивает страницы для сниппетов.
 
-        Использует двухзапросный подход:
-
-        1. **Query 1** — плоская выборка ``(doc_id, rank)`` для
-           всех совпавших страниц. Без агрегатов в SQL: ``bm25()``
-           вызывается в одном SELECT-блоке с ``MATCH``.
-           Группировка по ``doc_id`` (``MIN(rank)``) и пагинация
-           выполняются на Python.
-        2. **Query 2** — для выбранных ``doc_id`` выбираются
-           страницы и их сниппеты (из колонки ``normalized_text``).
-
-        Порядок документов: по возрастанию ``best_rank``, затем
-        по ``doc_id``. Страницы внутри документа — по
-        ``page_number``.
-
-        Термины подсветки (Фаза 6):
-        Для каждой страницы формируется :class:`PageHit` с полем
-        ``terms`` — кортеж уникальных терминов, извлечённых из
-        денормализованного сниппета. Клиент использует готовые
-        термины без парсинга (см. ADR-006).
-
-        Для пустого запроса вызывается ``_search_documents_only``.
-
-        Args:
-            query: Поисковый запрос. Может быть пустой строкой.
-            filters: Фильтры поиска. Может быть ``None``.
-            limit: Максимальное количество документов.
-            offset: Смещение по документам.
-
-        Returns:
-            Список ``SearchResult``, по одному на документ.
-
-        Raises:
-            ValueError: Если SQL-запрос некорректен.
+        D-01: количество и первые N документов определяются по
+        ``document_search_fts`` (одна строка на документ), без
+        группировки миллионов page-hit'ов. D-04: page FTS является
+        contentless; оригинальный текст и сниппеты читаются из
+        ``page_text``.
         """
         query = query.strip() if query else ""
-
         if not query:
             empty_results = self._search_documents_only(filters, limit, offset)
             return empty_results, self._count_documents_only(filters)
 
         match_expression = normalize_search_query(query)
 
-        # ── Query 1: документы, агрегированные в SQLite ──
-        # FTS5 не разрешает bm25() внутри GROUP BY, но скрытая
-        # колонка rank доступна: это тот же bm25-ранг.
-        q1_params: list[object] = [match_expression]
-        filter_join_sql, where_body = self._build_filter_sql(filters, q1_params)
+        params: list[object] = [match_expression]
+        filter_join_sql, where_body = self._build_filter_sql(filters, params)
         filter_where_and = (" AND " + where_body) if where_body else ""
 
-        q1_join = " JOIN documents d ON fts.doc_id = d.doc_id"
-        q1_inner = (
-            "SELECT fts.doc_id AS doc_id, fts.rank AS rank, "
-            "       d.file_path AS file_path, d.last_modified AS last_modified, "
-            "       COALESCE(d.doc_title, '') AS doc_title, "
-            "       COALESCE(d.building_object_code, '') AS building_object_code "
-            "FROM text_index_fts fts"
-            + q1_join
-            + filter_join_sql
-            + " WHERE text_index_fts MATCH ?"
-            + filter_where_and
-        )
-        # Count and page queries are separate. A window function would
-        # force SQLite to materialize/sort every matching document before
-        # applying LIMIT; without it the page query can use a bounded
-        # top-N plan.
         count_sql = (
-            "SELECT COUNT(DISTINCT fts.doc_id) "
-            "FROM text_index_fts fts"
-            + q1_join
+            "SELECT COUNT(*) "
+            "FROM document_search_fts fts "
+            "JOIN documents d ON d.rowid = fts.rowid"
             + filter_join_sql
-            + " WHERE text_index_fts MATCH ?"
+            + " WHERE document_search_fts MATCH ?"
             + filter_where_and
         )
-        count_params = tuple(q1_params)
         try:
-            count_rows = self._db.execute(count_sql, tuple(count_params))
+            count_rows = self._db.execute(count_sql, tuple(params))
         except sqlite3.OperationalError as e:
             raise ValueError(f"Некорректный поисковый запрос: {e}") from e
         total = int(count_rows[0][0]) if count_rows else 0
         if total == 0:
             return [], 0
 
-        # Bound the number of page hits before GROUP BY. Without this
-        # SQLite materializes every matching page of every document on a
-        # broad query. The cap is deliberately generous and grows with
-        # pagination; the exact total is still computed by count_sql.
-        candidate_limit = min(
-            200_000,
-            max(
-                config.SEARCH_CANDIDATE_LIMIT,
-                (int(offset) + int(limit)) * 50,
-            ),
+        sort_clause = self._document_sort_clause(filters)
+        q1_inner = (
+            "SELECT d.doc_id AS doc_id, "
+            "       bm25(document_search_fts) AS rank, "
+            "       d.file_path AS file_path, "
+            "       d.last_modified AS last_modified, "
+            "       COALESCE(d.doc_title, '') AS doc_title, "
+            "       COALESCE(d.building_object_code, '') AS building_object_code "
+            "FROM document_search_fts fts "
+            "JOIN documents d ON d.rowid = fts.rowid"
+            + filter_join_sql
+            + " WHERE document_search_fts MATCH ?"
+            + filter_where_and
         )
-
-        q1_sql = (
-            "SELECT doc_id, MIN(rank) AS rank, "
-            "       MIN(file_path) AS file_path, MIN(last_modified) AS last_modified, "
-            "       MIN(doc_title) AS doc_title, "
-            "       MIN(building_object_code) AS building_object_code "
-            "FROM ("
-            + q1_inner
-            + " ORDER BY rank LIMIT ?) "
-            "GROUP BY doc_id "
-            "ORDER BY " + self._sort_clause(filters) + " "
-            "LIMIT ? OFFSET ?"
+        cursor = (
+            decode_cursor(filters.cursor)
+            if filters is not None and filters.sort_by == "relevance"
+            else None
         )
-        q1_params = [*q1_params, candidate_limit, limit, offset]
-
+        if cursor is not None:
+            # Keyset: the last (rank, doc_id) is strictly excluded.
+            # OFFSET is ignored for cursor requests.
+            q1_sql = (
+                "SELECT * FROM ("
+                + q1_inner
+                + ") WHERE (rank > ? OR (rank = ? AND doc_id > ?)) "
+                "ORDER BY rank, doc_id LIMIT ?"
+            )
+            q1_params = [
+                *params,
+                cursor[0],
+                cursor[0],
+                cursor[1],
+                int(limit),
+            ]
+        else:
+            q1_params = [*params, int(limit), int(offset)]
+            q1_sql = (
+                q1_inner
+                + " ORDER BY "
+                + sort_clause
+                + " LIMIT ? OFFSET ?"
+            )
         try:
             rank_rows = self._db.execute(q1_sql, tuple(q1_params))
         except sqlite3.OperationalError as e:
@@ -428,48 +397,36 @@ class FTS5SearchBackend:
             )
             for row in rank_rows
         ]
-        doc_ids = [doc_id for doc_id, _rank, _path, _modified, _title, _object in paginated]
-        doc_ranks = {doc_id: rank for doc_id, rank, _path, _modified, _title, _object in paginated}
+        doc_ids = [row[0] for row in paginated]
+        if not doc_ids:
+            return [], total
+        doc_ranks = {row[0]: row[1] for row in paginated}
         doc_meta = {
-            doc_id: (path, modified, title, object_code)
-            for doc_id, _rank, path, modified, title, object_code in paginated
+            row[0]: (row[2], row[3], row[4], row[5]) for row in paginated
         }
 
-        # ── Query 2: страницы выбранных документов с сниппетами ──
-        # Порядок параметров:
-        #   1. SNIPPET_HIGHLIGHT_START  (в snippet)
-        #   2. SNIPPET_HIGHLIGHT_END    (в snippet)
-        #   3. SEARCH_SNIPPET_LENGTH    (в snippet)
-        #   4. match_expression         (в MATCH)
-        #   5. ... doc_ids              (в IN)
         placeholders = ", ".join("?" for _ in doc_ids)
-        q2_params: list[object] = [match_expression]
-        q2_params.extend(doc_ids)
-
+        q2_params: list[object] = [match_expression, *doc_ids]
         q2_sql = (
-            "SELECT fts.doc_id AS doc_id, "
+            "SELECT p.doc_id AS doc_id, "
             "       d.file_path AS file_path, "
-            "       fts.page_number AS page_number, "
+            "       p.page_number AS page_number, "
             "       p.text_content AS original_text, "
             "       d.last_modified AS last_modified, "
             "       COALESCE(d.doc_title, '') AS doc_title, "
             "       COALESCE(d.building_object_code, '') AS building_object_code "
             "FROM text_index_fts fts "
             "JOIN page_text p ON p.rowid = fts.rowid "
-            "JOIN documents d ON fts.doc_id = d.doc_id "
+            "JOIN documents d ON p.doc_id = d.doc_id "
             "WHERE text_index_fts MATCH ? "
-            f"  AND fts.doc_id IN ({placeholders}) "
-            "ORDER BY fts.doc_id, fts.page_number"
+            f"  AND p.doc_id IN ({placeholders}) "
+            "ORDER BY p.doc_id, p.page_number"
         )
-
         try:
             page_rows = self._db.execute(q2_sql, tuple(q2_params))
         except sqlite3.OperationalError as e:
             raise ValueError(f"Некорректный поисковый запрос: {e}") from e
 
-        # ── Группировка страниц по doc_id с дедупликацией ──
-        # Дедупликация защищает от JOIN с модульными VIEW,
-        # где одна страница документа может породить несколько строк.
         pages_by_doc: dict[str, list[PageHit]] = {}
         file_path_by_doc: dict[str, str] = {}
         last_modified_by_doc: dict[str, str] = {}
@@ -482,7 +439,6 @@ class FTS5SearchBackend:
             file_path = str(row[1])
             page_number = int(row[2])
             original_text = str(row[3])
-
             file_path_by_doc[doc_id] = file_path
             if len(row) > 4:
                 last_modified_by_doc[doc_id] = str(row[4])
@@ -490,63 +446,56 @@ class FTS5SearchBackend:
                 doc_title_by_doc[doc_id] = str(row[5])
             if len(row) > 6:
                 object_code_by_doc[doc_id] = str(row[6])
-
-            if doc_id not in pages_by_doc:
-                pages_by_doc[doc_id] = []
-                seen_pages[doc_id] = set()
-
+            pages_by_doc.setdefault(doc_id, [])
+            seen_pages.setdefault(doc_id, set())
             if page_number in seen_pages[doc_id]:
                 continue
             seen_pages[doc_id].add(page_number)
-
-            # Сниппет и термины — из оригинала: поиск идёт по
-            # normalized_text, но отображение не должно искажать
-            # латиницу, регистр и технические коды.
             snippet, page_terms = build_snippet(original_text, query)
-
             pages_by_doc[doc_id].append(
-                PageHit(
-                    page_number=page_number,
-                    snippet=snippet,
-                    terms=page_terms,
-                )
+                PageHit(page_number=page_number, snippet=snippet, terms=page_terms)
             )
 
-        # ── Построение результатов в порядке отобранных doc_id ──
         results: list[SearchResult] = []
         for doc_id in doc_ids:
             pages = pages_by_doc.get(doc_id)
             if not pages:
-                # Документ выбран в Query 1, но в Query 2 не оказалось
-                # страниц. Это маловероятно (MATCH одинаковый), но
-                # защищаемся от пустых результатов.
-                continue
-            result_path = file_path_by_doc.get(doc_id, "")
+                # Doc-level FTS может совпасть по title/path документа,
+                # даже если ни одна страница не дала page-level MATCH.
+                pages = [PageHit(page_number=0, snippet="")]
             pages_total = len(pages)
             page_limit = int(getattr(filters, "page_limit", 0) or 0)
             if page_limit > 0:
                 pages = pages[:page_limit]
+            path, modified, title, object_code = doc_meta[doc_id]
             results.append(
                 SearchResult(
                     doc_id=doc_id,
-                    file_path=result_path,
+                    file_path=file_path_by_doc.get(doc_id, path),
                     pages=pages,
                     pages_total=pages_total,
                     relevance_score=doc_ranks.get(doc_id, 0.0),
-                    last_modified=last_modified_by_doc.get(
-                        doc_id, doc_meta.get(doc_id, ("", "", "", ""))[1]
-                    ),
-                    standard_name=parse_document_name(result_path).standard_name,
-                    doc_title=doc_title_by_doc.get(
-                        doc_id, doc_meta.get(doc_id, ("", "", "", ""))[2]
-                    ),
-                    building_object_code=object_code_by_doc.get(
-                        doc_id, doc_meta.get(doc_id, ("", "", "", ""))[3]
-                    ),
+                    last_modified=last_modified_by_doc.get(doc_id, modified),
+                    standard_name=parse_document_name(path).standard_name,
+                    doc_title=doc_title_by_doc.get(doc_id, title),
+                    building_object_code=object_code_by_doc.get(doc_id, object_code),
                 )
             )
-
         return results, total
+
+    @staticmethod
+    def _document_sort_clause(filters: SearchFilters | None) -> str:
+        """ORDER BY для doc-level FTS с алиасом ``d``."""
+        sort_by = filters.sort_by if filters is not None else "relevance"
+        if sort_by == "date_desc":
+            return "d.last_modified DESC, d.doc_id"
+        if sort_by == "date_asc":
+            return "d.last_modified ASC, d.doc_id"
+        if sort_by == "name_asc":
+            return "d.file_path COLLATE NOCASE ASC, d.doc_id"
+        if sort_by == "name_desc":
+            return "d.file_path COLLATE NOCASE DESC, d.doc_id"
+        return "rank, d.doc_id"
 
     def search(
         self,
@@ -592,51 +541,27 @@ class FTS5SearchBackend:
         query: str,
         filters: SearchFilters | None = None,
     ) -> int:
-        """Подсчитывает количество уникальных документов.
-
-        При пустом ``query`` делегирует в ``_count_documents_only``.
-        При непустом — возвращает количество уникальных ``doc_id``,
-        содержащих совпадения, с учётом фильтров.
-
-        Args:
-            query: Поисковый запрос. Может быть пустой строкой.
-            filters: Фильтры поиска. Может быть ``None``.
-
-        Returns:
-            Количество уникальных документов.
-
-        Raises:
-            ValueError: Если SQL-запрос некорректен.
-        """
+        """Подсчитывает документы по doc-level FTS."""
         query = query.strip() if query else ""
-
         if not query:
             return self._count_documents_only(filters)
 
         match_expression = normalize_search_query(query)
-
-        # Порядок параметров:
-        #   1. match_expression
-        #   2. ... параметры фильтров
         params: list[object] = [match_expression]
-
         filter_join_sql, where_body = self._build_filter_sql(filters, params)
         filter_where_and = (" AND " + where_body) if where_body else ""
-
         sql = (
-            "SELECT COUNT(DISTINCT fts.doc_id) "
-            "FROM text_index_fts fts "
-            "JOIN documents d ON fts.doc_id = d.doc_id"
+            "SELECT COUNT(*) "
+            "FROM document_search_fts fts "
+            "JOIN documents d ON d.rowid = fts.rowid"
             + filter_join_sql
-            + " WHERE text_index_fts MATCH ?"
+            + " WHERE document_search_fts MATCH ?"
             + filter_where_and
         )
-
         try:
             rows = self._db.execute(sql, tuple(params))
         except sqlite3.OperationalError as e:
             raise ValueError(f"Некорректный поисковый запрос: {e}") from e
-
         return int(rows[0][0]) if rows else 0
 
     # ------------------------------------------------------------------

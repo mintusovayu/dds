@@ -344,6 +344,43 @@ CREATE VIRTUAL TABLE IF NOT EXISTS text_index_fts USING fts5(
 )
 """
 
+# v30: contentless FTS. Текст хранится только в page_text; FTS
+# индексирует нормализованную форму и не хранит копию текста.
+_SCHEMA_TEXT_INDEX_FTS_CONTENTLESS = f"""
+CREATE VIRTUAL TABLE IF NOT EXISTS text_index_fts USING fts5(
+    normalized_text,
+    content='',
+    contentless_delete=1,
+    tokenize='{config.FTS_TOKENIZER}',
+    detail=full
+)
+"""
+
+# v30: одна строка на документ для doc-level поиска. rowid = documents.rowid;
+# содержимое (title/path/body) не хранится, только индекс.
+_SCHEMA_DOCUMENT_SEARCH_FTS = f"""
+CREATE VIRTUAL TABLE IF NOT EXISTS document_search_fts USING fts5(
+    normalized_text,
+    content='',
+    contentless_delete=1,
+    tokenize='{config.FTS_TOKENIZER}',
+    detail=full
+)
+"""
+
+_SCHEMA_V30_CLEANUP_TRIGGERS = (
+    """
+    CREATE TRIGGER IF NOT EXISTS page_text_v30_ad AFTER DELETE ON page_text BEGIN
+      DELETE FROM text_index_fts WHERE rowid = old.rowid;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS documents_v30_ad AFTER DELETE ON documents BEGIN
+      DELETE FROM document_search_fts WHERE rowid = old.rowid;
+    END
+    """,
+)
+
 # v18: external content, только normalized_text индексируется.
 _SCHEMA_TEXT_INDEX_FTS = f"""
 CREATE VIRTUAL TABLE IF NOT EXISTS text_index_fts USING fts5(
@@ -409,7 +446,6 @@ CREATE TABLE IF NOT EXISTS page_text (
     doc_id TEXT NOT NULL,
     page_number INTEGER NOT NULL,
     text_content TEXT NOT NULL,
-    normalized_text TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (doc_id, page_number),
     FOREIGN KEY (doc_id) REFERENCES documents(doc_id) ON DELETE CASCADE
 )
@@ -857,7 +893,9 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #        связанных тегов и пакетного ремонта.
 #   29 — scan_state: owner_id, heartbeat_at, cancel_requested,
 #        state_version для авторитетного lifecycle скана.
-CURRENT_SCHEMA_VERSION: int = 29
+#   30 — contentless page FTS без page_text.normalized_text и
+#        doc-level document_search_fts.
+CURRENT_SCHEMA_VERSION: int = 30
 MIN_SUPPORTED_SCHEMA_VERSION: int = 1
 
 
@@ -1195,10 +1233,16 @@ class DatabaseManager:
             # Синтетические/очень старые БД без read-model: external
             # FTS и триггеры создать нельзя; версия фиксируется миграцией.
             return
-        if current == 0 or current >= 18:
+        if current == 0 or current >= 30:
+            self._db.execute_write(_SCHEMA_TEXT_INDEX_FTS_CONTENTLESS)
+            self._db.execute_write(_SCHEMA_DOCUMENT_SEARCH_FTS)
+            for trigger_sql in _SCHEMA_V30_CLEANUP_TRIGGERS:
+                self._db.execute_write(trigger_sql)
+        elif current >= 18:
             self._db.execute_write(_SCHEMA_TEXT_INDEX_FTS)
             for trigger_sql in _SCHEMA_PAGE_TEXT_TRIGGERS:
                 self._db.execute_write(trigger_sql)
+            # v30 создаст document_search_fts; до миграции его нет.
         else:
             self._db.execute_write(_SCHEMA_TEXT_INDEX_FTS_LEGACY)
 
@@ -1230,10 +1274,10 @@ class DatabaseManager:
             documents = int(self._db.execute("SELECT COUNT(*) FROM documents")[0][0])
             # Presence probes are O(1); COUNT(DISTINCT doc_id) over FTS and
             # COUNT(*) over page_text scan millions of rows on startup.
-            fts_documents = int(
-                bool(self._db.execute("SELECT 1 FROM text_index_fts LIMIT 1"))
-            )
+            # Contentless FTS does not expose stored rows via SELECT,
+            # so use the page_text read-model as the presence signal.
             page_text_pages = int(bool(self._db.execute("SELECT 1 FROM page_text LIMIT 1")))
+            fts_documents = page_text_pages
         except Exception:
             return DatabaseIndexStatus(0, 0, 0, False, "Индекс ещё не создан.")
         requires_reindex = documents > 0 and (fts_documents == 0 or page_text_pages == 0)
@@ -1695,11 +1739,85 @@ class DatabaseManager:
                     "ON scan_state(status, heartbeat_at)",
                 ],
             ),
+            # Версия 30: contentless page FTS + doc-level FTS.
+            # page_text.normalized_text удаляется; нормализованная форма
+            # передаётся только в FTS и не хранится второй копией.
+            (
+                30,
+                [
+                    "DROP TRIGGER IF EXISTS page_text_ai",
+                    "DROP TRIGGER IF EXISTS page_text_ad",
+                    "DROP TRIGGER IF EXISTS page_text_au",
+                    "DROP TABLE IF EXISTS text_index_page_map",
+                    "DROP TABLE IF EXISTS text_index_fts",
+                    _SCHEMA_TEXT_INDEX_FTS_CONTENTLESS.strip(),
+                    (
+                        "INSERT INTO text_index_fts(rowid, normalized_text) "
+                        "SELECT rowid, normalized_text FROM page_text"
+                    ),
+                    _SCHEMA_DOCUMENT_SEARCH_FTS.strip(),
+                    (
+                        "INSERT INTO document_search_fts(rowid, normalized_text) "
+                        "SELECT d.rowid, "
+                        "trim(COALESCE(d.doc_title, '') || ' ' || d.file_path || ' ' || "
+                        "COALESCE(group_concat(p.normalized_text, ' '), '')) "
+                        "FROM documents d "
+                        "LEFT JOIN page_text p ON p.doc_id = d.doc_id "
+                        "GROUP BY d.rowid"
+                    ),
+                    (
+                        "CREATE TABLE page_text_v30 ("
+                        "doc_id TEXT NOT NULL, "
+                        "page_number INTEGER NOT NULL, "
+                        "text_content TEXT NOT NULL, "
+                        "PRIMARY KEY (doc_id, page_number), "
+                        "FOREIGN KEY (doc_id) REFERENCES documents(doc_id) ON DELETE CASCADE)"
+                    ),
+                    (
+                        "INSERT INTO page_text_v30(rowid, doc_id, page_number, text_content) "
+                        "SELECT rowid, doc_id, page_number, text_content FROM page_text"
+                    ),
+                    "DROP TABLE page_text",
+                    "ALTER TABLE page_text_v30 RENAME TO page_text",
+                    *(_SCHEMA_V30_CLEANUP_TRIGGERS),
+                ],
+            ),
         ]
+
+        page_columns = {
+            str(row[1]) for row in self._db.execute("PRAGMA table_info(page_text)")
+        }
+        fts_sql_rows = self._db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='text_index_fts'"
+        )
+        fts_sql = str(fts_sql_rows[0][0]) if fts_sql_rows else ""
+        fts_is_contentless = "contentless_delete" in fts_sql
 
         for target_version, sql_statements in migrations:
             if target_version <= current:
                 continue
+
+            # Синтетические тесты и уже-v30-подобные БД могут не иметь
+            # колонок старого external-content FTS. Пропускаем только
+            # несовместимые старые шаги, не затрагивая реальные v29-базы.
+            if target_version == 16 and fts_is_contentless:
+                sql_statements = [
+                    sql for sql in sql_statements
+                    if "INSERT OR REPLACE INTO text_index_page_map" not in sql
+                ]
+            if target_version == 18 and fts_is_contentless:
+                sql_statements = [
+                    sql for sql in sql_statements
+                    if (
+                        "UPDATE page_text SET normalized_text" not in sql
+                        and "DROP TABLE IF EXISTS text_index_fts" not in sql
+                        and "CREATE VIRTUAL TABLE" not in sql
+                        and "page_text_ai" not in sql
+                        and "page_text_ad" not in sql
+                        and "page_text_au" not in sql
+                        and "INSERT INTO text_index_fts(text_index_fts)" not in sql
+                    )
+                ]
 
             # Миграция v16 заполняет маппинг из text_index_fts.
             # В тестах/старых БД FTS-таблица могла ещё не создаваться.
@@ -1717,6 +1835,39 @@ class DatabaseManager:
                     # Синтетические/очень старые БД без read-model:
                     # фиксируем версию, но не создаём external FTS.
                     sql_statements = []
+            if target_version == 30:
+                if not self._db.table_exists("page_text"):
+                    # Синтетическая/очень старая схема без read-model:
+                    # фиксируем версию, не создавая FTS из несуществующих
+                    # таблиц.
+                    sql_statements = []
+                else:
+                    page_columns = {
+                        str(row[1])
+                        for row in self._db.execute("PRAGMA table_info(page_text)")
+                    }
+                if sql_statements and "normalized_text" not in page_columns:
+                    # Уже v30-подобная схема: doc FTS можно заполнить
+                    # только из оригинального текста; page FTS не
+                    # пересобираем.
+                    sql_statements = [
+                        "DROP TRIGGER IF EXISTS page_text_ai",
+                        "DROP TRIGGER IF EXISTS page_text_ad",
+                        "DROP TRIGGER IF EXISTS page_text_au",
+                        "DROP TABLE IF EXISTS text_index_page_map",
+                        "CREATE VIRTUAL TABLE IF NOT EXISTS document_search_fts USING fts5("
+                        "normalized_text, content='', contentless_delete=1, "
+                        f"tokenize='{config.FTS_TOKENIZER}', detail=full)",
+                        (
+                            "INSERT INTO document_search_fts(rowid, normalized_text) "
+                            "SELECT d.rowid, trim(COALESCE(d.doc_title, '') || ' ' || "
+                            "d.file_path || ' ' || COALESCE(group_concat(p.text_content, ' '), '')) "
+                            "FROM documents d LEFT JOIN page_text p ON p.doc_id = d.doc_id "
+                            "GROUP BY d.rowid"
+                        ),
+                        *(_SCHEMA_V30_CLEANUP_TRIGGERS),
+                    ]
+
             pending: list[tuple[str, tuple]] = []
             for sql in sql_statements:
                 # Повторный запуск после аварийного завершения может

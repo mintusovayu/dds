@@ -124,3 +124,8 @@ reports/annotation-examples/
 reports/target_file_names*
 !reports/architecture-assessment-2026-12-01/diagrams/*.png
 !reports/phase*-structural-changes-2026-12-02/diagrams/*.png
+
+# Local audit/release scratch directories (never commit)
+/.dds-min-*/
+/.migration-*/
+/.release-*/

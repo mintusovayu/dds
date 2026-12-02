@@ -635,6 +635,9 @@ class SearchFilters:
     page_limit: int = 0
     tags_only: bool = False
     tag_query: str | None = None
+    # D-01 keyset pagination: opaque cursor for relevance-sorted
+    # document-level search. Empty/None means the first page/offset mode.
+    cursor: str | None = None
 
 
 # ----------------------------------------------------------------------

@@ -213,3 +213,9 @@ def test_security_config_rejects_bad_proxy(tmp_path: Path) -> None:
         check_paths=False,
     )
     assert not check.ok
+
+
+def test_login_rate_limit_is_disabled_by_default() -> None:
+    from dds_web.security import SecuritySettings
+
+    assert SecuritySettings().login_max_attempts == 0

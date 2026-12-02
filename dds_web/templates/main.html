@@ -642,20 +642,18 @@ fragment'а извлекается **только** ``<tr>`` через
             <!-- Пагинация: вне прокручиваемой таблицы, всегда видна. -->
             <div id="search-pagination" class="pagination"></div>
 
-            <!-- Индикатор загрузки: старые результаты не исчезают -->
-            <div id="search-loading" class="search-loading hidden">
-                <div class="search-loading__bar"></div>
-                <div class="search-loading__text">
-                    <span>Выполняется поиск…</span>
-                    <button type="button" id="search-cancel" class="btn btn--ghost">
-                        Отменить
-                    </button>
+            <!-- Компактный DDS-индикатор поиска: круглая сонарная орбита. -->
+            <div id="search-loading" class="search-loading hidden" role="status"
+                 aria-live="polite" aria-label="Выполняется поиск">
+                <div class="search-loading__orb" aria-hidden="true">
+                    <span class="search-loading__sweep"></span>
+                    <span class="search-loading__ring"></span>
+                    <img class="search-loading__mark"
+                         src="/static/img/logo-depth-lens.svg" alt="">
                 </div>
-                <div class="search-skeleton" aria-hidden="true">
-                    <span class="search-skeleton__row"></span>
-                    <span class="search-skeleton__row"></span>
-                    <span class="search-skeleton__row"></span>
-                </div>
+                <button type="button" id="search-cancel"
+                        class="search-loading__cancel" title="Отменить поиск"
+                        aria-label="Отменить поиск">×</button>
             </div>
 
             <!-- Сообщение об ошибке -->
@@ -705,6 +703,9 @@ fragment'а извлекается **только** ``<tr>`` через
         <tbody>
             <tr class="search-doc-row" data-expanded="false" aria-expanded="false">
                 <td class="search-document-cell">
+                    <span class="search-file-type" data-file-ext="" aria-hidden="true">
+                        <span class="search-file-type__label"></span>
+                    </span>
                     <span class="search-file-actions">
                         <button type="button" class="file-action" data-download-kind="pdf"
                             title="Скачать PDF" aria-label="Скачать PDF">

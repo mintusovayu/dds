@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dds_core.domain.index_plan import DocumentIndexPlan, PageRecord
 from dds_core.domain.models import SearchFilters
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.fts5_search_backend import FTS5SearchBackend
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
+from dds_core.infrastructure.sqlite_index_writer import SqliteIndexWriter
 
 
 class _CapturingDb:
@@ -26,14 +28,17 @@ class _CapturingDb:
 def _seed_fts(tmp_path: Path) -> tuple[SQLiteAdapter, _CapturingDb]:
     db = SQLiteAdapter(str(tmp_path / "plans.db"))
     DatabaseManager(db).ensure_all()
-    db.execute_write(
-        "INSERT INTO documents (doc_id, file_path, file_hash, file_size, page_count, "
-        "indexed_at, last_modified, doc_title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        ("d1", "TDM/A-001.pdf", "h1", 10, 1, "2026-01-01", "2026-01-01", "Pump"),
-    )
-    db.execute_write(
-        "INSERT INTO page_text (doc_id, page_number, text_content, normalized_text) "
-        "VALUES ('d1', 1, 'Centrifugal pump maintenance', 'centrifugal pump maintenance')"
+    SqliteIndexWriter(db).write_plan(
+        DocumentIndexPlan(
+            doc_id="d1",
+            file_path="TDM/A-001.pdf",
+            file_hash="h1",
+            file_size=10,
+            last_modified="2026-01-01",
+            page_count=1,
+            indexed_at="2026-01-01",
+            pages=(PageRecord(1, "Centrifugal pump maintenance", "centrifugal pump maintenance"),),
+        )
     )
     return db, _CapturingDb(db)
 
@@ -44,10 +49,11 @@ def test_fts_page_query_has_no_window_count(tmp_path: Path) -> None:
         backend = FTS5SearchBackend(capture)  # type: ignore[arg-type]
         results, total = backend._search_and_count("pump", SearchFilters(), limit=10, offset=0)
         assert results and total == 1
-        page_queries = [q for q in capture.queries if "GROUP BY doc_id" in q and "LIMIT" in q]
-        assert page_queries
-        assert all("COUNT(*) OVER" not in q for q in page_queries)
-        assert any("COUNT(DISTINCT" in q for q in capture.queries)
+        doc_queries = [q for q in capture.queries if "document_search_fts" in q]
+        assert doc_queries
+        assert any("COUNT(*)" in q for q in doc_queries)
+        assert all("GROUP BY doc_id" not in q for q in doc_queries)
+        assert all("COUNT(*) OVER" not in q for q in capture.queries)
     finally:
         db.close()
 

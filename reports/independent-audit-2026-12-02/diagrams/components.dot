@@ -1,0 +1,32 @@
+digraph DDS {
+  graph [rankdir=LR, bgcolor="white", fontname="DejaVu Sans", nodesep=0.35, ranksep=0.7];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=10, fillcolor="#eef3fb", color="#355c8a"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#4b5563"];
+  browser [label="Browser\nHTML / JS / SSE"];
+  supervisor [label="Supervisor\nThreadingHTTPServer\nloopback by default"];
+  worker [label="Application worker\nFastAPI + lifespan"];
+  auth [label="AuthService\nSQLite auth store\nsessions"];
+  api [label="API executors\n32 threads"];
+  scanx [label="Scan executor\n32 threads"];
+  preview [label="Preview executor\n16 threads"];
+  runner [label="ProcessTaskRunner\nPDF workers\nprocess-per-task"];
+  scanworker [label="Scan worker\nDDS_SCAN_QUEUE=1"];
+  db [label="SQLite\nWAL + read pool 16\nsingle writer"];
+  sidecar [label="Sidecars\nscan_events / commands\nauth"];
+  search [label="SearchEngine\nFTS5 doc+page"];
+  modules [label="Modules / TQR /\ntags / relations"];
+  browser -> supervisor [label="HTTP/WebSocket/SSE"];
+  supervisor -> worker [label="proxy / X-DDS-Client-IP"];
+  worker -> auth;
+  worker -> api -> search;
+  worker -> scanx;
+  worker -> preview;
+  worker -> runner [label="PDF extraction/render"];
+  worker -> modules;
+  worker -> db;
+  scanworker -> db;
+  scanworker -> runner;
+  db -> sidecar [style=dashed,label="separate SQLite files"];
+  search -> db;
+  modules -> db;
+}

@@ -288,8 +288,15 @@ python tools/verify_docs_consistency.py
 - Tag rebuild читает `page_text` через `iter_rows`.
 - `index_status()` использует presence-probes, не COUNT полного FTS.
 - `remove_document` очищает tag_evidence/tag_relation/tag_doc_state.
-- `page_text.normalized_text` пока сохраняется: external-content FTS
-  использует её; contentless-миграция — отдельный проект.
+- Schema v30: `page_text` хранит только оригинальный текст;
+  `text_index_fts` и `document_search_fts` — contentless FTS.
+- Нормализованный текст передаётся writer'ом прямо в FTS и не
+  дублируется в `page_text`.
+- Doc-level count/top-N выполняются по `document_search_fts`;
+  page-hits и сниппеты — по `page_text` (ADR-032).
+- Relevance-пагинация поддерживает keyset `(rank, doc_id)` через
+  opaque `cursor`/`next_cursor`; offset остаётся fallback для
+  прямых переходов по номеру страницы.
 
 
 ## 15. Reproducibility and legacy (ADR-031)

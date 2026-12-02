@@ -806,3 +806,36 @@ Mobile layout (<=768px)
         max-width: 28px;
     }
 }
+
+/* ObjectCode is wider than the binary T/A/F flags: 04a must stay readable. */
+#search-results-wrapper th.search-object-col,
+#search-results-wrapper td.search-object-cell {
+    width: 52px;
+    min-width: 52px;
+    max-width: 52px;
+    padding-left: 4px;
+    padding-right: 4px;
+}
+
+#search-results-wrapper td.search-object-cell .search-object-code {
+    width: 100%;
+    color: var(--fg-primary);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0;
+}
+
+@media (max-width: 768px) {
+    #search-results-wrapper td.search-object-cell {
+        flex: 0 0 36px;
+        width: 36px;
+        min-width: 36px;
+        max-width: 36px;
+    }
+
+    #search-results-wrapper td.search-object-cell .search-object-code {
+        font-size: 10.5px;
+    }
+}

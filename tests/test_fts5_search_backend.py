@@ -125,11 +125,20 @@ def _insert_page(
         text: Оригинальный текст страницы.
     """
     adapter.execute_write(
-        "INSERT INTO page_text "
-        "(doc_id, page_number, text_content, normalized_text) "
-        "VALUES (?, ?, ?, ?)",
-        (doc_id, page_number, text, normalize_text(text)),
+        "INSERT INTO page_text (doc_id, page_number, text_content) VALUES (?, ?, ?)",
+        (doc_id, page_number, text),
     )
+    rowid = int(
+        adapter.execute(
+            "SELECT rowid FROM page_text WHERE doc_id = ? AND page_number = ?",
+            (doc_id, page_number),
+        )[0][0]
+    )
+    adapter.execute_write(
+        "INSERT INTO text_index_fts(rowid, normalized_text) VALUES (?, ?)",
+        (rowid, normalize_text(text)),
+    )
+    _rebuild_doc_fts(adapter, doc_id)
 
 
 def _add_document_with_pages(
@@ -148,6 +157,28 @@ def _add_document_with_pages(
     _insert_document(adapter, doc_id, f"dir/{doc_id}.pdf", len(pages))
     for page_number, text in enumerate(pages):
         _insert_page(adapter, doc_id, page_number, text)
+
+
+def _rebuild_doc_fts(adapter: SQLiteAdapter, doc_id: str) -> None:
+    """Пересобирает doc-level FTS после ручного заполнения страниц."""
+    row = adapter.execute(
+        "SELECT rowid, file_path FROM documents WHERE doc_id = ?", (doc_id,)
+    )
+    if not row:
+        return
+    doc_rowid, file_path = int(row[0][0]), str(row[0][1])
+    pages = adapter.execute(
+        "SELECT text_content FROM page_text WHERE doc_id = ? ORDER BY page_number",
+        (doc_id,),
+    )
+    body = " ".join([normalize_text(file_path), *(normalize_text(str(p[0])) for p in pages)])
+    adapter.execute_write(
+        "DELETE FROM document_search_fts WHERE rowid = ?", (doc_rowid,)
+    )
+    adapter.execute_write(
+        "INSERT INTO document_search_fts(rowid, normalized_text) VALUES (?, ?)",
+        (doc_rowid, body.strip()),
+    )
 
 
 def _find_page(results: list[SearchResult], doc_id: str, page_number: int) -> PageHit:

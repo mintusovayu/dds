@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from dds_core.application.search_cursor import encode_cursor
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.domain.models import SEARCH_SORT_OPTIONS, SearchFilters
 from fastapi import APIRouter, HTTPException, Query
@@ -116,6 +117,11 @@ async def search(
     ),
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    cursor: str | None = Query(
+        default=None,
+        max_length=512,
+        description="Opaque keyset cursor для relevance-пагинации",
+    ),
     *,
     deps: SearchDepsDep,
 ) -> SearchResponse:
@@ -143,7 +149,9 @@ async def search(
         page_limit=page_limit,
         tags_only=tags_only,
         tag_query=query if tags_only else None,
+        cursor=cursor,
     )
+    effective_offset = 0 if cursor else offset
     loop = asyncio.get_running_loop()
 
     def _search_bundle() -> tuple[Any, int, dict[str, tuple[bool, bool, bool]], dict[str, tuple]]:
@@ -151,7 +159,7 @@ async def search(
             query=query,
             filters=filters,
             limit=limit,
-            offset=offset,
+            offset=effective_offset,
         )
         suggestion_service = getattr(deps, "search_suggestion_service", None)
         if (
@@ -243,4 +251,13 @@ async def search(
             )
             for item in results
         ],
+        next_cursor=(
+            encode_cursor(results[-1].relevance_score, results[-1].doc_id)
+            if (
+                sort == "relevance"
+                and len(results) == limit
+                and (bool(cursor) or effective_offset + len(results) < total)
+            )
+            else None
+        ),
     )

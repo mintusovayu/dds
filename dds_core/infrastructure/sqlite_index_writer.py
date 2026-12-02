@@ -83,10 +83,23 @@ from ..domain import config
 from ..domain.index_plan import DocumentIndexPlan
 from ..domain.index_writer import IndexWriteError
 from ..domain.interfaces import IDatabase
+from ..domain.text_normalization import normalize_text
 
 # ----------------------------------------------------------------------
 # Шаблоны SQL-запросов
 # ----------------------------------------------------------------------
+
+_SQL_DELETE_PAGE_FTS = (
+    "DELETE FROM text_index_fts WHERE rowid IN "
+    "(SELECT rowid FROM page_text WHERE doc_id = ?)"
+)
+"""Удаление страниц документа из contentless page FTS."""
+
+_SQL_DELETE_DOC_FTS = (
+    "DELETE FROM document_search_fts WHERE rowid IN "
+    "(SELECT rowid FROM documents WHERE doc_id = ?)"
+)
+"""Удаление doc-level FTS-строки документа."""
 
 _SQL_DELETE_PAGE_TEXT = "DELETE FROM page_text WHERE doc_id = ?"
 """Удаление read-model текста страниц (ADR-010)."""
@@ -114,14 +127,25 @@ _SQL_INSERT_DOCUMENT = (
 
 _SQL_INSERT_PAGE_TEXT = (
     "INSERT OR REPLACE INTO page_text "
-    "(doc_id, page_number, text_content, normalized_text) VALUES (?, ?, ?, ?)"
+    "(doc_id, page_number, text_content) VALUES (?, ?, ?)"
 )
 """Вставка страницы в read-model ``page_text`` (ADR-010)."""
-"""Вставка страницы документа в полнотекстовый индекс.
 
-``text_content`` — оригинальный текст, ``normalized_text`` —
-нормализованная версия (получена в ``build_index_plan``).
+_SQL_INSERT_PAGE_FTS = (
+    "INSERT INTO text_index_fts(rowid, normalized_text) "
+    "VALUES (last_insert_rowid(), ?)"
+)
+"""Вставка нормализованной формы в contentless page FTS.
+
+Строка ``page_text`` уже вставлена, поэтому ``last_insert_rowid()``
+указывает на её rowid. Текст в FTS не хранится.
 """
+
+_SQL_INSERT_DOC_FTS = (
+    "INSERT INTO document_search_fts(rowid, normalized_text) "
+    "SELECT rowid, ? FROM documents WHERE doc_id = ?"
+)
+"""Вставка doc-level FTS-строки с rowid документа."""
 
 
 # ----------------------------------------------------------------------
@@ -291,7 +315,9 @@ class SqliteIndexWriter:
             ("DELETE FROM tag_evidence WHERE doc_id = ?", (doc_id,)),
             ("DELETE FROM tag_relation WHERE doc_id = ?", (doc_id,)),
             ("DELETE FROM tag_doc_state WHERE doc_id = ?", (doc_id,)),
+            (_SQL_DELETE_PAGE_FTS, (doc_id,)),
             (_SQL_DELETE_PAGE_TEXT, (doc_id,)),
+            (_SQL_DELETE_DOC_FTS, (doc_id,)),
             (_SQL_DELETE_DOCUMENT, (doc_id,)),
         ]
         try:
@@ -340,8 +366,17 @@ class SqliteIndexWriter:
         Returns:
             Список кортежей ``(SQL-запрос, параметры)``.
         """
+        doc_body = " ".join(
+            [
+                normalize_text(plan.file_path),
+                *(page.normalized_text for page in plan.pages),
+            ]
+        ).strip()
+
         queries: list[tuple[str, tuple]] = [
+            (_SQL_DELETE_PAGE_FTS, (plan.doc_id,)),
             (_SQL_DELETE_PAGE_TEXT, (plan.doc_id,)),
+            (_SQL_DELETE_DOC_FTS, (plan.doc_id,)),
             (_SQL_DELETE_DOCUMENT, (plan.doc_id,)),
             (
                 _SQL_INSERT_DOCUMENT,
@@ -357,20 +392,18 @@ class SqliteIndexWriter:
                     plan.last_modified,  # cached_mtime
                 ),
             ),
+            (_SQL_INSERT_DOC_FTS, (doc_body, plan.doc_id)),
         ]
 
         for page in plan.pages:
-            # FTS синхронизируется триггерами page_text.
+            # page_text хранит оригинал; FTS — только индекс нормализованной
+            # формы. last_insert_rowid() связывает их по rowid.
             queries.append(
                 (
                     _SQL_INSERT_PAGE_TEXT,
-                    (
-                        plan.doc_id,
-                        page.page_number,
-                        page.text,
-                        page.normalized_text,
-                    ),
+                    (plan.doc_id, page.page_number, page.text),
                 )
             )
+            queries.append((_SQL_INSERT_PAGE_FTS, (page.normalized_text,)))
 
         return queries

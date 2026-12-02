@@ -1603,7 +1603,7 @@ def test_filter_applied_section_accent(admin_page: Page) -> None:
 
 @pytest.mark.parametrize(
     "theme_name",
-    ["coffee", "dark", "forest", "nord", "ocean", "purple", "sunset"],
+    ["coffee", "dark", "green", "nord", "ocean"],
 )
 def test_every_theme_can_be_selected(admin_page: Page, theme_name: str) -> None:
     """Каждая тема из /api/themes переключается и применяется."""
@@ -1614,7 +1614,7 @@ def test_every_theme_can_be_selected(admin_page: Page, theme_name: str) -> None:
     admin_page.wait_for_function(
         """() => {
             const sel = document.getElementById('settings-theme');
-            return sel && sel.options.length >= 7;
+            return sel && sel.options.length >= 5;
         }""",
         timeout=5000,
     )
@@ -1961,7 +1961,7 @@ def test_theme_switch_changes_visual_palette(admin_page: Page) -> None:
     backgrounds = page.evaluate(
         """async () => {
             const out = {};
-            for (const name of ['dark', 'coffee', 'purple', 'forest']) {
+            for (const name of ['dark', 'coffee', 'green', 'nord', 'ocean']) {
                 ThemeManager.applyTheme(name);
                 await new Promise((resolve) => {
                     const link = document.getElementById('theme-stylesheet');
@@ -2620,12 +2620,12 @@ def test_role_and_filter_dot_colors_follow_theme(admin_page: Page) -> None:
             }"""
         )
 
-    page.evaluate("ThemeManager.applyTheme('forest')")
+    page.evaluate("ThemeManager.applyTheme('green')")
     page.wait_for_timeout(300)
-    forest = theme_colors()
-    assert forest["dot"] == forest["accent"]
-    assert forest["tileBg"] == forest["input"]
-    assert forest["tileBorder"] == forest["border"]
+    green = theme_colors()
+    assert green["dot"] == green["accent"]
+    assert green["tileBg"] == green["input"]
+    assert green["tileBorder"] == green["border"]
 
     page.locator(".filter-role-tile").first.click()
     page.wait_for_timeout(250)
@@ -2636,18 +2636,18 @@ def test_role_and_filter_dot_colors_follow_theme(admin_page: Page) -> None:
             color: getComputedStyle(e).color
         })"""
     )
-    assert selected["border"] == forest["accent"]
-    assert selected["bg"] == forest["selected"]
+    assert selected["border"] == green["accent"]
+    assert selected["bg"] == green["selected"]
     page.locator(".filter-role-tile").first.click()
 
-    page.evaluate("ThemeManager.applyTheme('purple')")
+    page.evaluate("ThemeManager.applyTheme('nord')")
     page.wait_for_timeout(300)
-    purple = theme_colors()
-    assert purple["dot"] == purple["accent"]
-    assert purple["accent"] != forest["accent"]
-    assert purple["dot"] != forest["dot"]
-    assert purple["tileBg"] == purple["input"]
-    assert purple["tileBorder"] == purple["border"]
+    nord = theme_colors()
+    assert nord["dot"] == nord["accent"]
+    assert nord["accent"] != green["accent"]
+    assert nord["dot"] != green["dot"]
+    assert nord["tileBg"] == nord["input"]
+    assert nord["tileBorder"] == nord["border"]
     page.evaluate("ThemeManager.applyTheme('dark')")
 
 
@@ -2695,35 +2695,35 @@ def test_filter_chips_follow_theme(admin_page: Page) -> None:
             }"""
         )
 
-    page.evaluate("ThemeManager.applyTheme('forest')")
+    page.evaluate("ThemeManager.applyTheme('green')")
     page.wait_for_timeout(300)
-    forest = colors()
-    assert forest["standard"]["border"] == forest["accent"]
-    assert forest["standard"]["bg"] == forest["input"]
-    assert forest["standard"]["color"] == forest["primary"]
-    assert forest["role"]["border"] == forest["border"]
-    assert forest["role"]["bg"] == forest["hover"]
-    assert forest["role"]["color"] == forest["secondary"]
-    assert forest["saved"]["border"] == forest["accent"]
-    assert forest["saved"]["bg"] == forest["input"]
-    assert forest["saved"]["color"] == forest["primary"]
+    green = colors()
+    assert green["standard"]["border"] == green["accent"]
+    assert green["standard"]["bg"] == green["input"]
+    assert green["standard"]["color"] == green["primary"]
+    assert green["role"]["border"] == green["border"]
+    assert green["role"]["bg"] == green["hover"]
+    assert green["role"]["color"] == green["secondary"]
+    assert green["saved"]["border"] == green["accent"]
+    assert green["saved"]["bg"] == green["input"]
+    assert green["saved"]["color"] == green["primary"]
 
-    page.evaluate("ThemeManager.applyTheme('purple')")
+    page.evaluate("ThemeManager.applyTheme('nord')")
     page.wait_for_timeout(300)
-    purple = colors()
-    assert purple["accent"] != forest["accent"]
-    assert purple["standard"]["border"] == purple["accent"]
-    assert purple["standard"]["bg"] == purple["input"]
-    assert purple["saved"]["border"] == purple["accent"]
-    assert purple["saved"]["bg"] == purple["input"]
-    assert purple["role"]["border"] == purple["border"]
-    assert purple["role"]["bg"] == purple["hover"]
+    nord = colors()
+    assert nord["accent"] != green["accent"]
+    assert nord["standard"]["border"] == nord["accent"]
+    assert nord["standard"]["bg"] == nord["input"]
+    assert nord["saved"]["border"] == nord["accent"]
+    assert nord["saved"]["bg"] == nord["input"]
+    assert nord["role"]["border"] == nord["border"]
+    assert nord["role"]["bg"] == nord["hover"]
     page.evaluate("ThemeManager.applyTheme('dark')")
 
 
 def test_search_controls_follow_theme(admin_page: Page) -> None:
     page = admin_page
-    page.evaluate("ThemeManager.applyTheme('forest')")
+    page.evaluate("ThemeManager.applyTheme('green')")
     page.wait_for_timeout(300)
     page.evaluate("FilterCoordinator.applySaved({object_code: '2840'})")
     page.locator("#save-search").click()
@@ -2766,18 +2766,18 @@ def test_search_controls_follow_theme(admin_page: Page) -> None:
             }"""
         )
 
-    forest = values()
+    green = values()
     assert page.locator("#save-search").evaluate(
         "e => e.classList.contains('is-saved')"
     )
-    assert forest["star"]["color"] == forest["accent"]
-    assert forest["star"]["border"] == forest["accent"]
-    assert forest["star"]["bg"] == forest["selected"]
-    assert forest["reset"]["color"] == forest["secondary"]
-    assert forest["reset"]["border"] == forest["border"]
-    assert forest["reset"]["bg"] == forest["input"]
-    assert forest["applied"]["color"] == forest["accent"]
-    assert forest["latestAccent"] == forest["accent"]
+    assert green["star"]["color"] == green["accent"]
+    assert green["star"]["border"] == green["accent"]
+    assert green["star"]["bg"] == green["selected"]
+    assert green["reset"]["color"] == green["secondary"]
+    assert green["reset"]["border"] == green["border"]
+    assert green["reset"]["bg"] == green["input"]
+    assert green["applied"]["color"] == green["accent"]
+    assert green["latestAccent"] == green["accent"]
 
     page.keyboard.press("F2")
     page.wait_for_timeout(100)
@@ -2791,22 +2791,22 @@ def test_search_controls_follow_theme(admin_page: Page) -> None:
         "e => ({bg: getComputedStyle(e).backgroundColor,"
         " color: getComputedStyle(e).color})"
     )
-    assert tab["border"] == forest["accent"]
-    assert tab["color"] == forest["primary"]
-    assert badge["bg"] == forest["input"]
-    assert badge["color"] == forest["secondary"]
+    assert tab["border"] == green["accent"]
+    assert tab["color"] == green["primary"]
+    assert badge["bg"] == green["input"]
+    assert badge["color"] == green["secondary"]
     page.keyboard.press("Escape")
 
-    page.evaluate("ThemeManager.applyTheme('purple')")
+    page.evaluate("ThemeManager.applyTheme('nord')")
     page.wait_for_timeout(300)
-    purple = values()
-    assert purple["accent"] != forest["accent"]
-    assert purple["star"]["color"] == purple["accent"]
-    assert purple["star"]["bg"] == purple["selected"]
-    assert purple["reset"]["border"] == purple["border"]
-    assert purple["reset"]["bg"] == purple["input"]
-    assert purple["applied"]["color"] == purple["accent"]
-    assert purple["latestAccent"] == purple["accent"]
+    nord = values()
+    assert nord["accent"] != green["accent"]
+    assert nord["star"]["color"] == nord["accent"]
+    assert nord["star"]["bg"] == nord["selected"]
+    assert nord["reset"]["border"] == nord["border"]
+    assert nord["reset"]["bg"] == nord["input"]
+    assert nord["applied"]["color"] == nord["accent"]
+    assert nord["latestAccent"] == nord["accent"]
     page.evaluate("ThemeManager.applyTheme('dark')")
 
 
@@ -3018,3 +3018,31 @@ def test_tags_only_mode_tile_toggles_exclusively(admin_page: Page) -> None:
     page.locator(".filter-role-tile.filter-tags-only").click()
     page.wait_for_timeout(100)
     assert not page.locator("#search-tags-only").is_checked()
+
+
+def test_search_file_type_badge_and_extension_hidden(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """File extension is shown by a theme-aware SVG badge, not in the name."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-doc-row", timeout=10000)
+    row = page.locator(".search-doc-row").first
+    badge = row.locator(".search-file-type")
+    assert badge.is_visible()
+    assert badge.inner_text().strip() == "PDF"
+    assert badge.evaluate("e => getComputedStyle(e).color") != "rgba(0, 0, 0, 0)"
+    badge_box = badge.bounding_box()
+    link = row.locator(".search-result-link")
+    link_box = link.bounding_box()
+    assert badge_box and link_box
+    assert badge_box["height"] <= link_box["height"] + 1
+    assert badge_box["width"] <= 40
+    assert not link.inner_text().endswith(".pdf")
+    assert seeded_document["file_name"] in (link.get_attribute("title") or "")
+    assert all(
+        not text.endswith(".pdf")
+        for text in page.locator(".search-result-link").all_inner_texts()
+    )

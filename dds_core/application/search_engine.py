@@ -339,6 +339,7 @@ class SearchEngine:
                 filters.latest_revisions_only if filters else False,
                 filters.doc_id if filters else None,
                 filters.page_limit if filters else 0,
+                filters.cursor if filters else None,
             )
         )
         return query, limit, offset, filter_key

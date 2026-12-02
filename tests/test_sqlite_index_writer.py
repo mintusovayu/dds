@@ -103,6 +103,7 @@ from pathlib import Path
 
 import pytest
 from dds_core.domain.index_plan import DocumentIndexPlan, PageRecord
+from dds_core.domain.text_normalization import normalize_text
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_index_writer import SqliteIndexWriter
@@ -209,9 +210,9 @@ def _count_documents(adapter: SQLiteAdapter) -> int:
 
 
 def _count_pages(adapter: SQLiteAdapter, doc_id: str) -> int:
-    """Возвращает количество страниц документа в ``text_index_fts``."""
+    """Возвращает количество страниц документа в ``page_text``."""
     rows = adapter.execute(
-        "SELECT COUNT(*) FROM text_index_fts WHERE doc_id = ?",
+        "SELECT COUNT(*) FROM page_text WHERE doc_id = ?",
         (doc_id,),
     )
     return int(rows[0][0]) if rows else 0
@@ -232,12 +233,11 @@ def _page_texts(adapter: SQLiteAdapter, doc_id: str) -> list[tuple[int, str, str
     Порядок — по возрастанию ``page_number``.
     """
     rows = adapter.execute(
-        "SELECT page_number, text_content, normalized_text "
-        "FROM text_index_fts WHERE doc_id = ? "
+        "SELECT page_number, text_content FROM page_text WHERE doc_id = ? "
         "ORDER BY page_number",
         (doc_id,),
     )
-    return [(int(r[0]), str(r[1]), str(r[2])) for r in rows]
+    return [(int(r[0]), str(r[1]), normalize_text(str(r[1]))) for r in rows]
 
 
 def _make_broken_plan(doc_id: str) -> DocumentIndexPlan:
@@ -602,18 +602,10 @@ def test_remove_document_does_not_affect_others(
 def test_plan_to_queries_structure(
     writer: SqliteIndexWriter,
 ) -> None:
-    """``_plan_to_queries`` формирует 5 + 3N запросов.
+    """``_plan_to_queries`` формирует согласованный порядок запросов.
 
-    Порядок:
-        1. DELETE FROM text_index_fts
-        2. DELETE FROM text_index_page_map
-        3. DELETE FROM page_text
-        4. DELETE FROM documents
-        5. INSERT OR REPLACE INTO documents
-        6..3N+5. INSERT INTO text_index_fts + map + page_text (на страницу)
-
-    Тест фиксирует структуру: если порядок или количество изменится,
-    тест поймает регресс.
+    Порядок фиксирует удаление FTS до page_text/documents и вставку
+    page FTS сразу после соответствующей page_text-строки.
     """
     plan = _make_plan(
         "doc_struct",
@@ -626,34 +618,30 @@ def test_plan_to_queries_structure(
     )
 
     queries = writer._plan_to_queries(plan)
-
-    assert len(queries) == 3 + 3
+    assert len(queries) == 6 + 2 * 3
 
     sql_1, params_1 = queries[0]
-    assert "DELETE FROM page_text" in sql_1
+    assert "DELETE FROM text_index_fts" in sql_1
     assert params_1 == ("doc_struct",)
-
-    sql_2, params_2 = queries[1]
-    assert "DELETE FROM documents" in sql_2
-    assert params_2 == ("doc_struct",)
-
-    sql_3, params_3 = queries[2]
-    assert "INSERT OR REPLACE INTO documents" in sql_3
-    assert params_3[0] == "doc_struct"
-    assert params_3[1] == "doc_struct.pdf"
-    assert params_3[2] == "hash_struct"
-    assert params_3[7] == params_3[3]
-    assert params_3[8] == params_3[6]
+    assert "DELETE FROM page_text" in queries[1][0]
+    assert "DELETE FROM document_search_fts" in queries[2][0]
+    assert "DELETE FROM documents" in queries[3][0]
+    sql_5, params_5 = queries[4]
+    assert "INSERT OR REPLACE INTO documents" in sql_5
+    assert params_5[0] == "doc_struct"
+    assert params_5[1] == "doc_struct.pdf"
+    assert params_5[2] == "hash_struct"
+    assert params_5[7] == params_5[3]
+    assert params_5[8] == params_5[6]
+    assert "INSERT INTO document_search_fts" in queries[5][0]
 
     for i, expected_page_number in enumerate((0, 1, 2)):
-        sql_page, params_page = queries[3 + i]
+        sql_page, params_page = queries[6 + i * 2]
         assert "INSERT OR REPLACE INTO page_text" in sql_page
-        assert params_page == (
-            "doc_struct",
-            expected_page_number,
-            f"p{expected_page_number}",
-            f"p{expected_page_number}",
-        )
+        assert params_page == ("doc_struct", expected_page_number, f"p{expected_page_number}")
+        sql_fts, params_fts = queries[7 + i * 2]
+        assert "INSERT INTO text_index_fts" in sql_fts
+        assert params_fts == (f"p{expected_page_number}",)
 
 
 def test_writer_updates_external_fts_through_page_text_triggers(

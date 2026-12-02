@@ -141,9 +141,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
     def _serve_css(self, path: str) -> None:
-        """Отдаёт base.css, responsive.css и theme-*.css."""
+        """Отдаёт base.css, design.css, responsive.css и theme-*.css."""
         name = Path(urllib.parse.unquote(path)).name
-        if name not in {"base.css", "responsive.css"} and not (
+        if name not in {"base.css", "design.css", "responsive.css"} and not (
             name.startswith("theme-") and name.endswith(".css")
         ):
             self._send_json(404, {"detail": "asset not found"})

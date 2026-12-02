@@ -25,6 +25,7 @@ CORE_FILES = (
     "search.js",
     "search_panel.js",
     "search_autocomplete.js",
+    "tag_type_labels.js",
     "tag_card.js",
     "tag_results.js",
     "document_card.js",

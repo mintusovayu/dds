@@ -6160,7 +6160,7 @@
     var SearchState = {
         currentQuery: "",
         currentPage: 1,
-        resultsPerPage: 24,
+        resultsPerPage: 16,
         requestId: 0,
         lastResults: [],
         sortBy: "relevance",
@@ -6169,15 +6169,120 @@
         // Фильтры последнего запроса — нужны для lazy-загрузки страниц.
         lastApiFilters: null,
         lastTotal: 0,
+        // Keyset cursors by page; page 1 is always offset-based.
+        cursors: {},
         // Данные дочерних строк, которые ещё не построены.
         pendingChildren: new Map(),
         // Отмена предыдущего поиска при новом запросе.
         searchController: null
     };
 
-    // Fixed page size: pagination must not depend on viewport height.
-    // A single page is one stable API request and one stable offset.
-    var PAGE_SIZE = 24;
+    // Page size is calculated from the real results viewport: the table
+    // must fill the space above the status bar without a vertical scrollbar.
+    var MIN_PAGE_SIZE = 6;
+    var MAX_PAGE_SIZE = 30;
+    var FALLBACK_ROW_HEIGHT = 56;
+    var FALLBACK_HEADER_HEIGHT = 30;
+
+    function computeResultsPageSize() {
+        var form = document.querySelector(".search-form");
+        var formBottom = form ? form.getBoundingClientRect().bottom : 120;
+        // The results card starts below the form and its chip row.
+        var resultsTop = formBottom + 38;
+        var pagination = document.getElementById("search-pagination");
+        var paginationHeight = pagination && pagination.offsetHeight ? pagination.offsetHeight : 34;
+        var statusbar = document.querySelector(".status-bar");
+        var statusbarHeight = statusbar ? statusbar.offsetHeight : 24;
+        var viewportHeight = window.innerHeight || 900;
+        var available = viewportHeight - resultsTop - paginationHeight - statusbarHeight - 24;
+        var tagMode = Boolean(
+            window.FilterCoordinator &&
+            typeof window.FilterCoordinator.isTagsOnlyMode === "function" &&
+            window.FilterCoordinator.isTagsOnlyMode()
+        );
+        var row = document.querySelector(tagMode ? ".tag-result-row" : ".search-doc-row");
+        var fallbackRow = tagMode ? 56 : FALLBACK_ROW_HEIGHT;
+        var rowHeight = row ? row.getBoundingClientRect().height : fallbackRow;
+        if (!rowHeight || rowHeight < 20) rowHeight = fallbackRow;
+        var headerHeight = FALLBACK_HEADER_HEIGHT;
+        var bodyHeight = Math.max(0, available - headerHeight);
+        var size = Math.floor(bodyHeight / rowHeight);
+        return Math.max(MIN_PAGE_SIZE, Math.min(MAX_PAGE_SIZE, size || MIN_PAGE_SIZE));
+    }
+
+    var PAGE_SIZE = computeResultsPageSize();
+
+    // Empty = automatic viewport-based sizing (current behavior).
+    // A positive integer = fixed user-selected page size.
+    var pageSizeOverride = null;
+
+    function effectiveResultsPageSize() {
+        return pageSizeOverride || computeResultsPageSize();
+    }
+
+    function pageSizeOverrideValue() {
+        return pageSizeOverride;
+    }
+
+    function pageSizeControlMarkup(inputId) {
+        var value = pageSizeOverride ? String(pageSizeOverride) : "";
+        var applied = value ? " filter-applied" : "";
+        return (
+            '<label class="page-size-field" title="Элементов на страницу; пусто — автоматически">' +
+            '<input id="' + inputId + '" class="input page-size-input' + applied + '" ' +
+            'type="number" min="1" max="500" step="1" inputmode="numeric" ' +
+            'placeholder="авто" aria-label="Элементов на страницу" value="' + value + '">' +
+            '<span class="page-size-suffix">/стр.</span>' +
+            '</label>'
+        );
+    }
+
+    function bindPageSizeInput(inputId) {
+        var input = document.getElementById(inputId);
+        if (!input) return;
+        input.value = pageSizeOverride ? String(pageSizeOverride) : "";
+        input.classList.toggle("filter-applied", Boolean(pageSizeOverride));
+        input.addEventListener("input", function () {
+            input.classList.toggle("filter-applied", String(input.value).trim() !== "");
+        });
+        input.addEventListener("change", function () {
+            applyPageSize(input.value);
+        });
+    }
+
+    function syncPageSizeInputs() {
+        var inputs = document.querySelectorAll(".page-size-input");
+        for (var i = 0; i < inputs.length; i += 1) {
+            inputs[i].value = pageSizeOverride ? String(pageSizeOverride) : "";
+            inputs[i].classList.toggle("filter-applied", Boolean(pageSizeOverride));
+        }
+    }
+
+    function applyPageSize(rawValue) {
+        var text = String(rawValue == null ? "" : rawValue).trim();
+        var next = null;
+        if (text !== "") {
+            var parsed = Number(text);
+            if (!Number.isFinite(parsed)) {
+                syncPageSizeInputs();
+                return;
+            }
+            next = Math.max(1, Math.min(500, Math.round(parsed)));
+        }
+        pageSizeOverride = next;
+        syncPageSizeInputs();
+        SearchState.resultsPerPage = effectiveResultsPageSize();
+        SearchRequestState.pageSize = SearchState.resultsPerPage;
+        if (SearchState.hasSearched) {
+            if (window.TagSearchModule &&
+                typeof window.TagSearchModule.isActive === "function" &&
+                window.TagSearchModule.isActive()) {
+                window.TagSearchModule.performSearch(SearchState.currentQuery, 1);
+            } else {
+                performSearch(SearchState.currentQuery, 1);
+            }
+        }
+    }
 
     var SearchRequestState = {
         query: "",
@@ -6185,11 +6290,45 @@
         page: 1,
         pageSize: PAGE_SIZE,
         requestId: 0,
-        sort: "relevance"
+        sort: "relevance",
+        cursor: null
     };
 
     function autoFetchLimit() {
-        return SearchRequestState.pageSize;
+        return effectiveResultsPageSize();
+    }
+
+    /**
+     * Shared viewport sizing for document and tag result tables.
+     * TagSearchModule uses the same value, so both modes paginate alike.
+     */
+    if (typeof window !== "undefined") {
+        window.DDSResultsLayout = {
+            pageSize: effectiveResultsPageSize,
+            pageSizeOverride: pageSizeOverrideValue,
+            setPageSize: applyPageSize,
+            pageSizeControlMarkup: pageSizeControlMarkup,
+            bindPageSizeInput: bindPageSizeInput,
+            pageItems: function (currentPage, totalPages) {
+                var pages = {};
+                var i;
+                for (i = 1; i <= Math.min(3, totalPages); i += 1) pages[i] = true;
+                for (i = Math.max(1, totalPages - 2); i <= totalPages; i += 1) pages[i] = true;
+                for (i = Math.max(1, currentPage - 2);
+                     i <= Math.min(totalPages, currentPage + 2); i += 1) {
+                    pages[i] = true;
+                }
+                var result = [];
+                var previous = 0;
+                Object.keys(pages).map(Number).sort(function (a, b) { return a - b; })
+                    .forEach(function (page) {
+                        if (previous && page - previous > 1) result.push("…");
+                        result.push(page);
+                        previous = page;
+                    });
+                return result;
+            }
+        };
     }
 
     /* ==============================================================
@@ -6219,6 +6358,9 @@
             }
             if (options.doc_id) {
                 params.append("doc_id", options.doc_id);
+            }
+            if (options.cursor) {
+                params.append("cursor", options.cursor);
             }
             if (filters.latest_only) {
                 params.append("latest_only", "true");
@@ -6674,12 +6816,63 @@
      * Отображаемое имя: стандартная часть, хвост скрыт «...».
      * Полное имя остаётся в dataset/title.
      */
+    var FILE_TYPE_TONES = {
+        pdf: "pdf",
+        doc: "doc",
+        docx: "doc",
+        xls: "xls",
+        xlsx: "xls",
+        dwg: "dwg",
+        dxf: "dwg",
+        txt: "txt",
+        md: "txt",
+        zip: "zip",
+        rar: "zip",
+        "7z": "zip"
+    };
+
+    function displayFileName(fileName) {
+        return String(fileName || "").replace(/\.[^.]+$/, "");
+    }
+
+    function fileTypeInfo(fileName) {
+        var name = String(fileName || "");
+        var dot = name.lastIndexOf(".");
+        var ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+        return {
+            ext: ext ? ext.slice(0, 4).toUpperCase() : "FILE",
+            tone: FILE_TYPE_TONES[ext] || "generic"
+        };
+    }
+
+    function setFileTypeBadge(row, fileName) {
+        var badge = row.querySelector(".search-file-type");
+        if (!badge) return;
+        var info = fileTypeInfo(fileName);
+        badge.dataset.fileExt = info.ext;
+        badge.dataset.fileTone = info.tone;
+        badge.title = "Тип файла: " + info.ext;
+        var label = badge.querySelector(".search-file-type__label");
+        if (label) label.textContent = info.ext;
+    }
+
+    function alignDateToFileName(row) {
+        var cell = row.querySelector(".search-document-cell");
+        var link = row.querySelector(".search-result-link");
+        var date = row.querySelector(".search-result-date");
+        if (!cell || !link || !date) return;
+        var cellRect = cell.getBoundingClientRect();
+        var linkRect = link.getBoundingClientRect();
+        date.style.left = Math.max(0, linkRect.left - cellRect.left) + "px";
+    }
+
     function standardDisplayName(result, fileName) {
-        var standard = String(result.standard_name || "");
-        var stem = String(fileName).replace(/\.[^.]+$/, "");
-        if (!standard) return fileName;
+        var standard = displayFileName(String(result.standard_name || ""));
+        var shownName = displayFileName(fileName);
+        var stem = shownName;
+        if (!standard) return shownName;
         if (standard.length < stem.length) return standard + "...";
-        return fileName;
+        return shownName;
     }
 
     /**
@@ -6707,6 +6900,8 @@
         }
         var actions = tbody.querySelector(".search-file-actions");
         var actionsWidth = actions ? actions.getBoundingClientRect().width : 50;
+        var typeBadge = tbody.querySelector(".search-file-type");
+        var typeWidth = typeBadge ? typeBadge.getBoundingClientRect().width + 5 : 34;
         var cell = tbody.querySelector(".search-document-cell");
         var padding = 20;
         if (cell) {
@@ -6716,8 +6911,8 @@
         }
         var table = document.getElementById("search-results-wrapper");
         var maxWidth = table ? table.clientWidth * 0.55 : 600;
-        var width = Math.ceil(maxText + actionsWidth + padding + 8);
-        width = Math.max(250, Math.min(width || 250, maxWidth));
+        var width = Math.ceil(maxText + actionsWidth + typeWidth + padding + 10);
+        width = Math.max(320, Math.min(width || 320, maxWidth));
         th.style.width = width + "px";
         var cells = tbody.querySelectorAll(".search-document-cell");
         for (var j = 0; j < cells.length; j++) {
@@ -6766,6 +6961,11 @@
             // terms, подготовленных сервером).
             SearchState.lastResults = data.results || [];
             SearchState.lastTotal = data.total || 0;
+            if (data.next_cursor) {
+                SearchState.cursors[SearchState.currentPage + 1] = data.next_cursor;
+            } else {
+                delete SearchState.cursors[SearchState.currentPage + 1];
+            }
 
             if (SearchState.currentPage === 1 &&
                 data.total > 0 &&
@@ -6926,6 +7126,7 @@
                 link.dataset.pageNumber = String(minPageNumber);
                 link.textContent = standardDisplayName(result, fileName);
                 link.title = filePath || fileName || result.doc_id || "";
+                setFileTypeBadge(tr, fileName);
                 var dateEl = tr.querySelector(".search-result-date");
                 if (dateEl) {
                     dateEl.textContent = DocumentUtils.formatDateOnly(
@@ -7019,6 +7220,7 @@
 
                 // Вставить готовую строку в тело таблицы.
                 tbody.appendChild(tr);
+                alignDateToFileName(tr);
 
                 // ---------- Дочерняя строка-контейнер ----------
                 // Контейнер <tr class="search-children-row"> создаётся
@@ -7542,7 +7744,7 @@
         renderPagination: function (currentPage, totalPages) {
             var container = document.getElementById("search-pagination");
             if (!container) return;
-            if (totalPages <= 1) {
+            if (totalPages <= 1 && !pageSizeOverride) {
                 container.innerHTML = "";
                 container.classList.add("hidden");
                 return;
@@ -7555,18 +7757,17 @@
                     (currentPage - 1) +
                     '">← Пред.</a>';
             }
-            for (var p = 1; p <= totalPages; p++) {
-                if (p === currentPage) {
-                    html += '<span class="current">' + p + "</span>";
-                } else if (
-                    p <= 3 ||
-                    p > totalPages - 3 ||
-                    (p >= currentPage - 2 && p <= currentPage + 2)
-                ) {
-                    html +=
-                        '<a href="#" data-search-page="' + p + '">' + p + "</a>";
-                } else if (p === 4 || p === totalPages - 3) {
+            var pageItems = window.DDSResultsLayout
+                ? window.DDSResultsLayout.pageItems(currentPage, totalPages)
+                : [];
+            for (var i = 0; i < pageItems.length; i += 1) {
+                var p = pageItems[i];
+                if (p === "…") {
                     html += "<span>…</span>";
+                } else if (p === currentPage) {
+                    html += '<span class="current">' + p + "</span>";
+                } else {
+                    html += '<a href="#" data-search-page="' + p + '">' + p + "</a>";
                 }
             }
             if (currentPage < totalPages) {
@@ -7575,14 +7776,17 @@
                     (currentPage + 1) +
                     '">След. →</a>';
             }
+            html += pageSizeControlMarkup("search-page-size");
             container.innerHTML = html;
+            bindPageSizeInput("search-page-size");
 
             var links = container.querySelectorAll("[data-search-page]");
             for (var i = 0; i < links.length; i++) {
                 links[i].addEventListener("click", function (e) {
                     e.preventDefault();
                     var page = parseInt(this.dataset.searchPage, 10);
-                    performSearch(SearchState.currentQuery, page);
+                    var cursor = SearchState.cursors[page];
+                    performSearch(SearchState.currentQuery, page, cursor);
                 });
             }
         },
@@ -7698,18 +7902,25 @@
      * @param {string} query — текст из основного поля поиска.
      * @param {number} page — номер страницы (1-based).
      */
-    function performSearch(query, page) {
+    function performSearch(query, page, cursor) {
         query = query || "";
+        page = page || 1;
+        if (page === 1 && !cursor) {
+            SearchState.cursors = {1: null};
+        }
         var sortSelect = document.getElementById("search-sort");
         var latestCheckbox = document.getElementById("search-latest-only");
         SearchState.sortBy = sortSelect ? sortSelect.value : "relevance";
         SearchState.latestOnly = latestCheckbox ? latestCheckbox.checked : false;
         SearchState.hasSearched = true;
         SearchState.currentQuery = query;
+        SearchState.resultsPerPage = effectiveResultsPageSize();
+        SearchRequestState.pageSize = SearchState.resultsPerPage;
         SearchState.currentPage = page || 1;
         SearchState.requestId += 1;
         SearchRequestState.query = query;
         SearchRequestState.page = SearchState.currentPage;
+        SearchRequestState.cursor = cursor || null;
         SearchRequestState.requestId = SearchState.requestId;
         var requestId = SearchState.requestId;
         SearchRequestState.sort = SearchState.sortBy;
@@ -7796,8 +8007,9 @@
         var apiFilters = appliedFilters;
         SearchState.lastApiFilters = apiFilters;
 
-        var offset =
-            (SearchState.currentPage - 1) * SearchState.resultsPerPage;
+        var offset = cursor
+            ? 0
+            : (SearchState.currentPage - 1) * SearchState.resultsPerPage;
 
         SearchAPI.search(
             actualQuery,
@@ -7806,6 +8018,7 @@
             offset,
             {
                 page_limit: 1,
+                cursor: cursor || undefined,
                 signal: searchController ? searchController.signal : undefined
             }
         )
@@ -7914,6 +8127,24 @@
 
     function initSearch() {
         initSortControl();
+        var resizeTimer = null;
+        window.addEventListener("resize", function () {
+            window.clearTimeout(resizeTimer);
+            resizeTimer = window.setTimeout(function () {
+                var nextSize = effectiveResultsPageSize();
+                if (nextSize === SearchState.resultsPerPage) return;
+                SearchState.resultsPerPage = nextSize;
+                SearchRequestState.pageSize = nextSize;
+                if (window.TagSearchModule &&
+                    typeof window.TagSearchModule.isActive === "function" &&
+                    window.TagSearchModule.isActive()) {
+                    return;
+                }
+                if (SearchState.hasSearched) {
+                    performSearch(SearchState.currentQuery, 1);
+                }
+            }, 160);
+        });
         var sortSelect = document.getElementById("search-sort");
         var latestCheckbox = document.getElementById("search-latest-only");
         function refreshSort() {
@@ -8866,6 +9097,280 @@
     };
 })();
 
+/* ---- tag_type_labels.js ---- */
+/**
+ * Human-readable DDS tag type labels.
+ *
+ * Source audit: docs/ + reports/tag_research/tag_types.json + live
+ * tag_entity data.  The repository has no complete per-code dictionary
+ * for all 1707 equipment codes, so this module uses:
+ *   1. curated labels for common ISA-style instrument/equipment codes;
+ *   2. keyword translation of the canonical instrument description;
+ *   3. an honest fallback ("Прибор"/"Оборудование").
+ *
+ * The code is imported into dds-core.bundle.js before tag_card.js and
+ * tag_results.js.
+ */
+(function () {
+    "use strict";
+
+    var CODE_LABELS = {
+        FIT: "Расходомер",
+        FE: "Первичный преобразователь расхода",
+        FI: "Индикатор расхода",
+        FQI: "Счётчик расхода",
+        FIC: "Регулятор расхода",
+        FV: "Регулирующий клапан расхода",
+        FCV: "Регулятор расхода",
+        FFC: "Регулятор соотношения расходов",
+        FY: "Позиционер клапана",
+        RO: "Диафрагма",
+        PIT: "Датчик давления",
+        PT: "Датчик давления",
+        PG: "Манометр",
+        PI: "Индикатор давления",
+        PDIT: "Датчик перепада давления",
+        PDG: "Манометр перепада давления",
+        PSV: "Предохранительный клапан",
+        PCV: "Регулятор давления",
+        PIC: "Регулятор давления",
+        TE: "Датчик температуры",
+        TT: "Датчик температуры",
+        TI: "Индикатор температуры",
+        TC: "Термопара",
+        TG: "Термометр",
+        TW: "Гильза термометра",
+        TCV: "Регулятор температуры",
+        LT: "Уровнемер",
+        LIT: "Уровнемер",
+        LG: "Уровнемер",
+        LI: "Индикатор уровня",
+        LIC: "Регулятор уровня",
+        LCV: "Регулирующий клапан уровня",
+        LV: "Регулирующий клапан уровня",
+        ZS: "Концевой выключатель",
+        ZSO: "Концевой выключатель открытия",
+        ZSC: "Концевой выключатель закрытия",
+        ZI: "Указатель положения",
+        ZIO: "Указатель открытия",
+        ZIC: "Указатель закрытия",
+        ZSH: "Концевой выключатель",
+        ZSL: "Концевой выключатель",
+        ZSHH: "Концевой выключатель",
+        XY: "Соленоидный клапан",
+        XYO: "Соленоидный клапан открытия",
+        XYC: "Соленоидный клапан закрытия",
+        XV: "Запорный клапан",
+        HV: "Запорный клапан",
+        XS: "Сигнализатор неисправности",
+        XA: "Сигнализатор неисправности",
+        HS: "Кнопочный переключатель",
+        YA: "Маяк",
+        XL: "Лампа состояния",
+        YL: "Лампа индикации",
+        XSG: "Сигнализатор замыкания на землю",
+        AE: "Кондуктометр",
+        AIT: "Кондуктометр",
+        AI: "Анализатор",
+        AIC: "Регулятор анализатора",
+        VT: "Датчик вибрации",
+        VI: "Индикатор вибрации",
+        VE: "Датчик вибрации",
+        VAH: "Сигнализатор вибрации",
+        SE: "Датчик скорости",
+        ST: "Датчик скорости",
+        SI: "Индикатор скорости",
+        SAL: "Сигнализатор скорости",
+        WE: "Датчик веса",
+        WT: "Датчик веса",
+        WI: "Индикатор веса",
+        WIT: "Датчик веса",
+        WQ: "Счётчик массы",
+        WY: "Расчётный блок массового расхода",
+        DI: "Индикатор плотности",
+        DIC: "Регулятор плотности",
+        DAH: "Сигнализатор плотности",
+        DAL: "Сигнализатор плотности",
+        DX: "Источник излучения плотномера",
+        DY: "Расчётный блок плотности",
+        KC: "Таймер",
+        KAH: "Таймер",
+        KAHH: "Таймер",
+        KIC: "Таймер",
+        YT: "Видеокамера",
+        YS: "Команда пуска",
+        ZE: "Датчик положения",
+        ZT: "Лазерный датчик положения",
+        HA: "Аварийная остановка",
+        EE: "Ёмкостный датчик",
+        XC: "Статус устройства",
+        UA: "Статус по месту",
+        RIO: "Модуль ввода-вывода",
+        FF: "Регулятор соотношения расходов",
+        FDAH: "Сигнализатор перепада расхода",
+        PDAH: "Сигнализатор перепада давления",
+        PDAL: "Сигнализатор перепада давления",
+        PDSH: "Сигнализатор перепада давления",
+        PSL: "Сигнализатор низкого давления",
+        PSH: "Сигнализатор высокого давления",
+        PSHH: "Сигнализатор высокого давления",
+        PAH: "Сигнализатор высокого давления",
+        PAL: "Сигнализатор низкого давления",
+        PAHH: "Сигнализатор высокого давления",
+        PALL: "Сигнализатор низкого давления",
+        TAH: "Сигнализатор высокой температуры",
+        TAL: "Сигнализатор низкой температуры",
+        TAHH: "Сигнализатор высокой температуры",
+        TSH: "Сигнализатор высокой температуры",
+        TSL: "Сигнализатор низкой температуры",
+        TSHH: "Сигнализатор высокой температуры",
+        LAH: "Сигнализатор высокого уровня",
+        LAL: "Сигнализатор низкого уровня",
+        LAHH: "Сигнализатор высокого уровня",
+        LALL: "Сигнализатор низкого уровня",
+        LSH: "Сигнализатор высокого уровня",
+        LSL: "Сигнализатор низкого уровня",
+        LSHH: "Сигнализатор высокого уровня",
+        LSLL: "Сигнализатор низкого уровня",
+        FAL: "Сигнализатор низкого расхода",
+        FAH: "Сигнализатор высокого расхода",
+        FALL: "Сигнализатор низкого расхода",
+        FSH: "Сигнализатор высокого расхода",
+        FSL: "Сигнализатор низкого расхода",
+        FS: "Сигнализатор расхода",
+        ZAH: "Сигнализатор положения",
+        ZAL: "Сигнализатор положения",
+        ZALL: "Сигнализатор положения",
+        ZAHH: "Сигнализатор положения",
+        ZA: "Сигнализатор положения",
+        ZL: "Сигнализатор неисправности",
+        // common equipment codes (no per-type description in the docs)
+        PUM: "Насос",
+        FAN: "Вентилятор",
+        HTR: "Нагреватель",
+        AHU: "Вентиляционная установка",
+        CON: "Конвейер",
+        MCC: "Щит управления",
+        PDP: "Панель распределения",
+        UPS: "ИБП",
+        TNK: "Резервуар",
+        CVB: "Конвейер",
+        PKG: "Упаковочная машина",
+        BLD: "Здание",
+        EQP: "Оборудование",
+        SWG: "Распределительное устройство",
+        XFP: "Пожарный шкаф",
+        FCP: "Пожарная панель"
+    };
+
+    function byDescription(description) {
+        var d = String(description || "").toLowerCase();
+        if (!d) return "";
+        if (d.indexOf("flow") >= 0) {
+            if (d.indexOf("positioner") >= 0) return "Позиционер клапана";
+            if (d.indexOf("ratio") >= 0) return "Регулятор соотношения расходов";
+            if (d.indexOf("orifice") >= 0) return "Диафрагма";
+            if (d.indexOf("element") >= 0) return "Первичный преобразователь расхода";
+            if (d.indexOf("totaliz") >= 0) return "Счётчик расхода";
+            if (d.indexOf("controller") >= 0) return "Регулятор расхода";
+            if (d.indexOf("valve") >= 0) return "Регулирующий клапан расхода";
+            if (d.indexOf("switch") >= 0 || d.indexOf("alarm") >= 0) {
+                return "Сигнализатор расхода";
+            }
+            if (d.indexOf("indication") >= 0) return "Индикатор расхода";
+            return "Расходомер";
+        }
+        if (d.indexOf("pressure") >= 0) {
+            if (d.indexOf("safety valve") >= 0) return "Предохранительный клапан";
+            if (d.indexOf("regulator") >= 0) return "Регулятор давления";
+            if (d.indexOf("gauge") >= 0) return "Манометр";
+            if (d.indexOf("valve") >= 0) return "Регулирующий клапан давления";
+            if (d.indexOf("switch") >= 0 || d.indexOf("alarm") >= 0) {
+                return "Сигнализатор давления";
+            }
+            if (d.indexOf("indication") >= 0) return "Индикатор давления";
+            return "Датчик давления";
+        }
+        if (d.indexOf("temperature") >= 0) {
+            if (d.indexOf("thermowell") >= 0) return "Гильза термометра";
+            if (d.indexOf("gauge") >= 0) return "Термометр";
+            if (d.indexOf("controller") >= 0 || d.indexOf("regulator") >= 0) {
+                return "Регулятор температуры";
+            }
+            if (d.indexOf("switch") >= 0 || d.indexOf("alarm") >= 0) {
+                return "Сигнализатор температуры";
+            }
+            if (d.indexOf("indication") >= 0) return "Индикатор температуры";
+            return "Датчик температуры";
+        }
+        if (d.indexOf("level") >= 0) {
+            if (d.indexOf("switch") >= 0 || d.indexOf("alarm") >= 0) {
+                return "Сигнализатор уровня";
+            }
+            if (d.indexOf("valve") >= 0) return "Регулирующий клапан уровня";
+            if (d.indexOf("indication") >= 0) return "Индикатор уровня";
+            return "Уровнемер";
+        }
+        if (d.indexOf("position") >= 0) {
+            if (d.indexOf("switch") >= 0 || d.indexOf("alarm") >= 0) {
+                return "Концевой выключатель";
+            }
+            if (d.indexOf("indication") >= 0) return "Указатель положения";
+            return "Датчик положения";
+        }
+        if (d.indexOf("knife gate") >= 0) return "Ножевой затвор";
+        if (d.indexOf("butterfly") >= 0) return "Дисковый затвор";
+        if (d.indexOf("ball") >= 0 && d.indexOf("valve") >= 0) return "Шаровой кран";
+        if (d.indexOf("solenoid valve") >= 0) return "Соленоидный клапан";
+        if (d.indexOf("valve") >= 0) return "Клапан";
+        if (d.indexOf("hand switch") >= 0) return "Кнопочный переключатель";
+        if (d.indexOf("analyzer") >= 0) {
+            if (d.indexOf("ph") >= 0) return "pH-метр";
+            if (d.indexOf("conductivity") >= 0) return "Кондуктометр";
+            return "Анализатор";
+        }
+        if (d.indexOf("vibration") >= 0) {
+            return d.indexOf("alarm") >= 0 ? "Сигнализатор вибрации" : "Датчик вибрации";
+        }
+        if (d.indexOf("speed") >= 0) {
+            return d.indexOf("alarm") >= 0 ? "Сигнализатор скорости" : "Датчик скорости";
+        }
+        if (d.indexOf("density") >= 0) return "Плотномер";
+        if (d.indexOf("weight") >= 0 || d.indexOf("weigh") >= 0) return "Датчик веса";
+        if (d.indexOf("ground fault") >= 0) return "Сигнализатор замыкания на землю";
+        if (d.indexOf("belt rip") >= 0) return "Датчик обрыва ленты";
+        if (d.indexOf("pull cord") >= 0) return "Датчик обрыва троса";
+        if (d.indexOf("misalignment") >= 0) return "Сигнализатор смещения";
+        if (d.indexOf("emergency stop") >= 0) return "Аварийная остановка";
+        if (d.indexOf("beacon") >= 0) return "Маяк";
+        if (d.indexOf("status light") >= 0) return "Лампа состояния";
+        if (d.indexOf("cctv") >= 0) return "Видеокамера";
+        if (d.indexOf("timer") >= 0) return "Таймер";
+        if (d.indexOf("calculation block") >= 0) return "Расчётный блок";
+        if (d.indexOf("start command") >= 0) return "Команда пуска";
+        if (d.indexOf("device") >= 0 && d.indexOf("status") >= 0) return "Статус устройства";
+        return "";
+    }
+
+    function label(code, kind, description) {
+        var normalized = String(code || "").toUpperCase();
+        // The source description is more specific than a code family
+        // (XV can be a knife gate, ball valve, etc.).
+        var byDesc = byDescription(description);
+        if (byDesc) return byDesc;
+        if (CODE_LABELS[normalized]) return CODE_LABELS[normalized];
+        if (kind === "equipment") return "Оборудование";
+        if (kind === "building") return "Здание / сооружение";
+        if (kind === "cable") return "Кабель";
+        return "Прибор";
+    }
+
+    window.TagTypeLabels = {
+        label: label,
+        byDescription: byDescription
+    };
+})();
+
 /* ---- tag_card.js ---- */
 /**
  * Карточка тега: запрос к /api/tags/{tag} при вводе точного тега.
@@ -8968,9 +9473,12 @@
         if (data.confidence === "C" && serviceText.length > 240) {
             serviceText = serviceText.slice(0, 240) + "…";
         }
+        var typeLabel = window.TagTypeLabels
+            ? window.TagTypeLabels.label(data.type_code, data.kind, data.instrument_type)
+            : (data.instrument_type || data.type_code || "");
         var identity = section("Что это", [
             row("Назначение", serviceText),
-            row("Тип", data.instrument_type),
+            row("Тип", typeLabel),
             row("Код типа", data.type_code),
             row("WBS", data.wbs),
             row("Оборудование", data.equipment)
@@ -9294,9 +9802,15 @@
 (function () {
     "use strict";
 
-    var PER_PAGE = 16;
     var controller = null;
-    var state = { query: "", page: 1, total: 0 };
+    var state = { query: "", page: 1, total: 0, loaded: false };
+
+    function pageSize() {
+        if (window.DDSResultsLayout && typeof window.DDSResultsLayout.pageSize === "function") {
+            return window.DDSResultsLayout.pageSize();
+        }
+        return 16;
+    }
 
     function isActive() {
         return Boolean(
@@ -9416,6 +9930,11 @@
             tagCell.appendChild(tagButton);
             row.appendChild(tagCell);
 
+            var typeLabel = window.TagTypeLabels
+                ? window.TagTypeLabels.label(
+                    item.type_code, item.kind, item.instrument_type
+                )
+                : (item.instrument_type || item.type_code || "—");
             var what = document.createElement("td");
             what.className = "tag-result-what";
             var primary;
@@ -9423,12 +9942,12 @@
             if (item.confidence === "C") {
                 primary = item.source_title
                     ? shortContext(item.source_title)
-                    : (item.instrument_type || "—");
+                    : typeLabel;
             } else {
-                primary = item.service || item.instrument_type || "—";
-                secondary = item.service && item.instrument_type ? item.instrument_type : "";
+                primary = item.service || typeLabel;
+                secondary = item.service && typeLabel ? typeLabel : "";
             }
-            what.title = item.service || item.instrument_type || "";
+            what.title = item.service || typeLabel;
             what.appendChild(document.createTextNode(primary));
             if (secondary) {
                 var detail = document.createElement("div");
@@ -9450,7 +9969,14 @@
 
             var type = document.createElement("td");
             type.className = "tag-result-type";
-            type.textContent = kindLabel(item.kind) + (item.type_code ? " · " + item.type_code : "");
+            type.title = kindLabel(item.kind) + (item.type_code ? " · " + item.type_code : "");
+            type.textContent = typeLabel;
+            if (item.type_code && item.type_code !== typeLabel) {
+                var typeCode = document.createElement("span");
+                typeCode.className = "tag-type-code";
+                typeCode.textContent = item.type_code;
+                type.appendChild(typeCode);
+            }
             row.appendChild(type);
 
             var source = document.createElement("td");
@@ -9465,40 +9991,54 @@
     function renderPagination(total) {
         var container = document.getElementById("tag-pagination");
         if (!container) { return; }
-        var pages = Math.max(1, Math.ceil(total / PER_PAGE));
-        if (pages <= 1) {
+        var perPage = pageSize();
+        var pages = Math.max(1, Math.ceil(total / perPage));
+        var override = window.DDSResultsLayout &&
+            typeof window.DDSResultsLayout.pageSizeOverride === "function"
+            ? window.DDSResultsLayout.pageSizeOverride()
+            : null;
+        if (pages <= 1 && !override) {
+            container.innerHTML = "";
             container.classList.add("hidden");
-            container.replaceChildren();
             return;
         }
-        container.replaceChildren();
         container.classList.remove("hidden");
-        var prev = document.createElement("button");
-        prev.type = "button";
-        prev.className = "btn btn--sm";
-        prev.textContent = "‹";
-        prev.disabled = state.page <= 1;
-        prev.addEventListener("click", function () { performSearch(state.query, state.page - 1); });
-        container.appendChild(prev);
-        var first = Math.max(1, state.page - 2);
-        var last = Math.min(pages, first + 4);
-        for (var page = first; page <= last; page += 1) {
-            var button = document.createElement("button");
-            button.type = "button";
-            button.className = "btn btn--sm" + (page === state.page ? " btn--primary" : "");
-            button.textContent = String(page);
-            button.addEventListener("click", function () {
-                performSearch(state.query, Number(this.textContent));
-            });
-            container.appendChild(button);
+        var html = "";
+        if (state.page > 1) {
+            html += '<a href="#" data-tag-page="' + (state.page - 1) + '">← Пред.</a>';
         }
-        var next = document.createElement("button");
-        next.type = "button";
-        next.className = "btn btn--sm";
-        next.textContent = "›";
-        next.disabled = state.page >= pages;
-        next.addEventListener("click", function () { performSearch(state.query, state.page + 1); });
-        container.appendChild(next);
+        var items = window.DDSResultsLayout
+            ? window.DDSResultsLayout.pageItems(state.page, pages)
+            : [];
+        for (var i = 0; i < items.length; i += 1) {
+            var p = items[i];
+            if (p === "…") {
+                html += "<span>…</span>";
+            } else if (p === state.page) {
+                html += '<span class="current">' + p + "</span>";
+            } else {
+                html += '<a href="#" data-tag-page="' + p + '">' + p + "</a>";
+            }
+        }
+        if (state.page < pages) {
+            html += '<a href="#" data-tag-page="' + (state.page + 1) + '">След. →</a>';
+        }
+        if (window.DDSResultsLayout &&
+            typeof window.DDSResultsLayout.pageSizeControlMarkup === "function") {
+            html += window.DDSResultsLayout.pageSizeControlMarkup("tag-page-size");
+        }
+        container.innerHTML = html;
+        if (window.DDSResultsLayout &&
+            typeof window.DDSResultsLayout.bindPageSizeInput === "function") {
+            window.DDSResultsLayout.bindPageSizeInput("tag-page-size");
+        }
+        var links = container.querySelectorAll("[data-tag-page]");
+        for (var i = 0; i < links.length; i += 1) {
+            links[i].addEventListener("click", function (event) {
+                event.preventDefault();
+                performSearch(state.query, Number(this.dataset.tagPage));
+            });
+        }
     }
 
     function performSearch(query, page) {
@@ -9518,10 +10058,12 @@
 
         // Пустой запрос — это весь каталог тегов; поиск по части тега
         // и по типу (например, CC) выполняет API.
+        var perPage = pageSize();
+        state.loaded = true;
         var params = new URLSearchParams();
         params.set("q", query);
-        params.set("limit", String(PER_PAGE));
-        params.set("offset", String((state.page - 1) * PER_PAGE));
+        params.set("limit", String(perPage));
+        params.set("offset", String((state.page - 1) * perPage));
         fetch("/api/tags/search?" + params.toString(), {
             signal: requestController.signal,
             headers: { "Accept": "application/json" }
@@ -9562,6 +10104,15 @@
                 if (loading) { loading.classList.add("hidden"); }
             });
     }
+
+    var resizeTimer = null;
+    window.addEventListener("resize", function () {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(function () {
+            if (!state.loaded || !isActive()) { return; }
+            performSearch(state.query, 1);
+        }, 180);
+    });
 
     window.TagSearchModule = {
         performSearch: performSearch,

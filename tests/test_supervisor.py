@@ -358,7 +358,7 @@ def test_backup_action_creates_file(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_maintenance_exposes_all_themes_and_css(tmp_path: Path) -> None:
-    themes = ["coffee", "dark", "forest", "nord", "ocean", "purple", "sunset"]
+    themes = ["coffee", "dark", "green", "nord", "ocean"]
     child, child_port = _start_child()
     state = SupervisorState(tmp_path / "status.json", child_port)
     supervisor, port = _start_supervisor(state)
@@ -371,6 +371,9 @@ def test_maintenance_exposes_all_themes_and_css(tmp_path: Path) -> None:
             css_status, css_body = _get(f"http://127.0.0.1:{port}/static/css/theme-{theme}.css")
             assert css_status == 200
             assert b"--bg-editor" in css_body
+        design_status, design_body = _get(f"http://127.0.0.1:{port}/static/css/design.css")
+        assert design_status == 200
+        assert b".login-page" in design_body
     finally:
         supervisor.shutdown()
         supervisor.server_close()

@@ -67,7 +67,7 @@ class SecuritySettings:
 
     headers_enabled: bool = True
     trusted_proxies: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
-    login_max_attempts: int = 5
+    login_max_attempts: int = 0
     login_window_seconds: int = 900
     hsts_seconds: int = 31536000
     csp: str = (
@@ -98,7 +98,7 @@ def parse_security_settings(config: dict[str, Any]) -> SecuritySettings:
         except ValueError as exc:
             raise ValueError(f"Некорректный trusted proxy CIDR: {value}") from exc
     try:
-        max_attempts = int(raw.get("login_max_attempts", 5))
+        max_attempts = int(raw.get("login_max_attempts", 0))
         window = int(raw.get("login_window_seconds", 900))
         hsts = int(raw.get("hsts_seconds", 31536000))
     except (TypeError, ValueError) as exc:

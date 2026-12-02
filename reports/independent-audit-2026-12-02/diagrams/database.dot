@@ -1,0 +1,14 @@
+digraph Schema30 {
+  graph [rankdir=LR, bgcolor="white", fontname="DejaVu Sans", nodesep=0.3, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, fillcolor="#f3eefb", color="#684b8a"];
+  edge [fontname="DejaVu Sans", fontsize=8];
+  docs [label="documents\nmetadata + doc rowid"];
+  page [label="page_text\ndoc_id, page_number\ntext_content\nNO normalized_text"];
+  pagefts [label="text_index_fts\nCONTENTLESS\nrowid = page_text.rowid"];
+  docfts [label="document_search_fts\nCONTENTLESS\nrowid = documents.rowid\npath + all page normalized"];
+  side [label="sidecar SQLite\nauth / scan_events / commands"];
+  docs -> docfts [label="rowid"];
+  docs -> page [label="doc_id"];
+  page -> pagefts [label="rowid"];
+  docs -> side [style=dashed];
+}
