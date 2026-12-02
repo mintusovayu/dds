@@ -362,3 +362,5 @@ ADR не заменяет их; он **дополняет** их ответом 
 - [ADR-031: Reproducible release and legacy cleanup](ADR-031-reproducible-release-and-legacy.md)
 
 - [ADR-032: Contentless FTS и doc-level поиск](ADR-032-contentless-fts-and-doc-search.md)
+
+- [ADR-033: Trigram FTS для substring-поиска тегов](ADR-033-tag-trigram-search.md)
