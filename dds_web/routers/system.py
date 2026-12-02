@@ -130,6 +130,14 @@ async def system_metrics(
             tag_index_stats = deps.tag_lookup_service.stats()
         except Exception:
             tag_index_stats = {}
+    lease_age_seconds = None
+    lease = getattr(request.app.state, "leader_lease", None)
+    lease_path = getattr(lease, "_path", None)
+    if lease_path is not None:
+        try:
+            lease_age_seconds = max(0.0, time.time() - Path(lease_path).stat().st_mtime)
+        except OSError:
+            lease_age_seconds = None
     request_stats = getattr(request.app.state, "request_stats", None)
     paths = request_stats.snapshot().get("paths", {}) if request_stats is not None else {}
     query_latency = {
@@ -150,6 +158,7 @@ async def system_metrics(
         pool_stats=pool_stats,
         query_latency=query_latency,
         tag_index_stats=tag_index_stats,
+        lease_age_seconds=lease_age_seconds,
     )
 
 

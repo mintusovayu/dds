@@ -162,6 +162,7 @@ def collect_metrics(
     pool_stats: dict[str, Any] | None = None,
     query_latency: dict[str, Any] | None = None,
     tag_index_stats: dict[str, Any] | None = None,
+    lease_age_seconds: float | None = None,
 ) -> dict[str, Any]:
     db = Path(active_db_path)
     now = time.time()
@@ -204,7 +205,12 @@ def collect_metrics(
             "free_bytes": disk_free,
             "free_mb": round(disk_free / (1024 * 1024), 1),
         },
-        "scan": _scan_dict(scan_status),
+        "scan": {
+            **_scan_dict(scan_status),
+            "lease_age_seconds": round(lease_age_seconds, 1)
+            if lease_age_seconds is not None
+            else None,
+        },
         "backup": {
             "latest": latest_backup,
             "age_hours": backup_age_hours,
