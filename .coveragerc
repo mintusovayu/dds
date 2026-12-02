@@ -5,6 +5,9 @@ branch = True
 omit =
     */tests/*
     */tools/*
+    # Protocol definitions contain only typing stubs (`...`); branch
+    # coverage counts their annotation branches and is not meaningful.
+    dds_core/domain/repositories.py
 
 [paths]
 source =

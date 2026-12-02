@@ -129,3 +129,6 @@ reports/target_file_names*
 /.dds-min-*/
 /.migration-*/
 /.release-*/
+
+# CI coverage artifacts
+coverage*.json

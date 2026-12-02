@@ -359,31 +359,54 @@ def _bulk_populate_search_db(db_path: Path) -> None:
 
     rng = random.Random(_TEXT_GENERATION_SEED)
 
-    doc_rows: list[tuple[str, str, str]] = []
-    fts_rows: list[tuple[str, int, str, str]] = []
+    doc_rows: list[tuple[int, str, str, str]] = []
+    page_rows: list[tuple[int, str, int, str]] = []
+    text_fts_rows: list[tuple[int, str]] = []
+    doc_fts_rows: list[tuple[int, str]] = []
 
     for i in range(num_docs):
         doc_id = f"bench_doc_{i:06d}"
         file_path = f"bench_dir_{i % 100:03d}/file_{i:06d}.pdf"
         file_hash = f"bench_hash_{i:06d}"
-        doc_rows.append((doc_id, file_path, file_hash))
+        doc_rowid = i + 1
+        doc_rows.append((doc_rowid, doc_id, file_path, file_hash))
+        page_texts: list[str] = []
 
         for p in range(pages_per_doc):
+            page_rowid = i * pages_per_doc + p + 1
             text = _make_sentence(rng, 60)
-            fts_rows.append((doc_id, p, text, normalize_text(text)))
+            page_texts.append(text)
+            page_rows.append((page_rowid, doc_id, p, text))
+            text_fts_rows.append((page_rowid, normalize_text(text)))
+        doc_fts_rows.append(
+            (
+                doc_rowid,
+                normalize_text(
+                    f"{doc_id} {file_path} " + " ".join(page_texts)
+                ),
+            )
+        )
 
     conn = sqlite3.connect(str(db_path))
     try:
         conn.execute("BEGIN")
         conn.executemany(
-            "INSERT INTO documents (doc_id, file_path, file_hash) VALUES (?, ?, ?)",
+            "INSERT INTO documents (rowid, doc_id, file_path, file_hash) "
+            "VALUES (?, ?, ?, ?)",
             doc_rows,
         )
         conn.executemany(
-            "INSERT INTO text_index_fts "
-            "(doc_id, page_number, text_content, normalized_text) "
+            "INSERT INTO page_text (rowid, doc_id, page_number, text_content) "
             "VALUES (?, ?, ?, ?)",
-            fts_rows,
+            page_rows,
+        )
+        conn.executemany(
+            "INSERT INTO text_index_fts (rowid, normalized_text) VALUES (?, ?)",
+            text_fts_rows,
+        )
+        conn.executemany(
+            "INSERT INTO document_search_fts (rowid, normalized_text) VALUES (?, ?)",
+            doc_fts_rows,
         )
         conn.commit()
     finally:

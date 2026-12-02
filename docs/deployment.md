@@ -392,23 +392,27 @@ sqlite3 /var/lib/dds/dds_database.db ".backup '/backup/dds_database_hot.db'"
 
 ## Ограничение аутентификации: single-worker
 
-`AuthService` хранит пользователей и сессии **в памяти процесса**.
-Это осознанное ограничение текущей архитектуры:
+`AuthService` хранит пользователей и сессии в **SQLite auth store**
+(`dds_auth.sqlite`), а не в памяти процесса. Поэтому сессии переживают
+перезапуск процесса.
+
+Ограничение остаётся на уровне **web-процессов**:
 
 - запускать DDS нужно в **одном uvicorn worker**;
-- при перезапуске процесса сессии сбрасываются;
-- при нескольких worker-процессах сессии не разделяются между ними.
+- несколько web-worker-процессов не поддерживаются из-за общего
+  SQLite writer, scan leases и in-process event bus;
+- для scan используется отдельный scan-worker
+  (`DDS_SCAN_QUEUE=1`), а не второй web-worker.
 
-Не используйте `uvicorn --workers N` без перехода на общее хранилище
-сессий (SQLite/Redis) и вынесения `AuthService` за пределы памяти
-процесса. Для текущего single-worker развёртывания ограничение
-безопасно, но должно учитываться при горизонтальном масштабировании.
+Не используйте `uvicorn --workers N`. Для горизонтального
+масштабирования потребуется внешний session store, общий writer
+и распределённый event bus.
 
 При старте DDS проверяет `WEB_CONCURRENCY`, `UVICORN_WORKERS`,
 `GUNICORN_WORKERS` и `GUNICORN_CMD_ARGS --workers N`. Если обнаружено
 больше одного worker-процесса, приложение останавливается с
-`MultiWorkerUnsupportedError`. Осознанный обход —
-`Multi-worker web **не поддерживается**: используйте один web-worker
+`MultiWorkerUnsupportedError`. Это осознанное решение:
+**multi-worker web не поддерживается**; используйте один web-worker
 и отдельный scan-worker через `DDS_SCAN_QUEUE=1`.
 
 ## Мониторинг и логирование

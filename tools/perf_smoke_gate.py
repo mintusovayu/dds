@@ -29,25 +29,52 @@ def main() -> int:
         try:
             DatabaseManager(db).ensure_all()
             rows: list[tuple[str, tuple]] = []
+            doc_pages: dict[int, list[str]] = {}
             for index in range(_DOCS):
                 doc_id = f"doc-{index}"
+                file_path = f"dir/{doc_id}.pdf"
                 rows.append(
                     (
                         "INSERT INTO documents (doc_id, file_path, file_hash) "
                         "VALUES (?, ?, ?)",
-                        (doc_id, f"dir/{doc_id}.pdf", doc_id),
+                        (doc_id, file_path, doc_id),
                     )
                 )
+                doc_pages[index] = []
                 for page in range(_PAGES):
+                    page_rowid = index * _PAGES + page + 1
                     text = f"corpus sealant foundation document {index} page {page}"
+                    doc_pages[index].append(text)
                     rows.append(
                         (
                             "INSERT INTO page_text "
-                            "(doc_id, page_number, text_content, normalized_text) "
+                            "(rowid, doc_id, page_number, text_content) "
                             "VALUES (?, ?, ?, ?)",
-                            (doc_id, page, text, normalize_text(text)),
+                            (page_rowid, doc_id, page, text),
                         )
                     )
+                    rows.append(
+                        (
+                            "INSERT INTO text_index_fts(rowid, normalized_text) "
+                            "VALUES (?, ?)",
+                            (page_rowid, normalize_text(text)),
+                        )
+                    )
+            for index in range(_DOCS):
+                doc_id = f"doc-{index}"
+                file_path = f"dir/{doc_id}.pdf"
+                rows.append(
+                    (
+                        "INSERT INTO document_search_fts(rowid, normalized_text) "
+                        "VALUES (?, ?)",
+                        (
+                            index + 1,
+                            normalize_text(
+                                f"{doc_id} {file_path} " + " ".join(doc_pages[index])
+                            ),
+                        ),
+                    )
+                )
             db.execute_write_many(rows)
             backend = FTS5SearchBackend(db)
             backend.search("corpus", SearchFilters(), limit=20)  # warm-up

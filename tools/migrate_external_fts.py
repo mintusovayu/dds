@@ -1,5 +1,9 @@
 """Stage 2: построить external-content FTS5 без дублирования текста.
 
+.. deprecated:: 1.1.98
+   Legacy external-content FTS migration. Use schema31 migration
+   (``tools/migrate_v31.py``) for current databases.
+
 Операция выполняется на writable-копии БД в окне обслуживания.
 Исходная БД не должна быть production-файлом: инструмент меняет схему.
 

@@ -1,5 +1,9 @@
 """Stage 2: построить новую БД с external-content FTS5.
 
+.. deprecated:: 1.1.98
+   Legacy external-content FTS (schema <=17) path. Current DDS uses
+   contentless page FTS + document_search_fts (schema 30/31).
+
 Источник открывается только для чтения. Результат — отдельная
 writable-копия, которую можно прогнать через baseline, golden parity
 и только затем использовать в Stage 3 cutover.
