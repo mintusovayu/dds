@@ -50,6 +50,12 @@
      * @param {SceneEntity} entity
      * @returns {string|null}
      */
+    function plausibleBox(values) {
+        return Array.isArray(values) && values.length === 6 &&
+            values.every(function (value) { return finite(value) && Math.abs(value) < 1e30; }) &&
+            values[0] <= values[3] && values[1] <= values[4] && values[2] <= values[5];
+    }
+
     function entityError(entity) {
         if (!entity || typeof entity !== "object") return "entity is not an object";
         if (typeof entity.handle !== "string" || !entity.handle) return "entity.handle";
@@ -69,8 +75,7 @@
             return "entity.aci";
         }
         if (entity.bbox !== null && entity.bbox !== undefined) {
-            if (!Array.isArray(entity.bbox) || entity.bbox.length !== 6 ||
-                !entity.bbox.every(finite)) return "entity.bbox";
+            if (!plausibleBox(entity.bbox)) return "entity.bbox";
         }
         var geometry = entity.geometry;
         if (!geometry || !GEOMETRY_KINDS[geometry.kind]) return "entity.geometry.kind";
@@ -141,8 +146,7 @@
             layerNames[layer.name] = true;
         }
         if (scene.extents !== null && scene.extents !== undefined &&
-            (!Array.isArray(scene.extents) || scene.extents.length !== 6 ||
-                !scene.extents.every(finite))) return "extents";
+            !plausibleBox(scene.extents)) return "extents";
         if (scene.paper_unit_mm !== undefined && (!finite(scene.paper_unit_mm) || scene.paper_unit_mm <= 0)) {
             return "paper_unit_mm";
         }

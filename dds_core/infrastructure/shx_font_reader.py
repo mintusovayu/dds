@@ -7,6 +7,7 @@ format. Glyphs are returned as flattened polylines in font units.
 from __future__ import annotations
 
 import math
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ class ShxFontReader:
     def __post_init__(self) -> None:
         self._directory = Path(self.directory)
         self._fonts: dict[str, _Font] = {}
+        self._lock = threading.Lock()
 
     def available(self) -> list[str]:
         if not self._directory.is_dir():
@@ -48,9 +50,10 @@ class ShxFontReader:
         )
 
     def load(self, name: str) -> _Font:
-        cached = self._fonts.get(name)
-        if cached is not None:
-            return cached
+        with self._lock:
+            cached = self._fonts.get(name)
+            if cached is not None:
+                return cached
         if not name or Path(name).name != name or "\\" in name:
             raise ValueError("invalid SHX font name")
         path = (self._directory / name).resolve()
@@ -59,9 +62,10 @@ class ShxFontReader:
         if path.stat().st_size > _MAX_FONT_BYTES:
             raise ValueError("SHX font exceeds size limit")
         font = _Font.parse(path.read_bytes())
-        self._fonts[name] = font
-        if len(self._fonts) > _MAX_CACHED_FONTS:
-            self._fonts.pop(next(iter(self._fonts)))
+        with self._lock:
+            self._fonts[name] = font
+            if len(self._fonts) > _MAX_CACHED_FONTS:
+                self._fonts.pop(next(iter(self._fonts)))
         return font
 
     def text_path(self, name: str, text: str, height: float = 1.0) -> dict[str, Any]:

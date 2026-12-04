@@ -3,7 +3,7 @@
     "use strict";
     window.DDS_DWG_SCENE_META = Object.freeze({
         formatVersion: 3,
-        extractorVersion: 39,
+        extractorVersion: 40,
         geometryKinds: Object.freeze({
             line: true, polyline: true, circle: true, arc: true, text: true, fill: true, rect: true, wipeout: true, wipeout_inverted: true, image: true, unsupported: true
         })

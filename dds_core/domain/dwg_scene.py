@@ -36,6 +36,17 @@ def _valid_clip(clip: DwgSceneClip | None) -> bool:
     return clip is None or _valid_loop(clip.points)
 
 
+def _plausible_bbox(values: tuple[float, ...] | None) -> bool:
+    return bool(
+        values
+        and len(values) == 6
+        and all(_finite(value) and abs(value) < 1e30 for value in values)
+        and values[0] <= values[3]
+        and values[1] <= values[4]
+        and values[2] <= values[5]
+    )
+
+
 def _bbox_area(bbox: tuple[float, ...] | None) -> float:
     if bbox is None or len(bbox) != 6:
         return 0.0
@@ -241,10 +252,8 @@ class DwgSceneArtifact:
             raise DwgSceneContractError("plot_dpi must be positive")
         if not _valid_clip(self.clip):
             raise DwgSceneContractError("clip must have at least three finite points")
-        if self.extents is not None and (
-            len(self.extents) != 6 or not all(_finite(value) for value in self.extents)
-        ):
-            raise DwgSceneContractError("extents must be six finite values")
+        if self.extents is not None and not _plausible_bbox(self.extents):
+            raise DwgSceneContractError("extents must be six plausible values")
         layout_names = {layout.name for layout in self.layouts}
         if len(layout_names) != len(self.layouts) or any(not name for name in layout_names):
             raise DwgSceneContractError("layout names must be unique and non-empty")
@@ -283,10 +292,8 @@ class DwgSceneArtifact:
                 raise DwgSceneContractError("aci out of range")
             if not _valid_clip(entity.clip):
                 raise DwgSceneContractError("entity clip must have at least three finite points")
-            if entity.bbox is not None and (
-                len(entity.bbox) != 6 or not all(_finite(value) for value in entity.bbox)
-            ):
-                raise DwgSceneContractError("bbox must be six finite values")
+            if entity.bbox is not None and not _plausible_bbox(entity.bbox):
+                raise DwgSceneContractError("bbox must be six plausible values")
             geometry = entity.geometry
             if geometry.kind not in _GEOMETRY_KINDS:
                 raise DwgSceneContractError(f"unsupported geometry kind: {geometry.kind}")
@@ -511,8 +518,12 @@ class DwgSceneArtifact:
         extents = self.extents
         clip = self.clip
         if name != "Model":
-            table_entities = [entity for entity in entities if entity.layer == "таблица" and entity.bbox]
-            viewport_entities = [entity for entity in entities if entity.handle.startswith("vp")]
+            table_entities = [
+                entity for entity in entities if entity.kind == "TABLE" and entity.bbox
+            ]
+            viewport_entities = [
+                entity for entity in entities if entity.viewport_id is not None
+            ]
             frame_entities = [entity for entity in entities if entity.kind == "VIEWPORT" and entity.bbox]
             base = table_entities or viewport_entities or list(entities)
             source = base + frame_entities if frame_entities else base

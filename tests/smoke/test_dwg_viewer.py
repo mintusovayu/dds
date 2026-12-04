@@ -10,7 +10,7 @@ from playwright.sync_api import Page
 def _scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 39,
+        "extractor_version": 40,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -131,7 +131,7 @@ def test_dwg_viewer_tool_palette_and_ruler(admin_page: Page) -> None:
 def _paper_scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 39,
+        "extractor_version": 40,
         "file_sha256": "b" * 64,
         "acad_version": "AC1032",
         "layouts": [
@@ -143,7 +143,7 @@ def _paper_scene() -> dict:
         ],
         "entities": [
             {
-                "handle": "vp:1",
+                "handle": "viewport:1",
                 "kind": "VIEWPORT",
                 "layer": "0",
                 "color": "#ffffff",
@@ -154,7 +154,7 @@ def _paper_scene() -> dict:
                 "geometry": {"kind": "rect", "points": [[0, 0], [100, 100]], "closed": True},
             },
             {
-                "handle": "proxy:1",
+                "handle": "vp1:proxy:1",
                 "kind": "PROXY_POLYLINE",
                 "layer": "0",
                 "color": "#ffffff",
@@ -169,7 +169,7 @@ def _paper_scene() -> dict:
                 },
             },
             {
-                "handle": "proxy:2",
+                "handle": "vp1:proxy:2",
                 "kind": "PROXY_POLYLINE",
                 "layer": "0",
                 "color": "#ffffff",
@@ -184,7 +184,7 @@ def _paper_scene() -> dict:
                 },
             },
             {
-                "handle": "text:1",
+                "handle": "vp1:text:1",
                 "kind": "PROXY_TEXT",
                 "layer": "0",
                 "color": "#ffffff",
@@ -254,9 +254,8 @@ def test_dwg_paper_frame_visual_regression(admin_page: Page, tmp_path) -> None:
     expected = Image.open(baseline).convert("RGB")
     current = Image.open(actual).convert("RGB")
     diff = ImageChops.difference(expected, current)
-    histogram = diff.histogram()
-    pixels = sum(histogram)
-    changed = sum(histogram[i] for i in range(1, 256))
+    changed = sum(1 for pixel in diff.getdata() if max(pixel) > 0)
+    pixels = current.width * current.height
     assert pixels > 0
     assert changed / pixels < 0.01, f"screenshot diff too large: {changed}/{pixels}"
 
@@ -280,7 +279,7 @@ def _shx_scene() -> dict:
         font=DwgSceneFont(style="GOST type A"),
     )
     artifact = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=39, file_sha256="d" * 64,
+        scene_format_version=3, extractor_version=40, file_sha256="d" * 64,
         acad_version="AC1032", layouts=(DwgSceneLayout("Model", "model"),),
         layers=(DwgSceneLayer("0", "#ffffff", True, True, 1),),
         entities=(text,), extents=(0.0, 0.0, 0.0, 80.0, 30.0, 0.0), stats=(),
@@ -322,9 +321,8 @@ def test_dwg_shx_text_visual_regression(admin_page: Page, tmp_path) -> None:
     expected = Image.open(baseline).convert("RGB")
     current = Image.open(actual).convert("RGB")
     diff = ImageChops.difference(expected, current)
-    histogram = diff.histogram()
-    pixels = sum(histogram)
-    changed = sum(histogram[i] for i in range(1, 256))
+    changed = sum(1 for pixel in diff.getdata() if max(pixel) > 0)
+    pixels = current.width * current.height
     assert pixels > 0
     assert changed / pixels < 0.01, f"screenshot diff too large: {changed}/{pixels}"
 
@@ -335,7 +333,7 @@ def _hatch_scene() -> dict:
         [[35, 35], [65, 35], [65, 65], [35, 65]],
     ]
     return {
-        "scene_format_version": 3, "extractor_version": 39,
+        "scene_format_version": 3, "extractor_version": 40,
         "file_sha256": "e" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -383,9 +381,8 @@ def test_dwg_hatch_pattern_visual(admin_page: Page, tmp_path) -> None:
     expected = Image.open(baseline).convert("RGB")
     current = Image.open(actual).convert("RGB")
     diff = ImageChops.difference(expected, current)
-    h = diff.histogram()
-    pixels = sum(h)
-    changed = sum(h[i] for i in range(1, 256))
+    changed = sum(1 for pixel in diff.getdata() if max(pixel) > 0)
+    pixels = current.width * current.height
     assert pixels > 0
     assert changed / pixels < 0.01
 
@@ -397,7 +394,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
     from PIL import Image, ImageChops
 
     scene = {
-        "scene_format_version": 3, "extractor_version": 39,
+        "scene_format_version": 3, "extractor_version": 40,
         "file_sha256": "f" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -408,7 +405,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
              "geometry": {"kind": "line", "points": [[10, 10], [90, 90]]}, "lineweight": 0.1},
             {"handle": "2", "kind": "LINE", "layer": "0", "color": "#ffffff",
              "aci": 2, "space": "model", "layout": "Model", "block_path": [],
-             "bbox": [10, 90, 0, 90, 10, 0],
+             "bbox": [10, 10, 0, 90, 90, 0],
              "geometry": {"kind": "line", "points": [[10, 90], [90, 10]]}, "lineweight": 0.1},
         ],
         "extents": [0, 0, 0, 100, 100, 0], "stats": {"entities": 2},
@@ -439,17 +436,20 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
     assert baseline.is_file(), "baseline missing; run with DDS_UPDATE_BASELINES=1"
     expected = Image.open(baseline).convert("RGB")
     current = Image.open(actual).convert("RGB")
+    assert any(
+        red > 150 and green < 100
+        for red, green, _blue in current.getdata()
+    ), "CTB ACI 1 must render as red"
     diff = ImageChops.difference(expected, current)
-    h = diff.histogram()
-    pixels = sum(h)
-    changed = sum(h[i] for i in range(1, 256))
+    changed = sum(1 for pixel in diff.getdata() if max(pixel) > 0)
+    pixels = current.width * current.height
     assert pixels > 0
     assert changed / pixels < 0.01
 
 
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 39,
+        "scene_format_version": 3, "extractor_version": 40,
         "file_sha256": "a" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -485,7 +485,7 @@ def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
 
 def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 39,
+        "scene_format_version": 3, "extractor_version": 40,
         "file_sha256": "b" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -524,7 +524,7 @@ def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
 
 def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 39,
+        "scene_format_version": 3, "extractor_version": 40,
         "file_sha256": "c" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -562,7 +562,7 @@ def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
 
 def test_dwg_calibration_sets_coefficient(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 39,
+        "scene_format_version": 3, "extractor_version": 40,
         "file_sha256": "d" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],

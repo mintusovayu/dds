@@ -7,7 +7,9 @@ from collections import OrderedDict
 
 from ..domain.dwg_scene import DwgSceneArtifact
 
-type SceneCacheKey = tuple[str, str, float, float, float, float, int, float]
+type SceneCacheKey = tuple[
+    str, str, float | None, float | None, float | None, float | None, int, float
+]
 
 
 class DwgSceneViewportCache:
@@ -57,8 +59,8 @@ class DwgSceneViewportCache:
     def clear(self) -> None:
         with self._lock:
             self._items.clear()
-        self._weights.clear()
-        self._bytes = 0
+            self._weights.clear()
+            self._bytes = 0
 
     def __len__(self) -> int:
         with self._lock:
@@ -66,7 +68,9 @@ class DwgSceneViewportCache:
 
 
 def _estimate_bytes(artifact: DwgSceneArtifact) -> int:
-    return 256 + len(artifact.entities) * 192 + sum(
+    # Conservative: frozen dataclasses/tuples/strings dominate the actual
+    # footprint; 4 KiB/entity avoids the historical 7-12x undercount.
+    return 1024 + len(artifact.entities) * 4096 + sum(
         len(entity.handle) + len(entity.layer) + len(entity.color)
         for entity in artifact.entities
     )

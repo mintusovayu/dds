@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 39;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 40;
 pub const SCENE_GEOMETRY_KINDS: [&str; 11] = [
     "line",
     "polyline",
@@ -569,9 +569,19 @@ fn finite_loop(loop_points: &[[f64; 2]]) -> bool {
     finite_points(loop_points, 3)
 }
 
+fn plausible_bbox(values: &[f64]) -> bool {
+    values.len() == 6
+        && values
+            .iter()
+            .all(|value| value.is_finite() && value.abs() < 1e30)
+        && values[0] <= values[3]
+        && values[1] <= values[4]
+        && values[2] <= values[5]
+}
+
 fn sanitize_entity(entity: &mut SceneEntity) -> bool {
     if let Some(values) = &entity.bbox {
-        if values.len() != 6 || !values.iter().all(|value| value.is_finite()) {
+        if !plausible_bbox(values) {
             entity.bbox = None;
         }
     }
@@ -719,7 +729,7 @@ pub fn extract_scene_file(path: &str, max_entities: usize) -> Result<SceneArtifa
                     .map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
                     .unwrap_or_else(|| "#d8dee9".to_string()),
                 aci: layer.color.index(),
-                visible: !layer.flags.off && !layer.flags.frozen && layer.is_plottable,
+                visible: !layer.flags.off && !layer.flags.frozen,
                 plottable: layer.is_plottable,
                 entity_count: 0,
             },
@@ -810,21 +820,23 @@ pub fn extract_scene_file(path: &str, max_entities: usize) -> Result<SceneArtifa
         if let Some(layer) = layers.get_mut(&entity.layer) {
             layer.entity_count += 1;
         }
-        if let Some(values) = &entity.bbox {
-            if values.len() == 6 {
-                extents = Some(match extents {
-                    None => [
-                        values[0], values[1], values[2], values[3], values[4], values[5],
-                    ],
-                    Some(current) => [
-                        current[0].min(values[0]),
-                        current[1].min(values[1]),
-                        current[2].min(values[2]),
-                        current[3].max(values[3]),
-                        current[4].max(values[4]),
-                        current[5].max(values[5]),
-                    ],
-                });
+        if entity.geometry.kind != "unsupported" {
+            if let Some(values) = &entity.bbox {
+                if plausible_bbox(values) {
+                    extents = Some(match extents {
+                        None => [
+                            values[0], values[1], values[2], values[3], values[4], values[5],
+                        ],
+                        Some(current) => [
+                            current[0].min(values[0]),
+                            current[1].min(values[1]),
+                            current[2].min(values[2]),
+                            current[3].max(values[3]),
+                            current[4].max(values[4]),
+                            current[5].max(values[5]),
+                        ],
+                    });
+                }
             }
         }
     }
@@ -1033,6 +1045,15 @@ mod tests {
 
         entity.geometry.points = Some(vec![[0.0, 0.0], [f64::INFINITY, 1.0]]);
         assert!(!sanitize_entity(&mut entity));
+
+        entity.geometry.points = Some(vec![[0.0, 0.0], [1.0, 1.0]]);
+        entity.bbox = Some(vec![10.0, 0.0, 0.0, 0.0, 10.0, 0.0]);
+        assert!(sanitize_entity(&mut entity));
+        assert!(entity.bbox.is_none());
+
+        entity.bbox = Some(vec![0.0, 0.0, 0.0, 1.0, 1.0, 0.0]);
+        assert!(sanitize_entity(&mut entity));
+        assert!(entity.bbox.is_some());
     }
 
     #[test]

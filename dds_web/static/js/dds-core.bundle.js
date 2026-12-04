@@ -10224,7 +10224,7 @@
     "use strict";
     window.DDS_DWG_SCENE_META = Object.freeze({
         formatVersion: 3,
-        extractorVersion: 39,
+        extractorVersion: 40,
         geometryKinds: Object.freeze({
             line: true, polyline: true, circle: true, arc: true, text: true, fill: true, rect: true, wipeout: true, wipeout_inverted: true, image: true, unsupported: true
         })
@@ -10284,6 +10284,12 @@
      * @param {SceneEntity} entity
      * @returns {string|null}
      */
+    function plausibleBox(values) {
+        return Array.isArray(values) && values.length === 6 &&
+            values.every(function (value) { return finite(value) && Math.abs(value) < 1e30; }) &&
+            values[0] <= values[3] && values[1] <= values[4] && values[2] <= values[5];
+    }
+
     function entityError(entity) {
         if (!entity || typeof entity !== "object") return "entity is not an object";
         if (typeof entity.handle !== "string" || !entity.handle) return "entity.handle";
@@ -10303,8 +10309,7 @@
             return "entity.aci";
         }
         if (entity.bbox !== null && entity.bbox !== undefined) {
-            if (!Array.isArray(entity.bbox) || entity.bbox.length !== 6 ||
-                !entity.bbox.every(finite)) return "entity.bbox";
+            if (!plausibleBox(entity.bbox)) return "entity.bbox";
         }
         var geometry = entity.geometry;
         if (!geometry || !GEOMETRY_KINDS[geometry.kind]) return "entity.geometry.kind";
@@ -10375,8 +10380,7 @@
             layerNames[layer.name] = true;
         }
         if (scene.extents !== null && scene.extents !== undefined &&
-            (!Array.isArray(scene.extents) || scene.extents.length !== 6 ||
-                !scene.extents.every(finite))) return "extents";
+            !plausibleBox(scene.extents)) return "extents";
         if (scene.paper_unit_mm !== undefined && (!finite(scene.paper_unit_mm) || scene.paper_unit_mm <= 0)) {
             return "paper_unit_mm";
         }
@@ -10810,8 +10814,8 @@
                 entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
             return;
         }
-        var a = toScreen([viewportClip[0], viewportClip[1]]);
-        var b = toScreen([viewportClip[2], viewportClip[3]]);
+        var a = toScreen([clipRect[0], clipRect[1]]);
+        var b = toScreen([clipRect[2], clipRect[3]]);
         ctx.save();
         ctx.beginPath();
         ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
@@ -11124,18 +11128,34 @@
         });
     }
 
+    function _plausibleExtents(values) {
+        if (!values || values.length !== 6) return false;
+        for (var i = 0; i < values.length; i++) {
+            if (!isFinite(values[i]) || Math.abs(values[i]) >= 1e30) return false;
+        }
+        return values[0] <= values[3] && values[1] <= values[4] && values[2] <= values[5];
+    }
+
     function _extents(scene) {
         var values = scene.extents;
-        if (!values || values.length !== 6) {
-            values = [0, 0, 0, 1, 1, 0];
+        if (!_plausibleExtents(values)) {
+            values = null;
             scene.entities.forEach(function (entity) {
-                if (!entity.bbox) return;
-                values[0] = Math.min(values[0], entity.bbox[0]);
-                values[1] = Math.min(values[1], entity.bbox[1]);
-                values[3] = Math.max(values[3], entity.bbox[3]);
-                values[4] = Math.max(values[4], entity.bbox[4]);
+                var bbox = entity.bbox;
+                if (!bbox || bbox.length !== 6 || !_plausibleExtents(bbox)) return;
+                if (!values) {
+                    values = [bbox[0], bbox[1], bbox[2], bbox[3], bbox[4], bbox[5]];
+                } else {
+                    values[0] = Math.min(values[0], bbox[0]);
+                    values[1] = Math.min(values[1], bbox[1]);
+                    values[2] = Math.min(values[2], bbox[2]);
+                    values[3] = Math.max(values[3], bbox[3]);
+                    values[4] = Math.max(values[4], bbox[4]);
+                    values[5] = Math.max(values[5], bbox[5]);
+                }
             });
         }
+        if (!values) values = [0, 0, 0, 1, 1, 0];
         var width = Math.max(1e-9, values[3] - values[0]);
         var height = Math.max(1e-9, values[4] - values[1]);
         return { minX: values[0], minY: values[1], width: width, height: height };
@@ -11147,6 +11167,7 @@
         var width = STATE.canvas.clientWidth;
         var height = STATE.canvas.clientHeight;
         var scale = Math.min(width / ext.width, height / ext.height) * 0.9;
+        if (!isFinite(scale) || scale <= 0) scale = 1;
         STATE.view = {
             scale: scale,
             ox: width / 2 - (ext.minX + ext.width / 2) * scale,
@@ -11167,7 +11188,7 @@
         var y = anchorY === undefined ? STATE.canvas.clientHeight / 2 : anchorY;
         STATE.view.ox = x - (x - STATE.view.ox) * factor;
         STATE.view.oy = y - (y - STATE.view.oy) * factor;
-        STATE.view.scale *= factor;
+        STATE.view.scale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
         _draw();
         _scheduleVisible();
     }
@@ -11379,7 +11400,7 @@
         var key = [
             width, height, dpr, STATE.view.scale, STATE.view.ox, STATE.view.oy,
             STATE.sceneRevision, STATE.layerRevision, STATE.paperMode,
-            STATE.interacting ? 1 : 0
+            STATE.interacting ? 1 : 0, STATE.plotStyle
         ].join("|");
         if (key !== STATE.staticKey) {
             _renderStatic(width, height, dpr);
@@ -11572,6 +11593,7 @@
     }
 
     function _findAt(x, y) {
+        if (!STATE.scene || !STATE.scene.entities) return null;
         var best = null;
         var bestArea = Infinity;
         STATE.scene.entities.forEach(function (entity) {
@@ -11760,7 +11782,7 @@
         STATE.sortedEntities = null;
         var response = _fetchJson(
             _api(docId, "scene?layout=" + encodeURIComponent(layout) +
-                "&limit=200000"), signal
+                "&limit=50000"), signal
         );
         return response.then(function (scene) {
             if (token !== STATE.sceneToken) return;
@@ -11855,6 +11877,7 @@
         });
         plotSelect.addEventListener("change", function () {
             STATE.plotStyle = plotSelect.value;
+            STATE.staticKey = "";
             _draw();
         });
         footer.appendChild(plotSelect);
@@ -11941,7 +11964,7 @@
         window.addEventListener("keydown", STATE.keyHandler);
 
         canvas.addEventListener("pointerdown", function (event) {
-            if (event.button !== 0) return;
+            if (event.button !== 0 || !STATE.view) return;
             if (STATE.tool === "ruler" || STATE.tool === "calibrate") {
                 var point = _worldAt(event.clientX, event.clientY);
                 if (!STATE.ruler.start || STATE.ruler.end) {
@@ -11978,7 +12001,11 @@
             if (Math.abs(dx) + Math.abs(dy) > 3) STATE.drag.moved = true;
             STATE.view.ox = STATE.drag.ox + dx;
             STATE.view.oy = STATE.drag.oy + dy;
+            _markInteracting();
             _draw();
+        });
+        canvas.addEventListener("pointercancel", function () {
+            STATE.drag = null;
         });
         canvas.addEventListener("pointerup", function (event) {
             if (STATE.tool === "ruler" || STATE.tool === "calibrate") {
@@ -12020,7 +12047,7 @@
             var factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
             STATE.view.ox = x - (x - STATE.view.ox) * factor;
             STATE.view.oy = y - (y - STATE.view.oy) * factor;
-            STATE.view.scale *= factor;
+            STATE.view.scale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
             _markInteracting();
             _draw();
             _scheduleVisible();

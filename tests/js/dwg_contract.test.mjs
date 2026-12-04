@@ -21,7 +21,7 @@ function boot() {
 function scene() {
   return {
     scene_format_version: 3,
-    extractor_version: 39,
+    extractor_version: 40,
     file_sha256: "a".repeat(64),
     acad_version: "AC1032",
     layouts: [{ name: "Model", kind: "model" }],
@@ -52,6 +52,17 @@ test("duplicate layer and bad extents fail", () => {
   const badExtents = scene();
   badExtents.extents = [0, 0, 1];
   assert.equal(contract.sceneError(badExtents), "extents");
+});
+
+test("implausible extents and bbox fail", () => {
+  const contract = boot();
+  const badExtents = scene();
+  badExtents.extents = [10, 0, 0, 0, 10, 0];
+  assert.equal(contract.sceneError(badExtents), "extents");
+
+  const huge = scene();
+  huge.entities[0].bbox = [0, 0, 0, 1e300, 10, 0];
+  assert.match(contract.sceneError(huge), /entity.bbox/);
 });
 
 test("invalid clip and pattern lines fail", () => {

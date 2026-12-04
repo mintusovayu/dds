@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import replace
@@ -38,11 +39,10 @@ class ShxTextService:
             OrderedDict()
         )
         self._max_cache = max(1, max_cache)
+        self._cache_lock = threading.Lock()
 
     def __call__(self, artifact: DwgSceneArtifact) -> DwgSceneArtifact:
         if not self._styles:
-            return artifact
-        if any(entity.text_paths for entity in artifact.entities):
             return artifact
         entities: list[DwgSceneEntity] = []
         changed = False
@@ -79,7 +79,10 @@ class ShxTextService:
         if not math.isfinite(height) or height <= 0.0:
             return None
         key = (font, geometry.text, height)
-        cached = self._cache.get(key)
+        with self._cache_lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                self._cache.move_to_end(key)
         if cached is None:
             try:
                 payload = self._reader.text_path(font, geometry.text, height)
@@ -89,12 +92,11 @@ class ShxTextService:
             if not points or sum(len(path) for path in points) > _MAX_POINTS:
                 return None
             cached = points
-            self._cache[key] = cached
-            self._cache.move_to_end(key)
-            if len(self._cache) > self._max_cache:
-                self._cache.popitem(last=False)
-        else:
-            self._cache.move_to_end(key)
+            with self._cache_lock:
+                self._cache[key] = cached
+                self._cache.move_to_end(key)
+                if len(self._cache) > self._max_cache:
+                    self._cache.popitem(last=False)
         return self._transform(cached, geometry.anchor, float(geometry.rotation or 0.0))
 
     @staticmethod

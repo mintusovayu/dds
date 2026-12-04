@@ -119,6 +119,9 @@ impl PaperViewport {
     }
 
     pub(super) fn transform_entity(&self, entity: &SceneEntity) -> Vec<SceneEntity> {
+        if entity.geometry.kind == "unsupported" {
+            return Vec::new();
+        }
         let bbox = entity.bbox.as_deref();
         if let Some(values) = bbox {
             if !self.contains(values) {

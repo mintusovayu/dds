@@ -36,5 +36,18 @@ def test_real_scene_and_cache(tmp_path: Path) -> None:
     assert first.entities
     assert all(entity.layout in {layout.name for layout in first.layouts} for entity in first.entities)
     assert hashlib.sha256(SAMPLE.read_bytes()).hexdigest() == before
+    assert first.extents is not None
+    assert all(abs(value) < 1e30 for value in first.extents)
+    assert first.extents[0] <= first.extents[3]
+    assert first.extents[1] <= first.extents[4]
+    assert all(
+        entity.bbox is None
+        or (
+            all(abs(value) < 1e30 for value in entity.bbox)
+            and entity.bbox[0] <= entity.bbox[3]
+            and entity.bbox[1] <= entity.bbox[4]
+        )
+        for entity in first.entities
+    )
     model = first.for_layout("Model")
     assert model.entities

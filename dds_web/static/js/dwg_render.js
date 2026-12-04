@@ -283,8 +283,8 @@
                 entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
             return;
         }
-        var a = toScreen([viewportClip[0], viewportClip[1]]);
-        var b = toScreen([viewportClip[2], viewportClip[3]]);
+        var a = toScreen([clipRect[0], clipRect[1]]);
+        var b = toScreen([clipRect[2], clipRect[3]]);
         ctx.save();
         ctx.beginPath();
         ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));

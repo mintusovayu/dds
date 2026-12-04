@@ -112,3 +112,27 @@ def test_sqlite_page_text_source_orders_pages(tmp_path: Path) -> None:
         assert SqlitePageTextSource(adapter).page_texts_for_doc("doc-1") == ("первый", "второй")
     finally:
         adapter.close()
+
+
+def test_replace_document_rolls_back_on_unit_insert_failure(tmp_path: Path) -> None:
+    import pytest
+
+    adapter = _adapter(tmp_path)
+    try:
+        _insert_document(adapter)
+        repository = SqliteDwgTextRepository(adapter)
+        old = make_artifact(text="СТАРЫЙ")
+        old_corr = correlate_text_units(old.file.path, old.text_units, ("СТАРЫЙ",))
+        repository.replace_document("doc-1", old, old_corr)
+        new = make_artifact(text="НОВЫЙ")
+        new_corr = correlate_text_units(new.file.path, new.text_units, ("НОВЫЙ",))
+        adapter.execute_write(
+            "CREATE TRIGGER fail_dwg_unit BEFORE INSERT ON dwg_text_units "
+            "BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            repository.replace_document("doc-1", new, new_corr)
+        assert adapter.execute("SELECT COUNT(*) FROM dwg_text_units")[0][0] == 1
+        assert adapter.execute("SELECT clean_text FROM dwg_text_units")[0][0] == "СТАРЫЙ"
+    finally:
+        adapter.close()

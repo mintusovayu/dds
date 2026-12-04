@@ -48,75 +48,82 @@ class SqliteDwgTextRepository:
             )
             for unit in artifact.text_units
         ]
-        self._db.execute_write("DELETE FROM dwg_text_fts WHERE doc_id = ?", (doc_id,))
-        self._db.execute_write("DELETE FROM dwg_text_units WHERE doc_id = ?", (doc_id,))
-        self._db.execute_write(
-            """
-            INSERT INTO dwg_text_documents (
-                doc_id, file_sha256, extractor_version, status, pdf_pages,
-                pdf_tokens, dwg_tokens, intersection, recall, precision, f1,
-                decision, confidence, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(doc_id) DO UPDATE SET
-                file_sha256=excluded.file_sha256,
-                extractor_version=excluded.extractor_version,
-                status=excluded.status,
-                pdf_pages=excluded.pdf_pages,
-                pdf_tokens=excluded.pdf_tokens,
-                dwg_tokens=excluded.dwg_tokens,
-                intersection=excluded.intersection,
-                recall=excluded.recall,
-                precision=excluded.precision,
-                f1=excluded.f1,
-                decision=excluded.decision,
-                confidence=excluded.confidence,
-                updated_at=excluded.updated_at
-            """,
+        queries: list[tuple[str, tuple]] = [
             (
-                doc_id,
-                artifact.file.sha256,
-                artifact.extractor_version,
-                artifact.status,
-                correlation.pdf_pages,
-                correlation.pdf_tokens,
-                correlation.dwg_tokens,
-                correlation.intersection,
-                correlation.recall,
-                correlation.precision,
-                correlation.f1,
-                correlation.decision.source,
-                correlation.decision.confidence,
-                now,
-            ),
-        )
-        if units:
-            self._db.execute_write_many(
-                [
-                    (
-                        """
-                        INSERT INTO dwg_text_units (
-                            doc_id, handle, source_type, layer, space, layout,
-                            block_path, parent_handle, bbox, raw_text, clean_text,
-                            normalized_text
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        unit,
-                    )
-                    for unit in units
-                ]
-            )
-            self._db.execute_write(
-                """
-                INSERT INTO dwg_text_fts(
-                    rowid, clean_text, normalized_text, doc_id, handle,
-                    source_type, layout
-                )
-                SELECT id, clean_text, normalized_text, doc_id, handle,
-                       source_type, layout
-                FROM dwg_text_units WHERE doc_id = ?
-                """,
+                "DELETE FROM dwg_text_fts WHERE rowid IN "
+                "(SELECT id FROM dwg_text_units WHERE doc_id = ?)",
                 (doc_id,),
+            ),
+            ("DELETE FROM dwg_text_units WHERE doc_id = ?", (doc_id,)),
+            (
+                """
+                INSERT INTO dwg_text_documents (
+                    doc_id, file_sha256, extractor_version, status, pdf_pages,
+                    pdf_tokens, dwg_tokens, intersection, recall, precision, f1,
+                    decision, confidence, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(doc_id) DO UPDATE SET
+                    file_sha256=excluded.file_sha256,
+                    extractor_version=excluded.extractor_version,
+                    status=excluded.status,
+                    pdf_pages=excluded.pdf_pages,
+                    pdf_tokens=excluded.pdf_tokens,
+                    dwg_tokens=excluded.dwg_tokens,
+                    intersection=excluded.intersection,
+                    recall=excluded.recall,
+                    precision=excluded.precision,
+                    f1=excluded.f1,
+                    decision=excluded.decision,
+                    confidence=excluded.confidence,
+                    updated_at=excluded.updated_at
+                """,
+                (
+                    doc_id,
+                    artifact.file.sha256,
+                    artifact.extractor_version,
+                    artifact.status,
+                    correlation.pdf_pages,
+                    correlation.pdf_tokens,
+                    correlation.dwg_tokens,
+                    correlation.intersection,
+                    correlation.recall,
+                    correlation.precision,
+                    correlation.f1,
+                    correlation.decision.source,
+                    correlation.decision.confidence,
+                    now,
+                ),
+            ),
+        ]
+        if units:
+            queries.extend(
+                (
+                    """
+                    INSERT INTO dwg_text_units (
+                        doc_id, handle, source_type, layer, space, layout,
+                        block_path, parent_handle, bbox, raw_text, clean_text,
+                        normalized_text
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    unit,
+                )
+                for unit in units
             )
+            queries.append(
+                (
+                    """
+                    INSERT INTO dwg_text_fts(
+                        rowid, clean_text, normalized_text, doc_id, handle,
+                        source_type, layout
+                    )
+                    SELECT id, clean_text, normalized_text, doc_id, handle,
+                           source_type, layout
+                    FROM dwg_text_units WHERE doc_id = ?
+                    """,
+                    (doc_id,),
+                )
+            )
+        self._db.execute_write_many(queries)
 
     def search(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         if not self._db.table_exists("dwg_text_fts"):

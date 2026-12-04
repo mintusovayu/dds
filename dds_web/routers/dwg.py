@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import Executor
 
+from dds_core.application.dwg_scene_service import (
+    DwgSceneError,
+    DwgSceneNotFoundError,
+    DwgSceneTimeoutError,
+    DwgSceneTooLargeError,
+)
 from dds_core.domain.dwg_scene import (
     DwgSceneArtifact,
     DwgSceneContractError,
@@ -41,10 +48,49 @@ async def _extract(deps: DocumentDeps, doc_id: str) -> DwgSceneArtifact:
         )
     except TimeoutError as exc:
         raise HTTPException(status_code=504, detail="DWG scene extraction timeout") from exc
+    except DwgSceneNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="DWG file not found") from exc
+    except DwgSceneTooLargeError as exc:
+        raise HTTPException(status_code=413, detail="DWG file is too large") from exc
+    except DwgSceneTimeoutError as exc:
+        raise HTTPException(status_code=504, detail="DWG scene extraction timeout") from exc
+    except DwgSceneError as exc:
+        raise HTTPException(status_code=500, detail="DWG scene extraction failed") from exc
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"DWG scene failed: {exc}") from exc
+        raise HTTPException(status_code=500, detail="DWG scene extraction failed") from exc
+
+
+def _query_scene(
+    service: IDwgSceneService,
+    scene: DwgSceneArtifact,
+    layout: str,
+    bbox: tuple[float, float, float, float] | None,
+    limit: int,
+    min_span: float,
+) -> tuple[dict, bool]:
+    filtered, truncated = service.query(scene, layout, bbox, limit, min_span)
+    return filtered.to_payload(), truncated
+
+
+def _query_tile(
+    service: IDwgSceneService,
+    scene: DwgSceneArtifact,
+    layout: str,
+    z: int,
+    x: int,
+    y: int,
+    limit: int,
+    min_span: float,
+) -> tuple[dict, bool, tuple[float, float, float, float]]:
+    bbox = scene.for_layout(layout).tile_bbox(z, x, y)
+    filtered, truncated = service.query(scene, layout, bbox, limit, min_span)
+    return filtered.to_payload(), truncated, bbox
+
+
+def _executor(deps: DocumentDeps) -> Executor | None:
+    return deps.api_executor or deps.scan_executor
 
 
 @router.get("/dwg/plotstyles")
@@ -53,9 +99,11 @@ async def dwg_plotstyles(*, deps: DocumentDepsDep) -> dict:
     if service is None:
         raise HTTPException(status_code=404, detail="CTB/STB не настроен.")
     try:
-        payload = service.load()
+        payload = await asyncio.get_running_loop().run_in_executor(
+            _executor(deps), service.load
+        )
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"CTB/STB: {exc}") from exc
+        raise HTTPException(status_code=500, detail="CTB/STB load failed") from exc
     if not payload.get("available"):
         raise HTTPException(status_code=404, detail="CTB/STB не настроен.")
     return payload
@@ -124,12 +172,20 @@ async def dwg_scene(
             if all(supplied)
             else None
         )
-        filtered, truncated = service.query(scene, layout, bbox, limit, min_span)
+        payload, truncated = await asyncio.get_running_loop().run_in_executor(
+            _executor(deps),
+            _query_scene,
+            service,
+            scene,
+            layout,
+            bbox,
+            limit,
+            min_span,
+        )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
     except (DwgSceneContractError, ValueError) as exc:
-        raise HTTPException(status_code=400 if isinstance(exc, ValueError) else 500, detail=str(exc)) from exc
-    payload = filtered.to_payload()
+        raise HTTPException(status_code=500, detail="DWG scene contract violation") from exc
     payload["doc_id"] = doc_id
     payload["truncated"] = truncated
     return payload
@@ -149,12 +205,24 @@ async def dwg_tile(
 ) -> dict:
     scene = await _extract(deps, doc_id)
     try:
-        bbox = scene.for_layout(layout).tile_bbox(z, x, y)
-        filtered, truncated = _service(deps).query(scene, layout, bbox, limit, min_span)
+        service = _service(deps)
+        payload, truncated, _bbox = await asyncio.get_running_loop().run_in_executor(
+            _executor(deps),
+            _query_tile,
+            service,
+            scene,
+            layout,
+            z,
+            x,
+            y,
+            limit,
+            min_span,
+        )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
+    except DwgSceneContractError as exc:
+        raise HTTPException(status_code=500, detail="DWG scene contract violation") from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    payload = filtered.to_payload()
+        raise HTTPException(status_code=400, detail="invalid DWG tile request") from exc
     payload.update({"doc_id": doc_id, "tile": {"z": z, "x": x, "y": y}, "truncated": truncated})
     return payload

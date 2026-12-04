@@ -7,6 +7,7 @@ filesystem or SQL logic.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
@@ -122,9 +123,16 @@ class DwgTextUnit:
             raise DwgContractError("text_unit.layout is empty")
         if self.bbox is not None and (
             len(self.bbox) != 6
-            or not all(isinstance(value, (int, float)) for value in self.bbox)
+            or not all(
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value)
+                for value in self.bbox
+            )
+            or self.bbox[0] > self.bbox[3]
+            or self.bbox[1] > self.bbox[4]
         ):
-            raise DwgContractError("text_unit.bbox must contain six numbers")
+            raise DwgContractError("text_unit.bbox must contain six plausible numbers")
 
 
 @dataclass(frozen=True)
@@ -202,6 +210,9 @@ class DwgArtifact:
             raise DwgContractError("effective_text_units does not match text_units")
         if self.stats.nonempty_text > len(self.text_units):
             raise DwgContractError("nonempty_text exceeds text_units")
+        keys = [(unit.handle, unit.source_type) for unit in self.text_units]
+        if len(keys) != len(set(keys)):
+            raise DwgContractError("duplicate text unit handle/source_type")
 
 
 @runtime_checkable
