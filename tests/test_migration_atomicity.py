@@ -58,7 +58,7 @@ def test_failed_migration_is_rolled_back(v12_db: SQLiteAdapter, monkeypatch) -> 
 
     monkeypatch.setattr(v12_db, "execute_write_many", original)
     manager.migrate()
-    assert manager.get_schema_version() == 31
+    assert manager.get_schema_version() == 32
     assert "tqr_resolutions" in _tables(v12_db)
 
 
@@ -68,6 +68,6 @@ def test_partially_added_column_is_skipped(v12_db: SQLiteAdapter) -> None:
     )
     manager = DatabaseManager(v12_db)
     manager.migrate()
-    assert manager.get_schema_version() == 31
+    assert manager.get_schema_version() == 32
     columns = _columns(v12_db, "tqr_registry_entries")
     assert {"customer_resolution", "as_resolution"} <= columns

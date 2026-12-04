@@ -30,7 +30,7 @@ Mobile layout (<=768px)
     .mobile-toolbar {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: var(--space-2);
         min-height: 48px;
         padding: 4px 8px;
         background: var(--bg-sidebar);
@@ -42,7 +42,7 @@ Mobile layout (<=768px)
     .mobile-toolbar__btn {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
+        gap: var(--space-2);
         min-height: 40px;
         padding: 0 12px;
         border: 1px solid var(--border-color);
@@ -65,7 +65,7 @@ Mobile layout (<=768px)
 
     .mobile-toolbar__brand {
         margin-left: auto;
-        font-size: 12px;
+        font-size: var(--font-size-xs);
         font-weight: 700;
         letter-spacing: 0.08em;
         color: var(--fg-muted);
@@ -75,7 +75,7 @@ Mobile layout (<=768px)
         position: fixed;
         inset: 0;
         display: block;
-        background: rgba(0, 0, 0, 0.58);
+        background: var(--overlay-strong);
         z-index: 1900;
     }
 
@@ -102,7 +102,7 @@ Mobile layout (<=768px)
 
     body.mobile-filters-open .sidebar {
         transform: translateX(0);
-        box-shadow: 8px 0 28px rgba(0, 0, 0, 0.45);
+        box-shadow: var(--shadow-sidebar);
     }
 
     .sidebar__header {
@@ -111,7 +111,7 @@ Mobile layout (<=768px)
         justify-content: space-between;
         min-height: 48px;
         padding: 6px 8px 6px 12px;
-        font-size: 12px;
+        font-size: var(--font-size-xs);
     }
 
     .sidebar__mobile-close {
@@ -125,7 +125,7 @@ Mobile layout (<=768px)
         border-radius: var(--radius);
         background: transparent;
         color: var(--fg-primary);
-        font-size: 28px;
+        font-size: var(--font-size-heading);
         line-height: 1;
         cursor: pointer;
     }
@@ -185,7 +185,7 @@ Mobile layout (<=768px)
     #search-form {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-        gap: 8px;
+        gap: var(--space-2);
         align-items: stretch;
     }
 
@@ -209,7 +209,7 @@ Mobile layout (<=768px)
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
+        gap: var(--space-2);
         width: 100%;
         padding-left: 0;
     }
@@ -224,7 +224,7 @@ Mobile layout (<=768px)
     }
 
     .search-latest-text {
-        font-size: 11px;
+        font-size: var(--font-size-2xs);
     }
 
     #search-results-container .card {
@@ -251,7 +251,7 @@ Mobile layout (<=768px)
     #search-results-wrapper tr.search-doc-row {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px 8px;
+        gap: var(--space-1) var(--space-2);
         margin: 8px 0;
         padding: 9px 10px;
         border: 1px solid var(--border-color);
@@ -280,7 +280,7 @@ Mobile layout (<=768px)
         display: flex;
         flex-wrap: wrap;
         align-items: flex-start;
-        gap: 4px;
+        gap: var(--space-1);
         flex: 1 1 100%;
         position: relative;
         padding-right: 0;
@@ -319,10 +319,10 @@ Mobile layout (<=768px)
     #search-results-wrapper td.search-flag-cell {
         display: inline-flex;
         align-items: center;
-        gap: 3px;
+        gap: var(--space-1);
         flex: 0 0 auto;
         min-height: 24px;
-        font-size: 11px;
+        font-size: var(--font-size-2xs);
     }
 
     #search-results-wrapper td.search-flag-cell[data-flag="tqr"]::before {
@@ -339,7 +339,7 @@ Mobile layout (<=768px)
 
     #search-results-wrapper td.search-flag-cell::before {
         color: var(--fg-muted);
-        font-size: 10px;
+        font-size: var(--font-size-2xs);
         font-weight: 700;
     }
 
@@ -389,7 +389,7 @@ Mobile layout (<=768px)
 
     #search-results-wrapper .search-page-row {
         padding: 8px 8px 8px 18px;
-        gap: 8px;
+        gap: var(--space-2);
     }
 
     #search-results-wrapper .search-page-number {
@@ -418,19 +418,19 @@ Mobile layout (<=768px)
 
     .doc-title-block .card__title {
         margin-bottom: 4px;
-        font-size: 14px;
+        font-size: var(--font-size-sm);
     }
 
     .doc-meta-inline {
         margin-top: 4px;
-        font-size: 11px;
+        font-size: var(--font-size-2xs);
         line-height: 1.35;
     }
 
     .doc-view-row {
         display: flex;
         flex-wrap: wrap;
-        gap: 4px;
+        gap: var(--space-1);
         margin: 5px 0;
     }
 
@@ -497,7 +497,7 @@ Mobile layout (<=768px)
 
     .doc-nav-controls {
         align-items: flex-start;
-        gap: 6px;
+        gap: var(--space-2);
         margin-bottom: 6px;
     }
 
@@ -508,7 +508,7 @@ Mobile layout (<=768px)
     .doc-nav-checks {
         display: flex;
         flex-wrap: wrap;
-        gap: 8px 14px;
+        gap: var(--space-2) var(--space-4);
         width: 100%;
     }
 
@@ -520,7 +520,7 @@ Mobile layout (<=768px)
     .doc-page-controls {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: var(--space-2);
         align-items: center;
     }
 
@@ -537,7 +537,7 @@ Mobile layout (<=768px)
     .page-text {
         max-height: 50vh;
         padding: 10px;
-        font-size: 12px;
+        font-size: var(--font-size-xs);
         overflow-wrap: anywhere;
     }
 
@@ -549,13 +549,13 @@ Mobile layout (<=768px)
     /* Полоса статуса: только значимые элементы. */
     .status-bar {
         padding: 0 6px;
-        gap: 4px;
-        font-size: 10px;
+        gap: var(--space-1);
+        font-size: var(--font-size-2xs);
     }
 
     .status-bar__left,
     .status-bar__right {
-        gap: 7px;
+        gap: var(--space-2);
         min-width: 0;
     }
 
@@ -645,7 +645,7 @@ Mobile layout (<=768px)
     }
 
     .doc-title-block .card__title {
-        font-size: 13px;
+        font-size: var(--font-size-sm);
     }
 
     .doc-meta-inline {
@@ -654,7 +654,7 @@ Mobile layout (<=768px)
     }
 
     .status-bar__item {
-        font-size: 10px;
+        font-size: var(--font-size-2xs);
     }
 
     #statusbar-connection {
@@ -666,7 +666,7 @@ Mobile layout (<=768px)
 .settings-logs-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--space-2);
     margin: 10px 0;
 }
 
@@ -732,7 +732,7 @@ Mobile layout (<=768px)
     white-space: nowrap;
     text-align: center;
     font-weight: 700;
-    font-size: 10px;
+    font-size: var(--font-size-2xs);
     line-height: 1.1;
 }
 
@@ -750,14 +750,14 @@ Mobile layout (<=768px)
 
     #search-results-wrapper td.search-object-cell .search-object-code {
         width: auto;
-        font-size: 9px;
+        font-size: var(--font-size-2xs);
     }
 
     #search-results-wrapper td.search-object-cell::before {
         content: "O";
         margin-right: 2px;
         color: var(--fg-muted);
-        font-size: 10px;
+        font-size: var(--font-size-2xs);
         font-weight: 700;
     }
 }
@@ -765,7 +765,7 @@ Mobile layout (<=768px)
 .settings-rb-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: var(--space-2);
     margin: 10px 0;
 }
 
@@ -793,7 +793,7 @@ Mobile layout (<=768px)
     display: block;
     width: 100%;
     text-align: center;
-    font-size: 9px;
+    font-size: var(--font-size-2xs);
     letter-spacing: -0.2px;
 }
 
@@ -821,7 +821,7 @@ Mobile layout (<=768px)
     width: 100%;
     color: var(--fg-primary);
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: var(--font-size-2xs);
     font-weight: 700;
     line-height: 1.15;
     letter-spacing: 0;
@@ -836,6 +836,6 @@ Mobile layout (<=768px)
     }
 
     #search-results-wrapper td.search-object-cell .search-object-code {
-        font-size: 10.5px;
+        font-size: var(--font-size-2xs);
     }
 }

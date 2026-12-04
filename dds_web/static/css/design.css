@@ -3,13 +3,8 @@
  * Colour-free: every colour comes from the active theme variables.
  * Loaded after base.css and before the active theme stylesheet.
  */
-:root {
-    --radius: 6px;
-    --radius-md: 6px;
-    --radius-lg: 8px;
-    --shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.20);
-}
+/* Structural tokens live in tokens.css. */
+
 
 body {
     background-image:
@@ -20,16 +15,16 @@ body {
 
 /* Sidebar: quieter hierarchy, accent markers instead of heavy borders. */
 .sidebar {
-    background-image: linear-gradient(180deg, var(--bg-sidebar), color-mix(in srgb, var(--bg-sidebar) 92%, #000));
+    background-image: linear-gradient(180deg, var(--bg-sidebar), color-mix(in srgb, var(--bg-sidebar) 92%, var(--color-black)));
     border-right-color: var(--border-subtle);
 }
 
 .sidebar__section-title {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: var(--space-2);
     color: var(--fg-muted);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     font-weight: 700;
     letter-spacing: 0.075em;
     text-transform: uppercase;
@@ -42,7 +37,7 @@ body {
     flex: none;
     border-radius: 50%;
     background: var(--fg-accent);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--fg-accent) 55%, transparent);
+    box-shadow: var(--shadow-accent-glow);
 }
 
 .sidebar__section {
@@ -70,7 +65,7 @@ body {
     border-color: var(--fg-accent);
     background: var(--bg-selected);
     color: var(--fg-primary);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg-accent) 22%, transparent);
+    box-shadow: var(--shadow-accent-ring-soft);
 }
 
 .filter-role-code {
@@ -103,8 +98,7 @@ select.input:focus,
 textarea.input:focus {
     outline: none;
     border-color: var(--border-focus);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-focus) 35%, transparent),
-        0 0 18px color-mix(in srgb, var(--border-focus) 10%, transparent);
+    box-shadow: var(--shadow-input-focus);
 }
 
 .input::placeholder {
@@ -134,12 +128,12 @@ textarea.input:focus {
 .status-bar {
     background: linear-gradient(90deg, var(--bg-statusbar), color-mix(in srgb, var(--bg-statusbar) 82%, var(--bg-editor)));
     border-top: 1px solid color-mix(in srgb, var(--fg-accent) 18%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+    box-shadow: var(--shadow-inset);
 }
 
 .status-bar__dot--ok {
     background: var(--fg-success);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--fg-success) 65%, transparent);
+    box-shadow: var(--shadow-success-glow);
 }
 
 .status-bar__dot--partial,
@@ -161,7 +155,7 @@ textarea.input:focus {
     background: linear-gradient(180deg, var(--bg-button-hover), var(--bg-button));
     border-color: color-mix(in srgb, var(--bg-button-hover) 70%, var(--border-focus));
     color: var(--fg-button);
-    box-shadow: 0 3px 12px color-mix(in srgb, var(--bg-button) 30%, transparent);
+    box-shadow: var(--shadow-button);
 }
 
 .btn--primary:hover:not(:disabled) {
@@ -197,21 +191,21 @@ textarea.input:focus {
 }
 
 .search-doc-row > td:first-child {
-    box-shadow: inset 2px 0 0 transparent;
+    box-shadow: none;
 }
 
 .search-doc-row:hover > td:first-child {
-    box-shadow: inset 2px 0 0 var(--fg-accent);
+    box-shadow: var(--shadow-inset-accent);
 }
 
 .search-doc-row.active > td:first-child {
-    box-shadow: inset 2px 0 0 var(--fg-accent);
+    box-shadow: var(--shadow-inset-accent);
 }
 
 .filter-applied {
     color: var(--fg-accent) !important;
     border-color: var(--fg-accent) !important;
-    box-shadow: 0 0 0 1px var(--fg-accent) !important;
+    box-shadow: var(--shadow-accent-ring) !important;
 }
 
 .table a,
@@ -284,7 +278,7 @@ textarea.input:focus {
         linear-gradient(color-mix(in srgb, var(--fg-accent) 9%, transparent) 1px, transparent 1px),
         linear-gradient(90deg, color-mix(in srgb, var(--fg-accent) 9%, transparent) 1px, transparent 1px);
     background-size: 52px 52px;
-    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.7), transparent 88%);
+    mask-image: linear-gradient(180deg, var(--mask-fade-strong), transparent 88%);
 }
 
 .login-visual::after {
@@ -296,9 +290,7 @@ textarea.input:focus {
     height: 520px;
     border: 1px solid color-mix(in srgb, var(--fg-accent) 20%, transparent);
     border-radius: 50%;
-    box-shadow:
-        0 0 0 60px color-mix(in srgb, var(--fg-accent) 5%, transparent),
-        0 0 0 120px color-mix(in srgb, var(--fg-accent) 3%, transparent);
+    box-shadow: var(--shadow-login-orbit);
     pointer-events: none;
 }
 
@@ -307,26 +299,26 @@ textarea.input:focus {
     z-index: 1;
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: var(--space-3);
 }
 
 .login-brand-logo {
     width: 36px;
     height: 36px;
-    border-radius: 7px;
-    box-shadow: 0 6px 18px color-mix(in srgb, var(--fg-accent) 22%, transparent);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-brand);
 }
 
 .login-brand-name {
     color: var(--fg-primary);
-    font-size: 14px;
+    font-size: var(--font-size-sm);
     font-weight: 700;
     letter-spacing: -0.02em;
 }
 
 .login-brand-sub {
     color: var(--fg-muted);
-    font-size: 10px;
+    font-size: var(--font-size-2xs);
 }
 
 .login-visual-body {
@@ -338,7 +330,7 @@ textarea.input:focus {
 
 .login-kicker {
     color: var(--fg-accent);
-    font-size: 10px;
+    font-size: var(--font-size-2xs);
     font-weight: 700;
     letter-spacing: 0.16em;
     text-transform: uppercase;
@@ -347,7 +339,7 @@ textarea.input:focus {
 .login-visual h1 {
     margin: 13px 0 12px;
     color: var(--fg-primary);
-    font-size: clamp(28px, 3.3vw, 42px);
+    font-size: var(--font-size-hero);
     font-weight: 750;
     line-height: 1.06;
     letter-spacing: -0.045em;
@@ -357,28 +349,28 @@ textarea.input:focus {
     max-width: 430px;
     margin: 0;
     color: var(--fg-muted);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 1.6;
 }
 
 .login-stats {
     display: flex;
     flex-wrap: wrap;
-    gap: 28px;
+    gap: var(--space-6);
     margin-top: 28px;
 }
 
 .login-stat b {
     display: block;
     color: var(--fg-primary);
-    font-size: 19px;
+    font-size: var(--font-size-lg);
     font-weight: 700;
     letter-spacing: -0.03em;
 }
 
 .login-stat span {
     color: var(--fg-muted);
-    font-size: 9px;
+    font-size: var(--font-size-2xs);
 }
 
 .login-visual-foot {
@@ -386,7 +378,7 @@ textarea.input:focus {
     z-index: 1;
     margin-top: 32px;
     color: var(--fg-muted);
-    font-size: 9px;
+    font-size: var(--font-size-2xs);
 }
 
 .login-form-panel {
@@ -409,7 +401,7 @@ textarea.input:focus {
         linear-gradient(color-mix(in srgb, var(--fg-muted) 4%, transparent) 1px, transparent 1px),
         linear-gradient(90deg, color-mix(in srgb, var(--fg-muted) 4%, transparent) 1px, transparent 1px);
     background-size: 64px 64px;
-    mask-image: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.6), transparent);
+    mask-image: linear-gradient(180deg, transparent, var(--overlay-strong), transparent);
 }
 
 .login-mobile-brand {
@@ -425,7 +417,7 @@ textarea.input:focus {
 .login-form-wrap h2 {
     margin: 8px 0 5px;
     color: var(--fg-primary);
-    font-size: 25px;
+    font-size: var(--font-size-xl);
     font-weight: 700;
     letter-spacing: -0.035em;
 }
@@ -433,7 +425,7 @@ textarea.input:focus {
 .login-lead {
     margin: 0 0 24px;
     color: var(--fg-muted);
-    font-size: 11px;
+    font-size: var(--font-size-2xs);
     line-height: 1.5;
 }
 
@@ -453,18 +445,18 @@ textarea.input:focus {
 .login-page .login-form label {
     margin-bottom: 6px;
     color: var(--fg-secondary);
-    font-size: 11px;
+    font-size: var(--font-size-2xs);
     font-weight: 600;
 }
 
 .login-page .login-form .input {
     height: 42px;
-    font-size: 13px;
+    font-size: var(--font-size-sm);
 }
 
 .login-page .login-form .btn {
     height: 42px;
-    font-size: 13px;
+    font-size: var(--font-size-sm);
 }
 
 .login-page .login-form .alert {
@@ -474,10 +466,10 @@ textarea.input:focus {
 .login-security {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-2);
     margin-top: 22px;
     color: var(--fg-muted);
-    font-size: 9px;
+    font-size: var(--font-size-2xs);
 }
 
 .login-security svg {
@@ -502,7 +494,7 @@ textarea.input:focus {
     .login-form-panel {
         padding: 24px 18px;
         align-content: center;
-        gap: 22px;
+        gap: var(--space-5);
     }
 
     .login-mobile-brand {
@@ -510,18 +502,18 @@ textarea.input:focus {
         z-index: 1;
         display: flex;
         align-items: center;
-        gap: 9px;
+        gap: var(--space-2);
         width: min(100%, 360px);
         margin: 0 auto;
         color: var(--fg-primary);
-        font-size: 13px;
+        font-size: var(--font-size-sm);
         font-weight: 700;
     }
 
     .login-mobile-brand img {
         width: 30px;
         height: 30px;
-        border-radius: 6px;
+        border-radius: var(--radius);
     }
 }
 
@@ -537,12 +529,12 @@ textarea.input:focus {
 }
 
 .tag-card-modal__backdrop {
-    background: rgba(0, 0, 0, 0.62);
+    background: var(--overlay-strong);
 }
 
 .tag-card-modal__panel {
     border-color: var(--border-color);
-    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+    box-shadow: var(--shadow-modal);
 }
 
 /* Code/readability accents. */
@@ -550,7 +542,7 @@ textarea.input:focus {
 mark {
     background: color-mix(in srgb, var(--fg-accent) 22%, transparent);
     color: var(--fg-primary);
-    border-radius: 2px;
+    border-radius: var(--radius-sm);
 }
 
 /* Focus visible for keyboard users. */
@@ -576,7 +568,7 @@ mark {
 
 *::-webkit-scrollbar-thumb {
     background: color-mix(in srgb, var(--fg-muted) 55%, transparent);
-    border-radius: 99px;
+    border-radius: var(--radius-pill);
 }
 
 *::-webkit-scrollbar-thumb:hover {
@@ -597,7 +589,7 @@ mark {
     left: 66px;
     bottom: 3px;
     color: var(--fg-primary);
-    font-size: 10px;
+    font-size: var(--font-size-2xs);
     font-weight: 600;
     letter-spacing: 0.02em;
     opacity: 1;
@@ -651,7 +643,7 @@ body.search-panel-active #tag-results-wrapper {
     margin-top: 2px;
     color: var(--fg-muted);
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: var(--font-size-2xs);
 }
 
 #tag-pagination {
@@ -673,9 +665,7 @@ body.search-panel-active #tag-results-wrapper {
     background:
         radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--fg-accent) 12%, transparent), transparent 62%),
         color-mix(in srgb, var(--bg-sidebar) 92%, var(--bg-editor));
-    box-shadow:
-        0 8px 28px rgba(0, 0, 0, 0.38),
-        0 0 0 1px color-mix(in srgb, var(--fg-accent) 12%, transparent);
+    box-shadow: var(--shadow-orb);
     display: grid;
     place-items: center;
     overflow: visible;
@@ -699,8 +689,8 @@ body.search-panel-active #tag-results-wrapper {
         color-mix(in srgb, var(--fg-accent) 55%, transparent) 80%,
         transparent 100%
     );
-    -webkit-mask: radial-gradient(circle, transparent 52%, #000 54%);
-    mask: radial-gradient(circle, transparent 52%, #000 54%);
+    -webkit-mask: radial-gradient(circle, transparent 52%, var(--color-black) 54%);
+    mask: radial-gradient(circle, transparent 52%, var(--color-black) 54%);
     animation: dds-orb-spin 1.6s linear infinite;
 }
 
@@ -709,9 +699,7 @@ body.search-panel-active #tag-results-wrapper {
     inset: 8px;
     border: 1px solid color-mix(in srgb, var(--fg-accent) 45%, transparent);
     border-radius: 50%;
-    box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--fg-accent) 12%, transparent),
-        0 0 14px color-mix(in srgb, var(--fg-accent) 20%, transparent);
+    box-shadow: var(--shadow-orb-ring);
     animation: dds-orb-pulse 2s ease-in-out infinite;
 }
 
@@ -720,8 +708,8 @@ body.search-panel-active #tag-results-wrapper {
     z-index: 1;
     width: 25px;
     height: 25px;
-    border-radius: 6px;
-    box-shadow: 0 2px 10px color-mix(in srgb, var(--fg-accent) 18%, transparent);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-chip);
 }
 
 .search-loading__cancel {
@@ -736,7 +724,7 @@ body.search-panel-active #tag-results-wrapper {
     border-radius: 50%;
     background: var(--bg-sidebar);
     color: var(--fg-muted);
-    font-size: 11px;
+    font-size: var(--font-size-2xs);
     line-height: 1;
     cursor: pointer;
     opacity: 0;
@@ -759,67 +747,3 @@ body.search-panel-active #tag-results-wrapper {
     50% { opacity: 1; transform: scale(1); }
 }
 
-/* Page-size control: compact input immediately to the right of the
-   pagination controls. Empty = automatic viewport sizing. */
-.page-size-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: 8px;
-    color: var(--fg-muted);
-    font-family: var(--font-mono);
-    font-size: 10px;
-    line-height: 1;
-    white-space: nowrap;
-}
-
-.page-size-input {
-    width: 46px;
-    min-width: 46px;
-    height: 26px;
-    padding: 2px 4px;
-    text-align: center;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--fg-primary);
-    background: var(--bg-input);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
-    outline: none;
-    transition: border-color 120ms ease, box-shadow 120ms ease, color 120ms ease;
-}
-
-.page-size-input::placeholder {
-    color: var(--fg-muted);
-    font-weight: 400;
-}
-
-.page-size-input:focus {
-    border-color: var(--border-focus);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-focus) 35%, transparent);
-}
-
-.page-size-input::-webkit-inner-spin-button,
-.page-size-input::-webkit-outer-spin-button {
-    margin: 0;
-    -webkit-appearance: none;
-}
-
-.page-size-input {
-    -moz-appearance: textfield;
-    appearance: textfield;
-}
-
-.page-size-suffix {
-    color: var(--fg-muted);
-    font-size: 9px;
-    letter-spacing: 0.02em;
-}
-
-/* Same applied-state marker as filter inputs. */
-.page-size-input.filter-applied {
-    color: var(--fg-accent) !important;
-    border-color: var(--fg-accent) !important;
-    box-shadow: 0 0 0 1px var(--fg-accent) !important;
-}

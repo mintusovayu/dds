@@ -85,6 +85,6 @@ def test_v28_to_v29_migration_adds_scan_owner_columns(tmp_path: Path) -> None:
             str(row[1]) for row in db.execute("PRAGMA table_info(scan_state)")
         }
         assert {"owner_id", "heartbeat_at", "cancel_requested", "state_version"} <= columns
-        assert db.execute("SELECT MAX(version) FROM schema_version")[0][0] == 31
+        assert db.execute("SELECT MAX(version) FROM schema_version")[0][0] == 32
     finally:
         db.close()
