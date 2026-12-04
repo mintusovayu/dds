@@ -247,6 +247,9 @@ async def search(
                         page_number=page.page_number,
                         snippet=page.snippet,
                         terms=list(page.terms),
+                        source=page.source,
+                        layout=page.layout,
+                        handle=page.handle,
                     )
                     for page in item.pages
                 ],
@@ -269,7 +272,8 @@ async def search(
         next_cursor=(
             encode_cursor(results[-1].relevance_score, results[-1].doc_id)
             if (
-                sort == "relevance"
+                query
+                and sort == "relevance"
                 and len(results) == limit
                 and (bool(cursor) or effective_offset + len(results) < total)
             )

@@ -524,6 +524,9 @@ class PageHit:
     page_number: int
     snippet: str
     terms: tuple[str, ...] = ()
+    source: str = "pdf"
+    layout: str = ""
+    handle: str = ""
 
 
 @dataclass

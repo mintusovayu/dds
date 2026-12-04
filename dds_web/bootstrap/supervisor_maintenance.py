@@ -55,6 +55,7 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DDS — запуск</title>
 <link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/tokens.css">
 <link id="theme-stylesheet" rel="stylesheet" href="/static/css/theme-dark.css">
 <script>
 (function () {
@@ -74,28 +75,28 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
     background: var(--bg-sidebar);
     border-right: 1px solid var(--border-subtle);
     padding: 18px 14px 12px;
-    display: flex; flex-direction: column; gap: 18px;
+    display: flex; flex-direction: column; gap: var(--space-4);
 }
-.boot-brand { display: flex; align-items: center; gap: 11px; }
+.boot-brand { display: flex; align-items: center; gap: var(--space-3); }
 .boot-mark {
-    width: 38px; height: 38px; border-radius: 8px;
+    width: 38px; height: 38px; border-radius: var(--radius-md);
     display: grid; place-items: center;
     background: var(--bg-button); color: var(--fg-button);
-    font: 700 12px/1 var(--font-mono); letter-spacing: .5px;
+    font: 700 var(--font-size-xs)/1 var(--font-mono); letter-spacing: .5px;
     box-shadow: var(--shadow-sm);
 }
-.boot-brand-title { font-size: 15px; font-weight: 650; color: var(--fg-primary); }
-.boot-brand-sub { margin-top: 2px; font-size: 11px; color: var(--fg-muted); }
-.boot-side-section { display: flex; flex-direction: column; gap: 8px; }
+.boot-brand-title { font-size: var(--font-size-md); font-weight: 650; color: var(--fg-primary); }
+.boot-brand-sub { margin-top: 2px; font-size: var(--font-size-2xs); color: var(--fg-muted); }
+.boot-side-section { display: flex; flex-direction: column; gap: var(--space-2); }
 .boot-side-label {
-    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    font-size: var(--font-size-2xs); font-weight: 700; text-transform: uppercase;
     letter-spacing: .9px; color: var(--fg-muted);
 }
-.boot-steps { display: flex; flex-direction: column; gap: 2px; }
+.boot-steps { display: flex; flex-direction: column; gap: var(--space-0-5); }
 .boot-step {
-    display: flex; align-items: center; gap: 9px;
+    display: flex; align-items: center; gap: var(--space-2);
     padding: 7px 8px; border-radius: var(--radius);
-    color: var(--fg-muted); font-size: 13px;
+    color: var(--fg-muted); font-size: var(--font-size-sm);
     border-left: 2px solid transparent;
 }
 .boot-step__dot {
@@ -111,11 +112,11 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
 .boot-step.is-active .boot-step__dot { background: var(--fg-accent); animation: pulse 1.4s infinite; }
 .boot-step.is-error { color: var(--fg-error); }
 .boot-step.is-error .boot-step__dot { background: var(--fg-error); }
-.boot-theme-select { padding: 6px 8px; font-size: 12px; }
+.boot-theme-select { padding: 6px 8px; font-size: var(--font-size-xs); }
 .boot-sidebar-footer {
     margin-top: auto; padding: 10px 8px 2px;
     border-top: 1px solid var(--border-subtle);
-    font: 11px/1.5 var(--font-mono); color: var(--fg-muted);
+    font: var(--font-size-2xs)/1.5 var(--font-mono); color: var(--fg-muted);
     overflow-wrap: anywhere;
 }
 .boot-content {
@@ -124,44 +125,46 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
     background: var(--bg-editor);
 }
 .boot-tab-spacer { flex: 1; }
-.boot-tab-meta { display: flex; align-items: center; padding: 0 12px; font-size: 11px; color: var(--fg-muted); }
+.boot-tab-meta { display: flex; align-items: center; padding: 0 12px; font-size: var(--font-size-2xs); color: var(--fg-muted); }
 .boot-hero {
     display: flex; align-items: flex-start; justify-content: space-between;
-    gap: 22px; padding: 6px 0 20px; border-bottom: 1px solid var(--border-subtle);
+    gap: var(--space-5); padding: 6px 0 20px; border-bottom: 1px solid var(--border-subtle);
     margin-bottom: 18px;
 }
 .boot-eyebrow {
-    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    font-size: var(--font-size-2xs); font-weight: 700; text-transform: uppercase;
     letter-spacing: 1.2px; color: var(--fg-accent); margin-bottom: 6px;
 }
-.boot-hero h1 { margin: 0; font-size: clamp(22px, 2.5vw, 30px); font-weight: 650; color: var(--fg-primary); }
-.boot-hero p { margin: 7px 0 0; max-width: 680px; color: var(--fg-secondary); font-size: 14px; }
+.boot-hero h1 { margin: 0; font-size: var(--font-size-xl); font-weight: 650; color: var(--fg-primary); }
+.boot-hero p { margin: 7px 0 0; max-width: 680px; color: var(--fg-secondary); font-size: var(--font-size-sm); }
 .boot-phase-badge {
-    flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px;
-    padding: 7px 11px; border-radius: 999px; font-size: 12px; font-weight: 650;
+    flex: 0 0 auto; display: inline-flex; align-items: center; gap: var(--space-2);
+    padding: 7px 11px; border-radius: var(--radius-pill); font-size: var(--font-size-xs); font-weight: 650;
     background: var(--bg-badge-info); color: var(--fg-info);
 }
 .boot-phase-badge.is-ok { background: var(--bg-badge-success); color: var(--fg-success); }
 .boot-phase-badge.is-error { background: var(--bg-badge-error); color: var(--fg-error); }
 .boot-phase-badge__dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.boot-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 14px; }
+.boot-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: var(--space-4); }
 .boot-card { margin-bottom: 0; }
-.boot-card h3 { margin: 0 0 10px; font-size: 13px; color: var(--fg-secondary); text-transform: uppercase; letter-spacing: .7px; }
-.boot-progress { height: 8px; background: var(--bg-input); border-radius: 999px; overflow: hidden; }
+.boot-card h3 { margin: 0 0 10px; font-size: var(--font-size-sm); color: var(--fg-secondary); text-transform: uppercase; letter-spacing: .7px; }
+.boot-progress { height: 8px; background: var(--bg-input); border-radius: var(--radius-pill); overflow: hidden; }
 .boot-progress__bar { height: 100%; width: 6%; background: var(--bg-button); transition: width .45s ease; }
-.boot-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 15px; }
-.boot-progress-note { margin-top: 12px; color: var(--fg-muted); font-size: 12px; }
+.boot-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); margin-top: 15px; }
+.boot-progress-note { margin-top: 12px; color: var(--fg-muted); font-size: var(--font-size-xs); }
 .boot-metric { padding: 9px 10px; background: var(--bg-editor); border: 1px solid var(--border-subtle); border-radius: var(--radius); }
-.boot-metric__label { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--fg-muted); }
-.boot-metric__value { margin-top: 3px; font: 600 16px/1.3 var(--font-mono); color: var(--fg-primary); }
-.boot-action-row { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.boot-metric__label { font-size: var(--font-size-2xs); text-transform: uppercase; letter-spacing: .6px; color: var(--fg-muted); }
+.boot-metric__value { margin-top: 3px; font: 600 var(--font-size-lg)/1.3 var(--font-mono); color: var(--fg-primary); }
+.boot-action-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.boot-action-row--spaced { margin-top: var(--space-2); }
+.form-group--spaced { margin-top: var(--space-2); }
 .boot-action-row .input { width: auto; min-width: 150px; flex: 1 1 170px; }
-.boot-actions-note { margin-top: 9px; color: var(--fg-muted); font-size: 12px; }
-.boot-result { margin-top: 9px; color: var(--fg-secondary); font-size: 12px; min-height: 18px; overflow-wrap: anywhere; }
+.boot-actions-note { margin-top: 9px; color: var(--fg-muted); font-size: var(--font-size-xs); }
+.boot-result { margin-top: 9px; color: var(--fg-secondary); font-size: var(--font-size-xs); min-height: 18px; overflow-wrap: anywhere; }
 .boot-crash { margin-top: 10px; }
-.boot-log { margin: 0; max-height: 240px; overflow: auto; padding: 11px 12px; background: var(--bg-editor); border: 1px solid var(--border-subtle); border-radius: var(--radius); color: var(--fg-primary); font: 12px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.boot-log { margin: 0; max-height: 240px; overflow: auto; padding: 11px 12px; background: var(--bg-editor); border: 1px solid var(--border-subtle); border-radius: var(--radius); color: var(--fg-primary); font: var(--font-size-xs)/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .boot-log-card { margin-top: 14px; }
-.boot-well { display: flex; gap: 9px; align-items: flex-start; color: var(--fg-secondary); font-size: 12px; padding: 9px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius); }
+.boot-well { display: flex; gap: var(--space-2); align-items: flex-start; color: var(--fg-secondary); font-size: var(--font-size-xs); padding: 9px 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius); }
 .boot-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fg-success); display: inline-block; margin-right: 6px; }
 .boot-status-dot.is-busy { background: var(--fg-warning); animation: pulse 1.3s infinite; }
 .boot-status-dot.is-error { background: var(--fg-error); }
@@ -169,7 +172,7 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
     .boot-grid { grid-template-columns: 1fr; }
     .boot-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .boot-sidebar { display: none; }
-    .boot-hero { flex-direction: column; gap: 12px; }
+    .boot-hero { flex-direction: column; gap: var(--space-3); }
 }
 </style>
 </head>
@@ -206,6 +209,8 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
                 <option value="green">Green</option>
                 <option value="nord">Nord</option>
                 <option value="ocean">Ocean</option>
+                <option value="paper">Paper</option>
+                <option value="contrast">Contrast</option>
             </select>
         </div>
         <div class="boot-sidebar-footer">
@@ -253,11 +258,11 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
                         <button id="retry" class="btn btn--primary btn--sm" type="button">Перезапустить worker</button>
                         <button id="migrate" class="btn btn--ghost btn--sm" type="button">С миграцией</button>
                     </div>
-                    <div class="boot-action-row" style="margin-top:8px">
+                    <div class="boot-action-row boot-action-row--spaced">
                         <button id="backup" class="btn btn--ghost btn--sm" type="button">Создать backup</button>
                         <button id="restore" class="btn btn--ghost btn--sm" type="button">Восстановить backup</button>
                     </div>
-                    <div class="form-group" style="margin-top:10px">
+                    <div class="form-group form-group--spaced">
                         <select id="backup-select" class="input"><option value="">— выберите backup —</option></select>
                     </div>
                     <div class="boot-result" id="action-result">Действия выполняются в фоне supervisor.</div>
@@ -357,7 +362,7 @@ function render(state) {
     log.scrollTop = log.scrollHeight;
     if (ready) setTimeout(function () { location.reload(); }, 900);
 }
-var themeNames = ["dark", "coffee", "green", "nord", "ocean"];
+var themeNames = ["dark", "coffee", "green", "nord", "ocean", "paper", "contrast"];
 function bootTheme() {
     try { return window.localStorage.getItem("dds-theme") || "dark"; } catch (e) { return "dark"; }
 }

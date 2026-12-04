@@ -543,8 +543,8 @@ def test_tag_results_use_shared_viewport_layout_and_pagination() -> None:
     source = (JS_DIR / "tag_results.js").read_text(encoding="utf-8")
     assert "window.DDSResultsLayout.pageSize" in source
     assert 'id="tag-pagination"' not in source
-    assert 'class="pagination' not in source
-    assert "data-tag-page" in source
+    assert 'class="pagination"' not in source
+    assert "pagerMarkup" in source
     assert "window.TagTypeLabels" in source
     assert "tag-type-code" in source
     labels = (JS_DIR / "tag_type_labels.js").read_text(encoding="utf-8")
@@ -562,7 +562,7 @@ def test_object_code_column_is_readable() -> None:
         encoding="utf-8"
     )
     assert "width: 52px" in css
-    assert "font-size: 11.5px" in css
+    assert "font-size: var(--font-size-2xs)" in css
     assert "font-family: var(--font-mono)" in css
 
 
@@ -573,12 +573,41 @@ def test_page_size_control_is_wired_for_documents_and_tags() -> None:
     tag_js = (ROOT / "dds_web" / "static" / "js" / "tag_results.js").read_text(
         encoding="utf-8"
     )
-    design_css = (ROOT / "dds_web" / "static" / "css" / "design.css").read_text(
+    components_css = (ROOT / "dds_web" / "static" / "css" / "components.css").read_text(
         encoding="utf-8"
     )
     assert "pageSizeOverride" in search_js
     assert "page-size-input" in search_js
     assert "search-page-size" in search_js
     assert "tag-page-size" in tag_js
-    assert "pageSizeControlMarkup" in tag_js
-    assert ".page-size-input.filter-applied" in design_css
+    assert "pagerMarkup" in tag_js
+    assert ".page-size-input.filter-applied" in components_css
+
+
+def test_pagination_uses_only_canonical_pager_controls() -> None:
+    search_js = (JS_DIR / "search.js").read_text(encoding="utf-8")
+    tag_js = (JS_DIR / "tag_results.js").read_text(encoding="utf-8")
+    assert "pagerMarkup" in search_js
+    assert "pagerMarkup" in tag_js
+    assert "data-page-target" in search_js
+    for obsolete in (
+        "page-size-label",
+        "page-size-suffix",
+        "pagination-jump",
+        "data-search-page",
+        "data-tag-page",
+        "pageItems",
+    ):
+        assert obsolete not in search_js
+        assert obsolete not in tag_js
+    assert '>на странице<' not in search_js
+    for size in ("10", "25", "50", "100", "200", "500"):
+        assert f'["{size}", "{size}"]' in search_js
+
+
+def test_equipment_type_labels_include_verified_codes() -> None:
+    source = (JS_DIR / "tag_type_labels.js").read_text(encoding="utf-8")
+    assert 'DRI: "Горный электробур"' in source
+    assert 'CON: "Контейнер / ящик"' in source
+    assert 'MCC: "Центр управления двигателями"' in source
+    assert 'EQUIPMENT_LABELS[normalized]' in source

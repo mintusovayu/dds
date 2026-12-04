@@ -376,14 +376,84 @@
     function pageSizeControlMarkup(inputId) {
         var value = pageSizeOverride ? String(pageSizeOverride) : "";
         var applied = value ? " filter-applied" : "";
+        var options = [
+            ["", "авто"],
+            ["10", "10"],
+            ["25", "25"],
+            ["50", "50"],
+            ["100", "100"],
+            ["200", "200"],
+            ["500", "500"]
+        ];
+        if (value && !options.some(function (item) { return item[0] === value; })) {
+            options.push([value, value]);
+        }
+        var optionHtml = options.map(function (item) {
+            return '<option value="' + item[0] + '"' +
+                (item[0] === value ? " selected" : "") + ">" +
+                item[1] + "</option>";
+        }).join("");
         return (
-            '<label class="page-size-field" title="Элементов на страницу; пусто — автоматически">' +
-            '<input id="' + inputId + '" class="input page-size-input' + applied + '" ' +
-            'type="number" min="1" max="500" step="1" inputmode="numeric" ' +
-            'placeholder="авто" aria-label="Элементов на страницу" value="' + value + '">' +
-            '<span class="page-size-suffix">/стр.</span>' +
+            '<label class="page-size-field" title="Элементов на страницу">' +
+            '<select id="' + inputId + '" class="input page-size-input' + applied + '" ' +
+            'aria-label="Элементов на страницу">' + optionHtml + '</select>' +
             '</label>'
         );
+    }
+
+    function pagerMarkup(currentPage, totalPages, inputId, sizeId) {
+        currentPage = Math.max(1, Math.min(currentPage, totalPages));
+        return (
+            '<div class="pager" role="navigation" aria-label="Постраничная навигация">' +
+            '<button type="button" class="pager__btn" data-page-target="first" ' +
+            'aria-label="Первая страница"' + (currentPage <= 1 ? " disabled" : "") + '>«</button>' +
+            '<button type="button" class="pager__btn" data-page-target="prev" ' +
+            'aria-label="Предыдущая страница"' + (currentPage <= 1 ? " disabled" : "") + '>‹</button>' +
+            '<label class="pager__position">Стр. ' +
+            '<input id="' + inputId + '" class="input pager__page" type="number" ' +
+            'min="1" max="' + totalPages + '" step="1" value="' + currentPage + '" ' +
+            'aria-label="Номер страницы">' +
+            '<span>из ' + totalPages + '</span></label>' +
+            '<button type="button" class="pager__btn" data-page-target="next" ' +
+            'aria-label="Следующая страница"' + (currentPage >= totalPages ? " disabled" : "") + '>›</button>' +
+            '<button type="button" class="pager__btn" data-page-target="last" ' +
+            'aria-label="Последняя страница"' + (currentPage >= totalPages ? " disabled" : "") + '>»</button>' +
+            pageSizeControlMarkup(sizeId) +
+            '</div>'
+        );
+    }
+
+    function bindPager(container, currentPage, totalPages, inputId, onPage) {
+        if (!container) return;
+        var buttons = container.querySelectorAll("[data-page-target]");
+        for (var i = 0; i < buttons.length; i += 1) {
+            buttons[i].addEventListener("click", function () {
+                var target = this.dataset.pageTarget;
+                var page = currentPage;
+                if (target === "first") page = 1;
+                else if (target === "prev") page = currentPage - 1;
+                else if (target === "next") page = currentPage + 1;
+                else if (target === "last") page = totalPages;
+                page = Math.max(1, Math.min(page, totalPages));
+                if (page !== currentPage) onPage(page);
+            });
+        }
+        var input = document.getElementById(inputId);
+        if (input) {
+            input.addEventListener("keydown", function (event) {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    this.blur();
+                }
+            });
+            input.addEventListener("change", function () {
+                var page = parseInt(this.value, 10);
+                if (!Number.isFinite(page)) return;
+                page = Math.max(1, Math.min(page, totalPages));
+                this.value = String(page);
+                if (page !== currentPage) onPage(page);
+            });
+        }
     }
 
     function bindPageSizeInput(inputId) {
@@ -457,26 +527,9 @@
             pageSizeOverride: pageSizeOverrideValue,
             setPageSize: applyPageSize,
             pageSizeControlMarkup: pageSizeControlMarkup,
-            bindPageSizeInput: bindPageSizeInput,
-            pageItems: function (currentPage, totalPages) {
-                var pages = {};
-                var i;
-                for (i = 1; i <= Math.min(3, totalPages); i += 1) pages[i] = true;
-                for (i = Math.max(1, totalPages - 2); i <= totalPages; i += 1) pages[i] = true;
-                for (i = Math.max(1, currentPage - 2);
-                     i <= Math.min(totalPages, currentPage + 2); i += 1) {
-                    pages[i] = true;
-                }
-                var result = [];
-                var previous = 0;
-                Object.keys(pages).map(Number).sort(function (a, b) { return a - b; })
-                    .forEach(function (page) {
-                        if (previous && page - previous > 1) result.push("…");
-                        result.push(page);
-                        previous = page;
-                    });
-                return result;
-            }
+            pagerMarkup: pagerMarkup,
+            bindPager: bindPager,
+            bindPageSizeInput: bindPageSizeInput
         };
     }
 
@@ -1315,7 +1368,14 @@
                     ".search-object-cell .search-object-code"
                 );
                 if (objectCell) {
-                    objectCell.textContent = result.building_object_code || "";
+                    objectCell.textContent = result.building_object_code || "—";
+                    objectCell.classList.toggle("is-empty", !result.building_object_code);
+                    objectCell.parentElement.setAttribute(
+                        "title",
+                        result.building_object_code
+                            ? "ObjectCode: " + result.building_object_code
+                            : "ObjectCode не указан"
+                    );
                 }
 
                 // Ячейки T/A/F: влияющие TQR, AS и полевой лист.
@@ -1327,8 +1387,13 @@
                     var cell = tr.querySelector(
                         '.search-flag-cell[data-flag="' + flag[0] + '"] .search-flag'
                     );
-                    if (cell && flag[1]) {
-                        cell.textContent = flag[2];
+                    if (cell) {
+                        cell.textContent = flag[1] ? flag[2] : "—";
+                        cell.classList.toggle("is-empty", !flag[1]);
+                        cell.parentElement.setAttribute(
+                            "title",
+                            flag[0].toUpperCase() + ": " + (flag[1] ? "да" : "нет")
+                        );
                     }
                 });
 
@@ -1651,7 +1716,8 @@
                 var pageRow = pageFragment.querySelector(".search-page-row");
                 pageRow.dataset.pageNumber = String(page.page_number);
                 var pageNum = pageFragment.querySelector(".search-page-number");
-                pageNum.textContent = "Стр. " + (page.page_number + 1);
+                pageNum.textContent = "Стр. " + (page.page_number + 1) +
+                    (page.source === "dwg" ? " · DWG" : "");
                 var pageSnippet = pageFragment.querySelector(".snippet");
                 if (!entry.isQueryEmpty) {
                     pageSnippet.innerHTML = this.escapeAndHighlight(
@@ -1899,45 +1965,16 @@
                 return;
             }
             container.classList.remove("hidden");
-            var html = "";
-            if (currentPage > 1) {
-                html +=
-                    '<a href="#" data-search-page="' +
-                    (currentPage - 1) +
-                    '">← Пред.</a>';
-            }
-            var pageItems = window.DDSResultsLayout
-                ? window.DDSResultsLayout.pageItems(currentPage, totalPages)
-                : [];
-            for (var i = 0; i < pageItems.length; i += 1) {
-                var p = pageItems[i];
-                if (p === "…") {
-                    html += "<span>…</span>";
-                } else if (p === currentPage) {
-                    html += '<span class="current">' + p + "</span>";
-                } else {
-                    html += '<a href="#" data-search-page="' + p + '">' + p + "</a>";
-                }
-            }
-            if (currentPage < totalPages) {
-                html +=
-                    '<a href="#" data-search-page="' +
-                    (currentPage + 1) +
-                    '">След. →</a>';
-            }
-            html += pageSizeControlMarkup("search-page-size");
-            container.innerHTML = html;
+            container.innerHTML = pagerMarkup(
+                currentPage,
+                totalPages,
+                "search-page-jump",
+                "search-page-size"
+            );
             bindPageSizeInput("search-page-size");
-
-            var links = container.querySelectorAll("[data-search-page]");
-            for (var i = 0; i < links.length; i++) {
-                links[i].addEventListener("click", function (e) {
-                    e.preventDefault();
-                    var page = parseInt(this.dataset.searchPage, 10);
-                    var cursor = SearchState.cursors[page];
-                    performSearch(SearchState.currentQuery, page, cursor);
-                });
-            }
+            bindPager(container, currentPage, totalPages, "search-page-jump", function (page) {
+                performSearch(SearchState.currentQuery, page, SearchState.cursors[page]);
+            });
         },
 
         showLoading: function (preserveResults) {
@@ -2062,6 +2099,8 @@
         SearchState.sortBy = sortSelect ? sortSelect.value : "relevance";
         SearchState.latestOnly = latestCheckbox ? latestCheckbox.checked : false;
         SearchState.hasSearched = true;
+        var welcome = document.getElementById("search-welcome");
+        if (welcome) welcome.hidden = true;
         SearchState.currentQuery = query;
         SearchState.resultsPerPage = effectiveResultsPageSize();
         SearchRequestState.pageSize = SearchState.resultsPerPage;
@@ -2112,6 +2151,11 @@
         // Фактический запрос. В режиме поиска по имени текстовый
         // запрос сохраняется, чтобы отфильтровать найденные файлы.
         var actualQuery = (filterOnly && !nameOnly) ? "" : query.trim();
+        // Keyset-cursor поддерживается только для непустого FTS-запроса.
+        // Для пустого запроса документы выбираются через OFFSET; иначе
+        // вторая страница повторяет первую.
+        var effectiveCursor = actualQuery ? cursor : null;
+        SearchRequestState.cursor = effectiveCursor;
         // Получаем значения фильтров (с учётом режима contentOnly)
         var filterValues = FilterCoordinator
             ? FilterCoordinator.getFilterValues()
@@ -2156,7 +2200,7 @@
         var apiFilters = appliedFilters;
         SearchState.lastApiFilters = apiFilters;
 
-        var offset = cursor
+        var offset = effectiveCursor
             ? 0
             : (SearchState.currentPage - 1) * SearchState.resultsPerPage;
 
@@ -2167,7 +2211,7 @@
             offset,
             {
                 page_limit: 1,
-                cursor: cursor || undefined,
+                cursor: effectiveCursor || undefined,
                 signal: searchController ? searchController.signal : undefined
             }
         )

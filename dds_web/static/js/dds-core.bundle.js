@@ -6227,14 +6227,84 @@
     function pageSizeControlMarkup(inputId) {
         var value = pageSizeOverride ? String(pageSizeOverride) : "";
         var applied = value ? " filter-applied" : "";
+        var options = [
+            ["", "авто"],
+            ["10", "10"],
+            ["25", "25"],
+            ["50", "50"],
+            ["100", "100"],
+            ["200", "200"],
+            ["500", "500"]
+        ];
+        if (value && !options.some(function (item) { return item[0] === value; })) {
+            options.push([value, value]);
+        }
+        var optionHtml = options.map(function (item) {
+            return '<option value="' + item[0] + '"' +
+                (item[0] === value ? " selected" : "") + ">" +
+                item[1] + "</option>";
+        }).join("");
         return (
-            '<label class="page-size-field" title="Элементов на страницу; пусто — автоматически">' +
-            '<input id="' + inputId + '" class="input page-size-input' + applied + '" ' +
-            'type="number" min="1" max="500" step="1" inputmode="numeric" ' +
-            'placeholder="авто" aria-label="Элементов на страницу" value="' + value + '">' +
-            '<span class="page-size-suffix">/стр.</span>' +
+            '<label class="page-size-field" title="Элементов на страницу">' +
+            '<select id="' + inputId + '" class="input page-size-input' + applied + '" ' +
+            'aria-label="Элементов на страницу">' + optionHtml + '</select>' +
             '</label>'
         );
+    }
+
+    function pagerMarkup(currentPage, totalPages, inputId, sizeId) {
+        currentPage = Math.max(1, Math.min(currentPage, totalPages));
+        return (
+            '<div class="pager" role="navigation" aria-label="Постраничная навигация">' +
+            '<button type="button" class="pager__btn" data-page-target="first" ' +
+            'aria-label="Первая страница"' + (currentPage <= 1 ? " disabled" : "") + '>«</button>' +
+            '<button type="button" class="pager__btn" data-page-target="prev" ' +
+            'aria-label="Предыдущая страница"' + (currentPage <= 1 ? " disabled" : "") + '>‹</button>' +
+            '<label class="pager__position">Стр. ' +
+            '<input id="' + inputId + '" class="input pager__page" type="number" ' +
+            'min="1" max="' + totalPages + '" step="1" value="' + currentPage + '" ' +
+            'aria-label="Номер страницы">' +
+            '<span>из ' + totalPages + '</span></label>' +
+            '<button type="button" class="pager__btn" data-page-target="next" ' +
+            'aria-label="Следующая страница"' + (currentPage >= totalPages ? " disabled" : "") + '>›</button>' +
+            '<button type="button" class="pager__btn" data-page-target="last" ' +
+            'aria-label="Последняя страница"' + (currentPage >= totalPages ? " disabled" : "") + '>»</button>' +
+            pageSizeControlMarkup(sizeId) +
+            '</div>'
+        );
+    }
+
+    function bindPager(container, currentPage, totalPages, inputId, onPage) {
+        if (!container) return;
+        var buttons = container.querySelectorAll("[data-page-target]");
+        for (var i = 0; i < buttons.length; i += 1) {
+            buttons[i].addEventListener("click", function () {
+                var target = this.dataset.pageTarget;
+                var page = currentPage;
+                if (target === "first") page = 1;
+                else if (target === "prev") page = currentPage - 1;
+                else if (target === "next") page = currentPage + 1;
+                else if (target === "last") page = totalPages;
+                page = Math.max(1, Math.min(page, totalPages));
+                if (page !== currentPage) onPage(page);
+            });
+        }
+        var input = document.getElementById(inputId);
+        if (input) {
+            input.addEventListener("keydown", function (event) {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    this.blur();
+                }
+            });
+            input.addEventListener("change", function () {
+                var page = parseInt(this.value, 10);
+                if (!Number.isFinite(page)) return;
+                page = Math.max(1, Math.min(page, totalPages));
+                this.value = String(page);
+                if (page !== currentPage) onPage(page);
+            });
+        }
     }
 
     function bindPageSizeInput(inputId) {
@@ -6308,26 +6378,9 @@
             pageSizeOverride: pageSizeOverrideValue,
             setPageSize: applyPageSize,
             pageSizeControlMarkup: pageSizeControlMarkup,
-            bindPageSizeInput: bindPageSizeInput,
-            pageItems: function (currentPage, totalPages) {
-                var pages = {};
-                var i;
-                for (i = 1; i <= Math.min(3, totalPages); i += 1) pages[i] = true;
-                for (i = Math.max(1, totalPages - 2); i <= totalPages; i += 1) pages[i] = true;
-                for (i = Math.max(1, currentPage - 2);
-                     i <= Math.min(totalPages, currentPage + 2); i += 1) {
-                    pages[i] = true;
-                }
-                var result = [];
-                var previous = 0;
-                Object.keys(pages).map(Number).sort(function (a, b) { return a - b; })
-                    .forEach(function (page) {
-                        if (previous && page - previous > 1) result.push("…");
-                        result.push(page);
-                        previous = page;
-                    });
-                return result;
-            }
+            pagerMarkup: pagerMarkup,
+            bindPager: bindPager,
+            bindPageSizeInput: bindPageSizeInput
         };
     }
 
@@ -7166,7 +7219,14 @@
                     ".search-object-cell .search-object-code"
                 );
                 if (objectCell) {
-                    objectCell.textContent = result.building_object_code || "";
+                    objectCell.textContent = result.building_object_code || "—";
+                    objectCell.classList.toggle("is-empty", !result.building_object_code);
+                    objectCell.parentElement.setAttribute(
+                        "title",
+                        result.building_object_code
+                            ? "ObjectCode: " + result.building_object_code
+                            : "ObjectCode не указан"
+                    );
                 }
 
                 // Ячейки T/A/F: влияющие TQR, AS и полевой лист.
@@ -7178,8 +7238,13 @@
                     var cell = tr.querySelector(
                         '.search-flag-cell[data-flag="' + flag[0] + '"] .search-flag'
                     );
-                    if (cell && flag[1]) {
-                        cell.textContent = flag[2];
+                    if (cell) {
+                        cell.textContent = flag[1] ? flag[2] : "—";
+                        cell.classList.toggle("is-empty", !flag[1]);
+                        cell.parentElement.setAttribute(
+                            "title",
+                            flag[0].toUpperCase() + ": " + (flag[1] ? "да" : "нет")
+                        );
                     }
                 });
 
@@ -7502,7 +7567,8 @@
                 var pageRow = pageFragment.querySelector(".search-page-row");
                 pageRow.dataset.pageNumber = String(page.page_number);
                 var pageNum = pageFragment.querySelector(".search-page-number");
-                pageNum.textContent = "Стр. " + (page.page_number + 1);
+                pageNum.textContent = "Стр. " + (page.page_number + 1) +
+                    (page.source === "dwg" ? " · DWG" : "");
                 var pageSnippet = pageFragment.querySelector(".snippet");
                 if (!entry.isQueryEmpty) {
                     pageSnippet.innerHTML = this.escapeAndHighlight(
@@ -7750,45 +7816,16 @@
                 return;
             }
             container.classList.remove("hidden");
-            var html = "";
-            if (currentPage > 1) {
-                html +=
-                    '<a href="#" data-search-page="' +
-                    (currentPage - 1) +
-                    '">← Пред.</a>';
-            }
-            var pageItems = window.DDSResultsLayout
-                ? window.DDSResultsLayout.pageItems(currentPage, totalPages)
-                : [];
-            for (var i = 0; i < pageItems.length; i += 1) {
-                var p = pageItems[i];
-                if (p === "…") {
-                    html += "<span>…</span>";
-                } else if (p === currentPage) {
-                    html += '<span class="current">' + p + "</span>";
-                } else {
-                    html += '<a href="#" data-search-page="' + p + '">' + p + "</a>";
-                }
-            }
-            if (currentPage < totalPages) {
-                html +=
-                    '<a href="#" data-search-page="' +
-                    (currentPage + 1) +
-                    '">След. →</a>';
-            }
-            html += pageSizeControlMarkup("search-page-size");
-            container.innerHTML = html;
+            container.innerHTML = pagerMarkup(
+                currentPage,
+                totalPages,
+                "search-page-jump",
+                "search-page-size"
+            );
             bindPageSizeInput("search-page-size");
-
-            var links = container.querySelectorAll("[data-search-page]");
-            for (var i = 0; i < links.length; i++) {
-                links[i].addEventListener("click", function (e) {
-                    e.preventDefault();
-                    var page = parseInt(this.dataset.searchPage, 10);
-                    var cursor = SearchState.cursors[page];
-                    performSearch(SearchState.currentQuery, page, cursor);
-                });
-            }
+            bindPager(container, currentPage, totalPages, "search-page-jump", function (page) {
+                performSearch(SearchState.currentQuery, page, SearchState.cursors[page]);
+            });
         },
 
         showLoading: function (preserveResults) {
@@ -7913,6 +7950,8 @@
         SearchState.sortBy = sortSelect ? sortSelect.value : "relevance";
         SearchState.latestOnly = latestCheckbox ? latestCheckbox.checked : false;
         SearchState.hasSearched = true;
+        var welcome = document.getElementById("search-welcome");
+        if (welcome) welcome.hidden = true;
         SearchState.currentQuery = query;
         SearchState.resultsPerPage = effectiveResultsPageSize();
         SearchRequestState.pageSize = SearchState.resultsPerPage;
@@ -7963,6 +8002,11 @@
         // Фактический запрос. В режиме поиска по имени текстовый
         // запрос сохраняется, чтобы отфильтровать найденные файлы.
         var actualQuery = (filterOnly && !nameOnly) ? "" : query.trim();
+        // Keyset-cursor поддерживается только для непустого FTS-запроса.
+        // Для пустого запроса документы выбираются через OFFSET; иначе
+        // вторая страница повторяет первую.
+        var effectiveCursor = actualQuery ? cursor : null;
+        SearchRequestState.cursor = effectiveCursor;
         // Получаем значения фильтров (с учётом режима contentOnly)
         var filterValues = FilterCoordinator
             ? FilterCoordinator.getFilterValues()
@@ -8007,7 +8051,7 @@
         var apiFilters = appliedFilters;
         SearchState.lastApiFilters = apiFilters;
 
-        var offset = cursor
+        var offset = effectiveCursor
             ? 0
             : (SearchState.currentPage - 1) * SearchState.resultsPerPage;
 
@@ -8018,7 +8062,7 @@
             offset,
             {
                 page_limit: 1,
-                cursor: cursor || undefined,
+                cursor: effectiveCursor || undefined,
                 signal: searchController ? searchController.signal : undefined
             }
         )
@@ -9244,14 +9288,15 @@
         ZAHH: "Сигнализатор положения",
         ZA: "Сигнализатор положения",
         ZL: "Сигнализатор неисправности",
-        // common equipment codes (no per-type description in the docs)
+        // Common equipment codes; keep the map separate from instrument
+        // ISA labels because codes such as HTR exist in both kinds.
         PUM: "Насос",
         FAN: "Вентилятор",
         HTR: "Нагреватель",
         AHU: "Вентиляционная установка",
-        CON: "Конвейер",
-        MCC: "Щит управления",
-        PDP: "Панель распределения",
+        CON: "Контейнер / ящик",
+        MCC: "Центр управления двигателями",
+        PDP: "Щит распределительный",
         UPS: "ИБП",
         TNK: "Резервуар",
         CVB: "Конвейер",
@@ -9260,7 +9305,71 @@
         EQP: "Оборудование",
         SWG: "Распределительное устройство",
         XFP: "Пожарный шкаф",
-        FCP: "Пожарная панель"
+        FCP: "Пожарный контрольный щит"
+    };
+
+    // Equipment labels verified against source descriptions/evidence in
+    // dds_database.db. This map takes precedence for kind === "equipment".
+    var EQUIPMENT_LABELS = {
+        DRI: "Горный электробур",
+        PUM: "Насос",
+        FAN: "Вентилятор",
+        CON: "Контейнер / ящик",
+        MCC: "Центр управления двигателями",
+        AIH: "Воздушная завеса",
+        PDP: "Щит распределительный",
+        SWG: "Распределительное устройство",
+        XFP: "Пожарный шкаф",
+        AHU: "Приточно-вытяжная установка",
+        EJB: "Электрическая клеммная коробка",
+        EQP: "Оборудование",
+        PRC: "Распределительная коробка",
+        DPR: "Распределительный щит",
+        UPS: "Источник бесперебойного питания",
+        IJB: "Приборная клеммная коробка",
+        ERM: "Кабельный лоток / маршрут",
+        CJB: "Кабельная клеммная коробка",
+        HFL: "Панель фильтра гармоник",
+        FCP: "Пожарный контрольный щит",
+        TNK: "Резервуар",
+        HTR: "Тепловентилятор",
+        PAC: "Шкаф автоматики",
+        PP: "Патч-панель",
+        PCC: "Шкаф АСУ ТП",
+        FSC: "Волоконно-оптический кабель",
+        CVR: "Преобразователь",
+        PKG: "Упаковочная машина",
+        FPP: "Пожарная панель",
+        PUP: "Щит ИБП",
+        CAM: "Видеокамера",
+        HYD: "Гидравлический блок",
+        PLC: "ПЛК",
+        BIAL: "Блок индикации и управления",
+        PRN: "Панель распределения питания",
+        PFS: "Панель пожарной сигнализации",
+        HRN: "Сирена",
+        GEN: "Генератор",
+        FUS: "Предохранитель",
+        BCH: "Зарядное устройство АБ",
+        OHL: "Воздушная линия электропередачи",
+        MLB: "Шаровая мельница",
+        FLO: "Флотационная камера",
+        PLD: "Щит освещения",
+        VAL: "Клапан",
+        CNO: "Мостовой кран",
+        CAB: "Кабель",
+        LUS: "Система смазки",
+        FVS: "Система пожарной сигнализации",
+        PHT: "Шкаф управления",
+        SWD: "Распределительный щит",
+        EDP: "Электрораспределительный щит",
+        ARK: "Шкаф",
+        REL: "Реле",
+        JB: "Клеммная коробка",
+        HML: "Устройство перемещения футеровки мельницы",
+        PUC: "Дренажный насос",
+        PUB: "Насос",
+        FOC: "Волоконно-оптический кабель"
     };
 
     function byDescription(description) {
@@ -9358,6 +9467,9 @@
         // (XV can be a knife gate, ball valve, etc.).
         var byDesc = byDescription(description);
         if (byDesc) return byDesc;
+        if (kind === "equipment" && EQUIPMENT_LABELS[normalized]) {
+            return EQUIPMENT_LABELS[normalized];
+        }
         if (CODE_LABELS[normalized]) return CODE_LABELS[normalized];
         if (kind === "equipment") return "Оборудование";
         if (kind === "building") return "Здание / сооружение";
@@ -10003,42 +10115,27 @@
             return;
         }
         container.classList.remove("hidden");
-        var html = "";
-        if (state.page > 1) {
-            html += '<a href="#" data-tag-page="' + (state.page - 1) + '">← Пред.</a>';
-        }
-        var items = window.DDSResultsLayout
-            ? window.DDSResultsLayout.pageItems(state.page, pages)
-            : [];
-        for (var i = 0; i < items.length; i += 1) {
-            var p = items[i];
-            if (p === "…") {
-                html += "<span>…</span>";
-            } else if (p === state.page) {
-                html += '<span class="current">' + p + "</span>";
-            } else {
-                html += '<a href="#" data-tag-page="' + p + '">' + p + "</a>";
+        if (window.DDSResultsLayout &&
+            typeof window.DDSResultsLayout.pagerMarkup === "function") {
+            container.innerHTML = window.DDSResultsLayout.pagerMarkup(
+                state.page,
+                pages,
+                "tag-page-jump",
+                "tag-page-size"
+            );
+            if (typeof window.DDSResultsLayout.bindPageSizeInput === "function") {
+                window.DDSResultsLayout.bindPageSizeInput("tag-page-size");
             }
+            window.DDSResultsLayout.bindPager(
+                container,
+                state.page,
+                pages,
+                "tag-page-jump",
+                function (page) { performSearch(state.query, page); }
+            );
+            return;
         }
-        if (state.page < pages) {
-            html += '<a href="#" data-tag-page="' + (state.page + 1) + '">След. →</a>';
-        }
-        if (window.DDSResultsLayout &&
-            typeof window.DDSResultsLayout.pageSizeControlMarkup === "function") {
-            html += window.DDSResultsLayout.pageSizeControlMarkup("tag-page-size");
-        }
-        container.innerHTML = html;
-        if (window.DDSResultsLayout &&
-            typeof window.DDSResultsLayout.bindPageSizeInput === "function") {
-            window.DDSResultsLayout.bindPageSizeInput("tag-page-size");
-        }
-        var links = container.querySelectorAll("[data-tag-page]");
-        for (var i = 0; i < links.length; i += 1) {
-            links[i].addEventListener("click", function (event) {
-                event.preventDefault();
-                performSearch(state.query, Number(this.dataset.tagPage));
-            });
-        }
+        container.innerHTML = "";
     }
 
     function performSearch(query, page) {
@@ -10121,6 +10218,1865 @@
     };
 })();
 
+/* ---- dwg_scene_contract.generated.js ---- */
+/* Generated by tools/generate_scene_contract.py; do not edit. */
+(function () {
+    "use strict";
+    window.DDS_DWG_SCENE_META = Object.freeze({
+        formatVersion: 3,
+        extractorVersion: 38,
+        geometryKinds: Object.freeze({
+            line: true, polyline: true, circle: true, arc: true, text: true, fill: true, rect: true, wipeout: true, wipeout_inverted: true, image: true, unsupported: true
+        })
+    });
+}());
+
+/* ---- dwg_scene_contract.js ---- */
+/**
+ * Runtime scene contract for the DWG viewer.
+ *
+ * JSDoc types mirror schemas/dwg_scene.schema.json. The backend enforces
+ * the same invariants; this guard catches stale/mixed payloads in the
+ * browser before they reach the renderer.
+ */
+(function () {
+    "use strict";
+
+    /**
+     * @typedef {Object} ScenePoint
+     * @property {number} 0
+     * @property {number} 1
+     */
+
+    /**
+     * @typedef {Object} SceneClip
+     * @property {ScenePoint[]} points
+     */
+
+    /**
+     * @typedef {Object} SceneEntity
+     * @property {string} handle
+     * @property {string} kind
+     * @property {string} layer
+     * @property {string} color
+     * @property {number} draw_order
+     * @property {number|undefined} viewport_id
+     * @property {SceneClip|undefined} clip
+     * @property {boolean} visible
+     * @property {number|undefined} aci
+     * @property {Object} geometry
+     * @property {number[]|null} bbox
+     */
+
+    var META = window.DDS_DWG_SCENE_META;
+    if (!META) throw new Error("DWG scene contract metadata is not loaded");
+    var GEOMETRY_KINDS = META.geometryKinds;
+
+    /**
+     * @param {unknown} value
+     * @returns {value is number}
+     */
+    function finite(value) {
+        return typeof value === "number" && Number.isFinite(value);
+    }
+
+    /**
+     * @param {SceneEntity} entity
+     * @returns {string|null}
+     */
+    function entityError(entity) {
+        if (!entity || typeof entity !== "object") return "entity is not an object";
+        if (typeof entity.handle !== "string" || !entity.handle) return "entity.handle";
+        if (typeof entity.kind !== "string" || !entity.kind) return "entity.kind";
+        if (typeof entity.layer !== "string") return "entity.layer";
+        if (typeof entity.color !== "string") return "entity.color";
+        var drawOrder = entity.draw_order === undefined ? 0 : entity.draw_order;
+        if (!Number.isInteger(drawOrder) || drawOrder < 0) return "entity.draw_order";
+        var visible = entity.visible === undefined ? true : entity.visible;
+        if (typeof visible !== "boolean") return "entity.visible";
+        if (entity.viewport_id !== undefined && entity.viewport_id !== null &&
+            (!Number.isInteger(entity.viewport_id) || entity.viewport_id < 0)) {
+            return "entity.viewport_id";
+        }
+        if (entity.aci !== undefined && entity.aci !== null &&
+            (!Number.isInteger(entity.aci) || entity.aci < 0 || entity.aci > 257)) {
+            return "entity.aci";
+        }
+        if (entity.bbox !== null && entity.bbox !== undefined) {
+            if (!Array.isArray(entity.bbox) || entity.bbox.length !== 6 ||
+                !entity.bbox.every(finite)) return "entity.bbox";
+        }
+        var geometry = entity.geometry;
+        if (!geometry || !GEOMETRY_KINDS[geometry.kind]) return "entity.geometry.kind";
+        if (geometry.kind === "line" || geometry.kind === "polyline") {
+            if (!Array.isArray(geometry.points) || geometry.points.length < 2) return "geometry.points";
+        }
+        if (geometry.kind === "fill" || geometry.kind === "wipeout" || geometry.kind === "wipeout_inverted") {
+            if (!Array.isArray(geometry.points) || geometry.points.length < 3) return "geometry.points";
+        }
+        if (geometry.kind === "rect" && (!Array.isArray(geometry.points) || geometry.points.length < 2)) {
+            return "geometry.points";
+        }
+        if (geometry.kind === "image" && (!Array.isArray(geometry.points) || geometry.points.length < 3)) {
+            return "geometry.points";
+        }
+        if (geometry.kind === "circle" || geometry.kind === "arc") {
+            if (!Array.isArray(geometry.center) || !finite(geometry.radius) || geometry.radius <= 0) {
+                return "geometry.circle";
+            }
+        }
+        if (geometry.kind === "text" &&
+            (!Array.isArray(geometry.anchor) || !finite(geometry.height) || geometry.height <= 0)) return "geometry.text";
+        if (geometry.closed !== undefined && geometry.closed !== null &&
+            typeof geometry.closed !== "boolean") return "geometry.closed";
+        if (geometry.points) {
+            for (var i = 0; i < geometry.points.length; i++) {
+                var point = geometry.points[i];
+                if (!Array.isArray(point) || point.length < 2 || !finite(point[0]) || !finite(point[1])) {
+                    return "geometry.points[" + i + "]";
+                }
+            }
+        }
+        if (entity.clip) {
+            if (!entity.clip || !Array.isArray(entity.clip.points) ||
+                entity.clip.points.length < 3 ||
+                !entity.clip.points.every(function (point) { return Array.isArray(point) && finite(point[0]) && finite(point[1]); })) {
+                return "entity.clip";
+            }
+        }
+        if (entity.fill_pattern) {
+            if (!Array.isArray(entity.fill_pattern.lines)) return "entity.fill_pattern";
+            for (var k = 0; k < entity.fill_pattern.lines.length; k++) {
+                var line = entity.fill_pattern.lines[k];
+                if (!line || !finite(line.angle) || !Array.isArray(line.base) || !Array.isArray(line.offset)) {
+                    return "entity.fill_pattern.lines[" + k + "]";
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @param {Object} scene
+     * @returns {string|null}
+     */
+    function sceneError(scene) {
+        if (!scene || typeof scene !== "object") return "scene is not an object";
+        if (scene.scene_format_version !== META.formatVersion) return "scene_format_version";
+        if (scene.extractor_version !== META.extractorVersion) return "extractor_version";
+        if (!Array.isArray(scene.entities)) return "entities";
+        if (!Array.isArray(scene.layers) || !Array.isArray(scene.layouts)) return "layers/layouts";
+        var layerNames = Object.create(null);
+        for (var li = 0; li < scene.layers.length; li++) {
+            var layer = scene.layers[li];
+            if (!layer || typeof layer.name !== "string" || typeof layer.color !== "string" ||
+                typeof layer.visible !== "boolean") return "layers[" + li + "]";
+            if (layerNames[layer.name]) return "duplicate layer " + layer.name;
+            layerNames[layer.name] = true;
+        }
+        if (scene.extents !== null && scene.extents !== undefined &&
+            (!Array.isArray(scene.extents) || scene.extents.length !== 6 ||
+                !scene.extents.every(finite))) return "extents";
+        if (scene.paper_unit_mm !== undefined && (!finite(scene.paper_unit_mm) || scene.paper_unit_mm <= 0)) {
+            return "paper_unit_mm";
+        }
+        if (scene.plot_dpi !== undefined && (!Number.isInteger(scene.plot_dpi) || scene.plot_dpi <= 0)) {
+            return "plot_dpi";
+        }
+        var seen = Object.create(null);
+        for (var i = 0; i < scene.entities.length; i++) {
+            var entity = scene.entities[i];
+            var error = entityError(entity);
+            if (error) return "entities[" + i + "]." + error;
+            if (seen[entity.handle]) return "duplicate handle " + entity.handle;
+            seen[entity.handle] = true;
+        }
+        return null;
+    }
+
+    /**
+     * @param {Object} scene
+     */
+    function assertScene(scene) {
+        var error = sceneError(scene);
+        if (error) throw new Error("DWG scene contract: " + error);
+    }
+
+    window.DDSDwgSceneContract = {
+        formatVersion: META.formatVersion,
+        extractorVersion: META.extractorVersion,
+        geometryKinds: GEOMETRY_KINDS,
+        sceneError: sceneError,
+        assertScene: assertScene
+    };
+}());
+
+/* ---- dwg_hatch.js ---- */
+/**
+ * DWG hatch pattern renderer.
+ *
+ * Kept separate from the viewer state/DOM so pattern math can evolve and be
+ * tested independently. The viewer passes screen/scale explicitly.
+ */
+(function () {
+    "use strict";
+
+    function hatchIntervals(loops, origin, dir, bbox) {
+        var hits = [];
+        var minX = bbox[0], minY = bbox[1], maxX = bbox[2], maxY = bbox[3];
+        loops.forEach(function (loop) {
+            for (var i = 0; i < loop.length; i++) {
+                var a = loop[i];
+                var b = loop[(i + 1) % loop.length];
+                var ex = b[0] - a[0], ey = b[1] - a[1];
+                var den = dir[0] * ey - dir[1] * ex;
+                if (Math.abs(den) < 1e-12) continue;
+                var dx = a[0] - origin[0], dy = a[1] - origin[1];
+                var t = (dx * ey - dy * ex) / den;
+                var u = (dx * dir[1] - dy * dir[0]) / den;
+                if (u < -1e-9 || u >= 1 - 1e-9) continue;
+                var x = origin[0] + dir[0] * t;
+                var y = origin[1] + dir[1] * t;
+                if (x < minX - 1e-6 || x > maxX + 1e-6 || y < minY - 1e-6 || y > maxY + 1e-6) continue;
+                hits.push(t);
+            }
+        });
+        hits.sort(function (a, b) { return a - b; });
+        var intervals = [];
+        for (var i = 0; i + 1 < hits.length; i += 2) {
+            if (hits[i + 1] - hits[i] > 1e-6) intervals.push([hits[i], hits[i + 1]]);
+        }
+        return intervals;
+    }
+
+    function canvasDash(dashes, scale) {
+        var pattern = [];
+        var index = 0;
+        var leadingGap = 0;
+        while (index < dashes.length && dashes[index] < 0) {
+            leadingGap += -dashes[index];
+            index++;
+        }
+        if (leadingGap > 0) pattern.push(0, leadingGap * scale);
+        for (; index < dashes.length; index++) {
+            pattern.push(Math.abs(dashes[index]) * scale);
+        }
+        return pattern;
+    }
+
+    function drawHatchPattern(ctx, loops, pattern, color, bbox, viewScale, screen) {
+        if (!pattern || !pattern.lines || !pattern.lines.length) return;
+        color = pattern.color || color;
+        if (!loops || !loops.length || !bbox || bbox.length < 4) return;
+        var minX = bbox[0], minY = bbox[1], maxX = bbox[3], maxY = bbox[4];
+        var worldBbox = [minX, minY, maxX, maxY];
+        var span = Math.hypot(maxX - minX, maxY - minY);
+        if (!isFinite(span) || span <= 0) return;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.6;
+        var stipple = String(pattern.name || "").indexOf("FP_") === 0;
+        pattern.lines.forEach(function (line) {
+            var angle = Number(line.angle) || 0;
+            var dir = [Math.cos(angle), Math.sin(angle)];
+            var normal = [-dir[1], dir[0]];
+            var offset = line.offset || [0, 0];
+            var spacing = Math.abs(offset[0] * normal[0] + offset[1] * normal[1]);
+            if (!isFinite(spacing) || spacing <= 0) spacing = Math.max(1, span / 20);
+            var base = line.base || [0, 0];
+            var normalSpan = Math.abs((maxX - minX) * normal[0]) + Math.abs((maxY - minY) * normal[1]);
+            var count = Math.min(2000, Math.ceil(normalSpan / spacing) + 2);
+            if (line.dashes && line.dashes.length) {
+                ctx.setLineDash(canvasDash(line.dashes, viewScale));
+            } else {
+                ctx.setLineDash([]);
+            }
+            var projection = (maxX - base[0]) * normal[0] + (maxY - base[1]) * normal[1];
+            for (var k = -count; k <= count; k++) {
+                var shift = projection - k * spacing;
+                var origin = [base[0] + normal[0] * shift, base[1] + normal[1] * shift];
+                var intervals = hatchIntervals(loops, origin, dir, worldBbox);
+                intervals.forEach(function (interval) {
+                    if (stipple) {
+                        var dotStep = Math.max(1.8, Math.min(4.2, spacing * 1.15));
+                        var offset = Math.abs((k * 1.618 + line.angle * 7.0) % dotStep);
+                        for (var t = interval[0] + offset; t < interval[1]; t += dotStep) {
+                            var dot = screen([origin[0] + dir[0] * t, origin[1] + dir[1] * t]);
+                            ctx.beginPath();
+                            ctx.arc(dot[0], dot[1], 0.5, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        return;
+                    }
+                    var p0 = screen([origin[0] + dir[0] * interval[0], origin[1] + dir[1] * interval[0]]);
+                    var p1 = screen([origin[0] + dir[0] * interval[1], origin[1] + dir[1] * interval[1]]);
+                    ctx.beginPath();
+                    ctx.moveTo(p0[0], p0[1]);
+                    ctx.lineTo(p1[0], p1[1]);
+                    ctx.stroke();
+                });
+            }
+        });
+        ctx.setLineDash([]);
+        ctx.restore();
+    }
+
+    window.DDSDwgHatch = { draw: drawHatchPattern };
+}());
+
+/* ---- dwg_render.js ---- */
+/**
+ * DWG Canvas renderer: text, primitives, fills, hatch dispatch.
+ * Pure rendering functions receive viewer state and screen/color helpers.
+ */
+(function () {
+    "use strict";
+
+    function fontFamily(layout) {
+        var style = String((layout && layout.style) || "").toLowerCase();
+        if (style.indexOf("times") !== -1 || style.indexOf("serif") !== -1) {
+            return "\"Times New Roman\", \"Liberation Serif\", serif";
+        }
+        if (style.indexOf("courier") !== -1 || style.indexOf("mono") !== -1) {
+            return "\"Courier New\", monospace";
+        }
+        return "Arial, \"Liberation Sans\", sans-serif";
+    }
+
+    function wrapText(ctx, text, maxWidth) {
+        if (!maxWidth || maxWidth <= 0) return [text];
+        var words = text.split(/\s+/);
+        var lines = [];
+        var line = "";
+        words.forEach(function (word) {
+            var candidate = line ? line + " " + word : word;
+            if (line && ctx.measureText(candidate).width > maxWidth) {
+                lines.push(line);
+                line = word;
+            } else {
+                line = candidate;
+            }
+        });
+        if (line) lines.push(line);
+        return lines.length ? lines : [""];
+    }
+
+    function textAlign(halign) {
+        var value = String(halign || "Left").toLowerCase();
+        if (value === "center" || value === "middle" || value === "aligned" || value === "fit") return "center";
+        if (value === "right") return "right";
+        return "left";
+    }
+
+    function textBaseline(valign) {
+        var value = String(valign || "Baseline").toLowerCase();
+        if (value === "top") return "top";
+        if (value === "middle") return "middle";
+        if (value === "bottom") return "bottom";
+        return "alphabetic";
+    }
+
+    function drawText(ctx, state, geom, layout, bbox, toScreen) {
+        if (!geom.anchor || !geom.text) return;
+        var size = Math.abs((geom.height || 1.0) * state.view.scale);
+        // Do not force every PDF-imported text span to 8 px: at fit that
+        // turns thousands of labels into an unreadable raster.
+        if (!isFinite(size) || size < 0.6) return;
+        // PDF-imported text is often sub-pixel at fit. Keep it legible
+        // without the old 8 px minimum that turned whole tables into noise.
+        size = Math.max(1.2, size);
+        var info = layout || {};
+        var widthFactor = Number(info.width_factor || 1);
+        if (!isFinite(widthFactor) || widthFactor <= 0) widthFactor = 1;
+        var rotation = Number(geom.rotation || 0);
+        if (!isFinite(rotation)) rotation = 0;
+        var lineSpacing = Number(info.line_spacing || 1);
+        if (!isFinite(lineSpacing) || lineSpacing <= 0) lineSpacing = 1;
+        var at = toScreen(geom.anchor);
+        ctx.save();
+        ctx.translate(at[0], at[1]);
+        ctx.rotate(-rotation);
+        ctx.scale(widthFactor, 1);
+        ctx.font = size + "px " + fontFamily(info);
+        ctx.textBaseline = "alphabetic";
+        ctx.fillStyle = ctx.strokeStyle;
+        var text = String(geom.text).replace(/\r/g, "");
+        var rawLines = text.split("\n");
+        var isMText = info.attach !== undefined && info.attach !== null;
+        // Only an explicit MTEXT rectangle width enables wrapping. Using the
+        // entity bbox here wrapped cell labels such as "3rd Party" at their
+        // own width whenever the fallback font was a few pixels wider.
+        var width = Number(info.width || 0) * state.view.scale;
+        if (!isFinite(width) || width <= 0) width = 0;
+        var lines = [];
+        rawLines.forEach(function (raw) {
+            wrapText(ctx, raw, width / Math.max(widthFactor, 0.001)).forEach(function (line) {
+                lines.push(line);
+            });
+        });
+        if (!lines.length) lines.push("");
+        var widths = lines.map(function (line) { return ctx.measureText(line).width; });
+        var blockWidth = Math.max.apply(null, widths);
+        var lineHeight = size * 1.2 * lineSpacing;
+        var blockHeight = lineHeight * Math.max(0, lines.length - 1) + size;
+        var column = 0;
+        var row = 0;
+        if (isMText) {
+            var attach = Math.max(1, Math.min(9, Number(info.attach) || 1));
+            column = (attach - 1) % 3;
+            row = Math.floor((attach - 1) / 3);
+        } else {
+            var align = textAlign(info.halign);
+            column = align === "center" ? 1 : (align === "right" ? 2 : 0);
+            var baseline = textBaseline(info.valign);
+            row = baseline === "top" ? 0 : (baseline === "middle" ? 1 : 2);
+        }
+        var offsetY = row === 0 ? size : (row === 1 ? -(blockHeight / 2) + size : -blockHeight + size);
+        lines.forEach(function (line, index) {
+            var lineWidth = widths[index];
+            var offsetX = column === 0 ? 0 : (column === 1 ? -lineWidth / 2 : -lineWidth);
+            ctx.fillText(line, offsetX, offsetY + index * lineHeight);
+        });
+        ctx.restore();
+    }
+
+    function drawGeometry(ctx, state, geom, color, textLayout, bbox, lineweight, fillPattern, fillGradient, fillLoops, textPaths, aci, toScreen, displayColor, hatchDraw) {
+        var sourceWhite = /^#ffffff$/i.test(String(color || ""));
+        color = displayColor(color, geom.kind === "fill", aci);
+        if (sourceWhite && state.paperMode && (geom.kind === "fill" || geom.kind === "wipeout")) {
+            color = "#ffffff";
+        }
+        ctx.strokeStyle = color || "#d8dee9";
+        ctx.fillStyle = color || "#d8dee9";
+        var width = Number(lineweight);
+        var dpi = Number(state.scene && state.scene.plot_dpi) || 96;
+        ctx.lineWidth = isFinite(width) && width > 0
+            ? Math.max(0.4, Math.min(8, width * (dpi / 25.4)))
+            : 1;
+        var invertedWipeout = geom.kind === "wipeout_inverted";
+        if (geom.kind === "wipeout" || invertedWipeout) {
+            color = state.paperMode ? "#ffffff" : "#0b1220";
+            ctx.fillStyle = color;
+        }
+        if (geom.kind === "fill" || geom.kind === "wipeout" || invertedWipeout) {
+            var fillPoints = geom.points || [];
+            var loops = fillLoops && fillLoops.length ? fillLoops : [fillPoints];
+            if (invertedWipeout) {
+                var width = state.canvas.clientWidth;
+                var height = state.canvas.clientHeight;
+                ctx.beginPath();
+                ctx.rect(0, 0, width, height);
+                loops.forEach(function (loop) {
+                    if (!loop || loop.length < 2) return;
+                    var first = toScreen(loop[0]);
+                    ctx.moveTo(first[0], first[1]);
+                    for (var j = 1; j < loop.length; j++) {
+                        var p = toScreen(loop[j]);
+                        ctx.lineTo(p[0], p[1]);
+                    }
+                    ctx.closePath();
+                });
+                ctx.fill("evenodd");
+                return;
+            }
+            if (!loops.length || loops[0].length < 3) return;
+            ctx.beginPath();
+            loops.forEach(function (loop) {
+                if (!loop || loop.length < 2) return;
+                var first = toScreen(loop[0]);
+                ctx.moveTo(first[0], first[1]);
+                for (var i = 1; i < loop.length; i++) {
+                    var point = toScreen(loop[i]);
+                    ctx.lineTo(point[0], point[1]);
+                }
+                ctx.closePath();
+            });
+            ctx.globalAlpha *= 1;
+            var hasPattern = !!(fillPattern && fillPattern.lines && fillPattern.lines.length);
+            if (fillGradient && fillGradient.colors && fillGradient.colors.length) {
+                var screenFill = fillPoints.map(toScreen);
+                var minFx = Math.min.apply(null, screenFill.map(function (p) { return p[0]; }));
+                var maxFx = Math.max.apply(null, screenFill.map(function (p) { return p[0]; }));
+                var minFy = Math.min.apply(null, screenFill.map(function (p) { return p[1]; }));
+                var maxFy = Math.max.apply(null, screenFill.map(function (p) { return p[1]; }));
+                var ga = Number(fillGradient.angle) || 0;
+                var gx = Math.cos(ga), gy = -Math.sin(ga);
+                var cxg = (minFx + maxFx) / 2, cyg = (minFy + maxFy) / 2;
+                var span = Math.abs((maxFx - minFx) * gx) + Math.abs((maxFy - minFy) * gy);
+                var grad = ctx.createLinearGradient(cxg - gx * span / 2, cyg - gy * span / 2, cxg + gx * span / 2, cyg + gy * span / 2);
+                fillGradient.colors.forEach(function (entry) {
+                    grad.addColorStop(Math.max(0, Math.min(1, Number(entry[0]) || 0)), entry[1]);
+                });
+                ctx.fillStyle = grad;
+            }
+            if (!hasPattern || fillGradient) {
+                ctx.fill("evenodd");
+            }
+            if (hasPattern && window.DDSDwgHatch) {
+                hatchDraw(
+                    ctx, loops, fillPattern, color, bbox, state.view.scale, toScreen
+                );
+            }
+            ctx.globalAlpha /= 1;
+        } else if (geom.kind === "line" || geom.kind === "polyline") {
+            var points = geom.points || [];
+            if (points.length < 2) return;
+            ctx.beginPath();
+            var first = toScreen(points[0]);
+            ctx.moveTo(first[0], first[1]);
+            for (var i = 1; i < points.length; i++) {
+                var p = toScreen(points[i]);
+                ctx.lineTo(p[0], p[1]);
+            }
+            if (geom.closed) ctx.closePath();
+            ctx.stroke();
+        } else if (geom.kind === "circle" && geom.center) {
+            var c = toScreen(geom.center);
+            ctx.beginPath();
+            ctx.arc(c[0], c[1], Math.abs(geom.radius * state.view.scale), 0, Math.PI * 2);
+            ctx.stroke();
+        } else if (geom.kind === "arc" && geom.center) {
+            var ac = toScreen(geom.center);
+            ctx.beginPath();
+            ctx.arc(ac[0], ac[1], Math.abs(geom.radius * state.view.scale),
+                -geom.end_angle, -geom.start_angle);
+            ctx.stroke();
+        } else if (geom.kind === "text" && geom.anchor) {
+            if (textPaths && textPaths.length) {
+                ctx.beginPath();
+                textPaths.forEach(function (path) {
+                    if (!path || path.length < 2) return;
+                    var first = toScreen(path[0]);
+                    ctx.moveTo(first[0], first[1]);
+                    for (var i = 1; i < path.length; i++) {
+                        var point = toScreen(path[i]);
+                        ctx.lineTo(point[0], point[1]);
+                    }
+                });
+                ctx.stroke();
+                return;
+            }
+            drawText(ctx, state, geom, textLayout, bbox, toScreen);
+        } else if (geom.kind === "image" && geom.points && geom.points.length >= 4) {
+            ctx.beginPath();
+            geom.points.forEach(function (point, index) {
+                var p = toScreen(point);
+                if (index === 0) ctx.moveTo(p[0], p[1]);
+                else ctx.lineTo(p[0], p[1]);
+            });
+            ctx.closePath();
+            ctx.globalAlpha *= 0.08;
+            ctx.fill();
+            ctx.globalAlpha /= 0.08;
+            ctx.stroke();
+            if (geom.text) {
+                var label = toScreen(geom.points[0]);
+                ctx.font = "10px Arial, sans-serif";
+                ctx.fillStyle = color;
+                ctx.fillText(String(geom.text).slice(-48), label[0] + 3, label[1] - 3);
+            }
+        } else if (geom.kind === "rect" && geom.points && geom.points.length >= 2) {
+            var r0 = toScreen(geom.points[0]);
+            var r1 = toScreen(geom.points[1]);
+            ctx.strokeRect(Math.min(r0[0], r1[0]), Math.min(r0[1], r1[1]),
+                Math.abs(r1[0] - r0[0]), Math.abs(r1[1] - r0[1]));
+        }
+    }
+
+    function drawEntity(ctx, state, entity, lineweight, toScreen, displayColor, entityAci, plotLineweight, clipForEntity, hatchDraw) {
+        var clip = entity.clip && entity.clip.points;
+        if (clip && clip.length >= 3) {
+            ctx.save();
+            ctx.beginPath();
+            clip.forEach(function (point, index) {
+                var pointScreen = toScreen(point);
+                if (index === 0) ctx.moveTo(pointScreen[0], pointScreen[1]);
+                else ctx.lineTo(pointScreen[0], pointScreen[1]);
+            });
+            ctx.closePath();
+            ctx.clip();
+            drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
+                lineweight === undefined ? entity.lineweight : lineweight,
+                entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
+                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+            ctx.restore();
+            return;
+        }
+        var clipRect = clipForEntity(entity);
+        if (!clipRect) {
+            drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
+                lineweight === undefined ? entity.lineweight : lineweight,
+                entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
+                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+            return;
+        }
+        var a = toScreen([viewportClip[0], viewportClip[1]]);
+        var b = toScreen([viewportClip[2], viewportClip[3]]);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+        ctx.clip();
+        drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
+            lineweight === undefined ? entity.lineweight : lineweight,
+            entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
+            entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+        ctx.restore();
+    }
+
+    window.DDSDwgRender = { drawEntity: drawEntity };
+}());
+
+/* ---- dwg_layers.js ---- */
+/**
+ * DWG layer panel. DOM/state are injected by the viewer.
+ */
+(function () {
+    "use strict";
+
+    function render(meta, opts) {
+        var list = opts.overlay.querySelector(".dwg-viewer__layers");
+        while (list.firstChild) list.removeChild(list.firstChild);
+        opts.state.layers = Object.create(null);
+        meta.layers.forEach(function (layer) {
+            var row = opts.el("div", "dwg-viewer__layer");
+            var checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.checked = layer.visible !== false;
+            checkbox.addEventListener("change", function () {
+                opts.state.layers[layer.name].checked = checkbox.checked;
+                opts.state.layerRevision += 1;
+                opts.state.staticKey = "";
+                opts.invalidate();
+            });
+            var swatch = opts.el("span", "dwg-viewer__swatch");
+            swatch.style.backgroundColor = layer.color;
+            var only = opts.el("button", "dwg-viewer__layer-only", "Только");
+            only.type = "button";
+            only.title = "Показать только этот слой";
+            only.addEventListener("click", function () {
+                Object.keys(opts.state.layers).forEach(function (name) {
+                    opts.state.layers[name].checked = name === layer.name;
+                    opts.state.layers[name].checkbox.checked = name === layer.name;
+                });
+                opts.invalidate();
+            });
+            var opacity = document.createElement("input");
+            opacity.type = "range";
+            opacity.min = "0";
+            opacity.max = "1";
+            opacity.step = "0.1";
+            opacity.value = "1";
+            opacity.className = "dwg-viewer__opacity";
+            opacity.title = "Прозрачность слоя";
+            opacity.addEventListener("input", function () {
+                opts.state.layers[layer.name].opacity = Number(opacity.value);
+                opts.invalidate();
+            });
+            row.appendChild(checkbox);
+            row.appendChild(swatch);
+            row.appendChild(opts.el("span", "dwg-viewer__layer-name", layer.name));
+            row.appendChild(opts.el("span", "dwg-viewer__layer-count", String(layer.entity_count)));
+            row.appendChild(only);
+            row.appendChild(opacity);
+            opts.state.layers[layer.name] = {
+                checked: checkbox.checked,
+                opacity: 1,
+                checkbox: checkbox,
+                label: row
+            };
+            list.appendChild(row);
+        });
+    }
+
+    window.DDSDwgLayers = { render: render };
+}());
+
+/* ---- dwg_ruler.js ---- */
+/** DWG ruler math and drawing. */
+(function () {
+    "use strict";
+
+    function formatDistance(value) {
+        var digits = value < 1 ? 4 : (value < 10 ? 3 : (value < 1000 ? 2 : 0));
+        return value.toFixed(digits);
+    }
+
+    function unitLabel(state) {
+        var label = state.scene && state.scene.drawing_units;
+        if (!label || label === "0" || label === "ед.") {
+            if (state.paperMode && state.scene && Number(state.scene.paper_unit_mm) === 1) return "мм";
+            if (state.paperMode && state.scene && Number(state.scene.paper_unit_mm) === 25.4) return "in";
+            return "ед.";
+        }
+        return label;
+    }
+
+    function viewportScaleAt(state, point) {
+        if (!point) return 1;
+        var entries = state.viewportScales || {};
+        var keys = Object.keys(entries);
+        var bestScale = 1;
+        var bestArea = Infinity;
+        for (var i = 0; i < keys.length; i++) {
+            var entry = entries[keys[i]];
+            var bbox = entry && entry.bbox;
+            if (!bbox || bbox.length !== 4) continue;
+            if (point[0] >= bbox[0] && point[0] <= bbox[2] &&
+                point[1] >= bbox[1] && point[1] <= bbox[3] &&
+                Number(entry.scale) > 0) {
+                var area = Math.abs((bbox[2] - bbox[0]) * (bbox[3] - bbox[1]));
+                if (area < bestArea) {
+                    bestArea = area;
+                    bestScale = Number(entry.scale);
+                }
+            }
+        }
+        return bestScale;
+    }
+
+    function measurement(state) {
+        var ruler = state.ruler;
+        var a = ruler.start;
+        var b = ruler.end || ruler.preview;
+        if (!a || !b) return null;
+        var dx = b[0] - a[0];
+        var dy = b[1] - a[1];
+        var paperDistance = Math.sqrt(dx * dx + dy * dy);
+        var scale = state.paperMode
+            ? viewportScaleAt(state, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])
+            : 1;
+        var baseDistance = paperDistance * scale;
+        var factor = Number(state.calibrationFactor) || 1;
+        return {
+            paperDistance: paperDistance,
+            scale: scale,
+            baseDistance: baseDistance,
+            factor: factor,
+            distance: baseDistance * factor,
+            angle: Math.atan2(dy, dx) * 180 / Math.PI
+        };
+    }
+
+    function text(state) {
+        var result = measurement(state);
+        if (!result) return "";
+        var label = formatDistance(result.distance) + " " + unitLabel(state);
+        if (state.paperMode && state.scene && Number(state.scene.paper_unit_mm) > 0 &&
+            result.scale !== 1) {
+            label += " · " + formatDistance(
+                result.paperDistance * Number(state.scene.paper_unit_mm)
+            ) + " мм бумаги";
+        }
+        if (result.factor !== 1) {
+            label += " · ×" + formatDistance(result.factor);
+        }
+        return label + " · " + result.angle.toFixed(1) + "°";
+    }
+
+    function draw(ctx, state, screen) {
+        var ruler = state.ruler;
+        var a = ruler.start;
+        var b = ruler.end || ruler.preview;
+        if (!a || !b) return;
+        var p1 = screen(a);
+        var p2 = screen(b);
+        var paper = state.paperMode;
+        ctx.save();
+        ctx.strokeStyle = paper ? "#d97706" : "#ffd166";
+        ctx.fillStyle = paper ? "#d97706" : "#ffd166";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.lineTo(p2[0], p2[1]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        [p1, p2].forEach(function (p) {
+            ctx.beginPath();
+            ctx.arc(p[0], p[1], 3.5, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        var label = text(state);
+        var mx = (p1[0] + p2[0]) / 2;
+        var my = (p1[1] + p2[1]) / 2;
+        ctx.font = "12px Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        var metrics = ctx.measureText(label);
+        var w = metrics.width + 14;
+        ctx.fillStyle = paper ? "rgba(255,255,255,0.94)" : "rgba(15,23,42,0.94)";
+        ctx.fillRect(mx - w / 2, my - 22, w, 20);
+        ctx.strokeStyle = paper ? "#d97706" : "#ffd166";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(mx - w / 2, my - 22, w, 20);
+        ctx.fillStyle = paper ? "#92400e" : "#ffd166";
+        ctx.fillText(label, mx, my - 12);
+        ctx.restore();
+    }
+
+    window.DDSDwgRuler = {
+        formatDistance: formatDistance,
+        unitLabel: unitLabel,
+        measurement: measurement,
+        text: text,
+        draw: draw
+    };
+}());
+
+/* ---- dwg_viewer.js ---- */
+/**
+ * Read-only DWG viewer (Phase C MVP).
+ *
+ * The server owns extraction/caching; this module only renders the scene JSON
+ * on a Canvas2D surface. It never writes DWG files.
+ */
+(function () {
+    "use strict";
+
+    var STATE = {
+        overlay: null,
+        canvas: null,
+        ctx: null,
+        scene: null,
+        meta: null,
+        layers: null,
+        layout: "Model",
+        selected: null,
+        selectedList: [],
+        view: null,
+        controller: null,
+        sceneController: null,
+        docId: null,
+        truncated: false,
+        visibleTimer: null,
+        entityMap: null,
+        sortedEntities: null,
+        sceneToken: 0,
+        resizeObserver: null,
+        interacting: false,
+        interactionTimer: null,
+        unsupported: 0,
+        staticCanvas: null,
+        staticKey: "",
+        sceneRevision: 0,
+        layerRevision: 0,
+        drag: null,
+        tool: "select",
+        plotStyle: "color",
+        plotStyles: {},
+        viewportClips: {},
+        viewportScales: {},
+        layerAci: {},
+        ctbName: "",
+        calibrationFactor: 1,
+        calibrationActive: false,
+        calibrationDialog: null,
+        drawScheduled: false,
+        ruler: { start: null, end: null, preview: null },
+        keyHandler: null
+    };
+
+    function _el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = text;
+        return node;
+    }
+
+    function _close() {
+        _closeCalibrationDialog();
+        if (STATE.controller) STATE.controller.abort();
+        if (STATE.sceneController) STATE.sceneController.abort();
+        if (STATE.visibleTimer) clearTimeout(STATE.visibleTimer);
+        if (STATE.interactionTimer) clearTimeout(STATE.interactionTimer);
+        if (STATE.resizeObserver) STATE.resizeObserver.disconnect();
+        STATE.resizeObserver = null;
+        if (STATE.keyHandler) window.removeEventListener("keydown", STATE.keyHandler);
+        STATE.keyHandler = null;
+        if (STATE.overlay) STATE.overlay.remove();
+        STATE.overlay = null;
+        STATE.canvas = null;
+        STATE.ctx = null;
+        STATE.scene = null;
+        STATE.meta = null;
+        STATE.entityMap = null;
+        STATE.sortedEntities = null;
+        STATE.layers = null;
+        STATE.selected = null;
+        STATE.selectedList = [];
+        STATE.controller = null;
+        STATE.sceneController = null;
+        STATE.docId = null;
+    }
+
+    function _api(docId, suffix) {
+        return "/api/documents/" + encodeURIComponent(docId) + "/dwg/" + suffix;
+    }
+
+    function _fetchJson(url, signal) {
+        return fetch(url, { credentials: "same-origin", signal: signal }).then(function (response) {
+            if (!response.ok) {
+                return response.text().then(function (body) {
+                    throw new Error(body || ("HTTP " + response.status));
+                });
+            }
+            return response.json();
+        });
+    }
+
+    function _extents(scene) {
+        var values = scene.extents;
+        if (!values || values.length !== 6) {
+            values = [0, 0, 0, 1, 1, 0];
+            scene.entities.forEach(function (entity) {
+                if (!entity.bbox) return;
+                values[0] = Math.min(values[0], entity.bbox[0]);
+                values[1] = Math.min(values[1], entity.bbox[1]);
+                values[3] = Math.max(values[3], entity.bbox[3]);
+                values[4] = Math.max(values[4], entity.bbox[4]);
+            });
+        }
+        var width = Math.max(1e-9, values[3] - values[0]);
+        var height = Math.max(1e-9, values[4] - values[1]);
+        return { minX: values[0], minY: values[1], width: width, height: height };
+    }
+
+    function _fit() {
+        if (!STATE.canvas || !STATE.scene) return;
+        var ext = _extents(STATE.scene);
+        var width = STATE.canvas.clientWidth;
+        var height = STATE.canvas.clientHeight;
+        var scale = Math.min(width / ext.width, height / ext.height) * 0.9;
+        STATE.view = {
+            scale: scale,
+            ox: width / 2 - (ext.minX + ext.width / 2) * scale,
+            oy: height / 2 + (ext.minY + ext.height / 2) * scale
+        };
+        _draw();
+        if (STATE.truncated) _scheduleVisible();
+    }
+
+    function _screen(point) {
+        return [point[0] * STATE.view.scale + STATE.view.ox,
+            -point[1] * STATE.view.scale + STATE.view.oy];
+    }
+
+    function _zoomAt(factor, anchorX, anchorY) {
+        if (!STATE.view) return;
+        var x = anchorX === undefined ? STATE.canvas.clientWidth / 2 : anchorX;
+        var y = anchorY === undefined ? STATE.canvas.clientHeight / 2 : anchorY;
+        STATE.view.ox = x - (x - STATE.view.ox) * factor;
+        STATE.view.oy = y - (y - STATE.view.oy) * factor;
+        STATE.view.scale *= factor;
+        _draw();
+        _scheduleVisible();
+    }
+
+    function _layerState(entity) {
+        var layer = STATE.layers && STATE.layers[entity.layer];
+        return layer || { checked: true, opacity: 1 };
+    }
+
+    function _visible(entity) {
+        if (entity && entity.visible === false) return false;
+        return _layerState(entity).checked;
+    }
+
+    function _entityKey(entity) {
+        var handle = String(entity.handle || "");
+        if (handle && handle !== "Handle(0)") return handle;
+        var bbox = entity.bbox ? entity.bbox.join(",") : "";
+        var path = (entity.block_path || []).join("/");
+        var anchor = entity.geometry && entity.geometry.anchor
+            ? entity.geometry.anchor.join(",") : "";
+        return "anon:" + handle + ":" + path + ":" + bbox + ":" + anchor;
+    }
+
+    function _entityAci(entity) {
+        if (!entity) return null;
+        var aci = entity.aci;
+        if (aci === null || aci === undefined || aci === 0 || aci === 256) {
+            aci = STATE.layerAci[entity.layer];
+        }
+        return aci === null || aci === undefined ? null : aci;
+    }
+
+    function _plotLineweight(entity, fallback) {
+        var style = _ctbStyle(_entityAci(entity));
+        if (style && Number(style.lineweight) > 0) return Number(style.lineweight);
+        return fallback === undefined ? entity.lineweight : fallback;
+    }
+
+    function _ctbStyle(aci) {
+        if (STATE.plotStyle !== "ctb" || !STATE.plotStyles) return null;
+        return STATE.plotStyles[String(aci)] || null;
+    }
+
+    function _displayColor(color, alpha, aci) {
+        var value = String(color || "#000000");
+        var style = _ctbStyle(aci);
+        if (style && style.color) {
+            value = "rgb(" + style.color[0] + "," + style.color[1] + "," + style.color[2] + ")";
+        }
+        var matchStyle = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value);
+        if (style && style.grayscale && /^rgb\(/.test(value)) {
+            var rgb = value.match(/\d+/g) || [0, 0, 0];
+            var grayValue = Math.round(0.2126 * Number(rgb[0]) + 0.7152 * Number(rgb[1]) + 0.0722 * Number(rgb[2]));
+            value = "rgb(" + grayValue + "," + grayValue + "," + grayValue + ")";
+        }
+        if (STATE.plotStyle === "mono") return "#111827";
+        if (STATE.plotStyle === "gray" && matchStyle) {
+            var r0 = parseInt(matchStyle[1], 16), g0 = parseInt(matchStyle[2], 16), b0 = parseInt(matchStyle[3], 16);
+            var gray = Math.round(0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0);
+            if (STATE.paperMode && gray > 180) gray = 235 - gray;
+            return "rgb(" + gray + "," + gray + "," + gray + ")";
+        }
+        if (!STATE.paperMode) return value;
+        var match = matchStyle;
+        if (!match) return value;
+        var r = parseInt(match[1], 16), g = parseInt(match[2], 16), b = parseInt(match[3], 16);
+        var luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        if (luminance > 0.72) {
+            if (alpha) return luminance > 0.9 ? "rgba(255, 255, 255, 1)" : "rgba(30, 41, 59, 0.55)";
+            return "#1e293b";
+        }
+        return value;
+    }
+
+    function _loadPlotStyles(select) {
+        fetch("/api/dwg/plotstyles", { credentials: "same-origin" }).then(function (response) {
+            if (!response.ok) return null;
+            return response.json();
+        }).then(function (payload) {
+            if (!payload || !payload.available || !payload.styles) return;
+            var map = {};
+            payload.styles.forEach(function (style) {
+                if (style && style.aci !== undefined) map[String(style.aci)] = style;
+            });
+            STATE.plotStyles = map;
+            STATE.ctbName = payload.name || "CTB/STB";
+            STATE.staticKey = "";
+            _draw();
+            if (select) {
+                var option = document.createElement("option");
+                option.value = "ctb";
+                option.textContent = "CTB/STB: " + STATE.ctbName;
+                select.appendChild(option);
+                select.title = "Plot style: встроенный или " + STATE.ctbName;
+            }
+        }).catch(function () { /* optional feature */ });
+    }
+
+    function _viewportClip(entity) {
+        if (!STATE.paperMode || !entity || !entity.handle) return null;
+        var match = /^vp(\d+):/.exec(entity.handle);
+        return match ? STATE.viewportClips[match[1]] || null : null;
+    }
+
+    function _drawEntity(ctx, entity, lineweight) {
+        if (!window.DDSDwgRender) return;
+        window.DDSDwgRender.drawEntity(
+            ctx, STATE, entity, lineweight, _screen, _displayColor, _entityAci,
+            _plotLineweight, _viewportClip, window.DDSDwgHatch && window.DDSDwgHatch.draw
+        );
+    }
+
+    function _markInteracting() {
+        STATE.interacting = true;
+        if (STATE.interactionTimer) clearTimeout(STATE.interactionTimer);
+        STATE.interactionTimer = setTimeout(function () {
+            STATE.interacting = false;
+            STATE.interactionTimer = null;
+            _draw();
+        }, 180);
+    }
+
+    function _draw() {
+        if (STATE.drawScheduled) return;
+        STATE.drawScheduled = true;
+        var schedule = window.requestAnimationFrame || function (callback) {
+            return setTimeout(callback, 16);
+        };
+        schedule(function () {
+            STATE.drawScheduled = false;
+            _drawNow();
+        });
+    }
+
+    function _renderStatic(width, height, dpr) {
+        if (!STATE.staticCanvas) STATE.staticCanvas = document.createElement("canvas");
+        var target = STATE.staticCanvas;
+        if (target.width !== Math.round(width * dpr) ||
+            target.height !== Math.round(height * dpr)) {
+            target.width = Math.round(width * dpr);
+            target.height = Math.round(height * dpr);
+        }
+        var ctx = target.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        if (STATE.paperMode) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, width, height);
+        }
+        var clip = STATE.paperMode && STATE.scene.clip && STATE.scene.clip.points;
+        var clipped = false;
+        if (STATE.paperMode && clip && clip.length >= 3) {
+            ctx.save();
+            ctx.beginPath();
+            clip.forEach(function (point, index) {
+                var screen = _screen(point);
+                if (index === 0) ctx.moveTo(screen[0], screen[1]);
+                else ctx.lineTo(screen[0], screen[1]);
+            });
+            ctx.closePath();
+            ctx.clip();
+            clipped = true;
+        } else if (STATE.paperMode && STATE.scene.extents) {
+            var ext = STATE.scene.extents;
+            var c0 = _screen([ext[0], ext[1]]);
+            var c1 = _screen([ext[3], ext[4]]);
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(Math.min(c0[0], c1[0]), Math.min(c0[1], c1[1]),
+                Math.abs(c1[0] - c0[0]), Math.abs(c1[1] - c0[1]));
+            ctx.clip();
+            clipped = true;
+        }
+        var viewBounds = _visibleBbox();
+        var entities = (STATE.sortedEntities || STATE.scene.entities).filter(function (entity) {
+            if (!_visible(entity)) return false;
+            if (STATE.interacting &&
+                (entity.kind === "TEXT" || entity.kind === "MTEXT" || entity.kind === "ATTRIB" ||
+                    entity.fill_pattern)) return false;
+            if (!viewBounds || !entity.bbox) return true;
+            return entity.bbox[0] <= viewBounds[2] && entity.bbox[3] >= viewBounds[0] &&
+                entity.bbox[1] <= viewBounds[3] && entity.bbox[4] >= viewBounds[1];
+        });
+        entities.forEach(function (entity) {
+            if (entity.kind === "VIEWPORT") return;
+            var layer = _layerState(entity);
+            ctx.globalAlpha = layer.opacity === undefined ? 1 : layer.opacity;
+            var lw = String(entity.kind || "").indexOf("PROXY_") === 0 ? 0.13 : entity.lineweight;
+            _drawEntity(ctx, entity, _plotLineweight(entity, lw));
+        });
+        ctx.globalAlpha = 1;
+        if (clipped) ctx.restore();
+    }
+
+    function _drawNow() {
+        if (!STATE.ctx || !STATE.canvas || !STATE.scene || !STATE.view) return;
+        var ctx = STATE.ctx;
+        var dpr = window.devicePixelRatio || 1;
+        var width = STATE.canvas.clientWidth;
+        var height = STATE.canvas.clientHeight;
+        if (STATE.canvas.width !== Math.round(width * dpr) ||
+            STATE.canvas.height !== Math.round(height * dpr)) {
+            STATE.canvas.width = Math.round(width * dpr);
+            STATE.canvas.height = Math.round(height * dpr);
+            STATE.staticKey = "";
+        }
+        STATE.paperMode = STATE.layout !== "Model";
+        var key = [
+            width, height, dpr, STATE.view.scale, STATE.view.ox, STATE.view.oy,
+            STATE.sceneRevision, STATE.layerRevision, STATE.paperMode,
+            STATE.interacting ? 1 : 0
+        ].join("|");
+        if (key !== STATE.staticKey) {
+            _renderStatic(width, height, dpr);
+            STATE.staticKey = key;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        if (STATE.staticCanvas) {
+            ctx.drawImage(STATE.staticCanvas, 0, 0, width, height);
+        }
+        _drawRuler(ctx);
+        if (STATE.selected) {
+            var bbox = STATE.selected.bbox;
+            if (bbox) {
+                var a = _screen([bbox[0], bbox[1]]);
+                var b = _screen([bbox[3], bbox[4]]);
+                ctx.strokeStyle = "#ffd166";
+                ctx.lineWidth = 2;
+                ctx.strokeRect(Math.min(a[0], b[0]) - 3, Math.min(a[1], b[1]) - 3,
+                    Math.abs(b[0] - a[0]) + 6, Math.abs(b[1] - a[1]) + 6);
+            }
+        }
+    }
+
+    function _worldAt(clientX, clientY) {
+        var rect = STATE.canvas.getBoundingClientRect();
+        return [
+            (clientX - rect.left - STATE.view.ox) / STATE.view.scale,
+            (STATE.view.oy - (clientY - rect.top)) / STATE.view.scale
+        ];
+    }
+
+    function _formatDistance(value) {
+        return window.DDSDwgRuler ? window.DDSDwgRuler.formatDistance(value) : value.toFixed(2);
+    }
+
+    function _unitLabel() {
+        return window.DDSDwgRuler ? window.DDSDwgRuler.unitLabel(STATE) : "ед.";
+    }
+
+    function _rulerMeasurement() {
+        return window.DDSDwgRuler ? window.DDSDwgRuler.measurement(STATE) : null;
+    }
+
+    function _rulerText() {
+        return window.DDSDwgRuler ? window.DDSDwgRuler.text(STATE) : "";
+    }
+
+    function _drawRuler(ctx) {
+        if (window.DDSDwgRuler) window.DDSDwgRuler.draw(ctx, STATE, _screen);
+    }
+
+    function _closeCalibrationDialog() {
+        if (STATE.calibrationDialog) {
+            STATE.calibrationDialog.remove();
+            STATE.calibrationDialog = null;
+        }
+    }
+
+    function _updateCalibrationReset() {
+        if (!STATE.overlay) return;
+        var button = STATE.overlay.querySelector('[data-dwg-action="reset-calibration"]');
+        if (!button) return;
+        button.disabled = !STATE.calibrationActive;
+        button.title = STATE.calibrationActive
+            ? "Сбросить калибровку (коэффициент ×" + _formatDistance(STATE.calibrationFactor) + ")"
+            : "Калибровка не задана";
+    }
+
+    function _resetCalibration() {
+        STATE.calibrationFactor = 1;
+        STATE.calibrationActive = false;
+        _draw();
+        _updateToolHint();
+        _updateCalibrationReset();
+    }
+
+    function _openCalibrationDialog() {
+        var measurement = _rulerMeasurement();
+        if (!measurement || !(measurement.baseDistance > 0)) return;
+        _closeCalibrationDialog();
+        var backdrop = _el("div", "dwg-viewer__calibration");
+        var card = _el("div", "dwg-viewer__calibration-card");
+        card.appendChild(_el("h3", "dwg-viewer__calibration-title", "Калибровка масштаба"));
+        card.appendChild(_el(
+            "p",
+            "dwg-viewer__calibration-hint",
+            "Фактическое расстояние между точками, " + _unitLabel()
+        ));
+        var input = document.createElement("input");
+        input.type = "number";
+        input.min = "0";
+        input.step = "any";
+        input.className = "dwg-viewer__calibration-input";
+        input.value = _formatDistance(measurement.baseDistance);
+        card.appendChild(input);
+        var error = _el("p", "dwg-viewer__calibration-error");
+        card.appendChild(error);
+        var actions = _el("div", "dwg-viewer__calibration-actions");
+        var cancel = _el("button", "dwg-viewer__button", "Отмена");
+        cancel.type = "button";
+        var apply = _el("button", "dwg-viewer__button dwg-viewer__button--primary", "Применить");
+        apply.type = "button";
+        actions.appendChild(cancel);
+        actions.appendChild(apply);
+        card.appendChild(actions);
+        backdrop.appendChild(card);
+        STATE.overlay.appendChild(backdrop);
+        STATE.calibrationDialog = backdrop;
+        function confirm() {
+            var actual = Number(String(input.value).replace(",", "."));
+            if (!isFinite(actual) || actual <= 0) {
+                error.textContent = "Введите положительное число";
+                input.focus();
+                return;
+            }
+            STATE.calibrationFactor = actual / measurement.baseDistance;
+            STATE.calibrationActive = true;
+            _closeCalibrationDialog();
+            _draw();
+            _updateToolHint();
+            _updateCalibrationReset();
+        }
+        cancel.addEventListener("click", _closeCalibrationDialog);
+        apply.addEventListener("click", confirm);
+        input.addEventListener("keydown", function (event) {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                confirm();
+            } else if (event.key === "Escape") {
+                event.preventDefault();
+                _closeCalibrationDialog();
+            }
+        });
+        input.focus();
+        input.select();
+    }
+
+    function _clearRuler() {
+        STATE.ruler = { start: null, end: null, preview: null };
+        _draw();
+        _updateToolHint();
+    }
+
+    function _updateToolHint() {
+        var hint = STATE.overlay && STATE.overlay.querySelector(".dwg-viewer__tool-hint");
+        if (!hint) return;
+        var text = "ЛКМ — выбрать · H — панорама · M — линейка";
+        if (STATE.tool === "ruler") {
+            if (STATE.ruler.start && STATE.ruler.end) {
+                text = "Линейка: " + _rulerText() + " · Esc — сброс";
+            } else {
+                text = STATE.ruler.start
+                    ? "Линейка: укажите вторую точку · Esc — сброс"
+                    : "Линейка: укажите первую точку · Esc — сброс";
+            }
+        } else if (STATE.tool === "calibrate") {
+            if (STATE.ruler.start && STATE.ruler.end) {
+                text = "Калибровка: коэффициент ×" + _formatDistance(STATE.calibrationFactor);
+            } else {
+                text = STATE.ruler.start
+                    ? "Калибровка: укажите вторую точку"
+                    : "Калибровка: укажите первую точку";
+            }
+        } else if (STATE.tool === "pan") {
+            text = "Панорама: перетаскивайте чертёж";
+        }
+        if (STATE.unsupported > 0) text += " · неподдержано: " + STATE.unsupported;
+        hint.textContent = text;
+    }
+
+    function _setTool(tool) {
+        STATE.tool = tool === "pan" || tool === "ruler" || tool === "calibrate" ? tool : "select";
+        STATE.drag = null;
+        if (STATE.tool !== "ruler" && STATE.tool !== "calibrate") {
+            STATE.ruler = { start: null, end: null, preview: null };
+        }
+        if (STATE.canvas) {
+            STATE.canvas.style.cursor = STATE.tool === "pan" ? "grab"
+                : (STATE.tool === "ruler" || STATE.tool === "calibrate" ? "crosshair" : "default");
+        }
+        if (STATE.overlay) {
+            STATE.overlay.querySelectorAll("[data-dwg-tool]").forEach(function (button) {
+                button.classList.toggle("is-active", button.getAttribute("data-dwg-tool") === STATE.tool);
+            });
+        }
+        _updateToolHint();
+        _updateCalibrationReset();
+        _draw();
+    }
+
+    function _findAt(x, y) {
+        var best = null;
+        var bestArea = Infinity;
+        STATE.scene.entities.forEach(function (entity) {
+            if (!_visible(entity) || !entity.bbox) return;
+            var a = _screen([entity.bbox[0], entity.bbox[1]]);
+            var b = _screen([entity.bbox[3], entity.bbox[4]]);
+            if (x < Math.min(a[0], b[0]) || x > Math.max(a[0], b[0]) ||
+                y < Math.min(a[1], b[1]) || y > Math.max(a[1], b[1])) return;
+            var area = Math.abs((b[0] - a[0]) * (b[1] - a[1]));
+            if (area < bestArea) {
+                bestArea = area;
+                best = entity;
+            }
+        });
+        return best;
+    }
+
+    function _select(entity) {
+        STATE.selected = entity;
+        var panel = STATE.overlay.querySelector(".dwg-viewer__props");
+        while (panel.firstChild) panel.removeChild(panel.firstChild);
+        if (!entity) {
+            panel.appendChild(_el("p", "dwg-viewer__hint", "Выберите объект на чертеже."));
+        } else {
+            [
+                ["Тип", entity.kind],
+                ["Handle", entity.handle],
+                ["Слой", entity.layer],
+                ["Пространство", entity.space + " / " + entity.layout],
+                ["Блок", (entity.block_path || []).join(" → ") || "—"],
+                ["Цвет", entity.color],
+                ["BBox", entity.bbox ? entity.bbox.map(function (v) { return v.toFixed(2); }).join(", ") + " " + _unitLabel() : "—"],
+                ["Текст", entity.geometry && entity.geometry.text ? entity.geometry.text : "—"]
+            ].forEach(function (row) {
+                var item = _el("div", "dwg-viewer__prop");
+                item.appendChild(_el("span", "dwg-viewer__prop-label", row[0]));
+                item.appendChild(_el("span", "dwg-viewer__prop-value", String(row[1])));
+                panel.appendChild(item);
+            });
+        }
+        _draw();
+    }
+
+    function _renderLayers(meta) {
+        if (!window.DDSDwgLayers) return;
+        window.DDSDwgLayers.render(meta, {
+            state: STATE,
+            overlay: STATE.overlay,
+            el: _el,
+            invalidate: function () {
+                STATE.layerRevision += 1;
+                STATE.staticKey = "";
+                _draw();
+            }
+        });
+    }
+
+    function _visibleBbox() {
+        if (!STATE.canvas || !STATE.view) return null;
+        var width = STATE.canvas.clientWidth;
+        var height = STATE.canvas.clientHeight;
+        var minX = (0 - STATE.view.ox) / STATE.view.scale;
+        var maxX = (width - STATE.view.ox) / STATE.view.scale;
+        var maxY = (STATE.view.oy - 0) / STATE.view.scale;
+        var minY = (STATE.view.oy - height) / STATE.view.scale;
+        return [minX, minY, maxX, maxY];
+    }
+
+    function _loadVisible() {
+        if (!STATE.docId || !STATE.layout || !STATE.overlay) return;
+        var token = STATE.sceneToken;
+        var requestedLayout = STATE.layout;
+        var bbox = _visibleBbox();
+        if (!bbox) return;
+        // Load a padded window. Merging responses instead of replacing the
+        // scene keeps previously drawn entities visible while panning.
+        var padX = (bbox[2] - bbox[0]) * 0.12;
+        var padY = (bbox[3] - bbox[1]) * 0.12;
+        bbox = [bbox[0] - padX, bbox[1] - padY, bbox[2] + padX, bbox[3] + padY];
+        if (STATE.sceneController) STATE.sceneController.abort();
+        STATE.sceneController = new AbortController();
+        var query = "scene?layout=" + encodeURIComponent(STATE.layout) +
+            "&min_x=" + bbox[0] + "&min_y=" + bbox[1] +
+            "&max_x=" + bbox[2] + "&max_y=" + bbox[3] +
+            "&limit=50000";
+        _fetchJson(_api(STATE.docId, query), STATE.sceneController.signal).then(function (scene) {
+            if (token !== STATE.sceneToken || requestedLayout !== STATE.layout) return;
+            var merged = STATE.scene || scene;
+            if (!(STATE.entityMap instanceof Map)) STATE.entityMap = new Map();
+            (scene.entities || []).forEach(function (entity) {
+                var key = _entityKey(entity);
+                STATE.entityMap.delete(key);
+                STATE.entityMap.set(key, entity);
+            });
+            // Evict least-recently-touched entities, not simply the oldest
+            // insertion slice.
+            if (STATE.entityMap.size > 250000) {
+                var excess = STATE.entityMap.size - 250000;
+                var iterator = STATE.entityMap.keys();
+                for (var evict = 0; evict < excess; evict++) {
+                    STATE.entityMap.delete(iterator.next().value);
+                }
+            }
+            var values = Array.from(STATE.entityMap.values());
+            merged.entities = values;
+            merged.extents = merged.extents || scene.extents;
+            STATE.scene = merged;
+            STATE.sceneRevision += 1;
+            STATE.staticKey = "";
+            STATE.truncated = !!scene.truncated;
+            STATE.sortedEntities = values.slice().sort(function (a, b) {
+                return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
+            });
+            _draw();
+            _select(STATE.selected);
+        }).catch(function (error) {
+            if (error.name !== "AbortError") _showError(error.message);
+        });
+    }
+
+    function _scheduleVisible() {
+        if (!STATE.docId) return;
+        if (STATE.visibleTimer) clearTimeout(STATE.visibleTimer);
+        STATE.visibleTimer = setTimeout(_loadVisible, 220);
+    }
+
+    function _setLayout(scene) {
+        if (window.DDSDwgSceneContract) {
+            window.DDSDwgSceneContract.assertScene(scene);
+        }
+        STATE.scene = scene;
+        STATE.sceneRevision += 1;
+        STATE.staticKey = "";
+        STATE.calibrationFactor = 1;
+        STATE.calibrationActive = false;
+        STATE.viewportClips = {};
+        STATE.viewportScales = {};
+        STATE.layerAci = Object.create(null);
+        (scene.layers || []).forEach(function (layer) {
+            if (layer && layer.name !== undefined && layer.aci !== undefined) {
+                STATE.layerAci[layer.name] = layer.aci;
+            }
+        });
+        (scene.entities || []).forEach(function (entity) {
+            if (entity.kind !== "VIEWPORT") return;
+            var match = /^viewport:(\d+)$/.exec(entity.handle || "");
+            if (!match) return;
+            var points = entity.geometry && entity.geometry.points;
+            var bbox = entity.bbox;
+            if (bbox && bbox.length === 6) {
+                STATE.viewportClips[match[1]] = [bbox[0], bbox[1], bbox[3], bbox[4]];
+                STATE.viewportScales[match[1]] = {
+                    bbox: [bbox[0], bbox[1], bbox[3], bbox[4]],
+                    scale: Number(entity.model_units_per_paper) || 1
+                };
+            } else if (points && points.length >= 2) {
+                var xs = points.map(function (p) { return p[0]; });
+                var ys = points.map(function (p) { return p[1]; });
+                STATE.viewportClips[match[1]] = [Math.min.apply(null, xs), Math.min.apply(null, ys),
+                    Math.max.apply(null, xs), Math.max.apply(null, ys)];
+                STATE.viewportScales[match[1]] = {
+                    bbox: STATE.viewportClips[match[1]],
+                    scale: Number(entity.model_units_per_paper) || 1
+                };
+            }
+        });
+        STATE.entityMap = new Map();
+        STATE.sortedEntities = (scene.entities || []).slice().sort(function (a, b) {
+            return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
+        });
+        (scene.entities || []).forEach(function (entity) {
+            STATE.entityMap.set(_entityKey(entity), entity);
+        });
+        STATE.truncated = !!scene.truncated;
+        STATE.unsupported = Number(scene.stats && scene.stats.unsupported_entities) || 0;
+        STATE.selected = null;
+        _fit();
+        _select(null);
+        _updateCalibrationReset();
+    }
+
+    function _loadLayout(docId, layout, signal) {
+        var token = ++STATE.sceneToken;
+        if (STATE.sceneController) STATE.sceneController.abort();
+        STATE.entityMap = null;
+        STATE.sortedEntities = null;
+        var response = _fetchJson(
+            _api(docId, "scene?layout=" + encodeURIComponent(layout) +
+                "&limit=200000"), signal
+        );
+        return response.then(function (scene) {
+            if (token !== STATE.sceneToken) return;
+            STATE.layout = layout;
+            _setLayout(scene);
+        });
+    }
+
+    function _build(docId, fileName) {
+        var overlay = _el("div", "dwg-viewer");
+        var dialog = _el("div", "dwg-viewer__dialog");
+        var header = _el("div", "dwg-viewer__header");
+        header.appendChild(_el("strong", "dwg-viewer__title", fileName || "DWG"));
+        var close = _el("button", "dwg-viewer__button", "Закрыть");
+        close.type = "button";
+        close.addEventListener("click", _close);
+        header.appendChild(close);
+        dialog.appendChild(header);
+
+        var body = _el("div", "dwg-viewer__body");
+        var side = _el("aside", "dwg-viewer__side");
+        side.appendChild(_el("h3", "dwg-viewer__section-title", "Слои"));
+        var layers = _el("div", "dwg-viewer__layers");
+        side.appendChild(layers);
+        var props = _el("aside", "dwg-viewer__props");
+        body.appendChild(side);
+        var canvasWrap = _el("div", "dwg-viewer__canvas-wrap");
+        var canvas = document.createElement("canvas");
+        canvas.className = "dwg-viewer__canvas";
+        canvasWrap.appendChild(canvas);
+        var tools = _el("div", "dwg-viewer__tools");
+        tools.setAttribute("role", "toolbar");
+        tools.setAttribute("aria-label", "Инструменты DWG");
+        function addTool(tool, label, title) {
+            var button = _el("button", "dwg-viewer__tool", label);
+            button.type = "button";
+            button.title = title;
+            button.setAttribute("aria-label", title);
+            button.setAttribute("data-dwg-tool", tool);
+            button.addEventListener("click", function () { _setTool(tool); });
+            tools.appendChild(button);
+            return button;
+        }
+        addTool("select", "↖", "Выбор объекта (V)");
+        addTool("pan", "✥", "Панорама (H)");
+        addTool("ruler", "↔", "Линейка (M)");
+        var fitTool = _el("button", "dwg-viewer__tool", "⛶");
+        fitTool.type = "button";
+        fitTool.title = "Вписать чертёж";
+        fitTool.setAttribute("aria-label", "Вписать чертёж");
+        fitTool.addEventListener("click", _fit);
+        tools.appendChild(fitTool);
+        var clearTool = _el("button", "dwg-viewer__tool", "⌫");
+        clearTool.type = "button";
+        clearTool.title = "Сбросить измерение";
+        clearTool.setAttribute("aria-label", "Сбросить измерение");
+        clearTool.addEventListener("click", _clearRuler);
+        tools.appendChild(clearTool);
+        addTool("calibrate", "⚙", "Калибровать масштаб");
+        var resetCalibration = _el("button", "dwg-viewer__tool", "↺");
+        resetCalibration.type = "button";
+        resetCalibration.setAttribute("data-dwg-action", "reset-calibration");
+        resetCalibration.setAttribute("aria-label", "Сбросить калибровку");
+        resetCalibration.disabled = true;
+        resetCalibration.addEventListener("click", _resetCalibration);
+        tools.appendChild(resetCalibration);
+        canvasWrap.appendChild(tools);
+        body.appendChild(canvasWrap);
+        body.appendChild(props);
+        dialog.appendChild(body);
+
+        var footer = _el("div", "dwg-viewer__footer");
+        var layoutSelect = document.createElement("select");
+        layoutSelect.className = "dwg-viewer__select";
+        layoutSelect.addEventListener("change", function () {
+            if (STATE.controller) STATE.controller.abort();
+            STATE.controller = new AbortController();
+            _loadLayout(docId, layoutSelect.value, STATE.controller.signal).catch(function (error) {
+                if (error.name !== "AbortError") _showError(error.message);
+            });
+        });
+        footer.appendChild(layoutSelect);
+        var plotSelect = document.createElement("select");
+        plotSelect.className = "dwg-viewer__select";
+        plotSelect.title = "Plot style (встроенный)";
+        _loadPlotStyles(plotSelect);
+        [["color", "Цвет"], ["mono", "Монохром"], ["gray", "Серый"]].forEach(function (item) {
+            var option = document.createElement("option");
+            option.value = item[0];
+            option.textContent = item[1];
+            plotSelect.appendChild(option);
+        });
+        plotSelect.addEventListener("change", function () {
+            STATE.plotStyle = plotSelect.value;
+            _draw();
+        });
+        footer.appendChild(plotSelect);
+        var fit = _el("button", "dwg-viewer__button", "Вписать");
+        fit.type = "button";
+        fit.addEventListener("click", _fit);
+        footer.appendChild(fit);
+        var zoomIn = _el("button", "dwg-viewer__button", "+");
+        zoomIn.type = "button";
+        zoomIn.addEventListener("click", function () {
+            _zoomAt(1.25);
+        });
+        var zoomOut = _el("button", "dwg-viewer__button", "−");
+        zoomOut.type = "button";
+        zoomOut.addEventListener("click", function () {
+            _zoomAt(1 / 1.25);
+        });
+        footer.appendChild(zoomIn);
+        footer.appendChild(zoomOut);
+        var search = document.createElement("input");
+        search.className = "dwg-viewer__search";
+        search.placeholder = "Найти текст";
+        search.addEventListener("keydown", function (event) {
+            if (event.key !== "Enter" || !STATE.scene) return;
+            var query = search.value.trim().toLowerCase();
+            if (!query) return;
+            var found = STATE.scene.entities.find(function (entity) {
+                return entity.geometry && entity.geometry.text &&
+                    entity.geometry.text.toLowerCase().indexOf(query) !== -1;
+            });
+            if (found) {
+                _select(found);
+                if (found.bbox) {
+                    var bw = Math.max(1e-3, found.bbox[3] - found.bbox[0]);
+                    var bh = Math.max(1e-3, found.bbox[4] - found.bbox[1]);
+                    var fit = Math.min(
+                        STATE.canvas.clientWidth / (bw * 1.35),
+                        STATE.canvas.clientHeight / (bh * 1.35)
+                    );
+                    STATE.view.scale = Math.max(0.01, Math.min(20, fit));
+                    STATE.view.ox = STATE.canvas.clientWidth / 2 -
+                        (found.bbox[0] + found.bbox[3]) / 2 * STATE.view.scale;
+                    STATE.view.oy = STATE.canvas.clientHeight / 2 +
+                        (found.bbox[1] + found.bbox[4]) / 2 * STATE.view.scale;
+                }
+                _draw();
+                _scheduleVisible();
+            }
+        });
+        footer.appendChild(search);
+        var toolHint = _el("span", "dwg-viewer__tool-hint");
+        toolHint.textContent = "ЛКМ — выбрать · H — панорама · M — линейка";
+        footer.appendChild(toolHint);
+        dialog.appendChild(footer);
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+        STATE.overlay = overlay;
+        STATE.canvas = canvas;
+        STATE.ctx = canvas.getContext("2d");
+        _setTool("select");
+        STATE.keyHandler = function (event) {
+            var target = event.target;
+            if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+                return;
+            }
+            if (event.key === "Escape") {
+                if (STATE.calibrationDialog) {
+                    event.preventDefault();
+                    _closeCalibrationDialog();
+                } else if (STATE.ruler.start || STATE.ruler.end) {
+                    event.preventDefault();
+                    _clearRuler();
+                } else {
+                    _close();
+                }
+            } else if (event.key === "v" || event.key === "V") {
+                _setTool("select");
+            } else if (event.key === "h" || event.key === "H") {
+                _setTool("pan");
+            } else if (event.key === "m" || event.key === "M") {
+                _setTool("ruler");
+            }
+        };
+        window.addEventListener("keydown", STATE.keyHandler);
+
+        canvas.addEventListener("pointerdown", function (event) {
+            if (event.button !== 0) return;
+            if (STATE.tool === "ruler" || STATE.tool === "calibrate") {
+                var point = _worldAt(event.clientX, event.clientY);
+                if (!STATE.ruler.start || STATE.ruler.end) {
+                    STATE.ruler = { start: point, end: null, preview: point };
+                } else {
+                    STATE.ruler.end = point;
+                    if (STATE.tool === "calibrate") _openCalibrationDialog();
+                }
+                _draw();
+                _updateToolHint();
+                return;
+            }
+            STATE.drag = {
+                x: event.clientX,
+                y: event.clientY,
+                ox: STATE.view.ox,
+                oy: STATE.view.oy,
+                moved: false,
+                shift: event.shiftKey
+            };
+            canvas.setPointerCapture(event.pointerId);
+        });
+        canvas.addEventListener("pointermove", function (event) {
+            if (STATE.tool === "ruler" || STATE.tool === "calibrate") {
+                if (STATE.ruler.start && !STATE.ruler.end) {
+                    STATE.ruler.preview = _worldAt(event.clientX, event.clientY);
+                    _draw();
+                }
+                return;
+            }
+            if (!STATE.drag) return;
+            var dx = event.clientX - STATE.drag.x;
+            var dy = event.clientY - STATE.drag.y;
+            if (Math.abs(dx) + Math.abs(dy) > 3) STATE.drag.moved = true;
+            STATE.view.ox = STATE.drag.ox + dx;
+            STATE.view.oy = STATE.drag.oy + dy;
+            _draw();
+        });
+        canvas.addEventListener("pointerup", function (event) {
+            if (STATE.tool === "ruler" || STATE.tool === "calibrate") {
+                STATE.drag = null;
+                return;
+            }
+            if (STATE.tool === "select" && STATE.drag && !STATE.drag.moved) {
+                var rect = canvas.getBoundingClientRect();
+                _select(_findAt(event.clientX - rect.left, event.clientY - rect.top));
+            } else if (STATE.tool === "select" && STATE.drag && STATE.drag.shift) {
+                var bounds = canvas.getBoundingClientRect();
+                var x1 = Math.min(STATE.drag.x, event.clientX) - bounds.left;
+                var x2 = Math.max(STATE.drag.x, event.clientX) - bounds.left;
+                var y1 = Math.min(STATE.drag.y, event.clientY) - bounds.top;
+                var y2 = Math.max(STATE.drag.y, event.clientY) - bounds.top;
+                var matches = STATE.scene ? STATE.scene.entities.filter(function (entity) {
+                    if (!_visible(entity) || !entity.bbox) return false;
+                    var a = _screen([entity.bbox[0], entity.bbox[1]]);
+                    var b = _screen([entity.bbox[3], entity.bbox[4]]);
+                    return Math.max(a[0], b[0]) >= x1 && Math.min(a[0], b[0]) <= x2 &&
+                        Math.max(a[1], b[1]) >= y1 && Math.min(a[1], b[1]) <= y2;
+                }) : [];
+                STATE.selectedList = matches;
+                _select(matches[0] || null);
+                if (matches.length > 1 && STATE.overlay) {
+                    var panel = STATE.overlay.querySelector(".dwg-viewer__props");
+                    panel.insertBefore(_el("p", "dwg-viewer__hint", "Выбрано: " + matches.length), panel.firstChild);
+                }
+            }
+            STATE.drag = null;
+            _scheduleVisible();
+        });
+        canvas.addEventListener("wheel", function (event) {
+            event.preventDefault();
+            if (!STATE.view) return;
+            var rect = canvas.getBoundingClientRect();
+            var x = event.clientX - rect.left;
+            var y = event.clientY - rect.top;
+            var factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+            STATE.view.ox = x - (x - STATE.view.ox) * factor;
+            STATE.view.oy = y - (y - STATE.view.oy) * factor;
+            STATE.view.scale *= factor;
+            _markInteracting();
+            _draw();
+            _scheduleVisible();
+        }, { passive: false });
+        if (window.ResizeObserver) {
+            STATE.resizeObserver = new ResizeObserver(function () { _draw(); });
+            STATE.resizeObserver.observe(canvasWrap);
+        } else {
+            window.addEventListener("resize", _draw);
+        }
+        overlay.addEventListener("keydown", function (event) {
+            if (event.key === "Escape" && !STATE.calibrationDialog) _close();
+        });
+        return { layoutSelect: layoutSelect, layers: layers, canvas: canvas, search: search };
+    }
+
+    function _showError(message) {
+        if (!STATE.overlay) return;
+        var node = STATE.overlay.querySelector(".dwg-viewer__error");
+        if (node) node.remove();
+        var error = _el("div", "dwg-viewer__error", String(message || "Ошибка просмотра"));
+        STATE.overlay.querySelector(".dwg-viewer__dialog").appendChild(error);
+    }
+
+    function open(docId, fileName) {
+        _close();
+        var ui = _build(docId, fileName);
+        STATE.docId = docId;
+        STATE.controller = new AbortController();
+        _fetchJson(_api(docId, "meta"), STATE.controller.signal).then(function (meta) {
+            STATE.meta = meta;
+            _renderLayers(meta);
+            ui.layoutSelect.replaceChildren();
+            meta.layouts.forEach(function (layout) {
+                var option = document.createElement("option");
+                option.value = layout.name;
+                option.textContent = layout.name + (layout.kind === "model" ? " (Model)" : "");
+                ui.layoutSelect.appendChild(option);
+            });
+            var paper = meta.layouts.filter(function (item) {
+                return item.kind === "paper";
+            })[0];
+            var initial = paper ? paper.name : (meta.layouts.some(function (item) {
+                return item.name === "Model";
+            }) ? "Model" : (meta.layouts[0] && meta.layouts[0].name));
+            if (!initial) throw new Error("В DWG нет layouts");
+            ui.layoutSelect.value = initial;
+            return _loadLayout(docId, initial, STATE.controller.signal);
+        }).catch(function (error) {
+            _showError(error.message);
+        });
+    }
+
+    window.DwgViewer = { open: open, close: _close };
+})();
+
 /* ---- document_card.js ---- */
 /**
  * Карточка документа: metadata, family/relations, TQR, file actions.
@@ -10169,13 +12125,20 @@
               'disabled title="Редактируемая копия не найдена" ' +
               'aria-label="Редактируемая копия не найдена">' +
               _downloadSvg("native") + "</button>";
+        var viewer = nativeName && /\.dwg$/i.test(nativeName)
+            ? '<button type="button" class="file-action file-action--viewer" ' +
+              'data-dwg-viewer-doc-id="' + escapeHtml(docId) + '" ' +
+              'data-dwg-viewer-name="' + escapeHtml(nativeName) + '" ' +
+              'title="Открыть DWG" aria-label="Открыть DWG">' +
+              'DWG</button>'
+            : "";
         var pdf =
             '<button type="button" class="file-action" ' +
             'data-download-kind="pdf" data-download-doc-id="' +
             escapeHtml(docId) + '" data-download-name="' +
             escapeHtml(pdfName) + '" title="Скачать PDF" ' +
             'aria-label="Скачать PDF">' + _downloadSvg("pdf") + "</button>";
-        return '<span class="file-actions">' + pdf + native + "</span>";
+        return '<span class="file-actions">' + viewer + pdf + native + "</span>";
     }
 
     function _downloadFile(docId, kind, fileName) {
@@ -10324,6 +12287,7 @@
             '<div class="doc-card__set-summary">' +
             '<span class="doc-card__set-title">комплект не обнаружен</span>' +
             _setActionIcons(true) +
+            '<span class="doc-card__set-note">Связи ещё не рассчитаны или документ не входит в комплект.</span>' +
             "</div>" +
             "</div>";
     }
@@ -10588,6 +12552,20 @@
                 var targetName = link.getAttribute("data-card-file-name") || target;
                 if (target && window.DDSApp && window.DDSApp.openDocumentTab) {
                     window.DDSApp.openDocumentTab(target, targetName, 0, {});
+                }
+            });
+        });
+        root.querySelectorAll("[data-dwg-viewer-doc-id]").forEach(function (button) {
+            if (button.dataset.cardBound === "true") return;
+            button.dataset.cardBound = "true";
+            button.addEventListener("click", function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (window.DwgViewer) {
+                    window.DwgViewer.open(
+                        button.getAttribute("data-dwg-viewer-doc-id"),
+                        button.getAttribute("data-dwg-viewer-name") || "DWG"
+                    );
                 }
             });
         });
@@ -11156,8 +13134,8 @@
                 // «нет связи», хотя API и поиск работают.
                 if (state === "unknown" && !forceRefresh) {
                     text = data.search_available
-                        ? "Индекс: не рассчитан · поиск доступен"
-                        : "Индекс: не рассчитан · поиск недоступен";
+                        ? "Индекс: поиск доступен · проверка не выполнялась"
+                        : "Индекс: поиск недоступен · проверка не выполнялась";
                     dot = "partial";
                 }
 
@@ -11196,8 +13174,8 @@
                         case "unknown":
                             if (!forceRefresh) {
                                 text = data.search_available
-                                    ? "Индекс: не рассчитан · поиск доступен"
-                                    : "Индекс: не рассчитан · поиск недоступен";
+                                    ? "Индекс: поиск доступен · проверка не выполнялась"
+                                    : "Индекс: поиск недоступен · проверка не выполнялась";
                                 dot = "partial";
                             } else {
                                 text = "Индекс: неизвестно";

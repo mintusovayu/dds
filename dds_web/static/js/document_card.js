@@ -45,13 +45,20 @@
               'disabled title="Редактируемая копия не найдена" ' +
               'aria-label="Редактируемая копия не найдена">' +
               _downloadSvg("native") + "</button>";
+        var viewer = nativeName && /\.dwg$/i.test(nativeName)
+            ? '<button type="button" class="file-action file-action--viewer" ' +
+              'data-dwg-viewer-doc-id="' + escapeHtml(docId) + '" ' +
+              'data-dwg-viewer-name="' + escapeHtml(nativeName) + '" ' +
+              'title="Открыть DWG" aria-label="Открыть DWG">' +
+              'DWG</button>'
+            : "";
         var pdf =
             '<button type="button" class="file-action" ' +
             'data-download-kind="pdf" data-download-doc-id="' +
             escapeHtml(docId) + '" data-download-name="' +
             escapeHtml(pdfName) + '" title="Скачать PDF" ' +
             'aria-label="Скачать PDF">' + _downloadSvg("pdf") + "</button>";
-        return '<span class="file-actions">' + pdf + native + "</span>";
+        return '<span class="file-actions">' + viewer + pdf + native + "</span>";
     }
 
     function _downloadFile(docId, kind, fileName) {
@@ -200,6 +207,7 @@
             '<div class="doc-card__set-summary">' +
             '<span class="doc-card__set-title">комплект не обнаружен</span>' +
             _setActionIcons(true) +
+            '<span class="doc-card__set-note">Связи ещё не рассчитаны или документ не входит в комплект.</span>' +
             "</div>" +
             "</div>";
     }
@@ -464,6 +472,20 @@
                 var targetName = link.getAttribute("data-card-file-name") || target;
                 if (target && window.DDSApp && window.DDSApp.openDocumentTab) {
                     window.DDSApp.openDocumentTab(target, targetName, 0, {});
+                }
+            });
+        });
+        root.querySelectorAll("[data-dwg-viewer-doc-id]").forEach(function (button) {
+            if (button.dataset.cardBound === "true") return;
+            button.dataset.cardBound = "true";
+            button.addEventListener("click", function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (window.DwgViewer) {
+                    window.DwgViewer.open(
+                        button.getAttribute("data-dwg-viewer-doc-id"),
+                        button.getAttribute("data-dwg-viewer-name") || "DWG"
+                    );
                 }
             });
         });

@@ -96,6 +96,7 @@ import time
 from collections import OrderedDict
 
 from ..domain import config
+from ..domain.dwg_text import IDwgSearchService
 from ..domain.models import Document, PageHit, SearchFilters, SearchResult
 from ..domain.repositories import IDocumentRepository, IIdentifierRepository
 from ..domain.search import ISearchBackend
@@ -183,6 +184,7 @@ class SearchEngine:
         backend: ISearchBackend,
         document_repository: IDocumentRepository,
         identifier_repository: IIdentifierRepository | None = None,
+        dwg_search_service: IDwgSearchService | None = None,
     ) -> None:
         """Инициализирует поисковый движок.
 
@@ -220,6 +222,7 @@ class SearchEngine:
         self._backend = backend
         self._document_repository = document_repository
         self._identifier_repository = identifier_repository
+        self._dwg_search_service = dwg_search_service
 
         # LRU-кэш текста страниц: ключ (doc_id, page, file_hash) → текст.
         # file_hash в ключе обеспечивает автоинвалидацию при
@@ -286,7 +289,73 @@ class SearchEngine:
         limit: int = config.SEARCH_DEFAULT_LIMIT,
         offset: int = 0,
     ) -> tuple[list[SearchResult], int]:
-        """Поиск с краткоживущим кэшем и single-flight."""
+        """PDF search plus effective DWG text when available.
+
+        DWG hits augment matching PDF documents and become DWG-only rows.
+        Pagination/total remain PDF-authoritative; DWG-only total is
+        approximate for the current page and is documented for Phase E.
+        """
+        results, total = self._search_with_count_cached(query, filters, limit, offset)
+        return self._merge_dwg(query, filters, limit, offset, results, total)
+
+    def _merge_dwg(
+        self,
+        query: str,
+        filters: SearchFilters | None,
+        limit: int,
+        offset: int,
+        results: list[SearchResult],
+        total: int,
+    ) -> tuple[list[SearchResult], int]:
+        service = self._dwg_search_service
+        query = query.strip() if query else ""
+        if service is None or not query or not self._filters_empty(filters):
+            return results, total
+        try:
+            dwg_results = service.search(query, limit, offset)
+        except Exception:
+            # Viewer/text index must never break the primary PDF search.
+            return results, total
+        if not dwg_results:
+            return results, total
+        # Search cache stores the PDF result objects. Never mutate them in
+        # place: build copies so DWG pages are not appended twice.
+        merged = [
+            SearchResult(
+                doc_id=result.doc_id,
+                file_path=result.file_path,
+                pages=list(result.pages),
+                pages_total=result.pages_total,
+                relevance_score=result.relevance_score,
+                last_modified=result.last_modified,
+                standard_name=result.standard_name,
+                doc_title=result.doc_title,
+                building_object_code=result.building_object_code,
+            )
+            for result in results
+        ]
+        by_id = {result.doc_id: result for result in merged}
+        dwg_only = 0
+        for result in dwg_results:
+            current = by_id.get(result.doc_id)
+            if current is None:
+                merged.append(result)
+                by_id[result.doc_id] = result
+                dwg_only += 1
+                continue
+            current.pages.extend(result.pages)
+            current.pages_total += result.pages_total
+            current.relevance_score = min(current.relevance_score, result.relevance_score)
+        return merged[:limit], total + dwg_only
+
+    def _search_with_count_cached(
+        self,
+        query: str,
+        filters: SearchFilters | None = None,
+        limit: int = config.SEARCH_DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> tuple[list[SearchResult], int]:
+        """Search with short-lived cache and single-flight."""
         query = query.strip() if query else ""
         if not query:
             return self._search_with_count_uncached(query, filters, limit, offset)
@@ -425,6 +494,8 @@ class SearchEngine:
             or filters.roles
             or filters.file_name_pattern
             or filters.latest_revisions_only
+            or filters.tags_only
+            or filters.tag_query
             or filters.sort_by != "relevance"
         )
 

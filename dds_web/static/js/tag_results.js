@@ -207,42 +207,27 @@
             return;
         }
         container.classList.remove("hidden");
-        var html = "";
-        if (state.page > 1) {
-            html += '<a href="#" data-tag-page="' + (state.page - 1) + '">← Пред.</a>';
-        }
-        var items = window.DDSResultsLayout
-            ? window.DDSResultsLayout.pageItems(state.page, pages)
-            : [];
-        for (var i = 0; i < items.length; i += 1) {
-            var p = items[i];
-            if (p === "…") {
-                html += "<span>…</span>";
-            } else if (p === state.page) {
-                html += '<span class="current">' + p + "</span>";
-            } else {
-                html += '<a href="#" data-tag-page="' + p + '">' + p + "</a>";
+        if (window.DDSResultsLayout &&
+            typeof window.DDSResultsLayout.pagerMarkup === "function") {
+            container.innerHTML = window.DDSResultsLayout.pagerMarkup(
+                state.page,
+                pages,
+                "tag-page-jump",
+                "tag-page-size"
+            );
+            if (typeof window.DDSResultsLayout.bindPageSizeInput === "function") {
+                window.DDSResultsLayout.bindPageSizeInput("tag-page-size");
             }
+            window.DDSResultsLayout.bindPager(
+                container,
+                state.page,
+                pages,
+                "tag-page-jump",
+                function (page) { performSearch(state.query, page); }
+            );
+            return;
         }
-        if (state.page < pages) {
-            html += '<a href="#" data-tag-page="' + (state.page + 1) + '">След. →</a>';
-        }
-        if (window.DDSResultsLayout &&
-            typeof window.DDSResultsLayout.pageSizeControlMarkup === "function") {
-            html += window.DDSResultsLayout.pageSizeControlMarkup("tag-page-size");
-        }
-        container.innerHTML = html;
-        if (window.DDSResultsLayout &&
-            typeof window.DDSResultsLayout.bindPageSizeInput === "function") {
-            window.DDSResultsLayout.bindPageSizeInput("tag-page-size");
-        }
-        var links = container.querySelectorAll("[data-tag-page]");
-        for (var i = 0; i < links.length; i += 1) {
-            links[i].addEventListener("click", function (event) {
-                event.preventDefault();
-                performSearch(state.query, Number(this.dataset.tagPage));
-            });
-        }
+        container.innerHTML = "";
     }
 
     function performSearch(query, page) {

@@ -89,6 +89,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Rust tests and schema
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          cargo fmt --manifest-path tools/dwg_extract/Cargo.toml -- --check
+          cargo test --manifest-path tools/dwg_extract/Cargo.toml --locked
+          cargo build --release --manifest-path tools/dwg_extract/Cargo.toml --locked
+          DDS_DWG_EXTRACTOR_BIN="$PWD/target/release/dds-dwg-extract" python tools/check_scene_schema.py
       - name: Ruff
         run: ruff check dds_core dds_web tests tools run.py
       - name: mypy

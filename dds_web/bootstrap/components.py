@@ -16,6 +16,7 @@ from dds_core.application.dependency_checker import DependencyChecker
 from dds_core.application.document_cache import DocumentCache
 from dds_core.application.document_metadata_service import DocumentMetadataService
 from dds_core.application.document_relation_service import DocumentRelationService
+from dds_core.application.dwg_text_search_service import DwgTextSearchService
 from dds_core.application.indexer import TextIndexer
 from dds_core.application.module_lifecycle import ModuleLifecycle
 from dds_core.application.module_loader import ModuleLoader
@@ -54,6 +55,7 @@ from dds_core.infrastructure.sqlite_document_repository import (
 from dds_core.infrastructure.sqlite_dwg_pdf_link_repository import (
     SqliteDwgPdfLinkRepository,
 )
+from dds_core.infrastructure.sqlite_dwg_text_repository import SqliteDwgTextRepository
 from dds_core.infrastructure.sqlite_identifier_indexer import (
     SqliteIdentifierIndexer,
 )
@@ -96,6 +98,7 @@ from dds_core.infrastructure.tqr_registry_importer import (
     TqrRegistryImporter,
     find_tqr_registry,
 )
+from dds_web.bootstrap.dwg import create_dwg_components
 
 
 @dataclass(frozen=True)
@@ -128,6 +131,7 @@ class ApplicationComponents:
     identifier_repository: SqliteIdentifierRepository
     identifier_indexer: SqliteIdentifierIndexer
     tag_lookup_service: TagLookupService
+    dwg_components: Any | None = None
 
 
 def create_components(
@@ -308,10 +312,15 @@ def create_components(
     identifier_repository = SqliteIdentifierRepository(db)
     identifier_indexer = SqliteIdentifierIndexer(db)
     indexer = TextIndexer(text_extractor, index_writer, document_repository)
+    dwg_text_search_service = DwgTextSearchService(
+        SqliteDwgTextRepository(db),
+        document_repository,
+    )
     search_engine = SearchEngine(
         search_backend,
         document_repository,
         identifier_repository=identifier_repository,
+        dwg_search_service=dwg_text_search_service,
     )
     search_suggestion_service = SearchSuggestionService(
         SqliteSearchSuggestionRepository(db),
@@ -429,6 +438,11 @@ def create_components(
         tag_index_rebuild=_refresh_tag_index,
     )
 
+    try:
+        dwg_components = create_dwg_components(config, db.get_db_path())
+    except (OSError, ValueError) as exc:
+        print(f"WARNING:  DWG viewer/sidecar недоступны: {exc}")
+        dwg_components = None
     return ApplicationComponents(
         db=db,
         database_manager=database_manager,
@@ -456,6 +470,7 @@ def create_components(
         identifier_repository=identifier_repository,
         identifier_indexer=identifier_indexer,
         tag_lookup_service=tag_lookup_service,
+        dwg_components=dwg_components,
     )
 
 

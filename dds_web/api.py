@@ -9,6 +9,7 @@ from .context import APIContext, CtxDep, get_context
 from .routers.auth import router as auth_router
 from .routers.database import router as database_router
 from .routers.documents import router as documents_router
+from .routers.dwg import router as dwg_router
 from .routers.imports import router as imports_router
 from .routers.index import router as index_router
 from .routers.logs import router as logs_router
@@ -50,6 +51,7 @@ router.include_router(tags_router)
 router.include_router(reference_router)
 router.include_router(auth_router)
 router.include_router(documents_router)
+router.include_router(dwg_router)
 router.include_router(database_router)
 router.include_router(settings_router)
 router.include_router(logs_router)

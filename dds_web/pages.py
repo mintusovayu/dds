@@ -154,6 +154,7 @@ from .context import PageDepsDep
 from .security import (
     client_ip,
     is_safe_redirect_path,
+    request_is_https,
     should_use_secure_cookie,
 )
 
@@ -495,6 +496,7 @@ async def login_page(
     if not is_safe_redirect_path(next):
         next = "/"
 
+    security_settings = getattr(request.app.state, "security_settings", None)
     return templates.TemplateResponse(
         request=request,
         name="login.html",
@@ -503,6 +505,9 @@ async def login_page(
             "error": error,
             "next": next,
             "hide_nav": True,
+            "app_version": core_config.APP_VERSION,
+            "schema_version": getattr(request.app.state, "db_schema_version", 0),
+            "secure_transport": request_is_https(request, security_settings),
         },
     )
 

@@ -266,6 +266,11 @@ deprecation-запись может ссылаться на ADR, вводящи�
 | ADR-023 | Term lemmatization | accepted | 23 |
 | ADR-024 | Tag cards and evidence index | accepted | 24 |
 | ADR-025 | Tag autocomplete | accepted | 25 |
+| ADR-034 | DWG extraction sidecar and cache | accepted | A |
+| ADR-035 | DWG effective text, correlation and FTS | accepted | B |
+| ADR-036 | Read-only Canvas2D DWG viewer | accepted | C |
+| ADR-037 | Viewport scene queries and LOD priorities | accepted | D |
+| ADR-038 | Merge effective DWG text into document search | accepted | E |
 
 ### Superseded
 
@@ -364,3 +369,13 @@ ADR не заменяет их; он **дополняет** их ответом 
 - [ADR-032: Contentless FTS и doc-level поиск](ADR-032-contentless-fts-and-doc-search.md)
 
 - [ADR-033: Trigram FTS для substring-поиска тегов](ADR-033-tag-trigram-search.md)
+
+- [ADR-034: DWG extraction sidecar and cache](ADR-034-dwg-extraction-sidecar.md)
+
+- [ADR-035: DWG effective text, correlation and FTS](ADR-035-dwg-text-correlation-and-fts.md)
+
+- [ADR-036: Read-only Canvas2D DWG viewer](ADR-036-dwg-canvas-viewer.md)
+
+- [ADR-037: Viewport scene queries and LOD priorities](ADR-037-viewport-scene-query.md)
+
+- [ADR-038: Merge effective DWG text into document search](ADR-038-dwg-text-search-merge.md)

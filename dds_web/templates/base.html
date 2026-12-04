@@ -101,7 +101,10 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
         <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
         <link rel="icon" type="image/png" sizes="16x16" href="/static/img/favicon-16.png">
         <link rel="stylesheet" href="/static/css/base.css?v={{ build_hash }}-3">
+        <link rel="stylesheet" href="/static/css/tokens.css?v={{ build_hash }}-3">
         <link rel="stylesheet" href="/static/css/design.css?v={{ build_hash }}-3">
+        <link rel="stylesheet" href="/static/css/components.css?v={{ build_hash }}-3">
+        <link rel="stylesheet" href="/static/css/dwg_viewer.css?v={{ build_hash }}-3">
         <link id="theme-stylesheet" rel="stylesheet" href="/static/css/theme-dark.css">
         <link rel="stylesheet" href="/static/css/responsive.css?v={{ build_hash }}-3">
         <!-- Ранняя установка темы для предотвращения мигания -->
@@ -110,7 +113,7 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
                 var THEME_STORAGE_KEY = "dds-theme";
                 var DEFAULT_THEME = "dark";
                 var THEME_NAME_PATTERN = /^[a-zA-Z0-9-]+$/;
-                var KNOWN_THEMES = ["dark", "coffee", "green", "nord", "ocean"];
+                var KNOWN_THEMES = ["dark", "coffee", "green", "nord", "ocean", "paper", "contrast"];
                 var THEME_ALIASES = {coffe: "coffee", forest: "green"};
                 var BUILD_HASH = "{{ build_hash }}";
                 var themeLink = document.getElementById("theme-stylesheet");
@@ -178,6 +181,7 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
     </head>
 
     <body class="{% block body_class %}{% endblock %}">
+        <a class="skip-link" href="#search-input">Перейти к поиску</a>
         <!-- ================================================================
     Основной контейнер
     ================================================================ -->

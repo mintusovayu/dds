@@ -132,3 +132,10 @@ reports/target_file_names*
 
 # CI coverage artifacts
 coverage*.json
+
+# Local design-review instance (test DB/PDF/config)
+/.local-design/
+/.local-full/
+/.dwg-research/
+/.dwg-samples/
+/tools/dwg_probe/target/

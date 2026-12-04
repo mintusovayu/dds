@@ -1,0 +1,152 @@
+"""SQLite/FTS5 persistence for effective DWG text units and metrics."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+from ..domain import config
+from ..domain.dwg import DwgArtifact
+from ..domain.dwg_text import DwgTextCorrelation, text_tokens
+from ..domain.text_normalization import normalize_text
+from .sqlite_adapter import SQLiteAdapter
+
+
+class SqliteDwgTextRepository:
+    """Replace one document atomically at the document level.
+
+    Unit insertion and FTS population are separate statements because SQLite
+    needs the generated unit rowid for the FTS row. A failure leaves no silent
+    success: the next index attempt replaces the document again.
+    """
+
+    def __init__(self, db: SQLiteAdapter) -> None:
+        self._db = db
+
+    def replace_document(
+        self,
+        doc_id: str,
+        artifact: DwgArtifact,
+        correlation: DwgTextCorrelation,
+    ) -> None:
+        now = datetime.now(UTC).isoformat()
+        units = [
+            (
+                doc_id,
+                unit.handle,
+                unit.source_type,
+                unit.layer,
+                unit.space,
+                unit.layout,
+                json.dumps(list(unit.block_path), ensure_ascii=False),
+                unit.parent_handle,
+                json.dumps(list(unit.bbox)) if unit.bbox is not None else None,
+                unit.raw_text,
+                unit.clean_text,
+                normalize_text(unit.clean_text),
+            )
+            for unit in artifact.text_units
+        ]
+        self._db.execute_write("DELETE FROM dwg_text_fts WHERE doc_id = ?", (doc_id,))
+        self._db.execute_write("DELETE FROM dwg_text_units WHERE doc_id = ?", (doc_id,))
+        self._db.execute_write(
+            """
+            INSERT INTO dwg_text_documents (
+                doc_id, file_sha256, extractor_version, status, pdf_pages,
+                pdf_tokens, dwg_tokens, intersection, recall, precision, f1,
+                decision, confidence, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(doc_id) DO UPDATE SET
+                file_sha256=excluded.file_sha256,
+                extractor_version=excluded.extractor_version,
+                status=excluded.status,
+                pdf_pages=excluded.pdf_pages,
+                pdf_tokens=excluded.pdf_tokens,
+                dwg_tokens=excluded.dwg_tokens,
+                intersection=excluded.intersection,
+                recall=excluded.recall,
+                precision=excluded.precision,
+                f1=excluded.f1,
+                decision=excluded.decision,
+                confidence=excluded.confidence,
+                updated_at=excluded.updated_at
+            """,
+            (
+                doc_id,
+                artifact.file.sha256,
+                artifact.extractor_version,
+                artifact.status,
+                correlation.pdf_pages,
+                correlation.pdf_tokens,
+                correlation.dwg_tokens,
+                correlation.intersection,
+                correlation.recall,
+                correlation.precision,
+                correlation.f1,
+                correlation.decision.source,
+                correlation.decision.confidence,
+                now,
+            ),
+        )
+        if units:
+            self._db.execute_write_many(
+                [
+                    (
+                        """
+                        INSERT INTO dwg_text_units (
+                            doc_id, handle, source_type, layer, space, layout,
+                            block_path, parent_handle, bbox, raw_text, clean_text,
+                            normalized_text
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        unit,
+                    )
+                    for unit in units
+                ]
+            )
+            self._db.execute_write(
+                """
+                INSERT INTO dwg_text_fts(
+                    rowid, clean_text, normalized_text, doc_id, handle,
+                    source_type, layout
+                )
+                SELECT id, clean_text, normalized_text, doc_id, handle,
+                       source_type, layout
+                FROM dwg_text_units WHERE doc_id = ?
+                """,
+                (doc_id,),
+            )
+
+    def search(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
+        if not self._db.table_exists("dwg_text_fts"):
+            return []
+        tokens = sorted(text_tokens(query))
+        if not tokens:
+            return []
+        match = " OR ".join(f'"{token}"' for token in tokens)
+        rows = self._db.execute(
+            """
+            SELECT u.doc_id, u.handle, u.source_type, u.layout, u.clean_text,
+                   snippet(dwg_text_fts, 0, ?, ?, '…', 24) AS snippet,
+                   bm25(dwg_text_fts) AS rank
+            FROM dwg_text_fts
+            JOIN dwg_text_units u ON u.id = dwg_text_fts.rowid
+            WHERE dwg_text_fts MATCH ?
+            ORDER BY rank
+            LIMIT ?
+            """,
+            (config.SNIPPET_HIGHLIGHT_START, config.SNIPPET_HIGHLIGHT_END, match, limit),
+        )
+        return [
+            {
+                "doc_id": row[0],
+                "handle": row[1],
+                "source_type": row[2],
+                "layout": row[3],
+                "clean_text": row[4],
+                "snippet": row[5],
+                "rank": row[6],
+            }
+            for row in rows
+        ]

@@ -14,7 +14,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dds"
-version = "1.1.99"
+version = "1.2.0"
 description = "Deep Doc Search — система поиска и анализа рабочей документации"
 requires-python = ">=3.12"
 readme = "README.md"

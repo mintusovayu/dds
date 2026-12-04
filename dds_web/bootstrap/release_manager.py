@@ -89,7 +89,7 @@ def _is_release_file(path: Path, root: Path) -> bool:
         relative = path.resolve().relative_to(root.resolve())
     except ValueError:
         return False
-    if any(part in _EXCLUDED_PARTS for part in relative.parts):
+    if any(part in _EXCLUDED_PARTS or part.startswith(".") for part in relative.parts):
         return False
     if path.name in _EXCLUDED_NAMES or path.name.startswith("."):
         return False

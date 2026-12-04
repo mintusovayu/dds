@@ -106,5 +106,15 @@ def create_api_context(
             ttl_seconds=core_config.SEARCH_ENRICHMENT_CACHE_TTL_SECONDS,
         ),
         rb_doc_card_importer=rb_doc_card_importer,
+        dwg_scene_service=(
+            components.dwg_components.scene_service
+            if components.dwg_components is not None
+            else None
+        ),
+        plot_style_service=(
+            components.dwg_components.plot_style_service
+            if components.dwg_components is not None
+            else None
+        ),
     )
     return RuntimeContext(api_context, word_index_cache, document_relation_service)

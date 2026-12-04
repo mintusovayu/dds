@@ -395,6 +395,8 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
                 '<select id="settings-theme" class="input">' +
                 '<option value="">Загрузка…</option>' +
                 '</select>' +
+                '<div id="settings-theme-preview" class="theme-preview-grid" ' +
+                'aria-label="Предпросмотр тем"></div>' +
                 '</div>' +
                 '<div class="settings-form-group">' +
                 '<label for="settings-density">Плотность</label>' +
@@ -1427,6 +1429,66 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
             }, { target: "form" });
         },
 
+        _themeVar: function (css, name) {
+            var match = css.match(new RegExp(name + "\\s*:\\s*([^;]+);"));
+            return match ? match[1].trim() : "";
+        },
+
+        _syncThemePreview: function (theme) {
+            var cards = document.querySelectorAll(".theme-preview-card");
+            for (var i = 0; i < cards.length; i += 1) {
+                cards[i].classList.toggle(
+                    "is-active",
+                    cards[i].getAttribute("data-theme") === theme
+                );
+            }
+        },
+
+        _renderThemePreviews: function (themes, currentTheme) {
+            var container = document.getElementById("settings-theme-preview");
+            if (!container) return;
+            container.replaceChildren();
+            themes.forEach(function (theme) {
+                var card = document.createElement("button");
+                card.type = "button";
+                card.className = "theme-preview-card";
+                card.dataset.theme = theme;
+                card.setAttribute("aria-label", "Применить тему " + theme);
+                var swatches = document.createElement("span");
+                swatches.className = "theme-preview__swatches";
+                ["--bg-editor", "--bg-sidebar", "--fg-accent", "--fg-primary"].forEach(
+                    function () {
+                        var swatch = document.createElement("span");
+                        swatch.className = "theme-preview__swatch";
+                        swatches.appendChild(swatch);
+                    }
+                );
+                var label = document.createElement("span");
+                label.textContent = theme.charAt(0).toUpperCase() + theme.slice(1);
+                card.appendChild(swatches);
+                card.appendChild(label);
+                card.addEventListener("click", function () {
+                    ThemeManager.applyTheme(theme);
+                    SettingsPanel._syncThemePreview(theme);
+                    var select = document.getElementById("settings-theme");
+                    if (select) select.value = theme;
+                });
+                container.appendChild(card);
+                card.classList.toggle("is-active", theme === currentTheme);
+                fetch("/static/css/theme-" + theme + ".css")
+                    .then(function (response) { return response.text(); })
+                    .then(function (css) {
+                        var names = ["--bg-editor", "--bg-sidebar", "--fg-accent", "--fg-primary"];
+                        var swatchNodes = card.querySelectorAll(".theme-preview__swatch");
+                        for (var i = 0; i < names.length && i < swatchNodes.length; i += 1) {
+                            var value = SettingsPanel._themeVar(css, names[i]);
+                            if (value) swatchNodes[i].style.background = value;
+                        }
+                    })
+                    .catch(function () {});
+            });
+        },
+
         bindInterfaceEvents: function () {
             var themeSelect = document.getElementById("settings-theme");
             if (!themeSelect) return;
@@ -1450,6 +1512,7 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
                         }
                         themeSelect.appendChild(option);
                     });
+                    SettingsPanel._renderThemePreviews(themes, currentTheme);
                 })
                 .catch(function (error) {
                     themeSelect.innerHTML = '<option value="dark">Dark (по умолчанию)</option>';
@@ -1461,6 +1524,7 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
                 var selectedTheme = themeSelect.value;
                 if (selectedTheme) {
                     ThemeManager.applyTheme(selectedTheme);
+                    SettingsPanel._syncThemePreview(selectedTheme);
                 }
             });
 

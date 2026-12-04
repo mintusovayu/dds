@@ -1,0 +1,690 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "SceneClip": {
+      "properties": {
+        "points": {
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array",
+          "minItems": 3
+        }
+      },
+      "required": [
+        "points"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "SceneEntity": {
+      "properties": {
+        "aci": {
+          "format": "uint16",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bbox": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 6,
+          "maxItems": 6
+        },
+        "block_path": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "clip": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SceneClip"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "type": "string"
+        },
+        "draw_order": {
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "fill_gradient": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SceneGradient"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fill_loops": {
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "fill_pattern": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SceneFillPattern"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SceneFont"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "geometry": {
+          "$ref": "#/definitions/SceneGeometry"
+        },
+        "handle": {
+          "type": "string"
+        },
+        "hatch_loops": {
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "lineweight": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "model_units_per_paper": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "space": {
+          "type": "string"
+        },
+        "text_layout": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SceneTextLayout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text_paths": {
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "viewport_id": {
+          "format": "int16",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "block_path",
+        "color",
+        "draw_order",
+        "geometry",
+        "handle",
+        "kind",
+        "layer",
+        "layout",
+        "space",
+        "visible"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "SceneFillPattern": {
+      "properties": {
+        "angle": {
+          "format": "double",
+          "type": "number"
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/definitions/ScenePatternLine"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "scale": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "angle",
+        "lines",
+        "name",
+        "scale"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "SceneFont": {
+      "properties": {
+        "family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "style": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "style"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "SceneGeometry": {
+      "properties": {
+        "anchor": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "center": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "closed": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "end_angle": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "height": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "line",
+            "polyline",
+            "circle",
+            "arc",
+            "text",
+            "fill",
+            "rect",
+            "wipeout",
+            "wipeout_inverted",
+            "image",
+            "unsupported"
+          ]
+        },
+        "points": {
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "radius": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rotation": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "start_angle": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "SceneGradient": {
+      "properties": {
+        "angle": {
+          "format": "double",
+          "type": "number"
+        },
+        "colors": {
+          "items": {
+            "items": [
+              {
+                "format": "double",
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "angle",
+        "colors",
+        "name"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "SceneLayer": {
+      "properties": {
+        "aci": {
+          "format": "uint16",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ],
+          "maximum": 257
+        },
+        "color": {
+          "type": "string"
+        },
+        "entity_count": {
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "plottable": {
+          "type": "boolean"
+        },
+        "visible": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "color",
+        "entity_count",
+        "name",
+        "plottable",
+        "visible"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "SceneLayout": {
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "ScenePatternLine": {
+      "properties": {
+        "angle": {
+          "format": "double",
+          "type": "number"
+        },
+        "base": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "dashes": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "offset": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "required": [
+        "angle",
+        "base",
+        "dashes",
+        "offset"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
+    "SceneTextLayout": {
+      "properties": {
+        "attach": {
+          "format": "uint8",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "generation": {
+          "format": "int16",
+          "type": "integer"
+        },
+        "halign": {
+          "type": "string"
+        },
+        "line_spacing": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "oblique": {
+          "format": "double",
+          "type": "number"
+        },
+        "style": {
+          "type": "string"
+        },
+        "valign": {
+          "type": "string"
+        },
+        "width": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "width_factor": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "generation",
+        "halign",
+        "oblique",
+        "style",
+        "valign",
+        "width_factor"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    }
+  },
+  "properties": {
+    "acad_version": {
+      "type": "string"
+    },
+    "clip": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/SceneClip"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "drawing_units": {
+      "type": "string"
+    },
+    "entities": {
+      "items": {
+        "$ref": "#/definitions/SceneEntity"
+      },
+      "type": "array"
+    },
+    "extents": {
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "extractor_version": {
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "file_sha256": {
+      "type": "string"
+    },
+    "layers": {
+      "items": {
+        "$ref": "#/definitions/SceneLayer"
+      },
+      "type": "array"
+    },
+    "layouts": {
+      "items": {
+        "$ref": "#/definitions/SceneLayout"
+      },
+      "type": "array"
+    },
+    "paper_unit_mm": {
+      "format": "double",
+      "type": "number"
+    },
+    "plot_dpi": {
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "scene_format_version": {
+      "format": "uint32",
+      "minimum": 0.0,
+      "type": "integer"
+    },
+    "stats": {
+      "additionalProperties": {
+        "format": "uint",
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "type": "object"
+    }
+  },
+  "required": [
+    "acad_version",
+    "drawing_units",
+    "entities",
+    "extractor_version",
+    "file_sha256",
+    "layers",
+    "layouts",
+    "paper_unit_mm",
+    "plot_dpi",
+    "scene_format_version",
+    "stats"
+  ],
+  "title": "SceneArtifact",
+  "type": "object",
+  "x-dds-extractor-version": 38,
+  "x-dds-geometry-kinds": [
+    "line",
+    "polyline",
+    "circle",
+    "arc",
+    "text",
+    "fill",
+    "rect",
+    "wipeout",
+    "wipeout_inverted",
+    "image",
+    "unsupported"
+  ],
+  "x-dds-scene-format-version": 3,
+  "additionalProperties": false
+}

@@ -12,6 +12,9 @@ class PageHitResponse(BaseModel):
         default_factory=list,
         description="Уникальные термины подсветки на этой странице",
     )
+    source: str = Field(default="pdf", description="Источник: pdf или dwg")
+    layout: str = Field(default="", description="DWG layout для source=dwg")
+    handle: str = Field(default="", description="DWG handle для source=dwg")
 
 
 class SearchResultItem(BaseModel):

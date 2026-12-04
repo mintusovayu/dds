@@ -559,6 +559,22 @@ fragment'а извлекается **только** ``<tr>`` через
             </button>
         </form>
 
+        <!-- Стартовая подсказка; скрывается после первого поиска. -->
+        <div id="search-welcome" class="search-welcome">
+            <div class="search-welcome__copy">
+                <strong>Начните с запроса или фильтра</strong>
+                <p>Полнотекстовый поиск по содержимому, имени файла и метаданным.
+                    Используйте <code>AND</code>, кавычки и <code>*</code> для точных выборок.
+                    Для словоформ добавьте <code>*</code>: <code>гидро*</code>.</p>
+            </div>
+            <div class="search-welcome__examples" aria-label="Примеры запросов">
+                <span>гидрошпонка</span>
+                <span>гидро*</span>
+                <span>корпус AND фундамент</span>
+                <span>"корпус крупного дробления"</span>
+            </div>
+        </div>
+
         <!-- Единая строка действий и чипов; показывается только при наличии чипов. -->
         <div id="active-filters" class="search-chip-row hidden">
             <button type="button" id="active-filters-clear" class="search-icon-btn search-icon-btn--reset"
@@ -600,13 +616,21 @@ fragment'а извлекается **только** ``<tr>`` через
                 <table class="table">
                     <thead>
                         <tr>
-                            <th>Документ</th>
-                            <th class="search-flag-col search-object-col" title="ObjectCode">O</th>
-                            <th class="search-flag-col" title="Влияющие TQR">T</th>
-                            <th class="search-flag-col" title="Влияющие AS">A</th>
-                            <th class="search-flag-col" title="Полевое проектирование">F</th>
-                            <th class="search-pages-col" title="Страницы">Стр.</th>
-                            <th>Фрагмент</th>
+                            <th scope="col">Документ</th>
+                            <th scope="col" class="search-flag-col search-object-col" title="ObjectCode">
+                                <abbr title="ObjectCode">O</abbr>
+                            </th>
+                            <th scope="col" class="search-flag-col" title="Влияющие TQR">
+                                <abbr title="Влияющие TQR">T</abbr>
+                            </th>
+                            <th scope="col" class="search-flag-col" title="Влияющие AS">
+                                <abbr title="Влияющие AS">A</abbr>
+                            </th>
+                            <th scope="col" class="search-flag-col" title="Полевое проектирование">
+                                <abbr title="Полевое проектирование">F</abbr>
+                            </th>
+                            <th scope="col" class="search-pages-col" title="Страницы">Стр.</th>
+                            <th scope="col">Фрагмент</th>
                         </tr>
                     </thead>
                     <tbody id="search-results-body">

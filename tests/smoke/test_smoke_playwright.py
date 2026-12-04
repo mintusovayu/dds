@@ -1603,7 +1603,7 @@ def test_filter_applied_section_accent(admin_page: Page) -> None:
 
 @pytest.mark.parametrize(
     "theme_name",
-    ["coffee", "dark", "green", "nord", "ocean"],
+    ["coffee", "dark", "green", "nord", "ocean", "paper", "contrast"],
 )
 def test_every_theme_can_be_selected(admin_page: Page, theme_name: str) -> None:
     """Каждая тема из /api/themes переключается и применяется."""

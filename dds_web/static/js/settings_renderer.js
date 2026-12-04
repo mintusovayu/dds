@@ -69,6 +69,8 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
                 '<select id="settings-theme" class="input">' +
                 '<option value="">Загрузка…</option>' +
                 '</select>' +
+                '<div id="settings-theme-preview" class="theme-preview-grid" ' +
+                'aria-label="Предпросмотр тем"></div>' +
                 '</div>' +
                 '<div class="settings-form-group">' +
                 '<label for="settings-density">Плотность</label>' +

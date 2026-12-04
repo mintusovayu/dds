@@ -20,6 +20,7 @@ from dds_core.application.search_suggestion_service import SearchSuggestionServi
 from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.application.word_index_cache import WordIndexCache
 from dds_core.domain.documents import ITextExtractor
+from dds_core.domain.dwg_scene import IDwgSceneService, IPlotStyleService
 from dds_core.domain.event_bus import IEventBus
 from dds_core.domain.maintenance import (
     IDatabaseMaintenanceService,
@@ -86,10 +87,14 @@ class APIContext:
         rb_doc_card_importer: RbDocCardImporterProtocol | None = None,
         search_suggestion_service: SearchSuggestionService | None = None,
         tag_lookup_service: TagLookupService | None = None,
+        dwg_scene_service: IDwgSceneService | None = None,
+        plot_style_service: IPlotStyleService | None = None,
     ) -> None:
         self.search_engine = search_engine
         self.search_suggestion_service = search_suggestion_service
         self.tag_lookup_service = tag_lookup_service
+        self.dwg_scene_service = dwg_scene_service
+        self.plot_style_service = plot_style_service
         self.scan_orchestrator = scan_orchestrator
         self.module_lifecycle = module_lifecycle
         self.rd_directory = rd_directory
@@ -265,6 +270,8 @@ class DocumentDeps:
     event_bus: IEventBus | None
     render_semaphore: asyncio.Semaphore | None = None
     render_socket: str | None = None
+    dwg_scene_service: IDwgSceneService | None = None
+    plot_style_service: IPlotStyleService | None = None
 
 
 def get_context(request: Request) -> APIContext:
@@ -302,6 +309,8 @@ def get_document_deps(ctx: APIContext = Depends(get_context)) -> DocumentDeps:
         event_bus=ctx.event_bus,
         render_semaphore=ctx.render_semaphore,
         render_socket=ctx.render_socket,
+        dwg_scene_service=ctx.dwg_scene_service,
+        plot_style_service=ctx.plot_style_service,
     )
 
 
