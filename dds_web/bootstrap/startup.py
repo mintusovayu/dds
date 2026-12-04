@@ -401,6 +401,11 @@ async def _startup_runtime_impl(
             native_refresh_job(
                 components.native_file_service,
                 runtime.scan_executor,
+                (
+                    getattr(components, "dwg_components", None).text_indexing_service
+                    if getattr(components, "dwg_components", None) is not None
+                    else None
+                ),
             )
         )
         app.state.relation_refresh_task = app.state.background_tasks.start(

@@ -760,3 +760,21 @@ def test_scene_domain_rejects_implausible_extents_and_bbox() -> None:
         payload["extents"] = extents
         with pytest.raises(DwgSceneContractError):
             DwgSceneArtifact(**payload)
+
+
+def test_bbox_none_applies_min_span_but_keeps_text() -> None:
+    scene = _scene()
+    small, _ = scene.filter_bbox(None, 10, min_span=2.0)
+    assert small.entities == ()
+    text = DwgSceneEntity(
+        handle="t", kind="TEXT", layer="0", color="#fff", space="model",
+        layout="Model", block_path=(), bbox=(0.0, 0.0, 0.0, 0.1, 0.1, 0.0),
+        geometry=DwgSceneGeometry("text", text="A", anchor=(0.0, 0.0), height=0.1),
+    )
+    artifact = DwgSceneArtifact(
+        scene_format_version=3, extractor_version=41, file_sha256="a" * 64,
+        acad_version="AC1032", layouts=scene.layouts, layers=scene.layers,
+        entities=(text,), extents=scene.extents, stats=(),
+    )
+    visible, _ = artifact.filter_bbox(None, 10, min_span=2.0)
+    assert visible.entities == (text,)

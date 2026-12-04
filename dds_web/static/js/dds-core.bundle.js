@@ -11780,10 +11780,16 @@
         if (STATE.sceneController) STATE.sceneController.abort();
         STATE.entityMap = null;
         STATE.sortedEntities = null;
-        var response = _fetchJson(
-            _api(docId, "scene?layout=" + encodeURIComponent(layout) +
-                "&limit=50000"), signal
-        );
+        var query = "scene?layout=" + encodeURIComponent(layout) + "&limit=50000";
+        var metaExtents = STATE.meta && STATE.meta.extents;
+        if (metaExtents && metaExtents.length === 6 && STATE.canvas) {
+            var span = Math.max(
+                Math.abs(metaExtents[3] - metaExtents[0]),
+                Math.abs(metaExtents[4] - metaExtents[1])
+            ) / Math.max(1, STATE.canvas.clientWidth) * 0.5;
+            if (isFinite(span) && span > 0) query += "&min_span=" + span;
+        }
+        var response = _fetchJson(_api(docId, query), signal);
         return response.then(function (scene) {
             if (token !== STATE.sceneToken) return;
             STATE.layout = layout;

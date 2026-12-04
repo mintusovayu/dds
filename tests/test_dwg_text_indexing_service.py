@@ -49,10 +49,11 @@ def test_index_document_resolves_native_and_persists(tmp_path: Path) -> None:
     service = DwgTextIndexingService(
         Extractor(native), Correlator(), indexer,
         NativeRepository(("doc", "native/a.dwg", ".dwg", 3, "exact", 1.0)),
-        object(), str(tmp_path),
+        object(), str(tmp_path), pending_documents=lambda _limit: ["doc"],
     )
     assert service.index_document("doc") is True
     assert indexer.calls[0][0] == "doc"
+    assert service.index_pending(10) == 1
 
 
 def test_index_document_rejects_escape_and_missing(tmp_path: Path) -> None:

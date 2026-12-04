@@ -426,7 +426,18 @@ class DwgSceneArtifact:
             raise ValueError("min_span must be non-negative")
         source = list(candidates) if candidates is not None else list(self.entities)
         if bbox is None:
-            selected = source
+            selected = [
+                entity
+                for entity in source
+                if min_span == 0.0
+                or entity.geometry.kind == "text"
+                or entity.bbox is None
+                or max(
+                    entity.bbox[3] - entity.bbox[0],
+                    entity.bbox[4] - entity.bbox[1],
+                )
+                >= min_span
+            ]
         else:
             min_x, min_y, max_x, max_y = bbox
             if min_x > max_x or min_y > max_y:

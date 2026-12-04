@@ -7,6 +7,7 @@ import logging
 from concurrent.futures import Executor
 
 from dds_core.application.document_relation_service import DocumentRelationService
+from dds_core.application.dwg_text_indexing_service import DwgTextIndexingService
 from dds_core.application.scan_orchestrator import ScanOrchestrator
 from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.domain import config as core_config
@@ -20,6 +21,7 @@ _LOGGER = logging.getLogger(__name__)
 async def native_refresh_task(
     native_service: INativeFileService,
     executor: Executor,
+    dwg_text_indexer: DwgTextIndexingService | None = None,
 ) -> None:
     """Пересобирает native-связи при старте."""
     loop = asyncio.get_running_loop()
@@ -30,6 +32,12 @@ async def native_refresh_task(
             f"найдено={stats.get('native', 0)}, "
             f"сопоставлено={stats.get('matched', 0)}"
         )
+        if dwg_text_indexer is not None:
+            indexed = await loop.run_in_executor(
+                executor, dwg_text_indexer.index_pending, 100
+            )
+            if indexed:
+                print(f"INFO:     DWG text indexed: {indexed}")
     except asyncio.CancelledError:
         raise
     except Exception as exc:

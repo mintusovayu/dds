@@ -23,6 +23,7 @@ from dds_core.application.dwg_text_index_service import DwgTextIndexService
 from dds_core.application.dwg_text_indexing_service import DwgTextIndexingService
 from dds_core.application.plot_style_service import PlotStyleService
 from dds_core.application.shx_text_service import ShxTextService
+from dds_core.domain.dwg import DWG_EXTRACTOR_VERSION as EXTRACTOR_VERSION
 from dds_core.domain.dwg import DwgLimits
 from dds_core.domain.dwg_scene import DWG_SCENE_FORMAT_VERSION
 from dds_core.infrastructure.acadctb import load as load_plot_style
@@ -159,6 +160,17 @@ def create_dwg_components(
     text_indexing_service = None
     if db is not None:
         stored = SqlitePageTextSource(db)
+        def _pending_documents(limit: int) -> list[str]:
+            rows = db.execute(
+                "SELECT n.doc_id FROM document_native_files n "
+                "LEFT JOIN dwg_text_documents t ON t.doc_id = n.doc_id "
+                "WHERE lower(n.extension) = '.dwg' "
+                "AND (t.doc_id IS NULL OR t.extractor_version != ?) "
+                "ORDER BY n.doc_id LIMIT ?",
+                (EXTRACTOR_VERSION, limit),
+            )
+            return [str(row[0]) for row in rows]
+
         text_indexing_service = DwgTextIndexingService(
             extractor=service,
             correlator=DwgTextCorrelationService(stored),
@@ -166,6 +178,7 @@ def create_dwg_components(
             native_repository=SqliteNativeFileRepository(db),
             stored_text=stored,
             rd_directory=rd_directory,
+            pending_documents=_pending_documents,
         )
     return DwgComponents(
         config=runtime,
