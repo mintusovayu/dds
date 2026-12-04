@@ -136,3 +136,20 @@ def test_replace_document_rolls_back_on_unit_insert_failure(tmp_path: Path) -> N
         assert adapter.execute("SELECT clean_text FROM dwg_text_units")[0][0] == "СТАРЫЙ"
     finally:
         adapter.close()
+
+
+def test_document_delete_removes_fts_orphans(tmp_path: Path) -> None:
+    adapter = _adapter(tmp_path)
+    try:
+        _insert_document(adapter)
+        artifact = make_artifact()
+        correlation = correlate_text_units(
+            artifact.file.path, artifact.text_units, ("НАСОС",)
+        )
+        SqliteDwgTextRepository(adapter).replace_document("doc-1", artifact, correlation)
+        assert adapter.execute("SELECT COUNT(*) FROM dwg_text_fts")[0][0] == 1
+        adapter.execute_write("DELETE FROM documents WHERE doc_id = ?", ("doc-1",))
+        assert adapter.execute("SELECT COUNT(*) FROM dwg_text_units")[0][0] == 0
+        assert adapter.execute("SELECT COUNT(*) FROM dwg_text_fts")[0][0] == 0
+    finally:
+        adapter.close()

@@ -759,6 +759,23 @@ CREATE VIRTUAL TABLE IF NOT EXISTS dwg_text_fts USING fts5(
 )
 """
 
+_SCHEMA_DWG_TEXT_TRIGGERS = (
+    """
+    CREATE TRIGGER IF NOT EXISTS dwg_text_units_delete_fts
+    AFTER DELETE ON dwg_text_units
+    BEGIN
+        DELETE FROM dwg_text_fts WHERE rowid = OLD.id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS documents_delete_dwg_text_fts
+    AFTER DELETE ON documents
+    BEGIN
+        DELETE FROM dwg_text_fts WHERE doc_id = OLD.doc_id;
+    END
+    """,
+)
+
 _SCHEMA_DOCUMENT_FAMILIES = """
 CREATE TABLE IF NOT EXISTS document_families (
     family_id TEXT PRIMARY KEY,
@@ -1296,6 +1313,8 @@ class DatabaseManager:
             self._db.ensure_table("dwg_text_units", _SCHEMA_DWG_TEXT_UNITS)
             self._db.execute_write(_SCHEMA_DWG_TEXT_UNITS_DOC_INDEX)
             self._db.execute_write(_SCHEMA_DWG_TEXT_FTS)
+            for trigger in _SCHEMA_DWG_TEXT_TRIGGERS:
+                self._db.execute_write(trigger)
         if 16 <= current_version < 18:
             self._db.ensure_table("text_index_page_map", _SCHEMA_TEXT_INDEX_PAGE_MAP)
             self._db.execute_write(_SCHEMA_TEXT_INDEX_PAGE_MAP_DOC_INDEX)
@@ -1913,6 +1932,7 @@ class DatabaseManager:
                     _SCHEMA_DWG_TEXT_UNITS.strip(),
                     _SCHEMA_DWG_TEXT_UNITS_DOC_INDEX.strip(),
                     _SCHEMA_DWG_TEXT_FTS.strip(),
+                    *(_trigger.strip() for _trigger in _SCHEMA_DWG_TEXT_TRIGGERS),
                 ],
             ),
         ]
