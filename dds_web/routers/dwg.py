@@ -116,6 +116,24 @@ async def dwg_metrics(*, deps: DocumentDepsDep) -> dict:
     return metrics.snapshot() if metrics is not None else {}
 
 
+@router.post("/documents/{doc_id}/dwg/index-text")
+async def dwg_index_text(doc_id: str, *, deps: DocumentDepsDep) -> dict:
+    service = deps.dwg_text_indexing_service
+    if service is None:
+        raise HTTPException(status_code=503, detail="DWG text indexing недоступен.")
+    try:
+        indexed = await asyncio.get_running_loop().run_in_executor(
+            _executor(deps), service.index_document, doc_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid DWG text indexing request") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="DWG text indexing failed") from exc
+    if not indexed:
+        raise HTTPException(status_code=404, detail="Native DWG не найден")
+    return {"doc_id": doc_id, "indexed": True}
+
+
 @router.get("/documents/{doc_id}/dwg/meta")
 async def dwg_meta(doc_id: str, *, deps: DocumentDepsDep) -> dict:
     scene = await _extract(deps, doc_id)

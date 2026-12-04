@@ -14,7 +14,7 @@ def test_cache_roundtrip_and_content_address(tmp_path: Path) -> None:
     cache = FileDwgArtifactCache(tmp_path)
     artifact = make_artifact()
     cache.put(artifact)
-    path = tmp_path / artifact.file.sha256[:2] / artifact.file.sha256 / "v3.json"
+    path = tmp_path / artifact.file.sha256[:2] / artifact.file.sha256 / "v4.json"
     assert path.is_file()
     assert cache.get(artifact.file.sha256) == artifact
     assert not list(tmp_path.rglob(".artifact-*.tmp"))
@@ -23,7 +23,7 @@ def test_cache_roundtrip_and_content_address(tmp_path: Path) -> None:
 def test_cache_corrupt_is_miss(tmp_path: Path) -> None:
     cache = FileDwgArtifactCache(tmp_path)
     artifact = make_artifact()
-    path = tmp_path / artifact.file.sha256[:2] / artifact.file.sha256 / "v3.json"
+    path = tmp_path / artifact.file.sha256[:2] / artifact.file.sha256 / "v4.json"
     path.parent.mkdir(parents=True)
     path.write_text("{not-json", encoding="utf-8")
     assert cache.get(artifact.file.sha256) is None
@@ -38,7 +38,7 @@ def test_cache_rejects_invalid_sha(tmp_path: Path) -> None:
 
 
 def test_cache_version_mismatch_is_miss(tmp_path: Path) -> None:
-    cache = FileDwgArtifactCache(tmp_path, extractor_version=4)
+    cache = FileDwgArtifactCache(tmp_path, extractor_version=5)
     artifact = make_artifact()
     FileDwgArtifactCache(tmp_path).put(artifact)
     assert cache.get(artifact.file.sha256) is None
@@ -47,7 +47,7 @@ def test_cache_version_mismatch_is_miss(tmp_path: Path) -> None:
 def test_cache_does_not_accept_foreign_sha(tmp_path: Path) -> None:
     cache = FileDwgArtifactCache(tmp_path)
     artifact = make_artifact(sha256="a" * 64)
-    path = tmp_path / ("a" * 2) / ("a" * 64) / "v3.json"
+    path = tmp_path / ("a" * 2) / ("a" * 64) / "v4.json"
     path.parent.mkdir(parents=True)
     payload = json.loads(json.dumps(artifact.__dict__, default=str))
     # A malformed payload is a miss, never an exception to the caller.
@@ -80,7 +80,7 @@ def test_cache_version_mismatch_payload_is_miss(tmp_path: Path) -> None:
     from dds_core.infrastructure.dwg_artifact_codec import artifact_to_payload
 
     artifact = make_artifact()
-    cache = FileDwgArtifactCache(tmp_path, extractor_version=4)
+    cache = FileDwgArtifactCache(tmp_path, extractor_version=5)
     path = tmp_path / artifact.file.sha256[:2] / artifact.file.sha256 / "v4.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps(artifact_to_payload(artifact)), encoding="utf-8")

@@ -33,7 +33,7 @@ def test_real_sidecar_and_cache(tmp_path: Path) -> None:
     second = service.extract(str(SAMPLE))
     assert first == second
     assert first.format_version == 2
-    assert first.extractor_version == 3
+    assert first.extractor_version == 4
     assert first.status in {"OK", "PARTIAL"}
     assert first.file.sha256 == before
     assert hashlib.sha256(SAMPLE.read_bytes()).hexdigest() == before

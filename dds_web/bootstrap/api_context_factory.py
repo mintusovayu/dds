@@ -116,5 +116,10 @@ def create_api_context(
             if components.dwg_components is not None
             else None
         ),
+        dwg_text_indexing_service=(
+            components.dwg_components.text_indexing_service
+            if components.dwg_components is not None
+            else None
+        ),
     )
     return RuntimeContext(api_context, word_index_cache, document_relation_service)

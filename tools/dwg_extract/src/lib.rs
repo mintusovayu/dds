@@ -15,7 +15,7 @@ use std::time::Instant;
 
 pub mod scene;
 
-pub const EXTRACTOR_VERSION: u32 = 3;
+pub const EXTRACTOR_VERSION: u32 = 4;
 pub const FORMAT_VERSION: u32 = 2;
 const MAX_BLOCK_DEPTH: usize = 32;
 
@@ -376,6 +376,25 @@ fn collect_entity(
                     layout,
                     &child_path,
                     Some(format!("{insert_handle}:{index}")),
+                    depth + 1,
+                    diagnostics,
+                    out,
+                    stats,
+                );
+            }
+        }
+        EntityType::MultiLeader(leader) => {
+            let parent = parent_handle
+                .clone()
+                .unwrap_or_else(|| format!("{:?}", leader.common.handle));
+            for (index, child) in EntityType::MultiLeader(leader.clone()).explode().iter().enumerate() {
+                collect_entity(
+                    doc,
+                    child,
+                    space,
+                    layout,
+                    block_path,
+                    Some(format!("{parent}:mleader:{index}")),
                     depth + 1,
                     diagnostics,
                     out,

@@ -27,6 +27,12 @@ pub(super) fn collect_table(
     let normal = acadrust::types::Vector3::new(-direction.y, direction.x, 0.0);
     let table_handle = format!("{:?}", table.common.handle);
     let color = color_hex(doc, &table.common.layer, table.common.color);
+    let visible = !table.common.invisible
+        && doc
+            .layers
+            .get(&table.common.layer)
+            .map(|layer| !layer.flags.off && !layer.flags.frozen)
+            .unwrap_or(true);
     let column_widths: Vec<f64> = table
         .columns
         .iter()
@@ -101,7 +107,7 @@ pub(super) fn collect_table(
                 viewport_id: None,
                 model_units_per_paper: None,
                 clip: None,
-                visible: true,
+                visible,
                 aci: None,
                 font: None,
                 space: space.to_string(),
@@ -178,7 +184,7 @@ pub(super) fn collect_table(
                         viewport_id: None,
                         model_units_per_paper: None,
                         clip: None,
-                        visible: true,
+                        visible,
                         aci: None,
                         font: None,
                         space: space.to_string(),

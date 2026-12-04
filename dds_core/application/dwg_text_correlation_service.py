@@ -14,11 +14,14 @@ from ..domain.dwg_text import (
 class DwgTextCorrelationService:
     """Correlate one artifact with page text from an injected PDF source."""
 
-    def __init__(self, pdf_source: IPdfTextSource) -> None:
+    def __init__(self, pdf_source: IPdfTextSource | IStoredTextSource | None = None) -> None:
         self._pdf_source = pdf_source
 
     def correlate(self, artifact: DwgArtifact, pdf_path: str) -> DwgTextCorrelation:
-        return self.correlate_pages(artifact, self._pdf_source.page_texts(pdf_path))
+        source = self._pdf_source
+        if source is None or not hasattr(source, "page_texts"):
+            raise ValueError("PDF text source is not configured")
+        return self.correlate_pages(artifact, source.page_texts(pdf_path))
 
     def correlate_stored(
         self, artifact: DwgArtifact, doc_id: str, stored: IStoredTextSource

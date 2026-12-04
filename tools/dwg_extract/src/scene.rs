@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 40;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 41;
 pub const SCENE_GEOMETRY_KINDS: [&str; 11] = [
     "line",
     "polyline",
@@ -365,7 +365,7 @@ fn collect(
     }
     if matches!(
         entity,
-        EntityType::MLine(_) | EntityType::MultiLeader(_) | EntityType::Table(_)
+        EntityType::MLine(_) | EntityType::MultiLeader(_)
     ) {
         let parts = entity.explode();
         if !parts.is_empty() {

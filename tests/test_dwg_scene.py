@@ -25,7 +25,7 @@ from dds_core.infrastructure.subprocess_dwg_scene_extractor import SubprocessDwg
 def _scene(sha: str = "a" * 64) -> DwgSceneArtifact:
     return DwgSceneArtifact(
         scene_format_version=3,
-        extractor_version=40,
+        extractor_version=41,
         file_sha256=sha,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Model", "model"),),
@@ -62,7 +62,7 @@ def test_scene_cache_roundtrip_and_corruption(tmp_path: Path) -> None:
     scene = _scene()
     cache.put(scene)
     assert cache.get(scene.file_sha256) == scene
-    path = tmp_path / ("a" * 2) / ("a" * 64) / "scene-v40.json"
+    path = tmp_path / ("a" * 2) / ("a" * 64) / "scene-v41.json"
     path.write_text("{broken", encoding="utf-8")
     assert cache.get(scene.file_sha256) is None
 
@@ -101,7 +101,7 @@ def test_scene_service_cache_hit(tmp_path: Path) -> None:
             return "a" * 64
 
     class Extractor:
-        extractor_version = 40
+        extractor_version = 41
 
         def __init__(self) -> None:
             self.calls = 0
@@ -111,7 +111,7 @@ def test_scene_service_cache_hit(tmp_path: Path) -> None:
             return scene
 
     class Cache:
-        extractor_version = 40
+        extractor_version = 41
 
         def __init__(self) -> None:
             self.items = {}
@@ -188,7 +188,7 @@ def test_scene_geometry_variants_roundtrip() -> None:
             layout="Model", block_path=(), bbox=None, geometry=geometry,
         )
         scene = DwgSceneArtifact(
-            scene_format_version=3, extractor_version=40, file_sha256="a" * 64,
+            scene_format_version=3, extractor_version=41, file_sha256="a" * 64,
             acad_version="AC1032", layouts=(DwgSceneLayout("Model", "model"),),
             layers=(DwgSceneLayer("0", "#fff", True, True, 1),),
             entities=(entity,), extents=None, stats=(),
@@ -310,7 +310,7 @@ def test_scene_bbox_filter_prioritizes_text_and_caps() -> None:
         geometry=DwgSceneGeometry("text", text="x", anchor=(0.0, 0.0), height=1.0),
     )
     scene = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=40, file_sha256="a" * 64,
+        scene_format_version=3, extractor_version=41, file_sha256="a" * 64,
         acad_version="AC1032", layouts=(DwgSceneLayout("Model", "model"),),
         layers=(DwgSceneLayer("0", "#fff", True, True, 2),),
         entities=(scene.entities[0], text), extents=scene.extents, stats=(),
@@ -443,7 +443,7 @@ def test_scene_v1_payload_migrates_to_v2() -> None:
             entity.pop(key, None)
     restored = scene_from_payload(payload)
     assert restored.scene_format_version == 3
-    assert restored.extractor_version == 40
+    assert restored.extractor_version == 41
 
 
 def test_scene_cache_invalidates_pre_v2_files(tmp_path: Path) -> None:
@@ -464,7 +464,7 @@ def test_scene_for_layout_exposes_clip_and_units() -> None:
         geometry=DwgSceneGeometry("rect", points=((0.0, 0.0), (10.0, 10.0)), closed=True),
     )
     artifact = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=40, file_sha256="c" * 64,
+        scene_format_version=3, extractor_version=41, file_sha256="c" * 64,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Model", "model"), DwgSceneLayout("Лист0", "paper")),
         layers=(DwgSceneLayer("0", "#fff", True, True, 1, aci=7),),
@@ -489,7 +489,7 @@ def test_scene_custom_viewport_clip_polygon() -> None:
         geometry=DwgSceneGeometry("polyline", points=((0.0, 0.0), (10.0, 0.0), (5.0, 10.0)), closed=True),
     )
     artifact = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=40, file_sha256="d" * 64,
+        scene_format_version=3, extractor_version=41, file_sha256="d" * 64,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Лист0", "paper"),),
         layers=(DwgSceneLayer("0", "#fff", True, True, 1),),
@@ -513,7 +513,7 @@ def test_scene_for_layout_clips_to_largest_viewport() -> None:
     big = viewport("vp:big", (0.0, 0.0, 0.0, 100.0, 100.0, 0.0))
     small = viewport("vp:small", (80.0, 80.0, 0.0, 90.0, 90.0, 0.0))
     artifact = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=40, file_sha256="e" * 64,
+        scene_format_version=3, extractor_version=41, file_sha256="e" * 64,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Лист0", "paper"),),
         layers=(DwgSceneLayer("0", "#fff", True, True, 2),),
@@ -610,7 +610,7 @@ def test_tile_bbox_uses_layout_extents() -> None:
         geometry=DwgSceneGeometry("rect", points=((10.0, 20.0), (30.0, 40.0)), closed=True),
     )
     scene = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=40, file_sha256="e" * 64,
+        scene_format_version=3, extractor_version=41, file_sha256="e" * 64,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Model", "model"), DwgSceneLayout("Лист", "paper")),
         layers=(DwgSceneLayer("0", "#fff", True, True, 1),), entities=(viewport,),
@@ -626,7 +626,7 @@ def test_spatial_index_bounds_pathological_ranges() -> None:
     scene = _scene()
     entity = scene.entities[0]
     bounded = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=40, file_sha256=scene.file_sha256,
+        scene_format_version=3, extractor_version=41, file_sha256=scene.file_sha256,
         acad_version=scene.acad_version, layouts=scene.layouts, layers=scene.layers,
         entities=(entity,), extents=(0.0, 0.0, 0.0, 0.001, 0.001, 0.0), stats=(),
     )
@@ -712,7 +712,7 @@ def test_scene_pattern_gradient_and_text_layout_roundtrip() -> None:
         fill_pattern=pattern, fill_gradient=gradient, text_layout=layout,
     )
     payload = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=40, file_sha256="a" * 64,
+        scene_format_version=3, extractor_version=41, file_sha256="a" * 64,
         acad_version="AC1032", layouts=scene.layouts, layers=scene.layers,
         entities=(entity,), extents=scene.extents, stats=(),
     ).to_payload()
@@ -737,10 +737,10 @@ def test_viewport_cache_distinguishes_none_bbox_from_zero_bbox() -> None:
     scene = _scene()
 
     class Cache:
-        extractor_version = 40
+        extractor_version = 41
 
     class Extractor:
-        extractor_version = 40
+        extractor_version = 41
 
     service = DwgSceneService(
         Extractor(), Cache(), object(), DwgLimits(), viewport_cache=DwgSceneViewportCache()

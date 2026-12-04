@@ -671,7 +671,7 @@
   ],
   "title": "SceneArtifact",
   "type": "object",
-  "x-dds-extractor-version": 40,
+  "x-dds-extractor-version": 41,
   "x-dds-geometry-kinds": [
     "line",
     "polyline",

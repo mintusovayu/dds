@@ -78,6 +78,13 @@ class IDwgSearchService(Protocol):
 
 
 @runtime_checkable
+class IDwgTextIndexingService(Protocol):
+    """Index one document's effective DWG text into SQLite/FTS."""
+
+    def index_document(self, doc_id: str) -> bool: ...
+
+
+@runtime_checkable
 class IDwgTextIndexRepository(Protocol):
     """Persistence boundary for effective DWG text/correlation."""
 

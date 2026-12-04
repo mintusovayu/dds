@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 DWG_FORMAT_VERSION = 2
-DWG_EXTRACTOR_VERSION = 3
+DWG_EXTRACTOR_VERSION = 4
 DWG_STATUSES = frozenset({"OK", "PARTIAL"})
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 

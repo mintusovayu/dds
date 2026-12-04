@@ -21,7 +21,7 @@ function boot() {
 function scene() {
   return {
     scene_format_version: 3,
-    extractor_version: 40,
+    extractor_version: 41,
     file_sha256: "a".repeat(64),
     acad_version: "AC1032",
     layouts: [{ name: "Model", kind: "model" }],

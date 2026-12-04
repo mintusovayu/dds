@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from dds_web.routers.dwg import dwg_meta, dwg_scene, dwg_tile
+from dds_web.routers.dwg import dwg_index_text, dwg_meta, dwg_scene, dwg_tile
 from fastapi import HTTPException
 
 
@@ -81,3 +81,14 @@ def test_tile_route(scene_factory, tmp_path: Path) -> None:
     with pytest.raises(HTTPException) as exc:
         asyncio.run(dwg_tile("doc", 0, 1, 0, "Model", 10, 0.0, deps=deps))
     assert exc.value.status_code == 400
+
+
+def test_index_text_endpoint(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, __import__("tests.test_dwg_scene", fromlist=["_scene"])._scene())
+    deps.dwg_text_indexing_service = SimpleNamespace(index_document=lambda _: True)
+    payload = asyncio.run(dwg_index_text("doc", deps=deps))
+    assert payload == {"doc_id": "doc", "indexed": True}
+    deps.dwg_text_indexing_service = SimpleNamespace(index_document=lambda _: False)
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(dwg_index_text("doc", deps=deps))
+    assert exc.value.status_code == 404

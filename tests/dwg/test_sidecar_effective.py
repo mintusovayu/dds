@@ -27,7 +27,7 @@ def test_effective_units_have_layout_block_and_attribute_provenance() -> None:
         str(SAMPLE), limits=DwgLimits(timeout_seconds=120, max_entities=250_000)
     )
     assert artifact.format_version == 2
-    assert artifact.extractor_version == 3
+    assert artifact.extractor_version == 4
     assert hashlib.sha256(SAMPLE.read_bytes()).hexdigest() == before
     assert artifact.layouts
     assert artifact.text_units

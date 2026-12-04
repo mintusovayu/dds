@@ -29,7 +29,7 @@ class FakeHasher:
 
 
 class FakeCache:
-    extractor_version = 3
+    extractor_version = 4
 
     def __init__(self) -> None:
         self.items: dict[str, DwgArtifact] = {}
@@ -46,7 +46,7 @@ class FakeCache:
 
 
 class FakeExtractor:
-    extractor_version = 3
+    extractor_version = 4
 
     def __init__(self, artifact: DwgArtifact | None = None, delay: float = 0) -> None:
         self.artifact = artifact or make_artifact()
@@ -112,7 +112,7 @@ def test_invalid_sha_from_extractor_is_rejected(tmp_path: Path) -> None:
 
 def test_extractor_error_is_wrapped(tmp_path: Path) -> None:
     class Broken:
-        extractor_version = 3
+        extractor_version = 4
 
         def extract(self, path, *, limits):
             raise DwgExtractorError("sidecar failed")
@@ -141,10 +141,10 @@ def test_same_sha_is_extracted_once_under_concurrency(tmp_path: Path) -> None:
 
 def test_version_contract_is_enforced(tmp_path: Path) -> None:
     class WrongExtractor(FakeExtractor):
-        extractor_version = 4
+        extractor_version = 99
 
     class WrongCache(FakeCache):
-        extractor_version = 4
+        extractor_version = 99
 
     with pytest.raises(ValueError):
         _service(tmp_path, extractor=WrongExtractor())

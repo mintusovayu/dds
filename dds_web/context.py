@@ -21,6 +21,7 @@ from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.application.word_index_cache import WordIndexCache
 from dds_core.domain.documents import ITextExtractor
 from dds_core.domain.dwg_scene import IDwgSceneService, IPlotStyleService
+from dds_core.domain.dwg_text import IDwgTextIndexingService
 from dds_core.domain.event_bus import IEventBus
 from dds_core.domain.maintenance import (
     IDatabaseMaintenanceService,
@@ -89,12 +90,14 @@ class APIContext:
         tag_lookup_service: TagLookupService | None = None,
         dwg_scene_service: IDwgSceneService | None = None,
         plot_style_service: IPlotStyleService | None = None,
+        dwg_text_indexing_service: IDwgTextIndexingService | None = None,
     ) -> None:
         self.search_engine = search_engine
         self.search_suggestion_service = search_suggestion_service
         self.tag_lookup_service = tag_lookup_service
         self.dwg_scene_service = dwg_scene_service
         self.plot_style_service = plot_style_service
+        self.dwg_text_indexing_service = dwg_text_indexing_service
         self.scan_orchestrator = scan_orchestrator
         self.module_lifecycle = module_lifecycle
         self.rd_directory = rd_directory
@@ -272,6 +275,7 @@ class DocumentDeps:
     render_socket: str | None = None
     dwg_scene_service: IDwgSceneService | None = None
     plot_style_service: IPlotStyleService | None = None
+    dwg_text_indexing_service: IDwgTextIndexingService | None = None
 
 
 def get_context(request: Request) -> APIContext:
@@ -311,6 +315,7 @@ def get_document_deps(ctx: APIContext = Depends(get_context)) -> DocumentDeps:
         render_socket=ctx.render_socket,
         dwg_scene_service=ctx.dwg_scene_service,
         plot_style_service=ctx.plot_style_service,
+        dwg_text_indexing_service=ctx.dwg_text_indexing_service,
     )
 
 

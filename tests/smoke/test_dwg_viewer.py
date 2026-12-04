@@ -10,7 +10,7 @@ from playwright.sync_api import Page
 def _scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 40,
+        "extractor_version": 41,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -131,7 +131,7 @@ def test_dwg_viewer_tool_palette_and_ruler(admin_page: Page) -> None:
 def _paper_scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 40,
+        "extractor_version": 41,
         "file_sha256": "b" * 64,
         "acad_version": "AC1032",
         "layouts": [
@@ -279,7 +279,7 @@ def _shx_scene() -> dict:
         font=DwgSceneFont(style="GOST type A"),
     )
     artifact = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=40, file_sha256="d" * 64,
+        scene_format_version=3, extractor_version=41, file_sha256="d" * 64,
         acad_version="AC1032", layouts=(DwgSceneLayout("Model", "model"),),
         layers=(DwgSceneLayer("0", "#ffffff", True, True, 1),),
         entities=(text,), extents=(0.0, 0.0, 0.0, 80.0, 30.0, 0.0), stats=(),
@@ -333,7 +333,7 @@ def _hatch_scene() -> dict:
         [[35, 35], [65, 35], [65, 65], [35, 65]],
     ]
     return {
-        "scene_format_version": 3, "extractor_version": 40,
+        "scene_format_version": 3, "extractor_version": 41,
         "file_sha256": "e" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -394,7 +394,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
     from PIL import Image, ImageChops
 
     scene = {
-        "scene_format_version": 3, "extractor_version": 40,
+        "scene_format_version": 3, "extractor_version": 41,
         "file_sha256": "f" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -449,7 +449,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
 
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 40,
+        "scene_format_version": 3, "extractor_version": 41,
         "file_sha256": "a" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -485,7 +485,7 @@ def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
 
 def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 40,
+        "scene_format_version": 3, "extractor_version": 41,
         "file_sha256": "b" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -524,7 +524,7 @@ def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
 
 def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 40,
+        "scene_format_version": 3, "extractor_version": 41,
         "file_sha256": "c" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -562,7 +562,7 @@ def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
 
 def test_dwg_calibration_sets_coefficient(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 40,
+        "scene_format_version": 3, "extractor_version": 41,
         "file_sha256": "d" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],

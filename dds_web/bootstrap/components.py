@@ -439,7 +439,12 @@ def create_components(
     )
 
     try:
-        dwg_components = create_dwg_components(config, db.get_db_path())
+        dwg_components = create_dwg_components(
+            config,
+            db.get_db_path(),
+            db=db,
+            rd_directory=rd_directory,
+        )
     except (OSError, ValueError) as exc:
         print(f"WARNING:  DWG viewer/sidecar недоступны: {exc}")
         dwg_components = None

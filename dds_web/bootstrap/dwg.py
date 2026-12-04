@@ -18,7 +18,9 @@ from typing import Any
 from dds_core.application.dwg_extraction_service import DwgExtractionService
 from dds_core.application.dwg_scene_service import DwgSceneService
 from dds_core.application.dwg_scene_viewport_cache import DwgSceneViewportCache
+from dds_core.application.dwg_text_correlation_service import DwgTextCorrelationService
 from dds_core.application.dwg_text_index_service import DwgTextIndexService
+from dds_core.application.dwg_text_indexing_service import DwgTextIndexingService
 from dds_core.application.plot_style_service import PlotStyleService
 from dds_core.application.shx_text_service import ShxTextService
 from dds_core.domain.dwg import DwgLimits
@@ -30,6 +32,8 @@ from dds_core.infrastructure.file_hasher import FileHasher
 from dds_core.infrastructure.shx_font_reader import ShxFontReader
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_dwg_text_repository import SqliteDwgTextRepository
+from dds_core.infrastructure.sqlite_native_file_repository import SqliteNativeFileRepository
+from dds_core.infrastructure.sqlite_page_text_source import SqlitePageTextSource
 from dds_core.infrastructure.subprocess_dwg_extractor import SubprocessDwgExtractor
 from dds_core.infrastructure.subprocess_dwg_scene_extractor import SubprocessDwgSceneExtractor
 
@@ -98,6 +102,7 @@ class DwgComponents:
     scene_cache: FileDwgSceneCache
     scene_service: DwgSceneService
     plot_style_service: PlotStyleService
+    text_indexing_service: DwgTextIndexingService | None = None
 
 
 def _positive_int(raw: object, default: int) -> int:
@@ -122,6 +127,8 @@ def create_dwg_components(
     db_path: str,
     *,
     environ: Mapping[str, str] | None = None,
+    db: SQLiteAdapter | None = None,
+    rd_directory: str = "",
 ) -> DwgComponents | None:
     """Build the optional DWG stack; return None when explicitly disabled."""
     env = environ if environ is not None else os.environ
@@ -149,6 +156,17 @@ def create_dwg_components(
         viewport_cache=DwgSceneViewportCache(),
         text_renderer=_build_shx_text_renderer(env),
     )
+    text_indexing_service = None
+    if db is not None:
+        stored = SqlitePageTextSource(db)
+        text_indexing_service = DwgTextIndexingService(
+            extractor=service,
+            correlator=DwgTextCorrelationService(stored),
+            indexer=create_dwg_text_index_service(db),
+            native_repository=SqliteNativeFileRepository(db),
+            stored_text=stored,
+            rd_directory=rd_directory,
+        )
     return DwgComponents(
         config=runtime,
         extractor=extractor,
@@ -161,6 +179,7 @@ def create_dwg_components(
             load_plot_style,
             env.get("DDS_PLOT_STYLE_FILE") or None,
         ),
+        text_indexing_service=text_indexing_service,
     )
 
 
