@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "dds_web" / "templates" / "main.html"
 CSS = ROOT / "dds_web" / "static" / "css" / "base.css"
+TOKENS = ROOT / "dds_web" / "static" / "css" / "tokens.css"
 AUTOCOMPLETE = ROOT / "dds_web" / "static" / "js" / "autocomplete.js"
 COORDINATOR = ROOT / "dds_web" / "static" / "js" / "filter_coordinator.js"
 
@@ -23,7 +24,8 @@ def test_filter_panel_is_compact_and_has_no_unmatched_checkbox() -> None:
     assert 'id="filter-name-note"' in html
     assert '<div class="sidebar__section-title">Имя файла</div>' in html
     css = CSS.read_text(encoding="utf-8")
-    assert "--sidebar-width: 170px" in css
+    tokens = TOKENS.read_text(encoding="utf-8")
+    assert "--sidebar-width: 170px" in tokens
     assert ".autocomplete-wrapper--open .autocomplete-input" in css
     assert ".filter-name-section" in css
     assert ".sidebar--filters-inactive .filter-standard-section" in css

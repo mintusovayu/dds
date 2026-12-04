@@ -10,12 +10,12 @@ JS = (ROOT / "dds_web" / "static" / "js" / "document_card.js").read_text(encodin
 
 
 def test_file_actions_gap_reduced() -> None:
-    assert "gap: 1.5px;" in CSS
+    assert "gap: var(--space-0-5);" in CSS
     assert "margin-right: 3px;" in CSS
 
 
 def test_set_row_gap_and_full_name() -> None:
-    assert ".doc-set-panel .doc-card__set-row { gap: 2px; }" in CSS
+    assert ".doc-set-panel .doc-card__set-row { gap: var(--space-0-5); }" in CSS
     assert "is-measuring-name" in CSS
     assert "text-overflow: clip;" in CSS
 
