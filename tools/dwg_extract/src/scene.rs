@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 38;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 39;
 pub const SCENE_GEOMETRY_KINDS: [&str; 11] = [
     "line",
     "polyline",
@@ -362,6 +362,18 @@ fn collect(
 ) {
     if depth > MAX_DEPTH {
         return;
+    }
+    if matches!(
+        entity,
+        EntityType::MLine(_) | EntityType::MultiLeader(_) | EntityType::Table(_)
+    ) {
+        let parts = entity.explode();
+        if !parts.is_empty() {
+            for child in &parts {
+                collect(doc, child, space, layout, block_path, depth + 1, out);
+            }
+            return;
+        }
     }
     if let EntityType::Insert(insert) = entity {
         let handle = format!("{:?}", insert.common.handle);
