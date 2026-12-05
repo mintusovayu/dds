@@ -23,6 +23,18 @@ from dds_web.bootstrap.runtime import create_runtime
 
 async def run_scan_worker(config_path: str) -> None:
     """Читает scan_commands и выполняет scan вне web-процесса."""
+    # Install signal handlers before the relatively heavy component
+    # initialization so SIGTERM during startup is not fatal.
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signal_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+        signal_value = getattr(__import__("signal"), signal_name, None)
+        if signal_value is None:
+            continue
+        try:
+            loop.add_signal_handler(signal_value, stop_event.set)
+        except (NotImplementedError, RuntimeError):
+            pass
     check = load_and_validate_config(config_path, require_rd=True, check_paths=True)
     if not check.ok:
         raise RuntimeError("Конфигурация не прошла preflight: " + "; ".join(check.errors))
@@ -98,17 +110,6 @@ async def run_scan_worker(config_path: str) -> None:
         except Exception as exc:
             commands.complete(command_id, status="failed", error=str(exc))
             print(f"ERROR:    scan command {command_id}: {exc}")
-
-    stop_event = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for signal_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
-        signal_value = getattr(__import__("signal"), signal_name, None)
-        if signal_value is None:
-            continue
-        try:
-            loop.add_signal_handler(signal_value, stop_event.set)
-        except (NotImplementedError, RuntimeError):
-            pass
 
     active_task: asyncio.Task[None] | None = None
     active_command_id = 0
