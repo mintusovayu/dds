@@ -1,0 +1,21 @@
+digraph DELETE {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  doc [label="remove_document(doc_id)", fillcolor="#1f3a2d", color="#56d364"];
+  subgraph cluster_before {
+    label="ДО: очищались не все tag-таблицы"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    b1 [label="documents · page_text\nrelations · family · native", fillcolor="#3d1f1f", color="#f85149"];
+    b2 [label="tag_evidence остаётся\norphan", fillcolor="#3d1f1f", color="#f85149"];
+    b1 -> b2;
+  }
+  subgraph cluster_after {
+    label="ПОСЛЕ: полный cleanup"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    a1 [label="documents · page_text\nrelations · family · native", fillcolor="#1f3a2d", color="#56d364"];
+    a2 [label="tag_evidence\ntag_relation\ntag_doc_state", fillcolor="#1f3a2d", color="#56d364"];
+    a1 -> a2;
+  }
+  doc -> b1 [color="#f85149"]; doc -> a1 [color="#56d364"];
+  note [shape=note, label="Нет tag-orphans после удаления;\nкарточки/связи не ссылаются на удалённый doc.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  a2 -> note [style=dashed, arrowhead=none];
+}

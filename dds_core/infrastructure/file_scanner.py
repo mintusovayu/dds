@@ -70,23 +70,19 @@ class DirectoryScanner:
         self._extensions = extensions if extensions is not None else config.SCAN_FILE_EXTENSIONS
 
     def scan_directory(self, directory: str) -> list[str]:
-        """Сканирует каталог и возвращает список файлов.
+        """Сканирует PDF-файлы в каталоге РД."""
+        return self._scan_by_extensions(directory, self._extensions)
 
-        Рекурсивно обходит каталог и возвращает абсолютные пути
-        ко всем файлам, чьи расширения входят в self._extensions.
+    def scan_native_files(self, directory: str) -> list[str]:
+        """Сканирует редактируемые копии (DWG/XLS/DOC и т.п.).
 
-        Недоступные файлы и каталоги пропускаются (без исключения).
-        Символические ссылки не обрабатываются (для предотвращения
-        циклов).
-
-        Args:
-            directory: Путь к каталогу для сканирования.
-
-        Returns:
-            Список абсолютных путей к файлам. Файлы отсортированы
-            по алфавиту для детерминированного порядка обработки.
-            Пустой список, если каталог пуст или не существует.
+        Выполняется отдельно от PDF-сканирования: native-файлы не
+        индексируются, а только сопоставляются с PDF по имени.
         """
+        return self._scan_by_extensions(directory, config.NATIVE_FILE_EXTENSIONS)
+
+    def _scan_by_extensions(self, directory: str, extensions: tuple[str, ...]) -> list[str]:
+        """Рекурсивно собирает файлы с указанными расширениями."""
         if not os.path.isdir(directory):
             return []
 
@@ -100,7 +96,7 @@ class DirectoryScanner:
                 file_path = os.path.join(root, file_name)
 
                 # Проверить расширение
-                if not any(file_name.lower().endswith(ext.lower()) for ext in self._extensions):
+                if not any(file_name.lower().endswith(ext.lower()) for ext in extensions):
                     continue
 
                 # Проверить доступность файла

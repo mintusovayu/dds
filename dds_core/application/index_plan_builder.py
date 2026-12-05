@@ -71,11 +71,18 @@ edge-сценарии).
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime
 
 from ..domain import config
-from ..domain.index_plan import DocumentIndexPlan, PageRecord
-from ..domain.interfaces import ITextExtractor
+from ..domain.documents import ITextExtractor
+from ..domain.index_plan import (
+    DocumentIndexPlan,
+    IndexPlanResult,
+    PageError,
+    PageRecord,
+)
+from ..domain.models import ScanErrorCode
 from ..domain.text_normalization import normalize_text
 
 
@@ -199,18 +206,168 @@ def build_index_plan(
             else:
                 index_writer.write_plan(plan)
     """
-    try:
-        document = text_extractor.open_document(abs_file_path)
-    except Exception:
-        return None
+    return build_index_plan_result(
+        doc_id=doc_id,
+        file_path=file_path,
+        file_hash=file_hash,
+        file_size=file_size,
+        last_modified=last_modified,
+        abs_file_path=abs_file_path,
+        text_extractor=text_extractor,
+    ).plan
+
+
+def build_index_plan_result(
+    doc_id: str,
+    file_path: str,
+    file_hash: str,
+    file_size: int,
+    last_modified: str,
+    abs_file_path: str,
+    text_extractor: ITextExtractor,
+    file_bytes: bytes | None = None,
+) -> IndexPlanResult:
+    """Строит план индексации и классифицирует ошибку.
+
+    Отличается от :func:`build_index_plan` тем, что при ошибке
+    возвращает :class:`IndexPlanResult` с кодом
+    :class:`ScanErrorCode` и сообщением — это позволяет
+    ``ScanPipeline`` записать причину в отчёт ``scan_errors``
+    (ADR-009).
+
+    Классификация:
+
+    +---------------------------+----------------------------------+
+    | Причина                   | ``error_code``                   |
+    +===========================+==================================+
+    | пустой файл               | ``EMPTY_FILE``                   |
+    | PDF защищён паролем       | ``ENCRYPTED``                    |
+    | повреждённый PDF          | ``CORRUPT``                      |
+    | нет доступа/файл исчез    | ``IO_ERROR``                     |
+    | прочее                    | ``INDEX_PLAN_ERROR``             |
+    +---------------------------+----------------------------------+
+
+    Args:
+        doc_id: Уникальный идентификатор документа.
+        file_path: Относительный путь к файлу.
+        file_hash: Хеш файла.
+        file_size: Размер файла в байтах.
+        last_modified: Дата изменения (ISO 8601).
+        abs_file_path: Абсолютный путь к PDF.
+        text_extractor: Реализация ``ITextExtractor``.
+
+    Устойчивость:
+
+    - ошибка одной страницы пропускается, остальные индексируются;
+    - если упали все страницы — ``INDEX_PLAN_ERROR``;
+    - транзиентная ``OSError`` при открытии повторяется один раз.
+
+    Returns:
+        ``IndexPlanResult``: при успехе ``plan`` заполнен,
+        ``error_code`` — ``None``; при ошибке ``plan`` — ``None``.
+    """
+    if file_size > config.MAX_DOCUMENT_SIZE_MB * 1024 * 1024:
+        return IndexPlanResult(
+            error_code=ScanErrorCode.TOO_BIG,
+            message=(
+                f"Размер файла {file_size} байт превышает лимит {config.MAX_DOCUMENT_SIZE_MB} МБ"
+            ),
+        )
+
+    document = None
+    last_error: Exception | None = None
+    # Один повтор для транзиентных ошибок I/O (внешний NTFS, сетевые
+    # диски). FileNotFoundError и повреждённые файлы не повторяем.
+    for attempt in range(2):
+        try:
+            opener_bytes = getattr(text_extractor, "open_document_from_bytes", None)
+            if file_bytes is not None and callable(opener_bytes):
+                try:
+                    document = opener_bytes(file_bytes, abs_file_path)
+                    break
+                except Exception:
+                    # Байты могли быть повреждены/неполны — пробуем путь.
+                    file_bytes = None
+            document = text_extractor.open_document(abs_file_path)
+            break
+        except FileNotFoundError as e:
+            return IndexPlanResult(
+                error_code=_classify_plan_error(e),
+                message=str(e),
+            )
+        except OSError as e:
+            last_error = e
+            if attempt == 0:
+                time.sleep(0.05)
+                continue
+            return IndexPlanResult(
+                error_code=_classify_plan_error(e),
+                message=str(e),
+            )
+        except Exception as e:
+            return IndexPlanResult(
+                error_code=_classify_plan_error(e),
+                message=str(e),
+            )
+
+    if document is None:
+        # Теоретически недостижимо: цикл либо возвращает результат,
+        # либо устанавливает document.
+        return IndexPlanResult(
+            error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+            message=str(last_error) if last_error is not None else "open failed",
+        )
 
     try:
+        # ``is_encrypted`` добавлен в ITextDocument для классификации
+        # ADR-009; getattr сохраняет совместимость с тестовыми
+        # стабами, реализующими старый набор методов.
+        encrypted_check = getattr(document, "is_encrypted", None)
+        if callable(encrypted_check) and encrypted_check():
+            return IndexPlanResult(
+                error_code=ScanErrorCode.ENCRYPTED,
+                message="PDF защищён паролем",
+            )
+
         page_count = document.page_count()
+        if page_count > config.MAX_DOCUMENT_PAGES:
+            return IndexPlanResult(
+                error_code=ScanErrorCode.TOO_BIG,
+                message=(
+                    f"Количество страниц {page_count} превышает лимит {config.MAX_DOCUMENT_PAGES}"
+                ),
+            )
         indexed_at = datetime.now(UTC).isoformat()
 
         pages: list[PageRecord] = []
+        page_errors = 0
+        page_error_list: list[PageError] = []
         for page_num in range(page_count):
-            text = document.get_page_text(page_num)
+            # Ошибка одной страницы не должна отменять весь документ:
+            # пропускаем её и продолжаем. Если не удалось извлечь ни
+            # одной страницы — документ считается непрочитанным.
+            try:
+                text = document.get_page_text(page_num)
+            except Exception as e:
+                page_errors += 1
+                page_error_list.append(
+                    PageError(
+                        page_number=page_num,
+                        error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+                        error_type=type(e).__name__,
+                        message=str(e)[:2000],
+                    )
+                )
+                if page_errors == page_count:
+                    return IndexPlanResult(
+                        error_code=ScanErrorCode.INDEX_PLAN_ERROR,
+                        message=(
+                            f"Не удалось извлечь ни одной страницы "
+                            f"({page_count} ошибок): {str(e)[:2000]}"
+                        ),
+                        page_errors=tuple(page_error_list),
+                    )
+                continue
             if config.SKIP_EMPTY_TEXT_PAGES and not text.strip():
                 continue
             pages.append(
@@ -221,17 +378,56 @@ def build_index_plan(
                 )
             )
 
-        return DocumentIndexPlan(
-            doc_id=doc_id,
-            file_path=file_path,
-            file_hash=file_hash,
-            file_size=file_size,
-            last_modified=last_modified,
-            page_count=page_count,
-            indexed_at=indexed_at,
-            pages=tuple(pages),
+        annotation_count = 0
+        if not pages and page_count > 0:
+            annotation_counter = getattr(document, "get_page_annotation_count", None)
+            if callable(annotation_counter):
+                for page_num in range(page_count):
+                    annotation_count += annotation_counter(page_num)
+
+        return IndexPlanResult(
+            plan=DocumentIndexPlan(
+                doc_id=doc_id,
+                file_path=file_path,
+                file_hash=file_hash,
+                file_size=file_size,
+                last_modified=last_modified,
+                page_count=page_count,
+                indexed_at=indexed_at,
+                pages=tuple(pages),
+            ),
+            page_errors=tuple(page_error_list),
+            has_annotations=annotation_count > 0,
+            annotation_count=annotation_count,
         )
-    except Exception:
-        return None
+    except Exception as e:
+        return IndexPlanResult(
+            error_code=_classify_plan_error(e),
+            message=str(e),
+        )
     finally:
         document.close()
+
+
+def _classify_plan_error(error: Exception) -> ScanErrorCode:
+    """Классифицирует исключение построения плана.
+
+    Не импортирует PyMuPDF (application-слой не зависит от
+    инфраструктуры): тип определяется по имени класса и тексту.
+
+    Args:
+        error: Исключение, возникшее при открытии/извлечении.
+
+    Returns:
+        Код ошибки для отчёта.
+    """
+    name = type(error).__name__
+    message = str(error).lower()
+
+    if name == "EmptyFileError" or "empty file" in message:
+        return ScanErrorCode.EMPTY_FILE
+    if isinstance(error, (FileNotFoundError, PermissionError, OSError)):
+        return ScanErrorCode.IO_ERROR
+    if name == "FileDataError" or "failed to open" in message or "format error" in message:
+        return ScanErrorCode.CORRUPT
+    return ScanErrorCode.INDEX_PLAN_ERROR

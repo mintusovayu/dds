@@ -72,6 +72,7 @@ forbidden_modules =
     dds_core.subprocess_tasks
 ignore_imports =
     dds_web.lifespan -> dds_core.subprocess_tasks.pdf_workers
+    dds_web.bootstrap.scan_worker -> dds_core.subprocess_tasks.pdf_workers
 
 [importlinter:contract:subprocess-tasks-shallow]
 name = Subprocess tasks shallow imports

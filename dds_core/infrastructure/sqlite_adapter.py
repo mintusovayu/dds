@@ -75,9 +75,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import itertools
 import sqlite3
 import threading
 import time
+from collections.abc import Iterable, Iterator
 
 from ..domain import config
 from ..domain.events import DatabaseError, DatabaseQuerySlow
@@ -300,6 +303,30 @@ class SQLiteAdapter:
         finally:
             self._read_pool.release_read(conn)
 
+    def iter_rows(
+        self, query: str, params: tuple = (), batch_size: int = 1000
+    ) -> Iterator[tuple]:
+        """Потоково читает строки запроса без ``fetchall()``.
+
+        Соединение удерживается до исчерпания генератора, затем
+        возвращается в пул. Используется для больших read-model
+        обходов (например, page_text при построении tag-индекса).
+        """
+        if self._read_pool is None or self._read_pool.is_closed:
+            raise RuntimeError("Адаптер закрыт. Чтение невозможно.")
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
+        conn = self._read_pool.acquire_read()
+        try:
+            cursor = conn.execute(query, params)
+            while True:
+                rows = cursor.fetchmany(batch_size)
+                if not rows:
+                    break
+                yield from rows
+        finally:
+            self._read_pool.release_read(conn)
+
     # ------------------------------------------------------------------
     # Запись
     # ------------------------------------------------------------------
@@ -350,9 +377,10 @@ class SQLiteAdapter:
                         explain_plan = self._get_explain_plan(self._write_connection, query, params)
                     self._publish_slow_query(query, duration_ms, explain_plan)
 
-            except sqlite3.Error as e:
+            except Exception as e:
                 self._write_connection.rollback()
-                self._publish_db_error(query, type(e).__name__, str(e))
+                if isinstance(e, sqlite3.Error):
+                    self._publish_db_error(query, type(e).__name__, str(e))
                 raise
 
     def execute_write_returning_id(self, query: str, params: tuple = ()) -> int:
@@ -422,64 +450,31 @@ class SQLiteAdapter:
         with self._write_lock:
             try:
                 cursor = self._write_connection.execute(query, params)
-                self._write_connection.commit()
                 last_id = cursor.lastrowid
                 if last_id is None:
                     # Для INSERT — означает, что строка не была
                     # вставлена (например, INSERT OR IGNORE при
                     # конфликте). Это логическая ошибка вызывающего
                     # кода, а не SQL-сбой.
+                    self._write_connection.rollback()
                     raise RuntimeError(f"SQLite не вернул lastrowid после запроса: {query[:100]!r}")
+                self._write_connection.commit()
                 return last_id
-            except sqlite3.Error as e:
+            except Exception as e:
                 self._write_connection.rollback()
-                self._publish_db_error(query, type(e).__name__, str(e))
+                if isinstance(e, sqlite3.Error):
+                    self._publish_db_error(query, type(e).__name__, str(e))
                 raise
 
     def execute_write_many(
         self,
-        queries: list[tuple[str, tuple]],
+        queries: Iterable[tuple[str, tuple]],
     ) -> None:
-        """Выполняет несколько запросов в одной транзакции.
+        """Выполняет поток запросов в одной транзакции.
 
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Проверка write-соединения.                          |
-        +---+-----------------------------------------------------+
-        | 2 | Захват ``_write_lock``.                             |
-        +---+-----------------------------------------------------+
-        | 3 | Инициализация ``current_query = ""``.               |
-        +---+-----------------------------------------------------+
-        | 4 | Для каждого запроса:                                |
-        |   | a. ``current_query = query`` — запомнить текущий.   |
-        |   | b. ``execute(query, params)``.                      |
-        +---+-----------------------------------------------------+
-        | 5 | ``commit()``.                                       |
-        +---+-----------------------------------------------------+
-        | 6 | При ошибке: rollback, публикация ``DatabaseError``  |
-        |   | с ``current_query`` (запрос, на котором произошла   |
-        |   | ошибка), проброс исключения.                        |
-        +---+-----------------------------------------------------+
-
-        Примечание:
-            Медленные запросы не отслеживаются для пакета,
-            так как измерение каждого запроса может замедлить запись.
-            Если требуется, можно измерять общую длительность транзакции.
-
-            При ошибке публикуется именно тот запрос, на котором
-            произошло исключение, а не первый запрос пакета. Это
-            обеспечивает точную диагностику.
-
-        Args:
-            queries: Список кортежей ``(запрос, параметры)``.
-
-        Raises:
-            RuntimeError: Если адаптер закрыт.
-            sqlite3.Error: Любой запрос не удался.
-                Вся транзакция откатывается.
+        ``queries`` может быть ленивым генератором: список всех
+        statement-ов не материализуется. Последовательные запросы с
+        одинаковым SQL выполняются через ``executemany``.
         """
         if self._write_connection is None:
             raise RuntimeError("Адаптер закрыт. Запись невозможна.")
@@ -487,13 +482,19 @@ class SQLiteAdapter:
         with self._write_lock:
             current_query = ""
             try:
-                for query, params in queries:
+                iterator = iter(queries)
+                for query, group in itertools.groupby(iterator, key=lambda item: item[0]):
                     current_query = query
-                    self._write_connection.execute(query, params)
+                    batch_params = [params for _, params in group]
+                    if len(batch_params) > 1:
+                        self._write_connection.executemany(query, batch_params)
+                    else:
+                        self._write_connection.execute(query, batch_params[0])
                 self._write_connection.commit()
-            except sqlite3.Error as e:
+            except Exception as e:
                 self._write_connection.rollback()
-                self._publish_db_error(current_query, type(e).__name__, str(e))
+                if isinstance(e, sqlite3.Error):
+                    self._publish_db_error(current_query, type(e).__name__, str(e))
                 raise
 
     def execute_write_batched_documents(
@@ -569,16 +570,22 @@ class SQLiteAdapter:
                         self._execute_queries_grouped(self._write_connection, doc_queries)
                         self._write_connection.execute(f"RELEASE SAVEPOINT {sp}")
                         success += 1
-                    except sqlite3.Error:
-                        self._write_connection.execute(f"ROLLBACK TO SAVEPOINT {sp}")
-                        self._write_connection.execute(f"RELEASE SAVEPOINT {sp}")
+                    except Exception:
+                        try:
+                            self._write_connection.execute(f"ROLLBACK TO SAVEPOINT {sp}")
+                            self._write_connection.execute(f"RELEASE SAVEPOINT {sp}")
+                        except sqlite3.Error:
+                            # Соединение потеряло savepoint/транзакцию;
+                            # пробрасываем наружу для полного rollback.
+                            raise
                         failed += 1
                     if (i + 1) % commit_interval == 0:
                         self._write_connection.commit()
                 self._write_connection.commit()
-            except sqlite3.Error as e:
+            except Exception as e:
                 self._write_connection.rollback()
-                self._publish_db_error("", type(e).__name__, str(e))
+                if isinstance(e, sqlite3.Error):
+                    self._publish_db_error("", type(e).__name__, str(e))
                 raise
         return success, failed
 
@@ -636,11 +643,14 @@ class SQLiteAdapter:
         Returns:
             Словарь со статистикой пула соединений.
         """
-        return {
+        stats: dict = {
             "read_pool_size": self._read_pool.size if self._read_pool else 0,
             "read_pool_closed": self._read_pool.is_closed if self._read_pool else True,
             "write_connection_active": self._write_connection is not None,
         }
+        if self._read_pool is not None:
+            stats.update(self._read_pool.stats())
+        return stats
 
     def close(self) -> None:
         """Закрывает все соединения с БД.
@@ -753,12 +763,16 @@ class SQLiteAdapter:
             explain_plan: Результат EXPLAIN QUERY PLAN (может быть пустым).
         """
         if self._event_bus is not None:
+            query_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()[:16]
             self._event_bus.publish(
                 DatabaseQuerySlow(
                     correlation_id="",
                     source="SQLiteAdapter",
                     stage="db",
                     query=query,
+                    query_hash=query_hash,
+                    query_preview=query[:300],
+                    params_count=query.count("?"),
                     duration_ms=duration_ms,
                     explain_plan=explain_plan,
                 )
@@ -777,6 +791,11 @@ class SQLiteAdapter:
             error_type: Тип исключения.
             error_message: Сообщение об ошибке.
         """
+        # ``dbstat`` — опциональная виртуальная таблица. На сборках
+        # SQLite без неё репозиторий штатно переходит на оценку размера;
+        # это не ошибка приложения и не должно попадать в ERROR-лог.
+        if "dbstat" in query and "no such table" in error_message.lower():
+            return
         if self._event_bus is not None:
             self._event_bus.publish(
                 DatabaseError(

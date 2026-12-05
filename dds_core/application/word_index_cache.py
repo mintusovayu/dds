@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
+from collections.abc import Callable
 
 from ..domain.models import WordIndex
 
@@ -108,6 +109,8 @@ class WordIndexCache:
         self._max_size = max_size
         self._hits = 0
         self._misses = 0
+        self._build_locks: dict[tuple[str, int, str], threading.Lock] = {}
+        self._build_locks_guard = threading.Lock()
 
     def get(
         self,
@@ -205,6 +208,37 @@ class WordIndexCache:
             self._cache.move_to_end(key)
             while len(self._cache) > self._max_size:
                 self._cache.popitem(last=False)
+
+    def get_or_build(
+        self,
+        doc_id: str,
+        page_number: int,
+        file_hash: str,
+        builder: Callable[[], WordIndex],
+    ) -> WordIndex:
+        """Возвращает индекс, строя его не более одного раза.
+
+        Одинаковые запросы от нескольких пользователей ждут один
+        builder, а не открывают один и тот же PDF параллельно.
+        """
+        key = (doc_id, page_number, file_hash)
+        cached = self.get(doc_id, page_number, file_hash)
+        if cached is not None:
+            return cached
+        with self._build_locks_guard:
+            lock = self._build_locks.setdefault(key, threading.Lock())
+        try:
+            with lock:
+                cached = self.get(doc_id, page_number, file_hash)
+                if cached is not None:
+                    return cached
+                index = builder()
+                self.put(doc_id, page_number, file_hash, index)
+                return index
+        finally:
+            with self._build_locks_guard:
+                if self._build_locks.get(key) is lock:
+                    self._build_locks.pop(key, None)
 
     def clear(self) -> None:
         """Очищает кэш.

@@ -7,7 +7,7 @@
 | Статус | accepted |
 | Supersedes | — |
 | Superseded-by | — |
-| Связанные ADR | ADR-001 (Temporary stderr Lock), ADR-005 (DocumentIndexPlan, запланирован) |
+| Связанные ADR | ADR-001 (Temporary stderr Lock), ADR-005 (DocumentIndexPlan), ADR-007 (Client cleanup) |
 | Фаза внедрения | 4 |
 
 ---
@@ -406,10 +406,9 @@ contextvars.Context().run(process.start)
   но семафор работает per-task: меньше «пустого» времени в слотах.
 - **Worker не имеет доступа к БД.** `sqlite_adapter` запрещён
   контрактом 5. Worker получает всё нужное через аргументы и
-  возвращает SQL-запросы (`list[tuple[str, tuple]]`), которые
-  родитель записывает в БД через `SQLiteAdapter.execute_write_batched_documents`.
-  В Фазе 5 это изменится: worker вернёт `DocumentIndexPlan`,
-  родитель запишет через `IIndexWriter`.
+  возвращает `DocumentIndexPlan` (изменено в Фазе 5, ADR-005),
+  который родитель записывает через `IIndexWriter`
+  (`SqliteIndexWriter`).
 - **Обёртка `_start_in_fresh_context` — временная.** Она
   компенсирует поведение forkserver в Python 3.14. Если
   Python 3.15+ изменит поведение, обёртку можно убрать. См.
@@ -443,8 +442,8 @@ contextvars.Context().run(process.start)
 - **Связанные ADR:**
   - ADR-001 (Temporary stderr Lock) — остаётся `accepted`;
     дополнен примечанием о судьбе lock'а в свете Фазы 4.
-  - ADR-005 (DocumentIndexPlan, запланирован) — заменит
-    `extract_document_queries` на `build_index_plan_in_subprocess`.
+  - ADR-005 (DocumentIndexPlan) — заменил `extract_document_queries`
+    на `build_index_plan_in_subprocess` в Фазе 5.
 - **Внешние материалы:**
   - Документация `multiprocessing.get_context`:
     <https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods>

@@ -87,7 +87,7 @@
  * через регулярные выражения по маркерам
  * ``[[DDS_HIGHLIGHT_START]]`` / ``[[DDS_HIGHLIGHT_END]]``.
  * Теперь сервер — единственная точка контроля формата терминов
- * (модуль ``dds_core/application/snippet_terms_extractor.py``),
+ * (модуль ``dds_core/application/snippet_builder.py``),
  * а клиент получает готовый список. Это устраняет протечку
  * FTS5-специфики в presentation layer и делает логику подсветки
  * устойчивой к изменению формата маркеров.
@@ -260,6 +260,11 @@
      */
     var EASTER_EGG_ANIMATION_MS = 4000;
 
+    /** Минимальное время показа полосы загрузки, мс. */
+    var MIN_LOADING_VISIBLE_MS = 260;
+    var loadingShownAt = 0;
+    var loadingHideTimer = null;
+
     /**
      * Приводит строку к безопасному HTML id.
      *
@@ -305,8 +310,228 @@
         currentQuery: "",
         currentPage: 1,
         resultsPerPage: 16,
-        lastResults: []
+        requestId: 0,
+        lastResults: [],
+        sortBy: "relevance",
+        latestOnly: false,
+        hasSearched: false,
+        // Фильтры последнего запроса — нужны для lazy-загрузки страниц.
+        lastApiFilters: null,
+        lastTotal: 0,
+        // Keyset cursors by page; page 1 is always offset-based.
+        cursors: {},
+        // Данные дочерних строк, которые ещё не построены.
+        pendingChildren: new Map(),
+        // Отмена предыдущего поиска при новом запросе.
+        searchController: null
     };
+
+    // Page size is calculated from the real results viewport: the table
+    // must fill the space above the status bar without a vertical scrollbar.
+    var MIN_PAGE_SIZE = 6;
+    var MAX_PAGE_SIZE = 30;
+    var FALLBACK_ROW_HEIGHT = 56;
+    var FALLBACK_HEADER_HEIGHT = 30;
+
+    function computeResultsPageSize() {
+        var form = document.querySelector(".search-form");
+        var formBottom = form ? form.getBoundingClientRect().bottom : 120;
+        // The results card starts below the form and its chip row.
+        var resultsTop = formBottom + 38;
+        var pagination = document.getElementById("search-pagination");
+        var paginationHeight = pagination && pagination.offsetHeight ? pagination.offsetHeight : 34;
+        var statusbar = document.querySelector(".status-bar");
+        var statusbarHeight = statusbar ? statusbar.offsetHeight : 24;
+        var viewportHeight = window.innerHeight || 900;
+        var available = viewportHeight - resultsTop - paginationHeight - statusbarHeight - 24;
+        var tagMode = Boolean(
+            window.FilterCoordinator &&
+            typeof window.FilterCoordinator.isTagsOnlyMode === "function" &&
+            window.FilterCoordinator.isTagsOnlyMode()
+        );
+        var row = document.querySelector(tagMode ? ".tag-result-row" : ".search-doc-row");
+        var fallbackRow = tagMode ? 56 : FALLBACK_ROW_HEIGHT;
+        var rowHeight = row ? row.getBoundingClientRect().height : fallbackRow;
+        if (!rowHeight || rowHeight < 20) rowHeight = fallbackRow;
+        var headerHeight = FALLBACK_HEADER_HEIGHT;
+        var bodyHeight = Math.max(0, available - headerHeight);
+        var size = Math.floor(bodyHeight / rowHeight);
+        return Math.max(MIN_PAGE_SIZE, Math.min(MAX_PAGE_SIZE, size || MIN_PAGE_SIZE));
+    }
+
+    var PAGE_SIZE = computeResultsPageSize();
+
+    // Empty = automatic viewport-based sizing (current behavior).
+    // A positive integer = fixed user-selected page size.
+    var pageSizeOverride = null;
+
+    function effectiveResultsPageSize() {
+        return pageSizeOverride || computeResultsPageSize();
+    }
+
+    function pageSizeOverrideValue() {
+        return pageSizeOverride;
+    }
+
+    function pageSizeControlMarkup(inputId) {
+        var value = pageSizeOverride ? String(pageSizeOverride) : "";
+        var applied = value ? " filter-applied" : "";
+        var options = [
+            ["", "авто"],
+            ["10", "10"],
+            ["25", "25"],
+            ["50", "50"],
+            ["100", "100"],
+            ["200", "200"],
+            ["500", "500"]
+        ];
+        if (value && !options.some(function (item) { return item[0] === value; })) {
+            options.push([value, value]);
+        }
+        var optionHtml = options.map(function (item) {
+            return '<option value="' + item[0] + '"' +
+                (item[0] === value ? " selected" : "") + ">" +
+                item[1] + "</option>";
+        }).join("");
+        return (
+            '<label class="page-size-field" title="Элементов на страницу">' +
+            '<select id="' + inputId + '" class="input page-size-input' + applied + '" ' +
+            'aria-label="Элементов на страницу">' + optionHtml + '</select>' +
+            '</label>'
+        );
+    }
+
+    function pagerMarkup(currentPage, totalPages, inputId, sizeId) {
+        currentPage = Math.max(1, Math.min(currentPage, totalPages));
+        return (
+            '<div class="pager" role="navigation" aria-label="Постраничная навигация">' +
+            '<button type="button" class="pager__btn" data-page-target="first" ' +
+            'aria-label="Первая страница"' + (currentPage <= 1 ? " disabled" : "") + '>«</button>' +
+            '<button type="button" class="pager__btn" data-page-target="prev" ' +
+            'aria-label="Предыдущая страница"' + (currentPage <= 1 ? " disabled" : "") + '>‹</button>' +
+            '<label class="pager__position">Стр. ' +
+            '<input id="' + inputId + '" class="input pager__page" type="number" ' +
+            'min="1" max="' + totalPages + '" step="1" value="' + currentPage + '" ' +
+            'aria-label="Номер страницы">' +
+            '<span>из ' + totalPages + '</span></label>' +
+            '<button type="button" class="pager__btn" data-page-target="next" ' +
+            'aria-label="Следующая страница"' + (currentPage >= totalPages ? " disabled" : "") + '>›</button>' +
+            '<button type="button" class="pager__btn" data-page-target="last" ' +
+            'aria-label="Последняя страница"' + (currentPage >= totalPages ? " disabled" : "") + '>»</button>' +
+            pageSizeControlMarkup(sizeId) +
+            '</div>'
+        );
+    }
+
+    function bindPager(container, currentPage, totalPages, inputId, onPage) {
+        if (!container) return;
+        var buttons = container.querySelectorAll("[data-page-target]");
+        for (var i = 0; i < buttons.length; i += 1) {
+            buttons[i].addEventListener("click", function () {
+                var target = this.dataset.pageTarget;
+                var page = currentPage;
+                if (target === "first") page = 1;
+                else if (target === "prev") page = currentPage - 1;
+                else if (target === "next") page = currentPage + 1;
+                else if (target === "last") page = totalPages;
+                page = Math.max(1, Math.min(page, totalPages));
+                if (page !== currentPage) onPage(page);
+            });
+        }
+        var input = document.getElementById(inputId);
+        if (input) {
+            input.addEventListener("keydown", function (event) {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    this.blur();
+                }
+            });
+            input.addEventListener("change", function () {
+                var page = parseInt(this.value, 10);
+                if (!Number.isFinite(page)) return;
+                page = Math.max(1, Math.min(page, totalPages));
+                this.value = String(page);
+                if (page !== currentPage) onPage(page);
+            });
+        }
+    }
+
+    function bindPageSizeInput(inputId) {
+        var input = document.getElementById(inputId);
+        if (!input) return;
+        input.value = pageSizeOverride ? String(pageSizeOverride) : "";
+        input.classList.toggle("filter-applied", Boolean(pageSizeOverride));
+        input.addEventListener("input", function () {
+            input.classList.toggle("filter-applied", String(input.value).trim() !== "");
+        });
+        input.addEventListener("change", function () {
+            applyPageSize(input.value);
+        });
+    }
+
+    function syncPageSizeInputs() {
+        var inputs = document.querySelectorAll(".page-size-input");
+        for (var i = 0; i < inputs.length; i += 1) {
+            inputs[i].value = pageSizeOverride ? String(pageSizeOverride) : "";
+            inputs[i].classList.toggle("filter-applied", Boolean(pageSizeOverride));
+        }
+    }
+
+    function applyPageSize(rawValue) {
+        var text = String(rawValue == null ? "" : rawValue).trim();
+        var next = null;
+        if (text !== "") {
+            var parsed = Number(text);
+            if (!Number.isFinite(parsed)) {
+                syncPageSizeInputs();
+                return;
+            }
+            next = Math.max(1, Math.min(500, Math.round(parsed)));
+        }
+        pageSizeOverride = next;
+        syncPageSizeInputs();
+        SearchState.resultsPerPage = effectiveResultsPageSize();
+        SearchRequestState.pageSize = SearchState.resultsPerPage;
+        if (SearchState.hasSearched) {
+            if (window.TagSearchModule &&
+                typeof window.TagSearchModule.isActive === "function" &&
+                window.TagSearchModule.isActive()) {
+                window.TagSearchModule.performSearch(SearchState.currentQuery, 1);
+            } else {
+                performSearch(SearchState.currentQuery, 1);
+            }
+        }
+    }
+
+    var SearchRequestState = {
+        query: "",
+        filters: null,
+        page: 1,
+        pageSize: PAGE_SIZE,
+        requestId: 0,
+        sort: "relevance",
+        cursor: null
+    };
+
+    function autoFetchLimit() {
+        return effectiveResultsPageSize();
+    }
+
+    /**
+     * Shared viewport sizing for document and tag result tables.
+     * TagSearchModule uses the same value, so both modes paginate alike.
+     */
+    if (typeof window !== "undefined") {
+        window.DDSResultsLayout = {
+            pageSize: effectiveResultsPageSize,
+            pageSizeOverride: pageSizeOverrideValue,
+            setPageSize: applyPageSize,
+            pageSizeControlMarkup: pageSizeControlMarkup,
+            pagerMarkup: pagerMarkup,
+            bindPager: bindPager,
+            bindPageSizeInput: bindPageSizeInput
+        };
+    }
 
     /* ==============================================================
        4. Взаимодействие с REST API
@@ -323,11 +548,25 @@
          * @returns {Promise<Object>} Promise с ответом
          *   ``{query, total, results}``.
          */
-        search: function (query, filters, limit, offset) {
+        search: function (query, filters, limit, offset, options) {
+            options = options || {};
             var params = new URLSearchParams();
             params.append("q", query);
             params.append("limit", String(limit));
             params.append("offset", String(offset));
+            params.append("sort", filters.sort || "relevance");
+            if (options.page_limit !== undefined) {
+                params.append("page_limit", String(options.page_limit));
+            }
+            if (options.doc_id) {
+                params.append("doc_id", options.doc_id);
+            }
+            if (options.cursor) {
+                params.append("cursor", options.cursor);
+            }
+            if (filters.latest_only) {
+                params.append("latest_only", "true");
+            }
 
             if (filters.object_code) {
                 params.append("object_code", filters.object_code);
@@ -338,12 +577,29 @@
             if (filters.document_type_code) {
                 params.append("document_type_code", filters.document_type_code);
             }
+            if (filters.file_name) {
+                params.append("file_name", filters.file_name);
+            }
             if (filters.unmatched_only) {
                 params.append("unmatched_only", "true");
             }
+            if (filters.only_fd) {
+                params.append("only_fd", "true");
+            }
+            if (filters.only_as) {
+                params.append("only_as", "true");
+            }
+            if (filters.only_tqr) {
+                params.append("only_tqr", "true");
+            }
+            if (filters.tags_only) {
+                params.append("tags_only", "true");
+            }
 
             var url = "/api/search?" + params.toString();
-            return fetch(url).then(function (response) {
+            var fetchOptions = {};
+            if (options.signal) fetchOptions.signal = options.signal;
+            return fetch(url, fetchOptions).then(function (response) {
                 if (!response.ok) {
                     return response.json().then(function (data) {
                         throw new Error(
@@ -355,39 +611,6 @@
             });
         },
 
-        /**
-         * Пакетная загрузка текста страницы для нескольких документов.
-         *
-         * Используется при пустом поисковом запросе (режим «показать
-         * все»): вместо N GET-запросов к
-         * ``/api/documents/{id}/pages/0`` отправляется один POST.
-         *
-         * @param {Array<string>} docIds — список идентификаторов
-         *   документов (до 20). Ограничение задано сервером
-         *   (``PageTextBatchRequest.max_length``).
-         * @param {number} pageNumber — номер страницы (0-based).
-         * @returns {Promise<Object>} Promise с ответом
-         *   ``{pages: {doc_id: text}, errors: {doc_id: message}}``.
-         */
-        fetchPagesBatch: function (docIds, pageNumber) {
-            return fetch("/api/documents/pages/batch", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    doc_ids: docIds,
-                    page_number: pageNumber
-                })
-            }).then(function (response) {
-                if (!response.ok) {
-                    return response.json().then(function (data) {
-                        throw new Error(
-                            data.detail || "Ошибка пакетной загрузки"
-                        );
-                    });
-                }
-                return response.json();
-            });
-        }
     };
 
     /* ==============================================================
@@ -542,16 +765,362 @@
      *
      * @private
      */
+    var RECENT_DOCS_KEY = "dds_recent_docs";
+    var SAVED_SEARCHES_KEY = "dds_saved_searches";
+
+    function _storageSuffix() {
+        var initData = document.getElementById("main-init-data");
+        var username = initData ? (initData.dataset.username || "") : "";
+        return username ? ":" + encodeURIComponent(username) : "";
+    }
+
+    function _storageKey(key) {
+        return key + _storageSuffix();
+    }
+
+    function _readStored(key) {
+        try {
+            var raw = window.localStorage.getItem(_storageKey(key));
+            var value = raw ? JSON.parse(raw) : [];
+            return Array.isArray(value) ? value : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function _writeStored(key, value, limit) {
+        try {
+            var payload = limit ? value.slice(0, limit) : value;
+            window.localStorage.setItem(
+                _storageKey(key), JSON.stringify(payload)
+            );
+        } catch (e) { /* storage может быть отключён */ }
+    }
+
+    function rememberDocument(docId, fileName) {
+        if (!docId || !fileName) return;
+        var items = _readStored(RECENT_DOCS_KEY).filter(function (item) {
+            return item.doc_id !== docId;
+        });
+        items.unshift({ doc_id: docId, file_name: fileName });
+        _writeStored(RECENT_DOCS_KEY, items, 8);
+    }
+
+    function _savedLabel(query, filters) {
+        var parts = [];
+        if (query) parts.push(query);
+        filters = filters || {};
+        if (filters.object_code) parts.push(filters.object_code);
+        if (filters.discipline_code) parts.push(filters.discipline_code);
+        if (filters.document_type_code) parts.push(filters.document_type_code);
+        if (filters.file_name) parts.push("файл " + filters.file_name);
+        if (filters.only_fd) parts.push("FD");
+        if (filters.only_as) parts.push("AS");
+        if (filters.only_tqr) parts.push("TQR");
+        return parts.join(" · ") || "Без запроса";
+    }
+
+    function _applySavedSearch(item) {
+        if (item.filters && typeof FilterCoordinator !== "undefined" &&
+            typeof FilterCoordinator.applySaved === "function") {
+            FilterCoordinator.applySaved(item.filters);
+        }
+        var input = document.getElementById("search-input");
+        if (input) input.value = item.query || "";
+        var latest = document.getElementById("search-latest-only");
+        if (latest) latest.checked = Boolean(item.latest_only);
+        performSearch(item.query || "", 1);
+        if (window.SearchPanel) window.SearchPanel.render();
+    }
+
+    function _currentSavedKey(query, filters, latestOnly) {
+        filters = filters || {};
+        return JSON.stringify({
+            query: query || "",
+            object_code: filters.object_code || null,
+            discipline_code: filters.discipline_code || null,
+            document_type_code: filters.document_type_code || null,
+            file_name: filters.file_name || null,
+            only_fd: Boolean(filters.only_fd),
+            only_as: Boolean(filters.only_as),
+            only_tqr: Boolean(filters.only_tqr),
+            latest_only: Boolean(latestOnly)
+        });
+    }
+
+    function _savedKey(item) {
+        return _currentSavedKey(
+            item.query || "",
+            item.filters || {},
+            Boolean(item.latest_only)
+        );
+    }
+
+    function getSavedSearches() {
+        return _readStored(SAVED_SEARCHES_KEY);
+    }
+
+    function isCurrentSearchSaved() {
+        var input = document.getElementById("search-input");
+        var query = input ? input.value.trim() : "";
+        var filters = (typeof FilterCoordinator !== "undefined" &&
+            FilterCoordinator.getFilterValues)
+            ? FilterCoordinator.getFilterValues() : {};
+        var latest = document.getElementById("search-latest-only");
+        var key = _currentSavedKey(
+            query, filters, latest ? latest.checked : false
+        );
+        return getSavedSearches().some(function (item) {
+            return _savedKey(item) === key;
+        });
+    }
+
+    function hasCurrentSearchState() {
+        var input = document.getElementById("search-input");
+        var query = input ? input.value.trim() : "";
+        var filters = (typeof FilterCoordinator !== "undefined" &&
+            FilterCoordinator.getFilterValues)
+            ? FilterCoordinator.getFilterValues() : {};
+        var latest = document.getElementById("search-latest-only");
+        return Boolean(
+            query ||
+            filters.object_code || filters.discipline_code ||
+            filters.document_type_code || filters.file_name ||
+            filters.only_fd || filters.only_as || filters.only_tqr ||
+            (latest && latest.checked)
+        );
+    }
+
+    function getSaveState() {
+        if (!hasCurrentSearchState()) return "empty";
+        return isCurrentSearchSaved() ? "saved" : "unsaved";
+    }
+
+    function saveCurrentSearch() {
+        var input = document.getElementById("search-input");
+        var query = input ? input.value.trim() : "";
+        var filters = (typeof FilterCoordinator !== "undefined" &&
+            FilterCoordinator.getFilterValues)
+            ? FilterCoordinator.getFilterValues() : {};
+        if (!hasCurrentSearchState()) return false;
+        var latest = document.getElementById("search-latest-only");
+        var latestOnly = latest ? latest.checked : false;
+        var label = _savedLabel(query, filters);
+        var key = _currentSavedKey(query, filters, latestOnly);
+        var items = getSavedSearches().filter(function (item) {
+            return _savedKey(item) !== key;
+        });
+        items.unshift({
+            query: query,
+            filters: filters,
+            latest_only: latestOnly,
+            label: label,
+            key: key
+        });
+        _writeStored(SAVED_SEARCHES_KEY, items);
+        if (window.SearchPanel) window.SearchPanel.render();
+        return true;
+    }
+
+    function deleteSavedSearch(item) {
+        var key = _savedKey(item);
+        var items = getSavedSearches().filter(function (candidate) {
+            return _savedKey(candidate) !== key;
+        });
+        _writeStored(SAVED_SEARCHES_KEY, items);
+        if (window.SearchPanel) window.SearchPanel.render();
+        if (document.getElementById("search-empty-state") &&
+            !document.getElementById("search-empty-state").classList.contains("hidden")) {
+            renderEmptyExtras();
+        }
+    }
+
+    function clearSavedSearches() {
+        _writeStored(SAVED_SEARCHES_KEY, []);
+        if (window.SearchPanel) window.SearchPanel.render();
+        if (document.getElementById("search-empty-state") &&
+            !document.getElementById("search-empty-state").classList.contains("hidden")) {
+            renderEmptyExtras();
+        }
+    }
+
+    function applySavedSearch(item) {
+        _applySavedSearch(item);
+    }
+
+    // Backward-compatible alias used by empty-state renderer.
+    function _removeSavedSearch(item) { deleteSavedSearch(item); }
+
+    function renderEmptyExtras() {
+        var panel = document.getElementById("search-empty-state");
+        var recentList = document.getElementById("recent-docs-list");
+        var savedList = document.getElementById("saved-searches-list");
+        if (!panel || !recentList || !savedList) return;
+        var recent = _readStored(RECENT_DOCS_KEY);
+        var saved = _readStored(SAVED_SEARCHES_KEY);
+        recentList.innerHTML = "";
+        savedList.innerHTML = "";
+        recent.forEach(function (item) {
+            var button = document.createElement("button");
+            button.type = "button";
+            button.className = "search-empty-state__item";
+            button.textContent = item.file_name;
+            button.title = item.file_name;
+            button.addEventListener("click", function () {
+                var input = document.getElementById("search-input");
+                if (input) input.value = item.file_name;
+                performSearch(item.file_name, 1);
+            });
+            recentList.appendChild(button);
+        });
+        if (!recent.length) recentList.textContent = "Пока нет открытых документов.";
+        saved.forEach(function (item) {
+            var row = document.createElement("div");
+            row.className = "search-empty-state__row";
+            var button = document.createElement("button");
+            button.type = "button";
+            button.className = "search-empty-state__item";
+            button.textContent = _savedKey(item);
+            button.title = button.textContent;
+            button.addEventListener("click", function () {
+                _applySavedSearch(item);
+            });
+            var remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "search-empty-state__remove";
+            remove.textContent = "×";
+            remove.title = "Удалить сохранённый поиск";
+            remove.setAttribute("aria-label", "Удалить сохранённый поиск");
+            remove.addEventListener("click", function () {
+                _removeSavedSearch(item);
+            });
+            row.appendChild(button);
+            row.appendChild(remove);
+            savedList.appendChild(row);
+        });
+        if (!saved.length) savedList.textContent = "Пока нет сохранённых поисков.";
+        panel.classList.remove("hidden");
+    }
+
     function renderEmptyState() {
         var noResults = document.getElementById("search-no-results");
         var wrapper = document.getElementById("search-results-wrapper");
         if (noResults) noResults.classList.remove("hidden");
         if (wrapper) wrapper.classList.add("hidden");
+        renderEmptyExtras();
     }
 
     /* ==============================================================
        7. Рендеринг результатов
        ============================================================== */
+
+    /**
+     * Отображаемое имя: стандартная часть, хвост скрыт «...».
+     * Полное имя остаётся в dataset/title.
+     */
+    var FILE_TYPE_TONES = {
+        pdf: "pdf",
+        doc: "doc",
+        docx: "doc",
+        xls: "xls",
+        xlsx: "xls",
+        dwg: "dwg",
+        dxf: "dwg",
+        txt: "txt",
+        md: "txt",
+        zip: "zip",
+        rar: "zip",
+        "7z": "zip"
+    };
+
+    function displayFileName(fileName) {
+        return String(fileName || "").replace(/\.[^.]+$/, "");
+    }
+
+    function fileTypeInfo(fileName) {
+        var name = String(fileName || "");
+        var dot = name.lastIndexOf(".");
+        var ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+        return {
+            ext: ext ? ext.slice(0, 4).toUpperCase() : "FILE",
+            tone: FILE_TYPE_TONES[ext] || "generic"
+        };
+    }
+
+    function setFileTypeBadge(row, fileName) {
+        var badge = row.querySelector(".search-file-type");
+        if (!badge) return;
+        var info = fileTypeInfo(fileName);
+        badge.dataset.fileExt = info.ext;
+        badge.dataset.fileTone = info.tone;
+        badge.title = "Тип файла: " + info.ext;
+        var label = badge.querySelector(".search-file-type__label");
+        if (label) label.textContent = info.ext;
+    }
+
+    function alignDateToFileName(row) {
+        var cell = row.querySelector(".search-document-cell");
+        var link = row.querySelector(".search-result-link");
+        var date = row.querySelector(".search-result-date");
+        if (!cell || !link || !date) return;
+        var cellRect = cell.getBoundingClientRect();
+        var linkRect = link.getBoundingClientRect();
+        date.style.left = Math.max(0, linkRect.left - cellRect.left) + "px";
+    }
+
+    function standardDisplayName(result, fileName) {
+        var standard = displayFileName(String(result.standard_name || ""));
+        var shownName = displayFileName(fileName);
+        var stem = shownName;
+        if (!standard) return shownName;
+        if (standard.length < stem.length) return standard + "...";
+        return shownName;
+    }
+
+    /**
+     * Ширина колонки документа по самой длинной стандартной части
+     * имён на текущей странице результатов.
+     */
+    function updateDocumentColumnWidth(results) {
+        var th = document.querySelector("#search-results-wrapper th:first-child");
+        var tbody = document.getElementById("search-results-body");
+        if (!th || !tbody) return;
+        var sampleLink = tbody.querySelector(".search-result-link");
+        var canvas = document.createElement("canvas");
+        var ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        var font = sampleLink ? getComputedStyle(sampleLink).font : "14px sans-serif";
+        ctx.font = font;
+        var maxText = 0;
+        for (var i = 0; i < results.length; i++) {
+            var text = standardDisplayName(
+                results[i],
+                DocumentUtils.getBaseName(results[i].file_path || "", true) ||
+                    results[i].doc_id || ""
+            );
+            maxText = Math.max(maxText, ctx.measureText(text).width);
+        }
+        var actions = tbody.querySelector(".search-file-actions");
+        var actionsWidth = actions ? actions.getBoundingClientRect().width : 50;
+        var typeBadge = tbody.querySelector(".search-file-type");
+        var typeWidth = typeBadge ? typeBadge.getBoundingClientRect().width + 5 : 34;
+        var cell = tbody.querySelector(".search-document-cell");
+        var padding = 20;
+        if (cell) {
+            var cs = getComputedStyle(cell);
+            padding = (parseFloat(cs.paddingLeft) || 0) +
+                (parseFloat(cs.paddingRight) || 0);
+        }
+        var table = document.getElementById("search-results-wrapper");
+        var maxWidth = table ? table.clientWidth * 0.55 : 600;
+        var width = Math.ceil(maxText + actionsWidth + typeWidth + padding + 10);
+        width = Math.max(320, Math.min(width || 320, maxWidth));
+        th.style.width = width + "px";
+        var cells = tbody.querySelectorAll(".search-document-cell");
+        for (var j = 0; j < cells.length; j++) {
+            cells[j].style.width = width + "px";
+        }
+    }
 
     var SearchRenderer = {
         /**
@@ -593,6 +1162,25 @@
             // правого клика (формирование termsByPage из готовых
             // terms, подготовленных сервером).
             SearchState.lastResults = data.results || [];
+            SearchState.lastTotal = data.total || 0;
+            if (data.next_cursor) {
+                SearchState.cursors[SearchState.currentPage + 1] = data.next_cursor;
+            } else {
+                delete SearchState.cursors[SearchState.currentPage + 1];
+            }
+
+            if (SearchState.currentPage === 1 &&
+                data.total > 0 &&
+                actualQuery.trim() &&
+                window.DDSQueryHistory) {
+                var latestInput = document.getElementById("search-latest-only");
+                window.DDSQueryHistory.record({
+                    query: actualQuery,
+                    filters: appliedFilters,
+                    latest_only: Boolean(latestInput && latestInput.checked),
+                    total: data.total
+                });
+            }
 
             // 2. Обновляем статус-бар и визуализацию фильтров.
             renderSearchStatus(data, actualQuery, appliedFilters);
@@ -614,13 +1202,15 @@
             // контейнер таблицы.
             var noResults = document.getElementById("search-no-results");
             var wrapper = document.getElementById("search-results-wrapper");
+            var emptyState = document.getElementById("search-empty-state");
             if (noResults) noResults.classList.add("hidden");
+            if (emptyState) emptyState.classList.add("hidden");
             if (wrapper) wrapper.classList.remove("hidden");
 
             // 6. Заполнить таблицу результатов.
             renderResultsTable(data.results, actualQuery === "");
 
-            // 7. Отрисовать пагинацию.
+            // 7. Отрисовать пагинацию и подогнать число строк под экран.
             renderPaginationControls(data.total, SearchState.currentPage);
         },
 
@@ -644,13 +1234,6 @@
          *   выводится предупреждение в консоль, функция
          *   завершается без изменений в DOM.
          *
-         * При ``isQueryEmpty === true`` вместо N GET-запросов к
-         * ``/api/documents/{id}/pages/0`` отправляется один POST на
-         * ``/api/documents/pages/batch`` (скорректированный план,
-         * шаг 3.3). Ссылки на контейнеры сниппетов собираются в
-         * ``Map<doc_id, HTMLElement>`` и передаются в
-         * ``_loadFirstPagesBatch``.
-         *
          * @param {Array} results — массив документов.
          * @param {boolean} isQueryEmpty — признак пустого запроса.
          */
@@ -658,6 +1241,7 @@
             var tbody = document.getElementById("search-results-body");
             if (!tbody) return;
             tbody.innerHTML = "";
+            SearchState.pendingChildren.clear();
 
             // Получить шаблоны строк. При отсутствии — early return
             // (защита от рассинхронизации main.html и search.js).
@@ -670,13 +1254,6 @@
                 );
                 return;
             }
-
-            // Карта «doc_id → контейнер сниппета» для пакетной
-            // загрузки первых страниц (используется только при
-            // пустом запросе). Map вместо DOM-запроса по
-            // data-атрибуту — защита от race с отложенным
-            // рендерингом и от неоднозначностей sanitizeId.
-            var snippetMap = new Map();
 
             for (var i = 0; i < results.length; i++) {
                 var result = results[i];
@@ -696,7 +1273,8 @@
                     console.warn("Документ без страниц в результатах поиска:", result);
                 }
 
-                var hasMultiplePages = pages.length > 1;
+                var pagesTotal = Number(result.pages_total) || pages.length;
+                var hasMultiplePages = pagesTotal > 1;
                 var minSnippet = pages.length > 0 ? (pages[0].snippet || "") : "";
                 // Номер страницы с наименьшим номером. Используется
                 // для открытия вкладки свойств документа по правому
@@ -712,7 +1290,7 @@
                 if (isQueryEmpty) {
                     pagesListText = "—";
                 } else {
-                    pagesListText = pages.length + " шт.";
+                    pagesListText = pagesTotal + " шт.";
                 }
 
                 var sanitizedDocId = sanitizeId(result.doc_id);
@@ -748,8 +1326,76 @@
                 // Номер страницы для открытия вкладки свойств
                 // по правому клику.
                 link.dataset.pageNumber = String(minPageNumber);
-                link.textContent = fileName;
-                link.title = filePath || result.doc_id || "";
+                link.textContent = standardDisplayName(result, fileName);
+                link.title = filePath || fileName || result.doc_id || "";
+                setFileTypeBadge(tr, fileName);
+                var dateEl = tr.querySelector(".search-result-date");
+                if (dateEl) {
+                    dateEl.textContent = DocumentUtils.formatDateOnly(
+                        result.last_modified
+                    );
+                }
+
+                // Кнопки скачивания: PDF всегда, native — только если
+                // для документа нашлась редактируемая копия.
+                var pdfButton = tr.querySelector('.file-action[data-download-kind="pdf"]');
+                if (pdfButton) {
+                    pdfButton.dataset.downloadDocId = result.doc_id;
+                    pdfButton.dataset.downloadName = fileName;
+                }
+                var nativeButton = tr.querySelector(
+                    '.file-action[data-download-kind="native"]'
+                );
+                if (nativeButton) {
+                    nativeButton.dataset.downloadDocId = result.doc_id;
+                    nativeButton.dataset.downloadName = result.native_file_name || "";
+                    if (result.has_native) {
+                        nativeButton.disabled = false;
+                        nativeButton.title = "Скачать редактируемую копию" +
+                            (result.native_file_name
+                                ? ": " + result.native_file_name
+                                : "");
+                        nativeButton.setAttribute(
+                            "aria-label",
+                            "Скачать редактируемую копию"
+                        );
+                    }
+                }
+
+                // ObjectCode (строительный объект) — отдельный
+                // столбец O слева от T/A/F.
+                var objectCell = tr.querySelector(
+                    ".search-object-cell .search-object-code"
+                );
+                if (objectCell) {
+                    objectCell.textContent = result.building_object_code || "—";
+                    objectCell.classList.toggle("is-empty", !result.building_object_code);
+                    objectCell.parentElement.setAttribute(
+                        "title",
+                        result.building_object_code
+                            ? "ObjectCode: " + result.building_object_code
+                            : "ObjectCode не указан"
+                    );
+                }
+
+                // Ячейки T/A/F: влияющие TQR, AS и полевой лист.
+                [
+                    ["tqr", result.has_tqr, "T"],
+                    ["as", result.has_as, "A"],
+                    ["fd", result.is_fd, "F"]
+                ].forEach(function (flag) {
+                    var cell = tr.querySelector(
+                        '.search-flag-cell[data-flag="' + flag[0] + '"] .search-flag'
+                    );
+                    if (cell) {
+                        cell.textContent = flag[1] ? flag[2] : "—";
+                        cell.classList.toggle("is-empty", !flag[1]);
+                        cell.parentElement.setAttribute(
+                            "title",
+                            flag[0].toUpperCase() + ": " + (flag[1] ? "да" : "нет")
+                        );
+                    }
+                });
 
                 // Ячейка 2: количество страниц (кнопка раскрытия,
                 // если > 1). Кнопка в шаблоне изначально
@@ -779,16 +1425,16 @@
                     ".search-snippet-cell .snippet"
                 );
                 if (isQueryEmpty) {
-                    // Заполнение контейнера отложенной пакетной
-                    // загрузкой. Ссылка сохраняется в Map для
-                    // последующей передачи в _loadFirstPagesBatch.
-                    snippetMap.set(result.doc_id, snippetDiv);
+                    // Без текстового запроса вместо фрагмента
+                    // показываем DocTitle из RB_DocCard.
+                    snippetDiv.textContent = result.doc_title || "";
                 } else if (minSnippet) {
                     snippetDiv.innerHTML = this.escapeAndHighlight(minSnippet);
                 }
 
                 // Вставить готовую строку в тело таблицы.
                 tbody.appendChild(tr);
+                alignDateToFileName(tr);
 
                 // ---------- Дочерняя строка-контейнер ----------
                 // Контейнер <tr class="search-children-row"> создаётся
@@ -801,46 +1447,22 @@
                     trChild.dataset.expanded = "false";
 
                     var tdChild = document.createElement("td");
-                    tdChild.colSpan = 3;
+                    tdChild.colSpan = 7;
                     tdChild.className = "search-children-cell";
 
                     var childContainer = document.createElement("div");
                     childContainer.id = childrenContainerId;
                     childContainer.className = "search-children-container";
 
-                    for (var j = 0; j < pages.length; j++) {
-                        var page = pages[j];
-
-                        // Клонируем шаблон дочерней строки страницы.
-                        // Здесь проблем с парсингом нет: <div> внутри
-                        // <template> разрешён в «in body» mode.
-                        var pageFragment = pageRowTmpl.content.cloneNode(true);
-                        var pageRow = pageFragment.querySelector(
-                            ".search-page-row"
-                        );
-                        pageRow.dataset.pageNumber = String(page.page_number);
-
-                        var pageNum = pageFragment.querySelector(
-                            ".search-page-number"
-                        );
-                        pageNum.textContent = "Стр. " + (page.page_number + 1);
-
-                        var pageSnippet = pageFragment.querySelector(".snippet");
-                        if (isQueryEmpty) {
-                            // Аналогично родительской строке:
-                            // контейнер попадёт в Map для пакетной
-                            // загрузки. Ключом остаётся doc_id —
-                            // на одну страницу результата приходится
-                            // один документ, одна запись в Map.
-                            snippetMap.set(result.doc_id, pageSnippet);
-                        } else {
-                            pageSnippet.innerHTML = this.escapeAndHighlight(
-                                page.snippet || ""
-                            );
-                        }
-
-                        childContainer.appendChild(pageFragment);
-                    }
+                    // Строки страниц строятся лениво при первом
+                    // раскрытии: для свёрнутых результатов не
+                    // создаём сотни DOM-узлов.
+                    childContainer.dataset.built = "false";
+                    SearchState.pendingChildren.set(result.doc_id, {
+                        pages: pages,
+                        pagesTotal: pagesTotal,
+                        isQueryEmpty: isQueryEmpty
+                    });
 
                     tdChild.appendChild(childContainer);
                     trChild.appendChild(tdChild);
@@ -848,101 +1470,48 @@
                 }
             }
 
+            updateDocumentColumnWidth(results);
             this.bindResultLinks(tbody);
-
-            // Пакетная загрузка первых страниц при пустом запросе:
-            // один POST вместо N GET (шаг 3.3 плана v5.0).
-            if (isQueryEmpty && snippetMap.size > 0) {
-                this._loadFirstPagesBatch(snippetMap);
-            }
         },
 
         /**
-         * Пакетная загрузка текста первой страницы для всех документов,
-         * присутствующих в текущем рендере.
+         * Открывает вкладку документа для строки результата поиска.
          *
-         * Отправляет один POST-запрос на ``/api/documents/pages/batch``
-         * с массивом ``doc_ids``. Ограничение размера (20) задано
-         * серверной моделью ``PageTextBatchRequest``. При типичном
-         * ``resultsPerPage = 16`` укладываемся в лимит; если
-         * количество документов превышает лимит, отправляются
-         * последовательные партии (батч в батче — не усложняем;
-         * используется последовательный обход партий через Promise).
-         *
-         * Ответ содержит:
-         * - ``pages`` — карта успешно загруженных текстов;
-         * - ``errors`` — карта сообщений об ошибках по doc_id.
-         *
-         * Установка текста через ``textContent`` — защита от XSS.
-         * При сетевой ошибке всем документам устанавливается
-         * сообщение «Ошибка загрузки».
-         *
-         * @param {Map<string, HTMLElement>} snippetMap — карта
-         *   «doc_id → контейнер сниппета» (первый попавшийся
-         *   контейнер для документа).
-         * @private
+         * @param {HTMLElement} link — ссылка имени файла.
          */
-        _loadFirstPagesBatch: function (snippetMap) {
-            var BATCH_MAX = 20; // Согласовано с серверной моделью.
-
-            var allDocIds = Array.from(snippetMap.keys());
-            if (allDocIds.length === 0) return;
-
-            // Разбиваем на партии по BATCH_MAX.
-            var batches = [];
-            for (var start = 0; start < allDocIds.length; start += BATCH_MAX) {
-                batches.push(allDocIds.slice(start, start + BATCH_MAX));
-            }
-
-            var self = this;
-
-            // Последовательная обработка партий через reduce:
-            // каждая партия дожидается предыдущей. Позволяет
-            // работать с любым числом документов без параллельных
-            // перегрузок api_executor.
-            var chain = Promise.resolve();
-            batches.forEach(function (batchDocIds) {
-                chain = chain.then(function () {
-                    return SearchAPI.fetchPagesBatch(batchDocIds, 0)
-                        .then(function (data) {
-                            self._applyBatchResult(snippetMap, data);
-                        })
-                        .catch(function () {
-                            // Сетевая ошибка целой партии —
-                            // помечаем все документы партии.
-                            batchDocIds.forEach(function (docId) {
-                                var el = snippetMap.get(docId);
-                                if (el) {
-                                    el.textContent = "Ошибка загрузки";
-                                }
-                            });
+        openResultTab: function (link) {
+            var docId = link.dataset.docId;
+            if (!docId) return;
+            var fileName = link.dataset.fileName || docId;
+            rememberDocument(docId, fileName);
+            var pageNumber = parseInt(link.dataset.pageNumber, 10);
+            if (isNaN(pageNumber) || pageNumber < 0) pageNumber = 0;
+            var termsByPage = {};
+            for (var i = 0; i < SearchState.lastResults.length; i++) {
+                var result = SearchState.lastResults[i];
+                if (result.doc_id !== docId) continue;
+                (result.pages || []).forEach(function (page) {
+                    if (page.terms && page.terms.length > 0) {
+                        var known = termsByPage[page.page_number] || [];
+                        page.terms.forEach(function (term) {
+                            if (known.indexOf(term) === -1) known.push(term);
                         });
+                        termsByPage[page.page_number] = known;
+                    }
                 });
-            });
-        },
-
-        /**
-         * Применяет результат пакетной загрузки к контейнерам сниппетов.
-         *
-         * @param {Map<string, HTMLElement>} snippetMap — карта
-         *   «doc_id → контейнер сниппета».
-         * @param {Object} data — ответ API
-         *   ``{pages: {...}, errors: {...}}``.
-         * @private
-         */
-        _applyBatchResult: function (snippetMap, data) {
-            var pages = (data && data.pages) || {};
-            var errors = (data && data.errors) || {};
-
-            snippetMap.forEach(function (el, docId) {
-                if (Object.prototype.hasOwnProperty.call(pages, docId)) {
-                    el.textContent = pages[docId];
-                } else if (Object.prototype.hasOwnProperty.call(errors, docId)) {
-                    el.textContent = errors[docId];
-                } else {
-                    el.textContent = "Текст недоступен";
-                }
-            });
+                break;
+            }
+            if (
+                window.DDSApp &&
+                typeof window.DDSApp.openDocumentTab === "function"
+            ) {
+                window.DDSApp.openDocumentTab(
+                    docId,
+                    fileName,
+                    pageNumber,
+                    { termsByPage: termsByPage }
+                );
+            }
         },
 
         /**
@@ -956,26 +1525,35 @@
                 tbody.dataset.listenerAttached = "true";
 
                 tbody.addEventListener("click", function (e) {
-                    // 1. Клик по имени файла — скачивание.
-                    var link = e.target.closest(".search-result-link");
-                    if (link) {
+                    // 1. Клик по иконке скачивания — скачивание
+                    //    соответствующего формата.
+                    var downloadBtn = e.target.closest(".file-action");
+                    if (downloadBtn) {
                         e.preventDefault();
                         e.stopPropagation();
-                        var progressContainer = link.parentNode.querySelector(
-                            ".download-progress"
-                        );
-                        var docId = link.dataset.docId;
-                        var fileName = link.dataset.fileName || docId;
+                        if (downloadBtn.disabled) return;
+                        var progressContainer = downloadBtn.closest("td")
+                            .querySelector(".download-progress");
                         SearchRenderer.downloadDocument(
-                            docId,
-                            fileName,
-                            link,
-                            progressContainer
+                            downloadBtn.dataset.downloadDocId,
+                            downloadBtn.dataset.downloadName,
+                            downloadBtn,
+                            progressContainer,
+                            downloadBtn.dataset.downloadKind
                         );
                         return;
                     }
 
-                    // 2. Клик по кнопке раскрытия — toggle.
+                    // 2. Клик по имени файла — открыть карточку.
+                    var link = e.target.closest(".search-result-link");
+                    if (link) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        SearchRenderer.openResultTab(link);
+                        return;
+                    }
+
+                    // 3. Клик по кнопке раскрытия — toggle.
                     var btn = e.target.closest(".search-expand-btn");
                     if (btn) {
                         e.preventDefault();
@@ -1065,6 +1643,102 @@
         },
 
         /**
+         * Догружает все страницы документа при первом раскрытии.
+         *
+         * Первый ответ search API содержит только pages_total и
+         * первый сниппет. Полный список страниц запрашивается
+         * только для документа, который пользователь раскрыл.
+         *
+         * @param {HTMLTableRowElement} docRow — родительская строка.
+         * @param {HTMLElement} container — контейнер страниц.
+         * @param {Object} pending — запись pendingChildren.
+         * @private
+         */
+        _loadDocumentPages: function (docRow, container, pending) {
+            var self = this;
+            var docId = docRow.dataset.docId;
+            var queryAtStart = SearchState.currentQuery;
+            var filtersAtStart = SearchState.lastApiFilters || {};
+            container.dataset.built = "loading";
+            container.textContent = "Загрузка страниц…";
+            SearchAPI.search(
+                SearchState.currentQuery,
+                SearchState.lastApiFilters || {},
+                1,
+                0,
+                { doc_id: docId, page_limit: 0 }
+            )
+                .then(function (data) {
+                    if (SearchState.currentQuery !== queryAtStart ||
+                            (SearchState.lastApiFilters || {}) !== filtersAtStart) {
+                        return;
+                    }
+                    var full = null;
+                    var rows = data.results || [];
+                    for (var i = 0; i < rows.length; i++) {
+                        if (rows[i].doc_id === docId) {
+                            full = rows[i];
+                            break;
+                        }
+                    }
+                    if (!full) throw new Error("Документ не найден в результатах");
+                    pending.pages = full.pages || [];
+                    pending.pagesTotal = full.pages_total || pending.pages.length;
+                    // Обновляем модель для последующего открытия вкладки
+                    // (termsByPage должен включать все страницы).
+                    for (var j = 0; j < SearchState.lastResults.length; j++) {
+                        if (SearchState.lastResults[j].doc_id === docId) {
+                            SearchState.lastResults[j].pages = pending.pages;
+                            SearchState.lastResults[j].pages_total = pending.pagesTotal;
+                            break;
+                        }
+                    }
+                    container.innerHTML = "";
+                    self.buildChildRows(container, pending);
+                    container.style.maxHeight = "none";
+                    container.classList.add("is-expanded");
+                })
+                .catch(function () {
+                    container.textContent = "Не удалось загрузить страницы";
+                    container.dataset.built = "error";
+                });
+        },
+
+        /**
+         * Строит дочерние строки страниц при первом раскрытии.
+         *
+         * @param {HTMLElement} container — контейнер страниц.
+         * @param {Object} entry — ``{pages, isQueryEmpty}``.
+         */
+        buildChildRows: function (container, entry) {
+            var pageRowTmpl = document.getElementById("tmpl-search-page-row");
+            if (!pageRowTmpl) return;
+            var pages = entry.pages || [];
+            for (var i = 0; i < pages.length; i++) {
+                var page = pages[i];
+                var pageFragment = pageRowTmpl.content.cloneNode(true);
+                var pageRow = pageFragment.querySelector(".search-page-row");
+                pageRow.dataset.pageNumber = String(page.page_number);
+                var pageNum = pageFragment.querySelector(".search-page-number");
+                if (page.source === "dwg") {
+                    pageNum.textContent = "DWG" +
+                        (page.layout ? " · " + page.layout : "") +
+                        (page.handle ? " · " + page.handle : "");
+                } else {
+                    pageNum.textContent = "Стр. " + (page.page_number + 1);
+                }
+                var pageSnippet = pageFragment.querySelector(".snippet");
+                if (!entry.isQueryEmpty) {
+                    pageSnippet.innerHTML = this.escapeAndHighlight(
+                        page.snippet || ""
+                    );
+                }
+                container.appendChild(pageFragment);
+            }
+            container.dataset.built = "true";
+        },
+
+        /**
          * Переключает раскрытие/сворачивание группы страниц документа.
          *
          * @param {HTMLTableRowElement} docRow — родительская строка.
@@ -1107,6 +1781,19 @@
             }
 
             if (next) {
+                if (container.dataset.built !== "true" &&
+                    container.dataset.built !== "loading") {
+                    var pending = SearchState.pendingChildren.get(docId);
+                    if (pending) {
+                        if (pending.pagesTotal > pending.pages.length &&
+                            !pending.isQueryEmpty) {
+                            // Первый ответ содержал только первую страницу.
+                            this._loadDocumentPages(docRow, container, pending);
+                            return;
+                        }
+                        this.buildChildRows(container, pending);
+                    }
+                }
                 // Раскрытие: maxHeight из scrollHeight, затем "none".
                 container.style.maxHeight = container.scrollHeight + "px";
                 void container.offsetHeight;
@@ -1154,7 +1841,9 @@
          * @param {HTMLElement} progressContainer — контейнер полосы
          *   прогресса.
          */
-        downloadDocument: function (docId, fileName, linkElement, progressContainer) {
+        downloadDocument: function (
+            docId, fileName, linkElement, progressContainer, downloadKind
+        ) {
             linkElement.style.pointerEvents = "none";
             linkElement.style.opacity = "0.6";
 
@@ -1177,9 +1866,10 @@
             }
 
             var xhr = new XMLHttpRequest();
+            var suffix = downloadKind === "native" ? "/native" : "/download";
             xhr.open(
                 "GET",
-                "/api/documents/" + encodeURIComponent(docId) + "/download",
+                "/api/documents/" + encodeURIComponent(docId) + suffix,
                 true
             );
             xhr.responseType = "blob";
@@ -1278,63 +1968,82 @@
         renderPagination: function (currentPage, totalPages) {
             var container = document.getElementById("search-pagination");
             if (!container) return;
-            if (totalPages <= 1) {
+            if (totalPages <= 1 && !pageSizeOverride) {
                 container.innerHTML = "";
+                container.classList.add("hidden");
                 return;
             }
-            var html = "";
-            if (currentPage > 1) {
-                html +=
-                    '<a href="#" data-search-page="' +
-                    (currentPage - 1) +
-                    '">← Пред.</a>';
-            }
-            for (var p = 1; p <= totalPages; p++) {
-                if (p === currentPage) {
-                    html += '<span class="current">' + p + "</span>";
-                } else if (
-                    p <= 3 ||
-                    p > totalPages - 3 ||
-                    (p >= currentPage - 2 && p <= currentPage + 2)
-                ) {
-                    html +=
-                        '<a href="#" data-search-page="' + p + '">' + p + "</a>";
-                } else if (p === 4 || p === totalPages - 3) {
-                    html += "<span>…</span>";
-                }
-            }
-            if (currentPage < totalPages) {
-                html +=
-                    '<a href="#" data-search-page="' +
-                    (currentPage + 1) +
-                    '">След. →</a>';
-            }
-            container.innerHTML = html;
-
-            var links = container.querySelectorAll("[data-search-page]");
-            for (var i = 0; i < links.length; i++) {
-                links[i].addEventListener("click", function (e) {
-                    e.preventDefault();
-                    var page = parseInt(this.dataset.searchPage, 10);
-                    performSearch(SearchState.currentQuery, page);
-                });
-            }
+            container.classList.remove("hidden");
+            container.innerHTML = pagerMarkup(
+                currentPage,
+                totalPages,
+                "search-page-jump",
+                "search-page-size"
+            );
+            bindPageSizeInput("search-page-size");
+            bindPager(container, currentPage, totalPages, "search-page-jump", function (page) {
+                performSearch(SearchState.currentQuery, page, SearchState.cursors[page]);
+            });
         },
 
-        showLoading: function () {
+        showLoading: function (preserveResults) {
             var loading = document.getElementById("search-loading");
             var error = document.getElementById("search-error");
             var noResults = document.getElementById("search-no-results");
+            var resultsContainer = document.getElementById("search-results-container");
             var wrapper = document.getElementById("search-results-wrapper");
-            if (loading) loading.classList.remove("hidden");
+            var body = document.getElementById("search-results-body");
+            var hasResults = Boolean(
+                preserveResults && body && body.children.length > 0
+            );
+            if (loadingHideTimer) {
+                window.clearTimeout(loadingHideTimer);
+                loadingHideTimer = null;
+            }
+            if (resultsContainer) {
+                // При первом поиске контейнер ещё скрыт: без этого
+                // полоса загрузки/скелетон находятся в hidden-родителе
+                // и анимация никогда не отрисовывается.
+                resultsContainer.classList.remove("hidden");
+            }
+            if (loading) {
+                loading.classList.remove("hidden");
+                loadingShownAt = (window.performance && performance.now)
+                    ? performance.now()
+                    : Date.now();
+            }
             if (error) error.classList.add("hidden");
             if (noResults) noResults.classList.add("hidden");
-            if (wrapper) wrapper.classList.add("hidden");
+            if (wrapper) {
+                wrapper.classList.toggle("hidden", !hasResults);
+                wrapper.classList.toggle("is-stale", hasResults);
+            }
         },
 
-        hideLoading: function () {
+        hideLoading: function (force) {
             var loading = document.getElementById("search-loading");
-            if (loading) loading.classList.add("hidden");
+            if (!loading) return;
+            var now = (window.performance && performance.now)
+                ? performance.now()
+                : Date.now();
+            var remaining = MIN_LOADING_VISIBLE_MS - (now - loadingShownAt);
+            if (!force && loadingShownAt && remaining > 0) {
+                if (loadingHideTimer) window.clearTimeout(loadingHideTimer);
+                loadingHideTimer = window.setTimeout(function () {
+                    loadingHideTimer = null;
+                    loading.classList.add("hidden");
+                    loadingShownAt = 0;
+                }, remaining);
+            } else {
+                if (loadingHideTimer) {
+                    window.clearTimeout(loadingHideTimer);
+                    loadingHideTimer = null;
+                }
+                loading.classList.add("hidden");
+                loadingShownAt = 0;
+            }
+            var wrapper = document.getElementById("search-results-wrapper");
+            if (wrapper) wrapper.classList.remove("is-stale");
         },
 
         showError: function (message) {
@@ -1388,13 +2097,39 @@
      * @param {string} query — текст из основного поля поиска.
      * @param {number} page — номер страницы (1-based).
      */
-    function performSearch(query, page) {
+    function performSearch(query, page, cursor) {
         query = query || "";
+        page = page || 1;
+        if (page === 1 && !cursor) {
+            SearchState.cursors = {1: null};
+        }
+        var sortSelect = document.getElementById("search-sort");
+        var latestCheckbox = document.getElementById("search-latest-only");
+        SearchState.sortBy = sortSelect ? sortSelect.value : "relevance";
+        SearchState.latestOnly = latestCheckbox ? latestCheckbox.checked : false;
+        SearchState.hasSearched = true;
+        var welcome = document.getElementById("search-welcome");
+        if (welcome) welcome.hidden = true;
         SearchState.currentQuery = query;
+        SearchState.resultsPerPage = effectiveResultsPageSize();
+        SearchRequestState.pageSize = SearchState.resultsPerPage;
         SearchState.currentPage = page || 1;
-        // Сбрасываем кэш последних результатов.
-        SearchState.lastResults = [];
-        SearchRenderer.showLoading();
+        SearchState.requestId += 1;
+        SearchRequestState.query = query;
+        SearchRequestState.page = SearchState.currentPage;
+        SearchRequestState.cursor = cursor || null;
+        SearchRequestState.requestId = SearchState.requestId;
+        var requestId = SearchState.requestId;
+        SearchRequestState.sort = SearchState.sortBy;
+        var previousResults = SearchState.lastResults.length > 0;
+        if (SearchState.searchController) {
+            SearchState.searchController.abort();
+        }
+        var searchController = typeof AbortController !== "undefined"
+            ? new AbortController()
+            : null;
+        SearchState.searchController = searchController;
+        SearchRenderer.showLoading(previousResults);
 
         var filterOnly = FilterCoordinator
             ? FilterCoordinator.isFilterOnlyMode()
@@ -1402,63 +2137,96 @@
         var contentOnly = FilterCoordinator
             ? FilterCoordinator.isContentOnlyMode()
             : false;
+        var nameOnly = FilterCoordinator && typeof FilterCoordinator.isNameSearchMode === "function"
+            ? FilterCoordinator.isNameSearchMode()
+            : false;
+        var tagsOnly = FilterCoordinator && typeof FilterCoordinator.isTagsOnlyMode === "function"
+            ? FilterCoordinator.isTagsOnlyMode()
+            : false;
 
-        // Фактический запрос
-        var actualQuery = filterOnly ? "" : query.trim();
+        if (tagsOnly && window.TagSearchModule) {
+            if (SearchState.searchController) {
+                SearchState.searchController.abort();
+                SearchState.searchController = null;
+            }
+            SearchRenderer.hideLoading(true);
+            window.TagSearchModule.performSearch(query, page || 1);
+            return;
+        }
+        if (window.TagSearchModule) {
+            window.TagSearchModule.hide();
+        }
+
+        // Фактический запрос. В режиме поиска по имени текстовый
+        // запрос сохраняется, чтобы отфильтровать найденные файлы.
+        var actualQuery = (filterOnly && !nameOnly) ? "" : query.trim();
+        // Keyset-cursor поддерживается только для непустого FTS-запроса.
+        // Для пустого запроса документы выбираются через OFFSET; иначе
+        // вторая страница повторяет первую.
+        var effectiveCursor = actualQuery ? cursor : null;
+        SearchRequestState.cursor = effectiveCursor;
         // Получаем значения фильтров (с учётом режима contentOnly)
         var filterValues = FilterCoordinator
             ? FilterCoordinator.getFilterValues()
             : {
+                file_name: null,
                 object_code: null,
                 discipline_code: null,
                 document_type_code: null,
-                unmatched_only: false
+                unmatched_only: false,
+                only_fd: false,
+                only_as: false,
+                only_tqr: false
             };
-
-        // Проверяем наличие активных обычных фильтров через единый метод
-        var hasActiveFilters = FilterCoordinator
-            ? FilterCoordinator.hasActiveOrdinaryFilters()
-            : false;
-
-        // Если активен фильтр несоответствующих, но нет активных обычных
-        // фильтров, сбрасываем его в FilterCoordinator и не передаём в API.
-        if (filterValues.unmatched_only && !hasActiveFilters) {
-            if (
-                typeof FilterCoordinator !== "undefined" &&
-                typeof FilterCoordinator.setUnmatchedOnly === "function"
-            ) {
-                FilterCoordinator.setUnmatchedOnly(false);
-            }
-            filterValues.unmatched_only = false;
-        }
 
         // Формируем фактические фильтры для статус-бара и API
         var appliedFilters = contentOnly
             ? {
+                file_name: null,
                 object_code: null,
                 discipline_code: null,
                 document_type_code: null,
-                unmatched_only: false
+                unmatched_only: false,
+                only_fd: filterValues.only_fd,
+                only_as: filterValues.only_as,
+                only_tqr: filterValues.only_tqr
             }
             : {
+                file_name: filterValues.file_name,
                 object_code: filterValues.object_code,
                 discipline_code: filterValues.discipline_code,
                 document_type_code: filterValues.document_type_code,
-                unmatched_only: filterValues.unmatched_only
+                unmatched_only: filterValues.unmatched_only,
+                only_fd: filterValues.only_fd,
+                only_as: filterValues.only_as,
+                only_tqr: filterValues.only_tqr
             };
 
+        appliedFilters.sort = SearchState.sortBy;
+        appliedFilters.latest_only = SearchState.latestOnly;
+        appliedFilters.tags_only = tagsOnly;
+        SearchRequestState.filters = appliedFilters;
         var apiFilters = appliedFilters;
+        SearchState.lastApiFilters = apiFilters;
 
-        var offset =
-            (SearchState.currentPage - 1) * SearchState.resultsPerPage;
+        var offset = effectiveCursor
+            ? 0
+            : (SearchState.currentPage - 1) * SearchState.resultsPerPage;
 
         SearchAPI.search(
             actualQuery,
             apiFilters,
-            SearchState.resultsPerPage,
-            offset
+            SearchRequestState.pageSize,
+            offset,
+            {
+                page_limit: 1,
+                cursor: effectiveCursor || undefined,
+                signal: searchController ? searchController.signal : undefined
+            }
         )
             .then(function (data) {
+                if (SearchState.searchController !== searchController) return;
+                if (SearchState.requestId !== requestId) return;
                 SearchRenderer.hideLoading();
                 SearchRenderer.renderResults(
                     data,
@@ -1467,7 +2235,19 @@
                 );
             })
             .catch(function (error) {
+                if (error && error.name === "AbortError") return;
+                if (SearchState.searchController !== searchController) return;
                 SearchRenderer.showError(error.message);
+                if (typeof window.DDSApp !== "undefined" &&
+                    window.DDSApp.updateSearchStatus) {
+                    window.DDSApp.updateSearchStatus(query, null, appliedFilters);
+                }
+            })
+            .finally(function () {
+                if (SearchState.searchController === searchController) {
+                    SearchState.searchController = null;
+                    SearchRenderer.hideLoading();
+                }
             });
     }
 
@@ -1475,7 +2255,122 @@
        9. Инициализация и привязка обработчиков
        ============================================================== */
 
+    function initSortControl() {
+        var native = document.getElementById("search-sort");
+        var trigger = document.getElementById("search-sort-trigger");
+        var menu = document.getElementById("search-sort-menu");
+        var label = document.getElementById("search-sort-label");
+        if (!native || !trigger || !menu || !label) return;
+
+        var options = menu.querySelectorAll("[data-value]");
+        function selectedLabel(value) {
+            for (var i = 0; i < options.length; i++) {
+                if (options[i].dataset.value === value) {
+                    return options[i].textContent;
+                }
+            }
+            return "По релевантности";
+        }
+        function sync() {
+            label.textContent = selectedLabel(native.value);
+            for (var i = 0; i < options.length; i++) {
+                options[i].setAttribute(
+                    "aria-selected",
+                    options[i].dataset.value === native.value ? "true" : "false"
+                );
+            }
+        }
+        function open() {
+            menu.hidden = false;
+            trigger.setAttribute("aria-expanded", "true");
+        }
+        function close() {
+            menu.hidden = true;
+            trigger.setAttribute("aria-expanded", "false");
+        }
+        function choose(value) {
+            native.value = value;
+            sync();
+            close();
+            native.dispatchEvent(new Event("change", { bubbles: true }));
+            trigger.focus();
+        }
+
+        trigger.addEventListener("click", function (e) {
+            e.preventDefault();
+            if (menu.hidden) open(); else close();
+        });
+        for (var i = 0; i < options.length; i++) {
+            options[i].addEventListener("click", function (e) {
+                e.preventDefault();
+                choose(this.dataset.value);
+            });
+        }
+        trigger.addEventListener("keydown", function (e) {
+            if (e.key === "Escape") { close(); return; }
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+            e.preventDefault();
+            var index = -1;
+            for (var j = 0; j < options.length; j++) {
+                if (options[j].dataset.value === native.value) index = j;
+            }
+            index = e.key === "ArrowDown"
+                ? (index + 1) % options.length
+                : (index - 1 + options.length) % options.length;
+            choose(options[index].dataset.value);
+        });
+        document.addEventListener("click", function (e) {
+            if (!document.getElementById("search-sort-widget").contains(e.target)) {
+                close();
+            }
+        });
+        sync();
+    }
+
     function initSearch() {
+        initSortControl();
+        var resizeTimer = null;
+        window.addEventListener("resize", function () {
+            window.clearTimeout(resizeTimer);
+            resizeTimer = window.setTimeout(function () {
+                var nextSize = effectiveResultsPageSize();
+                if (nextSize === SearchState.resultsPerPage) return;
+                SearchState.resultsPerPage = nextSize;
+                SearchRequestState.pageSize = nextSize;
+                if (window.TagSearchModule &&
+                    typeof window.TagSearchModule.isActive === "function" &&
+                    window.TagSearchModule.isActive()) {
+                    return;
+                }
+                if (SearchState.hasSearched) {
+                    performSearch(SearchState.currentQuery, 1);
+                }
+            }, 160);
+        });
+        var sortSelect = document.getElementById("search-sort");
+        var latestCheckbox = document.getElementById("search-latest-only");
+        function refreshSort() {
+            if (SearchState.hasSearched) {
+                performSearch(SearchState.currentQuery, 1);
+            }
+        }
+        if (sortSelect) sortSelect.addEventListener("change", refreshSort);
+        if (latestCheckbox) latestCheckbox.addEventListener("change", refreshSort);
+
+        // ★ в строке поиска/чипов обрабатывается SearchPanel.
+        if (window.SearchPanel) window.SearchPanel.render();
+
+        var cancelSearch = document.getElementById("search-cancel");
+        if (cancelSearch) {
+            cancelSearch.addEventListener("click", function () {
+                if (SearchState.searchController) {
+                    SearchState.searchController.abort();
+                    SearchState.searchController = null;
+                }
+                SearchRenderer.hideLoading();
+            });
+        }
+
         var searchForm = document.getElementById("search-form");
         if (searchForm) {
             searchForm.addEventListener("submit", function (e) {
@@ -1498,7 +2393,16 @@
 
     if (typeof window !== "undefined") {
         window.SearchModule = {
-            performSearch: performSearch
+            performSearch: performSearch,
+            getSavedSearches: getSavedSearches,
+            saveCurrentSearch: saveCurrentSearch,
+            deleteSavedSearch: deleteSavedSearch,
+            applySavedSearch: applySavedSearch,
+            clearSavedSearches: clearSavedSearches,
+            isCurrentSearchSaved: isCurrentSearchSaved,
+            hasCurrentSearchState: hasCurrentSearchState,
+            getSaveState: getSaveState,
+            savedLabel: _savedLabel
         };
     }
 

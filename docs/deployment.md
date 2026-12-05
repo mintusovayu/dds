@@ -125,13 +125,17 @@ cp config.json.example config.json
 | Параметр | Описание | Значение по умолчанию |
 |---|---|---|
 | `SCAN_COMMIT_INTERVAL` | Количество документов в одной транзакции при батчевой записи (с `SAVEPOINT`) | `500` |
-| `DEFAULT_LOG_LEVEL` | Уровень логирования событий | `"WARNING"` |
+| `MAX_DOCUMENT_SIZE_MB` | Максимальный размер PDF для индексации | `500` |
+| `MAX_DOCUMENT_PAGES` | Максимальное количество страниц PDF | `10000` |
+| `DEFAULT_LOG_LEVEL` | Уровень логирования событий | `"INFO"` |
 | `DEFAULT_LOG_FILE_PATH` | Путь к файлу лога | `"dds.log"` |
 | `LOG_MAX_FILE_SIZE_MB` | Максимальный размер лог-файла до ротации | `10` |
 | `LOG_BACKUP_COUNT` | Количество резервных лог-файлов | `5` |
-| `API_EXECUTOR_MAX_WORKERS` | Потоков в пуле для веб-запросов | `4` |
-| `SCAN_EXECUTOR_MAX_WORKERS` | Потоков в пуле для операций сканирования | `6` |
-| `SCAN_EXTRACT_WORKERS` | **Процессов** для извлечения текста (`ProcessPoolExecutor`) | **`6`** |
+| `API_EXECUTOR_MAX_WORKERS` | Потоков в пуле для веб-запросов | `32` |
+| `SCAN_EXECUTOR_MAX_WORKERS` | Потоков в пуле для операций сканирования | `32` |
+| `SCAN_HASH_WORKERS` | Потоков для параллельного хеширования | `16` |
+| `HASH_CHUNK_SIZE` | Размер блока чтения при хешировании, байт | `1048576` |
+| `SCAN_EXTRACT_WORKERS` | **Процессов** для извлечения текста (`ProcessPoolExecutor`) | **`12`** |
 | `SLOW_QUERY_THRESHOLD_MS` | Порог медленного SQL-запроса | `1000.0` |
 | `EXPLAIN_SLOW_QUERIES` | Включать `EXPLAIN QUERY PLAN` | `True` |
 | `EVENT_BUS_QUEUE_SIZE` | Размер очереди шины событий | `1000` |
@@ -142,8 +146,12 @@ cp config.json.example config.json
 | `PASSWORD_MIN_LENGTH` | Минимальная длина пароля | `10` |
 | `OPERATION_TIMEOUTS` | Реестр таймаутов блокирующих операций | см. `config.py` |
 
-> **Примечание:** Для production рекомендуется оставить
-> `DEFAULT_LOG_LEVEL = "WARNING"`, чтобы снизить объём логов.
+> **Примечание:** `DEFAULT_LOG_LEVEL = "INFO"` обеспечивает
+> видимость жизненного цикла сканирования. Для подробной
+> per-file диагностики включите `DEBUG` через переменную
+> окружения `DDS_LOG_LEVEL` или ключ `dds.log_level` в
+> `config.json`. Для минимального объёма логов в production
+> можно вернуть `"WARNING"`.
 > Разделение пулов потоков (`api_executor` и `scan_executor`) и
 > пула процессов (`extract_executor`) предотвращает конкуренцию
 > между веб-запросами, фоновым сканированием и извлечением текста.
@@ -203,9 +211,9 @@ After=network.target
 Type=simple
 User=dds
 Group=dds
-WorkingDirectory=/opt/dds/python
+WorkingDirectory=/opt/dds
 Environment="DDS_CONFIG=/opt/dds/config.json"
-ExecStart=/opt/dds/python/.venv/bin/python run.py
+ExecStart=/opt/dds/.venv/bin/python /opt/dds/run.py
 Restart=always
 RestartSec=10
 
@@ -214,7 +222,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/dds /var/log/dds
+ReadWritePaths=/opt/dds/dds_base /opt/dds/dds_logs
 
 # Ресурсы
 LimitNOFILE=65536
@@ -237,7 +245,7 @@ sudo mkdir -p /var/lib/dds
 sudo mkdir -p /var/log/dds
 
 # Скопировать файлы
-sudo cp -r . /opt/dds/python/
+sudo cp -r . /opt/dds/
 sudo cp config.json /opt/dds/config.json
 
 # Установить права
@@ -351,7 +359,7 @@ sudo systemctl stop dds
 sudo cp /var/lib/dds/dds_database.db /var/lib/dds/dds_database.db.backup.$(date +%Y%m%d)
 
 # Обновить код
-cd /opt/dds/python
+cd /opt/dds
 sudo -u dds git pull
 sudo -u dds .venv/bin/pip install -r requirements.txt
 
@@ -382,6 +390,31 @@ SQLite в режиме WAL позволяет создавать резервн�
 sqlite3 /var/lib/dds/dds_database.db ".backup '/backup/dds_database_hot.db'"
 ```
 
+## Ограничение аутентификации: single-worker
+
+`AuthService` хранит пользователей и сессии в **SQLite auth store**
+(`dds_auth.sqlite`), а не в памяти процесса. Поэтому сессии переживают
+перезапуск процесса.
+
+Ограничение остаётся на уровне **web-процессов**:
+
+- запускать DDS нужно в **одном uvicorn worker**;
+- несколько web-worker-процессов не поддерживаются из-за общего
+  SQLite writer, scan leases и in-process event bus;
+- для scan используется отдельный scan-worker
+  (`DDS_SCAN_QUEUE=1`), а не второй web-worker.
+
+Не используйте `uvicorn --workers N`. Для горизонтального
+масштабирования потребуется внешний session store, общий writer
+и распределённый event bus.
+
+При старте DDS проверяет `WEB_CONCURRENCY`, `UVICORN_WORKERS`,
+`GUNICORN_WORKERS` и `GUNICORN_CMD_ARGS --workers N`. Если обнаружено
+больше одного worker-процесса, приложение останавливается с
+`MultiWorkerUnsupportedError`. Это осознанное решение:
+**multi-worker web не поддерживается**; используйте один web-worker
+и отдельный scan-worker через `DDS_SCAN_QUEUE=1`.
+
 ## Мониторинг и логирование
 
 ### Файловое логирование с ротацией
@@ -400,10 +433,11 @@ sqlite3 /var/lib/dds/dds_database.db ".backup '/backup/dds_database_hot.db'"
 ### Фильтрация событий
 
 Подписчик логирования (`LoggingSubscriber`) фильтрует события
-по уровню `DEFAULT_LOG_LEVEL` (по умолчанию `WARNING`).
-События с уровнем ниже `WARNING` (например, `DEBUG`, `INFO`)
-не передаются в очередь подписчика, что снижает нагрузку на
-шину событий и потребление памяти.
+по уровню `DEFAULT_LOG_LEVEL` (по умолчанию `INFO`). Уровень
+можно переопределить через `DDS_LOG_LEVEL` или `dds.log_level`.
+События с уровнем ниже выбранного (например, `DEBUG` при
+`INFO`) не передаются в очередь подписчика, что снижает
+нагрузку на шину событий и потребление памяти.
 
 ### Проверка статуса через API
 
@@ -456,7 +490,7 @@ curl -N http://localhost:8000/api/scan/progress
 | `document.page_load` | 30 | Загрузка текста страницы документа |
 | `document.delete` | 30 | Удаление документа из индекса |
 | `auth.login` | 10 | Хеширование пароля (PBKDF2, 100 000 итераций) |
-| `sse.subscription_wait` | 60 | Ожидание события в SSE-подписке (heartbeat) |
+| `sse.subscription_wait` | 15 | Ожидание события в SSE-подписке (heartbeat) |
 
 Значение `0` отключает таймаут для соответствующей операции.
 
@@ -602,3 +636,11 @@ server {
 | Пример nginx | Без изменений |
 
 ```
+
+
+## Контракт config.json
+
+Актуальные правила валидации и разрешения путей описаны в
+[`docs/config-contract.md`](config-contract.md). Относительные пути
+разрешаются от каталога `config.json`, а не от текущего рабочего
+каталога.

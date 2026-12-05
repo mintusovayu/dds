@@ -1,0 +1,198 @@
+"""Системные настройки, экспорт имён и диагностика."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+
+from ..auth import AdminSessionDep
+from ..bootstrap.config_contract import resolve_path_value
+from ..config_io import read_config_file
+from ..context import SystemDepsDep
+from ..observability import collect_metrics, parse_thresholds
+
+router = APIRouter()
+
+@router.get("/healthz")
+async def healthz() -> dict[str, str]:
+    """Лёгкий liveness-check для supervisor/probe."""
+    return {"status": "ok"}
+
+
+@router.get("/readyz")
+async def readyz(*, deps: SystemDepsDep) -> dict[str, object]:
+    """Readiness: БД доступна и не находится в ошибке."""
+    service = deps.database_maintenance_service
+    active = deps.active_db_path or deps.original_db_path
+    original = deps.original_db_path
+    if service is None:
+        if not Path(active).is_file():
+            raise HTTPException(status_code=503, detail="БД недоступна.")
+        return {"status": "ready", "database": active}
+    loop = asyncio.get_running_loop()
+    health = await loop.run_in_executor(
+        deps.api_executor,
+        service.health,
+        active,
+        original,
+        False,
+    )
+    active_health = health.get("active", health)
+    if active_health.get("error") or not active_health.get("exists"):
+        raise HTTPException(
+            status_code=503,
+            detail=f"БД не готова: {active_health.get('error') or 'файл не найден'}",
+        )
+    return {
+        "status": "ready",
+        "database": active_health.get("path", active),
+        "schema_version": active_health.get("schema_version"),
+        "documents": active_health.get("documents"),
+    }
+
+
+@router.get("/system/connection")
+async def system_connection(request: Request) -> dict[str, object]:
+    """Серверная статистика задержки HTTP для индикатора соединения."""
+    stats = getattr(request.app.state, "request_stats", None)
+    return {
+        "server_time": time.time(),
+        "api": stats.snapshot()
+        if stats is not None
+        else {
+            "samples": 0,
+            "errors": 0,
+            "error_rate": 0.0,
+            "avg_ms": None,
+            "p50_ms": None,
+            "p95_ms": None,
+            "p99_ms": None,
+            "max_ms": None,
+            "paths": {},
+        },
+    }
+
+
+@router.get("/system/metrics")
+async def system_metrics(
+    *,
+    request: Request,
+    deps: SystemDepsDep,
+    session: AdminSessionDep,
+) -> dict[str, object]:
+    """JSON-метрики для внешнего мониторинга."""
+    _ = session
+    loop = asyncio.get_running_loop()
+    config = await loop.run_in_executor(
+        deps.api_executor,
+        read_config_file,
+        deps.config_path,
+    )
+    try:
+        thresholds = parse_thresholds(config)
+    except ValueError:
+        thresholds = parse_thresholds({})
+    log_dir_value = str(config.get("dds", {}).get("log_directory") or "dds_logs")
+    log_directory = resolve_path_value(log_dir_value, deps.config_path)
+    service = deps.database_maintenance_service
+    active = deps.active_db_path or deps.original_db_path
+    original = deps.original_db_path
+    db_health = None
+    candidates: list[dict] = []
+    if service is not None:
+        db_health_raw = await loop.run_in_executor(
+            deps.api_executor, service.health, active, original, False
+        )
+        db_health = db_health_raw.get("active", db_health_raw)
+        candidates = await loop.run_in_executor(deps.api_executor, service.candidates, original)
+    scan_status = await loop.run_in_executor(
+        deps.api_executor, deps.scan_orchestrator.get_scan_status
+    )
+    error_stats = None
+    if deps.scan_error_repository is not None:
+        error_stats = await loop.run_in_executor(
+            deps.api_executor, deps.scan_error_repository.get_stats
+        )
+    event_bus_stats = None
+    if deps.event_bus is not None and hasattr(deps.event_bus, "get_queue_stats"):
+        event_bus_stats = deps.event_bus.get_queue_stats()
+    pool_stats = None
+    try:
+        pool_stats = deps.scan_orchestrator.get_pool_stats()
+    except Exception:
+        pool_stats = {}
+    tag_index_stats = None
+    if deps.tag_lookup_service is not None:
+        try:
+            tag_index_stats = deps.tag_lookup_service.stats()
+        except Exception:
+            tag_index_stats = {}
+    lease_age_seconds = None
+    lease = getattr(request.app.state, "leader_lease", None)
+    lease_path = getattr(lease, "_path", None)
+    if lease_path is not None:
+        try:
+            lease_age_seconds = max(0.0, time.time() - Path(lease_path).stat().st_mtime)
+        except OSError:
+            lease_age_seconds = None
+    request_stats = getattr(request.app.state, "request_stats", None)
+    paths = request_stats.snapshot().get("paths", {}) if request_stats is not None else {}
+    query_latency = {
+        "search": paths.get("GET /api/search", {}),
+        "tags": paths.get("GET /api/tags/search", {}),
+    }
+    return collect_metrics(
+        active_db_path=active,
+        original_db_path=original,
+        config_path=deps.config_path,
+        log_directory=log_directory,
+        scan_status=scan_status,
+        database_health=db_health,
+        backup_candidates=candidates,
+        scan_error_stats=error_stats,
+        thresholds=thresholds,
+        event_bus_stats=event_bus_stats,
+        pool_stats=pool_stats,
+        query_latency=query_latency,
+        tag_index_stats=tag_index_stats,
+        lease_age_seconds=lease_age_seconds,
+    )
+
+
+@router.get("/system/alerts")
+async def system_alerts(
+    *,
+    request: Request,
+    deps: SystemDepsDep,
+    session: AdminSessionDep,
+) -> dict[str, object]:
+    """Только алерты, вычисленные по тем же метрикам."""
+    metrics = await system_metrics(request=request, deps=deps, session=session)
+    return {"alerts": metrics.get("alerts", [])}
+
+
+@router.get("/diagnostics")
+async def get_diagnostics(
+    *,
+    deps: SystemDepsDep,
+    session: AdminSessionDep,
+) -> dict:
+    """Диагностическая информация для администраторов."""
+    from typing import Protocol, runtime_checkable
+
+    @runtime_checkable
+    class _EventBusWithStats(Protocol):
+        def get_queue_stats(self) -> dict[str, int]: ...
+
+    _ = session
+    result: dict = {}
+    if isinstance(deps.event_bus, _EventBusWithStats):
+        result["event_bus"] = deps.event_bus.get_queue_stats()
+    result["search_capabilities"] = sorted(deps.search_engine.get_backend_capabilities())
+    result["db_pool"] = deps.scan_orchestrator.get_pool_stats()
+    if deps.word_index_cache is not None:
+        result["word_index_cache"] = deps.word_index_cache.get_stats()
+    return result

@@ -1,0 +1,17 @@
+digraph Request {
+  graph [rankdir=LR, bgcolor="white", fontname="DejaVu Sans", nodesep=0.3, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, fillcolor="#fff8e8", color="#8a6535"];
+  edge [fontname="DejaVu Sans", fontsize=8];
+  client [label="Client"];
+  sup [label="Supervisor\nclient IP canonicalization"];
+  mw [label="Auto-login middleware\nsecurity headers"];
+  authd [label="require_api_session\ncookie / bearer"];
+  router [label="Router"];
+  pool [label="api_executor\nrun_in_executor"];
+  domain [label="application services\nSearchEngine / cards"];
+  db [label="SQLite FTS5\npage_text + doc_search_fts"];
+  response [label="JSON/SSE response"];
+  client -> sup -> mw -> authd -> router -> pool -> domain -> db -> response -> client;
+  mw -> response [label="login redirect", style=dashed];
+  authd -> response [label="401", style=dashed];
+}

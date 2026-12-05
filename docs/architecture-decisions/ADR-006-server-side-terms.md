@@ -7,7 +7,7 @@
 | Статус | accepted |
 | Supersedes | — |
 | Superseded-by | — |
-| Связанные ADR | ADR-003 (Domain Text Normalization), ADR-005 (DocumentIndexPlan) |
+| Связанные ADR | ADR-003 (Domain Text Normalization), ADR-005 (DocumentIndexPlan), ADR-007 (Client cleanup) |
 | Фаза внедрения | 6 |
 
 ---
@@ -477,10 +477,11 @@ templates.env.globals["build_hash"] = _compute_build_hash()
   разделение «термины для страницы, которую откроют» потребовало
   бы отдельного эндпоинта (см. альтернативу 3) с дополнительным
   round-trip.
-- **``theme-stylesheet`` без ``?v=``.** Динамический ``href``
+- **`theme-stylesheet` без `?v=`.** Динамический `href`
   не может безопасно нести query-параметр (JS перезаписывает
-  href при смене темы без суффикса). Cache-busting тем —
-  задача Фазы 7 (client cleanup).
+  href при смене темы без суффикса). Cache-busting тем
+  реализован в Фазе 7 (ADR-007): `ThemeManager.applyTheme`
+  добавляет `?v=<buildHash>` к `href` после `AppInit`.
 - **``build_hash`` вызывает ``subprocess.run`` на импорте
   ``pages.py``.** С таймаутом 2 секунды и подавлением всех
   ошибок. Если git недоступен — fallback ``"dev"``. Накладные
@@ -518,6 +519,8 @@ templates.env.globals["build_hash"] = _compute_build_hash()
   - ADR-005 (DocumentIndexPlan) — устранение SQL-специфики из
     application. ADR-006 продолжает ту же линию:
     FTS5-специфика не протекает в presentation layer.
+  - ADR-007 (Client cleanup) — реализован cache-busting тем,
+    отмеченный в «Известных ограничениях» как задача Фазы 7.
 - **Внешние материалы:**
   - Документация SQLite FTS5, ``snippet()``:
     <https://www.sqlite.org/fts5.html#the_snippet_function>
@@ -527,3 +530,14 @@ templates.env.globals["build_hash"] = _compute_build_hash()
     «presentation layer не знает о деталях бэкенда».
 
 ---
+
+
+---
+
+## Update 2026-12-01: extractor removed
+
+`dds_core/application/snippet_terms_extractor.py` удалён. Живой
+путь формирования терминов — `build_snippet` в
+`dds_core/application/snippet_builder.py`; он возвращает готовые
+сниппеты и термины. Тесты модуля-экстрактора удалены; контракт
+сниппетов покрывается тестами backend/сниппетов.

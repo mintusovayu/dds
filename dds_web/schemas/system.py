@@ -1,0 +1,88 @@
+"""Схемы настроек и системных операций."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class RbDocCardPreviewResponse(BaseModel):
+    rows: int
+    matched_rows: int
+    missing_rows: int
+    matched_documents: int
+    wbs_changes: int
+    discipline_changes: int
+    title_changes: int
+    object_changes: int
+    ambiguous_rows: int
+    missing_sample: list[str] = Field(default_factory=list)
+    changes_sample: list[dict[str, object]] = Field(default_factory=list)
+
+
+class RbDocCardApplyResponse(BaseModel):
+    rows: int
+    matched_rows: int
+    missing_rows: int
+    matched_documents: int
+    updated_documents: int
+    ambiguous_rows: int
+    missing_sample: list[str] = Field(default_factory=list)
+
+
+class LogFileInfo(BaseModel):
+    """Один файл лога, доступный администратору."""
+
+    name: str
+    size_bytes: int
+    mtime_utc: str
+    download_url: str
+
+
+class LogsResponse(BaseModel):
+    """Содержимое каталога логов."""
+
+    log_directory: str
+    files: list[LogFileInfo]
+    total_bytes: int
+
+
+class SettingsResponse(BaseModel):
+    rd_directory: str
+    db_path: str
+    modules_directory: str
+    tqr_registry_path: str
+    log_directory: str = "dds_logs"
+
+
+class FileNamesExportInfoResponse(BaseModel):
+    path: str
+    file_name: str
+    document_count: int
+    exists: bool
+
+
+class FileNamesExportResponse(BaseModel):
+    path: str
+    file_name: str
+    document_count: int
+    message: str
+
+
+class SettingsUpdateRequest(BaseModel):
+    rd_directory: str | None = Field(default=None)
+    db_path: str | None = Field(default=None)
+    tqr_registry_path: str | None = Field(default=None)
+    log_directory: str | None = Field(default=None)
+
+
+class SettingsUpdateResponse(BaseModel):
+    message: str
+    requires_restart: bool
+    settings: SettingsResponse
+
+
+class DatabaseRestoreRequest(BaseModel):
+    """Запрос восстановления original БД из backup."""
+
+    backup_path: str = Field(description="Путь из списка кандидатов")
+    confirm: bool = Field(default=False, description="Подтверждение замены")

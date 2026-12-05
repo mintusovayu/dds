@@ -1,0 +1,17 @@
+digraph Frontend {
+  graph [rankdir=LR, bgcolor="white", fontname="DejaVu Sans", fontsize=9, nodesep=0.3, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, fillcolor="#eef7fb", color="#35617a"];
+  edge [fontname="DejaVu Sans", fontsize=8];
+  form [label="Search form + filters"];
+  state [label="SearchState\nquery/page/pageSize/cursor"];
+  renderer [label="SearchRenderer\nrows/panels"];
+  tag [label="TagSearchModule\ntag state/pagination"];
+  api [label="/api/search\n/api/tags/search"];
+  page [label="Pagination\npage numbers + След.\npage-size input"];
+  form -> state -> renderer -> page;
+  state -> api;
+  tag -> api;
+  page -> state [label="cursor / offset / fixed size"];
+  api -> renderer [label="results + next_cursor"];
+  api -> tag [label="tag items"];
+}

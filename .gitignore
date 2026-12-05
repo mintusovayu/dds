@@ -10,6 +10,8 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+# Playwright browser binaries for local smoke tests (~260 MB)
+# Playwright browsers live outside the repo (~/.cache/ms-playwright).
 *.log
 *.log.*
 *.prof
@@ -30,6 +32,25 @@ debug_output/
 *.db
 *.db-shm
 *.db-wal
+*.auth.sqlite
+*.auth.sqlite-*
+*.scan_events.sqlite
+*.scan_events.sqlite-*
+*.scan_commands.sqlite
+*.scan_commands.sqlite-*
+*.leader.lock
+dds_auth.sqlite
+dds_scan_events.sqlite
+dds_scan_commands.sqlite
+dds_leader.lock
+
+# Generated render cache / backups / coverage
+dds_base/
+dds_logs/
+.render-cache/
+backups/
+.coverage
+.coverage.*
 
 # Private input data
 data/input/private/*
@@ -77,3 +98,44 @@ Thumbs.db
 # создаваемые при редактировании документов в LibreOffice Calc.
 # Не должны попадать в репозиторий.
 .~lock.*#
+
+# Local stage/target copies and runtime diagnostics (never commit)
+*.instance.lock
+*_db*.sha256
+stage*_db*
+stage*-config.json
+target-copy-config.json
+dds-startup-status.json
+dds_logs.zip
+2-connect-admin.bat
+
+# Generated research/inventory artifacts (large, reproducible)
+reports/**/*.json
+reports/**/*.jsonl
+reports/**/*.out
+reports/**/*.zip
+reports/**/*.txt
+reports/**/*.png
+reports/concepts/
+reports/tag_research/
+reports/rd-inventory*/
+reports/textless/
+reports/annotation-examples/
+reports/target_file_names*
+!reports/architecture-assessment-2026-12-01/diagrams/*.png
+!reports/phase*-structural-changes-2026-12-02/diagrams/*.png
+
+# Local audit/release scratch directories (never commit)
+/.dds-min-*/
+/.migration-*/
+/.release-*/
+
+# CI coverage artifacts
+coverage*.json
+
+# Local design-review instance (test DB/PDF/config)
+/.local-design/
+/.local-full/
+/.dwg-research/
+/.dwg-samples/
+/tools/dwg_probe/target/

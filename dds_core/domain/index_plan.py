@@ -47,6 +47,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .models import ScanErrorCode
+
 
 @dataclass(frozen=True)
 class PageRecord:
@@ -172,3 +174,52 @@ class DocumentIndexPlan:
     page_count: int
     indexed_at: str
     pages: tuple[PageRecord, ...]
+
+
+@dataclass(frozen=True)
+class PageError:
+    """Ошибка извлечения одной страницы (ADR-011).
+
+    Attributes:
+        page_number: Номер страницы (0-based).
+        error_code: Классифицированная причина.
+        error_type: Класс исключения (например, ``RuntimeError``).
+        message: Текст ошибки.
+    """
+
+    page_number: int
+    error_code: ScanErrorCode
+    error_type: str = ""
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class IndexPlanResult:
+    """Результат построения плана индексации с причиной ошибки.
+
+    Используется worker'ом (``build_index_plan_result``) и
+    ``ScanPipeline`` для классификации ошибок в отчёте
+    ``scan_errors`` (ADR-009). Для успешного результата ``plan``
+    заполнен, ``error_code`` — ``None``. Для ошибки ``plan`` —
+    ``None``, а ``error_code``/``message`` описывают причину.
+
+    Attributes:
+        plan: План индексации или ``None`` при ошибке.
+        error_code: Классифицированная причина ошибки или ``None``
+            для успешного результата.
+        message: Человекочитаемое описание ошибки.
+        page_errors: Ошибки отдельных страниц, которые были
+            пропущены при частичном успехе (ADR-011).
+        worker_ms: Время извлечения внутри subprocess (без fork/IPC).
+        has_annotations: В PDF найдены аннотации (считаем только факт,
+            без извлечения их текста).
+        annotation_count: Общее количество аннотаций (только счётчик).
+    """
+
+    plan: DocumentIndexPlan | None = None
+    error_code: ScanErrorCode | None = None
+    message: str = ""
+    page_errors: tuple[PageError, ...] = ()
+    worker_ms: float = 0.0
+    has_annotations: bool = False
+    annotation_count: int = 0

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import json
 
-from ..domain.interfaces import IDatabase
+from ..domain.database import IDatabase
 
 
 class ReferenceDataInitializer:

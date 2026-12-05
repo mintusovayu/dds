@@ -356,6 +356,12 @@
         _reconnectTimer: null,
 
         /**
+         * Last event id for replay after a manual reconnect.
+         * @type {number}
+         */
+        _lastEventId: 0,
+
+        /**
          * Подключается к эндпоинту SSE.
          *
          * При ручном вызове отменяет запланированный таймер
@@ -386,8 +392,9 @@
                 this._reconnectTimer = null;
             }
 
-            // Сброс счётчика попыток при ручном подключении
-            this._reconnectAttempts = 0;
+            // Счётчик попыток сбрасывается только в onopen.
+            // Иначе reconnect() каждую секунду обнуляет backoff
+            // и создаёт бесконечный цикл повторных подключений.
 
             if (this._connected && this._eventSource) {
                 return;
@@ -395,8 +402,14 @@
 
             var self = this;
 
-            // Создание EventSource
-            this._eventSource = new EventSource(SSE_ENDPOINT);
+            // Manual reconnect creates a new EventSource, so the browser
+            // cannot send Last-Event-ID automatically. Pass it explicitly.
+            var url = SSE_ENDPOINT;
+            if (this._lastEventId > 0) {
+                url += (url.indexOf("?") >= 0 ? "&" : "?") +
+                    "lastEventId=" + encodeURIComponent(this._lastEventId);
+            }
+            this._eventSource = new EventSource(url);
 
             // Обработчик получения сообщений
             this._eventSource.onmessage = function (event) {
@@ -405,6 +418,41 @@
 
                     // Игнорирование событий сердцебиения
                     if (data.heartbeat) {
+                        return;
+                    }
+                    if (event.lastEventId) {
+                        var parsedId = parseInt(event.lastEventId, 10);
+                        if (!isNaN(parsedId) && parsedId > 0) {
+                            self._lastEventId = parsedId;
+                        }
+                    }
+                    if (data.event_id) {
+                        var dataId = parseInt(data.event_id, 10);
+                        if (!isNaN(dataId) && dataId > 0) {
+                            self._lastEventId = dataId;
+                        }
+                    }
+                    if (data.event === "gap") {
+                        EventDispatcher.dispatch("gap", data);
+                        EventDispatcher.dispatch("warning", {
+                            message: "Потеряно событий: " + (data.dropped || "?"),
+                            severity: "warning"
+                        });
+                        return;
+                    }
+
+                    if (data.event === "scan.cancel_requested") {
+                        EventDispatcher.dispatch("cancel_requested", data);
+                        return;
+                    }
+                    if (data.event === "scan.cancelled") {
+                        EventDispatcher.dispatch("cancelled", data);
+                        self.disconnect();
+                        return;
+                    }
+
+                    if (data.event === "warning") {
+                        EventDispatcher.dispatch("warning", data);
                         return;
                     }
 
@@ -428,8 +476,11 @@
                             EventDispatcher.dispatch("progress", data);
                         } else {
                             EventDispatcher.dispatch("complete", data);
-                            // Поток завершается после финального события
-                            self.disconnect();
+                            // Успешный primary ещё продолжится вторичной
+                            // обработкой; поток закроется на secondary_completed.
+                            if (data.status !== "completed") {
+                                self.disconnect();
+                            }
                         }
                     }
                 } catch (e) {
@@ -583,6 +634,27 @@
         },
 
         /**
+         * Регистрирует обработчик запроса отмены сканирования.
+         */
+        onCancelRequested: function (callback) {
+            EventDispatcher.register("cancel_requested", callback);
+        },
+
+        /**
+         * Регистрирует обработчик подтверждённой отмены сканирования.
+         */
+        onCancelled: function (callback) {
+            EventDispatcher.register("cancelled", callback);
+        },
+
+        /**
+         * Регистрирует обработчик операционных предупреждений.
+         */
+        onWarning: function (callback) {
+            EventDispatcher.register("warning", callback);
+        },
+
+        /**
          * Регистрирует обработчик начала вторичного сканирования.
          */
         onSecondaryStarted: function (callback) {
@@ -630,6 +702,15 @@
             },
             onError: function (callback) {
                 SSEManager.onError(callback);
+            },
+            onCancelRequested: function (callback) {
+                SSEManager.onCancelRequested(callback);
+            },
+            onCancelled: function (callback) {
+                SSEManager.onCancelled(callback);
+            },
+            onWarning: function (callback) {
+                SSEManager.onWarning(callback);
             },
             onSecondaryStarted: function (callback) {
                 SSEManager.onSecondaryStarted(callback);

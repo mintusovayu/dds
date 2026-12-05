@@ -1,0 +1,28 @@
+digraph FTS_DELTA {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", pad=0.35, nodesep=0.35, ranksep=0.5];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3", margin=0.10];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО Phase D: все совпавшие страницы до LIMIT"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    b1 [label="text_index_fts MATCH", fillcolor="#3d1f1f", color="#f85149"];
+    b2 [label="JOIN documents\nвсе page hits", fillcolor="#3d1f1f", color="#f85149"];
+    b3 [label="GROUP BY doc_id\nTEMP B-TREE", fillcolor="#3d1f1f", color="#f85149"];
+    b4 [label="ORDER + LIMIT", fillcolor="#3d1f1f", color="#f85149"];
+    b1 -> b2 -> b3 -> b4;
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ: bounded candidate cap"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    a1 [label="text_index_fts MATCH", fillcolor="#1f3a2d", color="#56d364"];
+    a2 [label="candidate subquery\nORDER BY rank LIMIT ?", fillcolor="#1f3a2d", color="#56d364"];
+    a3 [label="GROUP BY doc_id\nbounded set", fillcolor="#1f3a2d", color="#56d364"];
+    a4 [label="page LIMIT/OFFSET\ncount separately", fillcolor="#1f3a2d", color="#56d364"];
+    a1 -> a2 -> a3 -> a4;
+  }
+
+  rule [shape=note, label="candidate =\nmin(200k, max(5k,\n(offset+limit)*50))", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  a2 -> rule [style=dashed, arrowhead=none];
+  caveat [shape=note, label="D-01 остаётся частичным:\nэто не doc-level FTS table;\nглубокая пагинация ограничена.", fillcolor="#3d2b1f", color="#e3b341", fontcolor="#e6edf3"];
+  a4 -> caveat [style=dashed, arrowhead=none];
+}

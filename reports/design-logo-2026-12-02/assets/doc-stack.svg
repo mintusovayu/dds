@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="DDS Doc Stack">
+  <defs>
+    <linearGradient id="ocean2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f3a45"/><stop offset="1" stop-color="#06131c"/>
+    </linearGradient>
+    <linearGradient id="aqua2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="116" height="116" rx="28" fill="url(#ocean2)" stroke="#1d4656" stroke-width="1.5"/>
+  <rect x="33" y="28" width="39" height="64" rx="5" fill="none" stroke="#8fb6c1" stroke-width="3" opacity=".38" transform="translate(-10 6)"/>
+  <rect x="33" y="28" width="39" height="64" rx="5" fill="none" stroke="#c9e7ec" stroke-width="3" opacity=".7" transform="translate(-5 3)"/>
+  <rect x="33" y="28" width="39" height="64" rx="5" fill="#09242f" stroke="#e6f7fa" stroke-width="3.4"/>
+  <path d="M41 43h23M41 52h17M41 61h20" stroke="#2dd4bf" stroke-width="2.6" stroke-linecap="round" opacity=".8"/>
+  <circle cx="75" cy="66" r="16" fill="#09242f" stroke="url(#aqua2)" stroke-width="4.4"/>
+  <path d="M87 78l9 9" stroke="#2dd4bf" stroke-width="4.8" stroke-linecap="round"/>
+</svg>

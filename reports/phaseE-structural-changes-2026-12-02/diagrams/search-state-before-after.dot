@@ -1,0 +1,26 @@
+digraph SEARCH_STATE {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", pad=0.35, nodesep=0.35, ranksep=0.5];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3", margin=0.10];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО Phase E: page size зависит от viewport"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    b1 [label="innerHeight", fillcolor="#3d1f1f", color="#f85149"];
+    b2 [label="autoFetchLimit()\n24…200", fillcolor="#3d1f1f", color="#f85149"];
+    b3 [label="fitResultsToViewport\nпересчитывает rows", fillcolor="#3d1f1f", color="#f85149"];
+    b4 [label="resultsPerPage = keep\noffset/total плывут", fillcolor="#3d1f1f", color="#f85149"];
+    b1 -> b2 -> b3 -> b4;
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ: фиксированный контракт"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    a1 [label="PAGE_SIZE = 24", fillcolor="#1f3a2d", color="#56d364"];
+    a2 [label="SearchRequestState\nquery · filters · page · pageSize\nrequestId · sort", fillcolor="#1f3a2d", color="#56d364"];
+    a3 [label="requestId + AbortController\nstale response guard", fillcolor="#3a2b4a", color="#bc8cff"];
+    a4 [label="stable offset/total", fillcolor="#1f3a2d", color="#56d364"];
+    a1 -> a2 -> a3 -> a4;
+  }
+
+  note [shape=note, label="Page size больше не зависит\nот высоты окна;\nодин запрос — один offset.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  a2 -> note [style=dashed, arrowhead=none];
+}

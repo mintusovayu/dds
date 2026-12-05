@@ -1,0 +1,23 @@
+digraph Scan {
+  graph [rankdir=LR, bgcolor="white", fontname="DejaVu Sans", nodesep=0.3, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, fillcolor="#eaf7f0", color="#2f6b4f"];
+  edge [fontname="DejaVu Sans", fontsize=8];
+  api [label="POST /api/scan/start"];
+  orch [label="ScanOrchestrator\nscan_state owner+heartbeat"];
+  queue [label="scan_commands\nqueue (optional)"];
+  worker [label="scan worker"];
+  pipeline [label="ScanPipeline\ndirectory → hash → extract\nasyncio queues"];
+  runner [label="ProcessTaskRunner\nPDF workers"];
+  writer [label="ScanBatchWriter\nSAVEPOINT batches"];
+  db [label="SQLite\ndocuments/page_text/FTS"];
+  journal [label="ScanEventJournal\noutbox"];
+  relay [label="ScanEventRelay"];
+  sse [label="SSE subscribers"];
+  api -> orch;
+  orch -> queue [label="DDS_SCAN_QUEUE=1"];
+  queue -> worker -> pipeline -> runner;
+  pipeline -> writer -> db;
+  orch -> db [label="scan_state/metrics/errors"];
+  orch -> journal -> relay -> sse;
+  pipeline -> journal [style=dashed,label="events"];
+}

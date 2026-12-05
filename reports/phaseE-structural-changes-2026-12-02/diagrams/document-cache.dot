@@ -1,0 +1,25 @@
+digraph DOC_CACHE {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО: metadata fetch на каждую страницу"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    b1 [label="open page 1", fillcolor="#3d1f1f", color="#f85149"];
+    b2 [label="open page 2", fillcolor="#3d1f1f", color="#f85149"];
+    b3 [label="/api/documents/{id}\nповторно", fillcolor="#3d1f1f", color="#f85149"];
+    b1 -> b3; b2 -> b3;
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ: metadata cache"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    a1 [label="open page 1", fillcolor="#1f3a2d", color="#56d364"];
+    a2 [label="fetch + _metadataCache.set", fillcolor="#1f3a2d", color="#56d364"];
+    a3 [label="open page 2", fillcolor="#1f3a2d", color="#56d364"];
+    a4 [label="cache hit; page fetch\nс AbortController", fillcolor="#1f3a2d", color="#56d364"];
+    a1 -> a2; a3 -> a4; a2 -> a4 [style=dashed label="cache"];
+  }
+
+  note [shape=note, label="Метаданные документа\nзапрашиваются один раз;\nстраницы грузятся отдельно.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  a4 -> note [style=dashed, arrowhead=none];
+}

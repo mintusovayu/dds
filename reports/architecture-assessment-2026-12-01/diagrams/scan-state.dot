@@ -1,0 +1,28 @@
+digraph SCANSTATE {
+  graph [rankdir=LR, bgcolor="#10161c", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=10, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  idle [label="idle", fillcolor="#2b2b2b"];
+  running [label="running\n(owner_id, heartbeat_at)", fillcolor="#1f3a2d", color="#56d364"];
+  completed [label="completed", fillcolor="#1f3a2d"];
+  cwe [label="completed_with_errors", fillcolor="#3d2b1f", color="#e3b341"];
+  interrupted [label="interrupted", fillcolor="#3d2b1f", color="#e3b341"];
+  error [label="error", fillcolor="#3d1f1f", color="#f85149"];
+  idle -> running [label="create_scan"];
+  running -> completed [label="finish"];
+  running -> cwe [label="finish with errors"];
+  running -> interrupted [label="cancel / stale"];
+  running -> error [label="exception"];
+  queue [label="command queue\npending → claimed → done\nlease 90s", fillcolor="#243b53"];
+  primary [label="primary pipeline\nhash → extract → batch write", fillcolor="#1f3a2d"];
+  secondary [label="secondary\nmetadata → relations → native → modules", fillcolor="#3d2b1f"];
+  queue -> primary [label="start"];
+  primary -> secondary [label="completed"];
+  primary -> queue [label="complete"];
+  secondary -> queue [label="complete"];
+  cancel [label="cancel command", fillcolor="#4a1f1f", color="#f85149"];
+  cancel -> primary [label="if pipeline exists"];
+  cancel -> secondary [style=dashed, color="#f85149", label="often ignored (no cancel_check)"];
+  note [shape=note, label="Gaps: reset of cancel flag at run start;\nno SIGTERM handler/drain in worker;\nsecondary heartbeat/cancel owner not bound", fillcolor="#3d1f1f", color="#f85149", fontcolor="#f85149"];
+  cancel -> note [style=dashed, arrowhead=none];
+}

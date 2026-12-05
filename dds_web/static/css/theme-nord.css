@@ -1,67 +1,49 @@
-/* ==================================================================
-Deep Doc Search — тема «Nord» (приглушённый сине-серый).
-Вдохновлена популярной палитрой Nord с пониженной насыщенностью.
-Хорошо подходит для длительной работы, минимизирует усталость глаз.
-
-Механизм переключения тем:
-Активная тема подключается как отдельный файл через
-``<link id="theme-stylesheet">`` в ``base.html``. Смена темы
-выполняется через ``ThemeManager.applyTheme()``, который
-подменяет ``href`` у этого элемента. Атрибут ``data-theme``
-на ``<html>`` не используется. Единственный рабочий
-селектор — ``:root``.
-================================================================== */
+/*
+ * DDS theme: Nord.
+ * Colour tokens only; geometry and layout live in base.css/design.css.
+ */
 :root {
-    /* ── Фоны ── */
-    --bg-activitybar: #2E3440;
-    --bg-sidebar: #2B303B;
-    --bg-editor: #242933;
-    --bg-tabbar: #2B303B;
-    --bg-tab-active: #242933;
-    --bg-tab-inactive: #363C48;
-    --bg-statusbar: #3B4252;
-    --bg-input: #3B4252;
-    --bg-hover: #3B4252;
-    --bg-selected: #434C5E;
-    --bg-button: #5E81AC;
-    --bg-button-hover: #7393B8;
-    --bg-button-danger: #BF616A;
-    --bg-button-danger-hover: #CE7480;
+    /* surfaces */
+    --bg-activitybar: #151920;
+    --bg-sidebar: #191E25;
+    --bg-editor: #12151B;
+    --bg-tabbar: #191E25;
+    --bg-tab-active: #12151B;
+    --bg-tab-inactive: #222831;
+    --bg-statusbar: #151920;
+    --bg-input: #222831;
+    --bg-hover: #2A313C;
+    --bg-selected: #303B49;
+    --bg-button: #4C6A92;
+    --bg-button-hover: #456083;
+    --bg-button-danger: #8F3F47;
+    --bg-button-danger-hover: #B91C1C;
 
-    /* ── Полупрозрачные фоны бейджей ── */
+    /* translucent badge surfaces */
     --bg-badge-success: #A3BE8C33;
-    --bg-badge-error: #BF616A33;
+    --bg-badge-error: #E39A9F33;
     --bg-badge-warning: #EBCB8B33;
-    --bg-badge-info: #81A1C133;
-    --bg-badge-muted: #4C566A 33;
+    --bg-badge-info: #88C0D033;
+    --bg-badge-muted: #A3AEC233;
 
-    /* ── Цвета текста и элементов ── */
+    /* text */
     --fg-primary: #ECEFF4;
     --fg-secondary: #D8DEE9;
-    --fg-muted: #7B8394;
-    --fg-active: #FFFFFF;
+    --fg-muted: #A3AEC2;
+    --fg-active: #ECEFF4;
     --fg-link: #88C0D0;
-    --fg-accent: #81A1C1;
+    --fg-accent: #88C0D0;
     --fg-success: #A3BE8C;
-    --fg-error: #BF616A;
+    --fg-error: #E39A9F;
     --fg-warning: #EBCB8B;
     --fg-info: #88C0D0;
-    --fg-statusbar: #ECEFF4;
+    --fg-statusbar: #D8DEE9;
     --fg-button: #FFFFFF;
 
-    /* ── Границы ── */
-    --border-color: #434C5E;
+    /* borders and semantic extras */
+    --border-color: #435064;
     --border-focus: #88C0D0;
-    --border-subtle: #3B4252;
-}
-
-.status-bar__dot--running {
-    background-color: #88C0D0;
-    animation: pulse 1.5s infinite;
-}
-
-.filter-applied {
-    border-color: #88C0D0 !important;
-    box-shadow: 0 0 0 1px #88C0D0;
-    color: #88C0D0;
+    --border-subtle: #252D37;
+    --accent-soft: #263341;
+    --code: #8FBCBB;
 }

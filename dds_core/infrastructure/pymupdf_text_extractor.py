@@ -38,14 +38,11 @@
 | страницы                         | прерывает индексирование         |
 |                                  | всего документа.                 |
 +----------------------------------+----------------------------------+
-| Перехват ошибок PyMuPDF в stderr | Ошибки, выводимые PyMuPDF в      |
-| при открытии и извлечении        | stderr (например, «syntax        |
-|                                  | error: invalid key in dict»),    |
-|                                  | преобразуются в исключение,      |
-|                                  | чтобы вызывающий код мог         |
-|                                  | корректно обработать файл        |
-|                                  | как ошибочный и опубликовать     |
-|                                  | событие ``FileProcessingFailed``.|
+| Перехват ошибок PyMuPDF в stderr | Предупреждения stderr при        |
+| при открытии и извлечении        | открытии логируются, но не       |
+|                                  | отменяют документ, если он открыт.|
+|                                  | Ошибка одной страницы не роняет   |
+|                                  | извлечение остальных страниц.     |
 +----------------------------------+----------------------------------+
 | Модульный ``threading.Lock``     | Подмена fd 2 через ``os.dup2``   |
 | вокруг ``_capture_stderr``       | — операция над процессным        |
@@ -101,9 +98,13 @@ domain, что соответствует слоистой архитектур�
 
 from __future__ import annotations
 
+import logging
 import os
+import re
+import tempfile
 import threading
-from typing import Any, Self
+from collections.abc import Callable
+from typing import Any, BinaryIO, Self
 
 try:
     import pymupdf as fitz
@@ -114,11 +115,50 @@ from ..domain import config as core_config
 from ..domain.models import WordEntry, WordIndex
 from ..domain.text_normalization import normalize_text
 
+_logger = logging.getLogger("dds.pymupdf")
+
+# PyMuPDF по умолчанию печатает сотни восстановимых предупреждений
+# (missing XObject, invalid key in dict) прямо в stderr. На больших
+# сканах это маскирует реальные ошибки. Оставляем фатальные ошибки,
+# но отключаем шум предупреждений; при необходимости его можно
+# включить через DDS_MUPDF_WARNINGS=1.
+if os.environ.get("DDS_MUPDF_WARNINGS", "0") != "1":
+    try:
+        fitz.TOOLS.mupdf_display_warnings(False)
+    except (AttributeError, RuntimeError):
+        pass
+if os.environ.get("DDS_MUPDF_ERRORS", "0") != "1":
+    try:
+        fitz.TOOLS.mupdf_display_errors(False)
+    except (AttributeError, RuntimeError):
+        pass
+
 # ----------------------------------------------------------------------
 # Модульная блокировка для перехвата stderr
 # ----------------------------------------------------------------------
 
 _stderr_lock: threading.Lock = threading.Lock()
+
+_stderr_capture: BinaryIO | None = None
+_stderr_capture_pid: int = 0
+
+
+def _get_capture_file() -> BinaryIO:
+    """Возвращает переиспользуемый временный файл для stderr.
+
+    Создание файла на каждую страницу даёт лишние open/close.
+    Файл пересоздаётся после fork (pid изменился), чтобы не делить
+    общий offset между родителем и потомком.
+    """
+    global _stderr_capture, _stderr_capture_pid
+    pid = os.getpid()
+    if _stderr_capture is None or _stderr_capture_pid != pid:
+        # Файл живёт до конца процесса под модульной блокировкой.
+        _stderr_capture = tempfile.TemporaryFile()  # noqa: SIM115
+        _stderr_capture_pid = pid
+    return _stderr_capture
+
+
 """Блокировка, сериализующая операции подмены fd 2.
 
 PyMuPDF пишет диагностику в файловый дескриптор 2 (fd 2) —
@@ -143,7 +183,7 @@ dup2 → read`` перекрываются, что приводит к пере�
 """
 
 
-def _capture_stderr(func, *args, **kwargs):
+def _capture_stderr(func: Callable[..., Any], *args: Any, **kwargs: Any) -> tuple[Any, str]:
     """Вызывает функцию, перехватывая низкоуровневый stderr (fd 2).
 
     PyMuPDF пишет сообщения об ошибках напрямую в файловый дескриптор 2,
@@ -187,7 +227,7 @@ def _capture_stderr(func, *args, **kwargs):
     +---+-----------------------------------------------------+
     | 6 | Восстановление fd 2 из сохранённого.                |
     +---+-----------------------------------------------------+
-    | 7 | Чтение перехваченного вывода из канала.             |
+    | 7 | Чтение первых 64 КБ вывода из файла.                |
     +---+-----------------------------------------------------+
     | 8 | Возврат результата и строки вывода.                 |
     +---+-----------------------------------------------------+
@@ -196,21 +236,36 @@ def _capture_stderr(func, *args, **kwargs):
     """
     with _stderr_lock:
         saved_fd = os.dup(2)
-        read_fd, write_fd = os.pipe()
-        os.dup2(write_fd, 2)
-        os.close(write_fd)
+        # Временный файл вместо pipe: MuPDF может писать в stderr
+        # сотни килобайт предупреждений. Pipe ёмкостью 64 КБ без
+        # параллельного читателя приводит к блокировке записи и
+        # зависанию извлечения.
+        capture = _get_capture_file()
+        capture.seek(0)
+        capture.truncate(0)
+        os.dup2(capture.fileno(), 2)
         try:
             result = func(*args, **kwargs)
         finally:
             os.dup2(saved_fd, 2)
             os.close(saved_fd)
-            try:
-                data = os.read(read_fd, 65536).decode("utf-8", errors="replace")
-            except OSError:
-                data = ""
-            finally:
-                os.close(read_fd)
+            capture.seek(0)
+            data = capture.read(65536).decode("utf-8", errors="replace")
         return result, data
+
+
+_WORD_PART_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_OUTER_PUNCT_RE = re.compile(r"^[^\w]+|[^\w]+$", re.UNICODE)
+
+
+def _word_alias_parts(text: str) -> list[str]:
+    """Возвращает части слова, которые FTS5 может считать отдельными токенами."""
+    return _WORD_PART_RE.findall(text)
+
+
+def _strip_outer_punctuation(text: str) -> str:
+    """Убирает обрамляющую пунктуацию, сохраняя внутренние дефисы/слэши."""
+    return _OUTER_PUNCT_RE.sub("", text)
 
 
 class PyMuPDFTextDocument:
@@ -299,12 +354,35 @@ class PyMuPDFTextDocument:
                 f"Объект {type(self._doc).__name__} не является документом PyMuPDF."
             ) from None
 
+    def get_page_annotation_count(self, page_index: int) -> int:
+        """Возвращает число аннотаций страницы без извлечения их текста."""
+        if self._closed:
+            raise RuntimeError("Документ закрыт.")
+        try:
+            page = self._doc.load_page(page_index)
+            return len(list(page.annots() or []))
+        except (IndexError, ValueError, MemoryError, OSError):
+            return 0
+        except Exception:
+            return 0
+
+    def is_encrypted(self) -> bool:
+        """Возвращает ``True``, если документ защищён паролем.
+
+        PyMuPDF открывает зашифрованный PDF без пароля, но
+        ``needs_pass`` истинно, а текстовый слой недоступен.
+        """
+        if self._closed:
+            raise RuntimeError("Документ закрыт.")
+        return bool(getattr(self._doc, "needs_pass", False))
+
     def get_page_text(self, page_index: int) -> str:
         """Извлекает текстовое содержимое страницы по индексу.
 
-        Перехватывает низкоуровневый stderr PyMuPDF и при обнаружении
-        ошибки выбрасывает ``RuntimeError``, чтобы вызывающий код
-        мог пометить документ как ошибочный.
+        Перехватывает низкоуровневый stderr PyMuPDF. При жёсткой
+        ошибке страницы выбрасывается ``RuntimeError``; вызывающий
+        код (``build_index_plan_result``) пропускает страницу и
+        продолжает извлечение остальных.
 
         Args:
             page_index: Индекс страницы (0-based).
@@ -313,8 +391,9 @@ class PyMuPDFTextDocument:
             Текстовое содержимое страницы или пустая строка.
 
         Raises:
-            RuntimeError: Если документ закрыт или PyMuPDF сообщил
-                об ошибке в stderr.
+            RuntimeError: Если документ закрыт или страница содержит
+                жёсткую ошибку MuPDF (вызывающий код может пропустить
+                страницу и продолжить документ).
             IndexError: Если ``page_index`` вне допустимого диапазона.
         """
         if self._closed:
@@ -325,21 +404,46 @@ class PyMuPDFTextDocument:
             # Перехватываем stderr на уровне файлового дескриптора
             text, err_output = _capture_stderr(page.get_text, "text")
 
-            if "error" in err_output.lower():
+            if "error" in err_output.lower() and not text:
+                # Жёсткий сбой страницы: сигнализируем наверх.
+                # ``build_index_plan_result`` пропускает такую страницу
+                # и продолжает документ; если упали все страницы —
+                # документ помечается ошибкой.
+                detail = err_output.strip()[:500]
+                _logger.warning(
+                    "MuPDF error on page %s: %s",
+                    page_index,
+                    detail,
+                )
                 raise RuntimeError(
-                    f"MuPDF error while extracting text from page {page_index}: "
-                    f"{err_output.strip()}"
+                    f"MuPDF error while extracting text from page {page_index}: {detail}"
                 )
 
             return text.strip() if text else ""
         except IndexError:
             raise
-        except RuntimeError:
-            raise
         except (ValueError, MemoryError, OSError):
             return ""
         except Exception:
             return ""
+
+    def get_page_words(self, page_index: int) -> list[tuple[float, float, float, float, str]]:
+        """Возвращает слова страницы с координатами для layout-разбора."""
+        if self._closed:
+            raise RuntimeError("Документ закрыт.")
+        try:
+            page = self._doc.load_page(page_index)
+            words, err_output = _capture_stderr(page.get_text, "words")
+            if "error" in err_output.lower() and not words:
+                return []
+            return [
+                (float(item[0]), float(item[1]), float(item[2]), float(item[3]), str(item[4]))
+                for item in words
+            ]
+        except (IndexError, ValueError, MemoryError, OSError):
+            return []
+        except Exception:
+            return []
 
     def render_page(self, page_index: int, dpi: int) -> bytes:
         """Возвращает PNG-рендер страницы в заданном DPI.
@@ -529,6 +633,24 @@ class PyMuPDFTextDocument:
         for lst in by_normalized.values():
             lst.sort(key=lambda e: (e.line_no, e.word_no))
 
+        # FTS5 разбивает пунктуацию на отдельные токены (``Ж/бетон``,
+        # ``"Пожар"``, ``кабель-канал``), а PyMuPDF отдаёт слово
+        # целиком. Добавляем alias-ключи, чтобы terms из сниппета
+        # находили тот же WordEntry; bbox остаётся bbox целого слова.
+        for entry in entries:
+            alias_texts = [_strip_outer_punctuation(entry.original)]
+            alias_texts.extend(_word_alias_parts(entry.original))
+            for alias_text in alias_texts:
+                alias = normalize_text(alias_text)
+                if not alias or alias == entry.normalized:
+                    continue
+                bucket = by_normalized.setdefault(alias, [])
+                if entry not in bucket:
+                    bucket.append(entry)
+
+        for lst in by_normalized.values():
+            lst.sort(key=lambda e: (e.line_no, e.word_no))
+
         # by_line: группировка по (block_no, line_no).
         # Ключ формируется напрямую из полей WordEntry: block_no
         # добавлен в модель в Фазе 3 (ADR-003), параллельный список
@@ -568,11 +690,37 @@ class PyMuPDFTextDocument:
 class PyMuPDFTextExtractor:
     """Извлечение текстового слоя через PyMuPDF."""
 
+    def open_document_from_bytes(
+        self,
+        data: bytes,
+        label: str = "<memory>",
+    ) -> PyMuPDFTextDocument:
+        """Открывает PDF из уже прочитанных байтов.
+
+        Используется сканером, чтобы не читать файл второй раз после
+        хеширования. ``label`` нужен только для сообщений об ошибках.
+        """
+        doc, err_output = _capture_stderr(fitz.open, stream=data, filetype="pdf")
+        try:
+            len(doc)
+        except Exception as e:
+            doc.close()
+            raise RuntimeError(f"MuPDF error while opening '{label}': {e}") from e
+        if "error" in err_output.lower():
+            _logger.warning(
+                "MuPDF warnings while opening %s: %s",
+                label,
+                err_output.strip()[:500],
+            )
+        return PyMuPDFTextDocument(doc)
+
     def open_document(self, file_path: str) -> PyMuPDFTextDocument:
         """Открывает PDF-документ для извлечения текста.
 
-        Перехватывает низкоуровневый stderr PyMuPDF и при обнаружении
-        ошибки выбрасывает ``RuntimeError``.
+        Перехватывает низкоуровневый stderr PyMuPDF. Если документ
+        открылся и ``page_count`` доступен, предупреждения stderr
+        логируются, но не отменяют извлечение (MuPDF часто
+        восстанавливает повреждённые файлы).
 
         Args:
             file_path: Абсолютный путь к файлу документа.
@@ -581,7 +729,7 @@ class PyMuPDFTextExtractor:
             Объект ``PyMuPDFTextDocument``.
 
         Raises:
-            RuntimeError: Если PyMuPDF сообщил об ошибке.
+            RuntimeError: Если документ не открылся или недоступен.
             FileNotFoundError: Если файл не найден.
             OSError: Если файл недоступен для чтения.
             Exception: Если файл повреждён или не может быть открыт.
@@ -589,7 +737,20 @@ class PyMuPDFTextExtractor:
         # Перехватываем stderr на уровне файлового дескриптора
         doc, err_output = _capture_stderr(fitz.open, file_path)
 
+        # Проверяем, что документ действительно открылся и доступен.
+        try:
+            len(doc)
+        except Exception as e:
+            doc.close()
+            raise RuntimeError(f"MuPDF error while opening '{file_path}': {e}") from e
+
         if "error" in err_output.lower():
-            raise RuntimeError(f"MuPDF error while opening '{file_path}': {err_output.strip()}")
+            # MuPDF мог восстановить xref/структуру: документ открыт,
+            # поэтому предупреждение не считаем фатальным.
+            _logger.warning(
+                "MuPDF warnings while opening %s: %s",
+                file_path,
+                err_output.strip()[:500],
+            )
 
         return PyMuPDFTextDocument(doc)

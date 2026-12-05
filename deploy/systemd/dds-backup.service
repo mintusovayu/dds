@@ -1,0 +1,10 @@
+[Unit]
+Description=DDS scheduled backup
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=dds
+Group=dds
+WorkingDirectory=/opt/dds
+ExecStart=/opt/dds/.venv/bin/python /opt/dds/tools/dds_backup_job.py --config /opt/dds/config.json

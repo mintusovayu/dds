@@ -1,0 +1,49 @@
+/*
+ * DDS theme: Paper (light).
+ * Colour tokens only; geometry and layout live in tokens.css/design.css.
+ */
+:root {
+    color-scheme: light;
+
+    --bg-activitybar: #eef2f5;
+    --bg-sidebar: #f4f7f9;
+    --bg-editor: #fbfcfd;
+    --bg-tabbar: #eef2f5;
+    --bg-tab-active: #fbfcfd;
+    --bg-tab-inactive: #e4eaef;
+    --bg-statusbar: #e8eef2;
+    --bg-input: #ffffff;
+    --bg-hover: #e7eef3;
+    --bg-selected: #d8ecef;
+    --bg-button: #0f766e;
+    --bg-button-hover: #0b5f59;
+    --bg-button-danger: #b42318;
+    --bg-button-danger-hover: #912018;
+
+    --bg-badge-success: #0f766e22;
+    --bg-badge-error: #b4231822;
+    --bg-badge-warning: #a1620722;
+    --bg-badge-info: #0369a122;
+    --bg-badge-muted: #64748b22;
+
+    --fg-primary: #18242d;
+    --fg-secondary: #344854;
+    --fg-muted: #5b6f7b;
+    --fg-active: #0f3f42;
+    --fg-link: #0b6b70;
+    --fg-accent: #0f766e;
+    --fg-success: #0b6b45;
+    --fg-error: #b42318;
+    --fg-warning: #8a4b00;
+    --fg-info: #075985;
+    --fg-statusbar: #334b58;
+    --fg-button: #ffffff;
+
+    --border-color: #c3d0d8;
+    --border-focus: #0f766e;
+    --border-subtle: #dbe4e9;
+    --accent-soft: #d8ecef;
+    --code: #0b6b70;
+    --shadow-color: color-mix(in srgb, #18242d 14%, transparent);
+    --shadow-color-soft: color-mix(in srgb, #18242d 9%, transparent);
+}

@@ -1,0 +1,43 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>
+:root{
+ --abyss:#06131c;--deep:#0a1d2a;--panel:#0d2432;--surface:#102b3a;--raised:#143545;
+ --line:#1d4656;--line2:#163643;--foam:#e6f7fa;--text:#c9e7ec;--muted:#8fb6c1;--faint:#628793;
+ --accent:#2dd4bf;--accent2:#0f766e;--blue:#38bdf8;--warn:#fbbf24;--ok:#5eead4;
+ --mono:"Cascadia Code","JetBrains Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}body{margin:0;font-family:"Inter","Segoe UI",system-ui,sans-serif;background:var(--abyss);color:var(--text);font-size:13px;-webkit-font-smoothing:antialiased}
+.login{min-height:100vh;display:grid;grid-template-columns:1.05fr .95fr;background:var(--abyss)}
+.visual{position:relative;overflow:hidden;padding:42px;display:flex;flex-direction:column;color:var(--foam);background:
+ radial-gradient(700px 500px at 80% 80%,rgba(45,212,191,.13),transparent 62%),
+ radial-gradient(500px 360px at 10% 20%,rgba(56,189,248,.08),transparent 65%),
+ linear-gradient(135deg,#06131c 0%,#0a2630 58%,#07313a 100%)}
+.visual:before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(45,212,191,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(45,212,191,.08) 1px,transparent 1px);background-size:52px 52px;mask-image:linear-gradient(180deg,rgba(0,0,0,.7),transparent 88%)}
+.visual:after{content:"";position:absolute;width:520px;height:520px;border-radius:50%;right:-190px;bottom:-230px;border:1px solid rgba(45,212,191,.20);box-shadow:0 0 0 60px rgba(45,212,191,.04),0 0 0 120px rgba(45,212,191,.025)}
+.vbrand{position:relative;display:flex;align-items:center;gap:11px}
+.vmark{width:36px;height:36px;border-radius:7px;display:block;box-shadow:0 6px 18px rgba(45,212,191,.22)}
+.vname{font-weight:700;font-size:14px;letter-spacing:-.02em}.vsub{font-size:9px;color:var(--muted);margin-top:-1px}
+.vbody{position:relative;margin-top:auto;max-width:510px}
+.eyebrow{font-size:9px;letter-spacing:.19em;text-transform:uppercase;color:var(--accent);font-weight:700}
+.visual h1{font-size:39px;line-height:1.07;letter-spacing:-.045em;margin:13px 0 12px;font-weight:720;color:var(--foam)}
+.visual p{font-size:12px;line-height:1.6;color:var(--muted);margin:0;max-width:420px}
+.stats{display:flex;gap:32px;margin-top:30px}.stat b{display:block;font-size:19px;letter-spacing:-.03em;color:var(--foam)}.stat span{font-size:9px;color:var(--faint)}
+.vfoot{margin-top:34px;font-size:9px;color:var(--faint)}
+.vfoot b{color:var(--accent);font-weight:500}
+.formside{position:relative;display:grid;place-items:center;padding:40px;background:
+ radial-gradient(620px 420px at 70% 30%,rgba(45,212,191,.055),transparent 65%),var(--abyss);border-left:1px solid var(--line2)}
+.formside:before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(143,182,193,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(143,182,193,.035) 1px,transparent 1px);background-size:64px 64px;mask-image:linear-gradient(180deg,transparent,rgba(0,0,0,.6),transparent)}
+.card{position:relative;width:100%;max-width:360px}
+.kicker{font-size:9px;letter-spacing:.15em;text-transform:uppercase;color:var(--accent);font-weight:700}
+.card h2{font-size:25px;letter-spacing:-.035em;margin:8px 0 5px;color:var(--foam);font-weight:720}
+.lead{color:var(--muted);font-size:11px;margin:0 0 25px;line-height:1.5}
+.fieldb{margin-bottom:14px}.fieldb label{display:block;font-size:10px;font-weight:650;color:var(--text);margin-bottom:6px}
+.input{height:42px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--foam);font-size:12px;display:flex;align-items:center;padding:0 11px;box-shadow:inset 0 1px 0 rgba(255,255,255,.02)}
+.input.focus{border-color:var(--accent);box-shadow:0 0 0 1px rgba(45,212,191,.35),0 0 18px rgba(45,212,191,.08)}
+.input::placeholder{color:var(--faint)}
+.submit{width:100%;height:42px;border-radius:6px;border:1px solid #1aa79a;background:linear-gradient(180deg,#16b8a9,#0f766e);color:#fff;font-weight:650;font-size:12px;box-shadow:0 6px 18px rgba(15,118,110,.28)}
+.submit:hover{background:linear-gradient(180deg,#2dd4bf,#118a80)}
+.hint{display:flex;justify-content:space-between;font-size:9px;color:var(--faint);margin-top:11px}.hint a{color:var(--accent);text-decoration:none}
+.badge{display:inline-flex;align-items:center;gap:6px;margin-top:24px;font-size:9px;color:var(--muted)}
+.badge svg{width:14px;height:14px;color:var(--ok)}
+.divider{height:1px;background:linear-gradient(90deg,transparent,var(--line),transparent);margin:20px 0 0}
+</style></head><body><div class="login"><section class="visual"><div class="vbrand"><img class="vmark" src="../design-logo-2026-12-02/assets/depth-lens.svg" alt="DDS"><div><div class="vname">Deep Doc Search</div><div class="vsub">Инженерная документация</div></div></div><div class="vbody"><div class="eyebrow">Поиск по рабочей документации</div><h1>Нужный документ —<br>за несколько секунд.</h1><p>Полнотекстовый поиск, комплекты, теги и связи в одной рабочей среде. Без ручного перебора папок.</p><div class="stats"><div class="stat"><b>154 060</b><span>документов</span></div><div class="stat"><b>2,3 млн</b><span>страниц</span></div><div class="stat"><b>FTS5</b><span>полнотекстовый индекс</span></div></div></div><div class="vfoot">DDS · локальный контур · <b>schema 29</b></div></section><section class="formside"><form class="card"><div class="kicker">Доступ к системе</div><h2>Вход в DDS</h2><p class="lead">Используйте учётную запись администратора или сотрудника.</p><div class="fieldb"><label>Имя пользователя</label><div class="input focus">admin</div></div><div class="fieldb"><label>Пароль</label><div class="input" style="color:var(--faint)">••••••••••••</div></div><button class="submit" type="button">Войти</button><div class="hint"><span>Оставаться в системе</span><a href="#">Нужна помощь?</a></div><div class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 8-4.5-.5-8-3-8-8V7z"/><path d="m9 12 2 2 4-4"/></svg>Соединение защищено · локальная сеть</div><div class="divider"></div></form></section></div></body></html>

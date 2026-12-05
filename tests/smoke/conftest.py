@@ -23,7 +23,7 @@ Pytest fixtures для smoke-тестов Deep Doc Search.
    артефактов CI.
 3. ``dds_app_server`` — запуск ``python run.py`` как subprocess
    на порту ``DDS_SMOKE_PORT`` (8765 по умолчанию); polling
-   ``/api/scan/status`` до готовности; сохранение stdout/stderr
+   ``/api/readyz`` до готовности; сохранение stdout/stderr
    в ``tests/smoke/app.log``. Возвращает ``base_url``.
 4. ``playwright`` / ``browser`` — headless Chromium (session-scoped).
 5. ``context`` — изолированный browser context на каждый тест
@@ -102,6 +102,7 @@ pytest'а и артефакты.
 
 from __future__ import annotations
 
+import http.cookiejar
 import json
 import os
 import re
@@ -235,9 +236,33 @@ class LocalHTTP:
         |   | (``ALL_PROXY``, ``HTTP_PROXY``, ``HTTPS_PROXY``).   |
         +---+-----------------------------------------------------+
         """
+        self._cookies = http.cookiejar.CookieJar()
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}),
+            urllib.request.HTTPCookieProcessor(self._cookies),
         )
+
+    def login(
+        self,
+        base_url: str,
+        username: str,
+        password: str,
+        timeout: float = 10.0,
+    ) -> None:
+        """Authenticates the smoke HTTP client via the normal login form."""
+        data = urllib.parse.urlencode(
+            {"username": username, "password": password, "next": "/"}
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            f"{base_url.rstrip('/')}/login",
+            data=data,
+            method="POST",
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        with self._opener.open(request, timeout=timeout) as response:
+            response.read()
+        if not self._cookies:
+            raise RuntimeError("Smoke HTTP login did not set a session cookie")
 
     def get_json(self, url: str, timeout: float = 5.0) -> dict[str, Any]:
         """GET-запрос с JSON-ответом.
@@ -469,7 +494,7 @@ def _wait_for_ready(
 ) -> None:
     """Ожидает готовности приложения через polling HTTP.
 
-    Готовность = успешный ответ 200 от ``/api/scan/status``.
+    Готовность = успешный ответ 200 от публичного ``/api/readyz``.
     При преждевременном завершении subprocess — падение с
     диагностикой (код возврата + хвост лога). При истечении
     таймаута — падение с последней ошибкой соединения + хвост лога.
@@ -702,6 +727,7 @@ def local_http() -> LocalHTTP:
 @pytest.fixture(scope="session")
 def dds_app_server(
     _smoke_config_file: Path,
+    smoke_credentials: dict[str, str],
     local_http: LocalHTTP,
 ) -> Iterator[str]:
     """Запускает приложение DDS как subprocess и ждёт готовности.
@@ -729,7 +755,7 @@ def dds_app_server(
     port = int(os.environ.get("DDS_SMOKE_PORT", str(_DEFAULT_PORT)))
     timeout = float(os.environ.get("DDS_SMOKE_READY_TIMEOUT", str(_DEFAULT_READY_TIMEOUT_SECONDS)))
     base_url = os.environ.get("DDS_SMOKE_BASE_URL", f"http://127.0.0.1:{port}")
-    ready_url = f"{base_url}/api/scan/status"
+    ready_url = f"{base_url}/api/readyz"
 
     # 1. Лог-файл subprocess (перезаписывается).
     log_fh = _APP_LOG_PATH.open("w", encoding="utf-8")
@@ -738,10 +764,18 @@ def dds_app_server(
     cmd = [
         sys.executable,
         str(_REPO_ROOT / "run.py"),
+        "--direct",
         "--config",
         str(_smoke_config_file),
     ]
-    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    smoke_config = json.loads(_smoke_config_file.read_text(encoding="utf-8"))
+    smoke_db_path = Path(smoke_config["dds"]["db_path"])
+    smoke_log_path = smoke_db_path.parent / "dds-smoke.log"
+    env = {
+        **os.environ,
+        "PYTHONUNBUFFERED": "1",
+        "DDS_LOG_FILE": str(smoke_log_path),
+    }
 
     proc = subprocess.Popen(
         cmd,
@@ -754,6 +788,11 @@ def dds_app_server(
     try:
         # 3. Ожидание готовности.
         _wait_for_ready(proc, ready_url, timeout, _APP_LOG_PATH, local_http)
+        local_http.login(
+            base_url,
+            smoke_credentials["username"],
+            smoke_credentials["password"],
+        )
     except Exception:
         _terminate_process(proc)
         log_fh.close()
@@ -772,6 +811,22 @@ def dds_app_server(
 # =====================================================================
 
 
+def _ensure_playwright_browsers_path() -> None:
+    """Не даёт старой привязке к проектному ``.playwright`` сломать smoke.
+
+    Браузеры Playwright хранятся вне репозитория
+    (``~/.cache/ms-playwright``). Если в окружении остался
+    ``PLAYWRIGHT_BROWSERS_PATH=$PWD/.playwright``, а каталог уже
+    удалён, переключаемся на стабильный пользовательский кэш.
+    """
+    configured = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    if configured and Path(configured).is_dir():
+        return
+    stable = Path.home() / ".cache" / "ms-playwright"
+    if stable.is_dir():
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(stable)
+
+
 @pytest.fixture(scope="session")
 def playwright() -> Iterator[Playwright]:
     """Session-scoped экземпляр Playwright.
@@ -783,6 +838,7 @@ def playwright() -> Iterator[Playwright]:
     Yields:
         Запущенный :class:`Playwright`.
     """
+    _ensure_playwright_browsers_path()
     with sync_playwright() as pw:
         yield pw
 

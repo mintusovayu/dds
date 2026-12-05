@@ -1,0 +1,16 @@
+digraph OVERVIEW {
+  graph [rankdir=TB, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.35];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  client [label="browser / API client", fillcolor="#243b53"];
+  edge1 [label="nginx\nX-Real-IP · XFF cleared", fillcolor="#1f3a2d", color="#56d364"];
+  sup [label="supervisor\nloopback · token · minimal public status", fillcolor="#3a2b4a", color="#bc8cff"];
+  app [label="app worker\ncanonical IP · API auth · admin gates", fillcolor="#1f3a2d", color="#56d364"];
+  auth [label="auth store\nauth.sqlite · TTL · cleanup", shape=cylinder, fillcolor="#203040"];
+  api [label="API layers\npublic probes / session / admin", fillcolor="#1f3a2d"];
+  tests [label="Phase A controls\nspoof tests · route inventory · supervisor tests\npersistence tests", fillcolor="#3d2b1f", color="#e3b341"];
+  client -> edge1 -> sup -> app -> api;
+  auth -> app; app -> tests [style=dashed]; api -> tests [style=dashed];
+  note [shape=note, label="Trust boundary is now at ingress,\nnot at the client-supplied header.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  edge1 -> note [style=dashed, arrowhead=none];
+}

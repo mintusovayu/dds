@@ -7,7 +7,8 @@
 | Статус | accepted |
 | Supersedes | — |
 | Superseded-by | — |
-| Связанные ADR | ADR-005 (DocumentIndexPlan), ADR-003 (Domain Text Normalization) |
+| Связанные ADR | ADR-003 (Domain Text Normalization), ADR-005 (DocumentIndexPlan) |
+
 | Фаза внедрения | 8 |
 
 ---

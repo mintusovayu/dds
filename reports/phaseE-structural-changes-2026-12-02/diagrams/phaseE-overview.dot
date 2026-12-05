@@ -1,0 +1,13 @@
+digraph OVERVIEW {
+  graph [rankdir=TB, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.35];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  state [label="SearchRequestState\nfixed 24 · requestId", fillcolor="#1f3a2d", color="#56d364"];
+  chips [label="Chips\nremove → search page 1", fillcolor="#1f3a2d", color="#56d364"];
+  sse [label="SSE / polling\nhidden-aware", fillcolor="#1f3a2d", color="#56d364"];
+  cache [label="Document metadata\ncache + abort", fillcolor="#1f3a2d", color="#56d364"];
+  tests [label="Phase E guards\nstatic · Node SSE · smoke", fillcolor="#3d2b1f", color="#e3b341"];
+  state -> chips; state -> sse; cache -> tests; chips -> tests; sse -> tests;
+  note [shape=note, label="Меньше лишних запросов,\nстабильные offset,\nсогласованные chips.", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  state -> note [style=dashed, arrowhead=none];
+}

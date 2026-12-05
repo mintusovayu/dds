@@ -1,0 +1,100 @@
+"""Полная перестройка индекса идентификаторов из page_text."""
+
+from __future__ import annotations
+
+from ..application.identifier_extraction import extract_identifiers
+from ..domain.interfaces import IDatabase
+
+
+class SqliteIdentifierIndexer:
+    """Строит `document_identifiers`/`identifier_fts` из page_text."""
+
+    def __init__(self, db: IDatabase, batch_size: int = 500) -> None:
+        self._db = db
+        self._batch_size = max(1, batch_size)
+
+    def rebuild(self) -> int:
+        """Очищает и заново строит индекс; возвращает число записей."""
+        self._db.execute_write("DELETE FROM identifier_fts")
+        self._db.execute_write("DELETE FROM document_identifiers")
+        doc_ids = [str(row[0]) for row in self._db.execute("SELECT doc_id FROM documents")]
+        return self._rebuild_docs(doc_ids)
+
+    def rebuild_changed_since(self, since_iso: str) -> int:
+        """Обновляет identifiers только для документов, изменённых после ``since_iso``.
+
+        Документы, которые не переиндексировались, сохраняют старые
+        identifiers; удалённые документы удаляются writer'ом.
+        """
+        doc_ids = [
+            str(row[0])
+            for row in self._db.execute(
+                "SELECT doc_id FROM documents WHERE indexed_at >= ?",
+                (since_iso,),
+            )
+        ]
+        return self._rebuild_docs(doc_ids)
+
+    def _rebuild_docs(self, doc_ids: list[str]) -> int:
+        total = 0
+        for start in range(0, len(doc_ids), 100):
+            chunk = doc_ids[start : start + 100]
+            placeholders = ",".join("?" for _ in chunk)
+            page_rows = self._db.execute(
+                "SELECT doc_id, page_number, text_content FROM page_text "
+                f"WHERE doc_id IN ({placeholders}) ORDER BY doc_id, page_number",
+                tuple(chunk),
+            )
+            pages_by_doc: dict[str, list[tuple]] = {}
+            for doc_id, page_number, text in page_rows:
+                pages_by_doc.setdefault(str(doc_id), []).append((int(page_number), str(text)))
+            for doc_id in chunk:
+                self._db.execute_write(
+                    "DELETE FROM identifier_fts WHERE rowid IN "
+                    "(SELECT identifier_id FROM document_identifiers WHERE doc_id = ?)",
+                    (doc_id,),
+                )
+                self._db.execute_write(
+                    "DELETE FROM document_identifiers WHERE doc_id = ?",
+                    (doc_id,),
+                )
+                batch: list[tuple] = []
+                for page_number, text in pages_by_doc.get(doc_id, []):
+                    seen: set[str] = set()
+                    for candidate in extract_identifiers(text):
+                        if candidate.skeleton in seen:
+                            continue
+                        seen.add(candidate.skeleton)
+                        batch.append(
+                            (
+                                doc_id,
+                                page_number,
+                                candidate.start,
+                                candidate.end,
+                                candidate.original,
+                                candidate.skeleton,
+                                candidate.features,
+                            )
+                        )
+                if batch:
+                    self._db.execute_write_many(
+                        [
+                            (
+                                "INSERT OR IGNORE INTO document_identifiers "
+                                "(doc_id, page_number, start_offset, end_offset, "
+                                " original, skeleton, features) "
+                                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                item,
+                            )
+                            for item in batch
+                        ]
+                    )
+                    self._db.execute_write(
+                        "INSERT INTO identifier_fts "
+                        "(rowid, skeleton, identifier_id, doc_id, page_number) "
+                        "SELECT identifier_id, skeleton, identifier_id, doc_id, page_number "
+                        "FROM document_identifiers WHERE doc_id = ?",
+                        (doc_id,),
+                    )
+                    total += len(batch)
+        return total

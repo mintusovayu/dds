@@ -73,6 +73,15 @@ from typing import Protocol, runtime_checkable
 from .index_plan import DocumentIndexPlan
 
 
+class IndexWriteError(RuntimeError):
+    """Доменная ошибка записи индекса (без SQLite-специфики)."""
+
+    def __init__(self, operation: str, cause: Exception) -> None:
+        super().__init__(f"{operation}: {cause}")
+        self.operation = operation
+        self.cause = cause
+
+
 @runtime_checkable
 class IIndexWriter(Protocol):
     """Интерфейс записи плана индексации документа в БД.

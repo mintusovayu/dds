@@ -1,0 +1,31 @@
+digraph AUTH_DELTA {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", pad=0.35, nodesep=0.35, ranksep=0.55, compound=true];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3", margin=0.10];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО Phase A: доверие к левому XFF"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    cb [label="client", fillcolor="#243b53", color="#58a6ff"];
+    nb [label="nginx\nX-Forwarded-For =\n$proxy_add_x_forwarded_for", fillcolor="#3d1f1f", color="#f85149"];
+    sb [label="supervisor\npasses headers as-is", fillcolor="#3d1f1f", color="#f85149"];
+    ab [label="app client_ip()\nfirst XFF element", fillcolor="#3d1f1f", color="#f85149"];
+    rb [label="rate-limit / auto-login\nspoofable IP", fillcolor="#3d1f1f", color="#f85149"];
+    cb -> nb -> sb -> ab -> rb;
+    cb -> nb [label="XFF: 203.0.113.9, real", style=dashed, color="#f85149"];
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ Phase A: canonical client IP"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    ca [label="client", fillcolor="#243b53", color="#58a6ff"];
+    na [label="nginx\nX-Real-IP = $remote_addr\nX-Forwarded-For = \"\"", fillcolor="#1f3a2d", color="#56d364"];
+    sa [label="supervisor\ntrusted proxy CIDR\nstrip IP headers\nset X-DDS-Client-IP", fillcolor="#1f3a2d", color="#56d364"];
+    aa [label="app client_ip()\ninternal header → X-Real-IP\n→ peer", fillcolor="#1f3a2d", color="#56d364"];
+    ra [label="rate-limit / auto-login /\naudit: один canonical IP", fillcolor="#1f3a2d", color="#56d364"];
+    ca -> na -> sa -> aa -> ra;
+    ca -> na [label="XFF cleared", style=dashed, color="#56d364"];
+  }
+
+  shield [shape=note, label="Ключевая инвариантность:\nXFF клиента больше не является\nдоверенным источником IP", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  ab -> shield [style=dashed, color="#f85149", arrowhead=none, ltail=cluster_before];
+  aa -> shield [style=dashed, color="#56d364", arrowhead=none, ltail=cluster_after];
+}

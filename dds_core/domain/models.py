@@ -16,6 +16,8 @@
 Перечисления:
     ScanPhase — фаза сканирования (primary/secondary).
     ScanStatus — статус сканирования.
+    ScanErrorCode — код ошибки обработки файла при сканировании.
+    ScanError — запись об ошибке сканирования для отчёта.
     ModuleStatus — статус модуля.
     IndexState — состояние индексации системы.
     HashOutcome — результат операции ленивого хеширования.
@@ -85,7 +87,7 @@ FTS5. Причина: до Фазы 6 термины извлекались на
 маркерам ``[[DDS_HIGHLIGHT_START]]`` / ``[[DDS_HIGHLIGHT_END]]``,
 что создавало протечку FTS5-специфики в presentation layer.
 Перенос извлечения на сервер (модуль
-:mod:`dds_core.application.snippet_terms_extractor`) устраняет
+:mod:`dds_core.application.snippet_builder`) устраняет
 дублирование логики и делает сервер единственной точкой контроля
 формата терминов. Поле имеет значение по умолчанию ``()`` для
 обратной совместимости с существующими конструкторами
@@ -100,7 +102,10 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from .interfaces import IEventBus
+    # Import the protocol from its defining module, not via the
+    # ``interfaces`` re-export barrel: models -> interfaces -> models
+    # was a type-only import cycle.
+    from .event_bus import IEventBus
 
 
 # ----------------------------------------------------------------------
@@ -128,16 +133,174 @@ class ScanStatus(StrEnum):
     Attributes:
     IDLE: Сканирование ещё не запускалось.
     RUNNING: Сканирование выполняется.
-    COMPLETED: Сканирование завершено успешно.
+    COMPLETED: Сканирование завершено успешно: все файлы обработаны
+    без ошибок.
+    COMPLETED_WITH_ERRORS: Сканирование завершено, но часть файлов
+    обработана с ошибками (некорректные/битые файлы, потерянный
+    буфер записи). Инвариант ``processed == total`` соблюдён,
+    поиск доступен по успешно проиндексированным документам.
     INTERRUPTED: Сканирование прервано пользователем или сбоем.
-    ERROR: Сканирование завершено с ошибкой.
+    ERROR: Сканирование завершено с ошибкой, при которой
+    достоверность результата не гарантирована (например, нарушен
+    инвариант прогресса).
     """
 
     IDLE = "idle"
     RUNNING = "running"
     COMPLETED = "completed"
+    COMPLETED_WITH_ERRORS = "completed_with_errors"
     INTERRUPTED = "interrupted"
     ERROR = "error"
+
+
+class ScanErrorCode(StrEnum):
+    """Код ошибки обработки файла при сканировании.
+
+    Используется в отчёте ``scan_errors`` (ADR-009) для
+    классификации причин, по которым файл не был проиндексирован.
+
+    Attributes:
+        EMPTY_FILE: Файл нулевого размера.
+        CORRUPT: Повреждённый или неоткрываемый PDF.
+        ENCRYPTED: PDF защищён паролем.
+        TOO_BIG: Файл превышает допустимые размеры/объём страниц.
+        TIMEOUT: Извлечение не уложилось в таймаут.
+        IO_ERROR: Ошибка файловой системы (нет доступа, удалён и т.п.).
+        INDEX_PLAN_ERROR: Не удалось построить план индексации
+            (причина не классифицирована worker'ом).
+        FLUSH_LOSS: Буфер планов потерян при записи.
+        WRITE_ERROR: Ошибка записи батча в БД (агрегированная).
+    """
+
+    EMPTY_FILE = "empty_file"
+    CORRUPT = "corrupt"
+    ENCRYPTED = "encrypted"
+    TOO_BIG = "too_big"
+    TIMEOUT = "timeout"
+    IO_ERROR = "io_error"
+    INDEX_PLAN_ERROR = "index_plan_error"
+    FLUSH_LOSS = "flush_loss"
+    WRITE_ERROR = "write_error"
+
+    @property
+    def is_excluded_file_issue(self) -> bool:
+        """Является ли причина проблемой исходного файла, а не системы."""
+        return self in {
+            ScanErrorCode.EMPTY_FILE,
+            ScanErrorCode.CORRUPT,
+            ScanErrorCode.ENCRYPTED,
+            ScanErrorCode.TOO_BIG,
+            ScanErrorCode.INDEX_PLAN_ERROR,
+        }
+
+
+@dataclass(frozen=True)
+class ScanError:
+    """Запись об ошибке обработки файла при сканировании.
+
+    Используется репозиторием ``IScanErrorRepository`` для
+    долговременного отчёта (таблица ``scan_errors``, ADR-009).
+    Модель иммутабельна и не зависит от инфраструктуры.
+
+    Attributes:
+        scan_id: Идентификатор сканирования (``scan_state.scan_id``).
+        file_path: Относительный путь файла (от каталога РД).
+            Для агрегированных ошибок записи может быть пустым.
+        stage: Этап обработки: ``hashing``, ``indexing``, ``writing``.
+        error_code: Классифицированная причина (``ScanErrorCode``).
+        message: Человекочитаемое описание ошибки.
+        doc_id: Идентификатор документа, если известен.
+        occurred_at: Время возникновения в ISO 8601. Пустая строка —
+            репозиторий подставляет ``datetime('now')``.
+        error_id: Идентификатор записи в БД. ``0`` для новых записей
+            (присваивается при вставке).
+        page_number: Номер страницы для постраничной ошибки;
+            ``None`` — ошибка документа.
+        error_type: Класс исключения (например, ``RuntimeError``).
+        attempt: Номер попытки обработки (1 — первая).
+        duration_ms: Длительность операции к моменту ошибки.
+        file_size: Размер файла в байтах.
+    """
+
+    scan_id: int
+    file_path: str
+    stage: str
+    error_code: ScanErrorCode
+    message: str = ""
+    doc_id: str | None = None
+    occurred_at: str = ""
+    error_id: int = 0
+    page_number: int | None = None
+    error_type: str = ""
+    attempt: int = 1
+    duration_ms: float = 0.0
+    file_size: int = 0
+
+
+@dataclass(frozen=True)
+class IdentifierHit:
+    """Найденный идентификатор на странице (для tag-поиска)."""
+
+    doc_id: str
+    page_number: int
+    original: str
+    skeleton: str
+    score: float = 0.0
+
+
+@dataclass(frozen=True)
+class ScanMetrics:
+    """Метрика этапа сканирования (ADR-011).
+
+    Используется для анализа производительности на больших выборках.
+
+    Attributes:
+        scan_id: Идентификатор сканирования.
+        stage: Этап (``directory_scan``, ``hashing``, ``extracting``,
+            ``writing``, ``total``).
+        duration_ms: Длительность этапа в миллисекундах.
+        files: Количество обработанных файлов.
+        errors: Количество ошибок этапа.
+        bytes: Суммарный размер файлов в байтах.
+        avg_file_ms: Среднее время обработки файла.
+        p50_file_ms: Медиана времени обработки файла.
+        p95_file_ms: 95-й перцентиль времени обработки файла.
+        processed_files: Обработано элементов этапа.
+        indexed_files: Успешно проиндексировано/записано.
+        skipped_files: Пропущено как неизменённое.
+        duplicate_files: Дубликаты по хешу.
+        max_file_ms: Максимальное время обработки файла.
+        p99_file_ms: 99-й перцентиль времени обработки файла.
+        bytes_read: Реально прочитанные байты (хеширование).
+        bytes_written: Суммарный размер успешно записанных планов.
+        config: JSON-снимок параметров прогона.
+        details: Свободные детали (JSON-строка или текст).
+        created_at: Время записи (ISO 8601); пустая строка —
+            репозиторий подставляет ``datetime('now')``.
+        metric_id: Идентификатор записи в БД (``0`` для новой).
+    """
+
+    scan_id: int
+    stage: str
+    duration_ms: float
+    files: int = 0
+    errors: int = 0
+    bytes: int = 0
+    avg_file_ms: float | None = None
+    p50_file_ms: float | None = None
+    p95_file_ms: float | None = None
+    p99_file_ms: float | None = None
+    max_file_ms: float | None = None
+    processed_files: int = 0
+    indexed_files: int = 0
+    skipped_files: int = 0
+    duplicate_files: int = 0
+    bytes_read: int = 0
+    bytes_written: int = 0
+    config: str = ""
+    details: str = ""
+    created_at: str = ""
+    metric_id: int = 0
 
 
 class ModuleStatus(StrEnum):
@@ -333,7 +496,7 @@ class PageHit:
     |                     | извлечённых сервером из ``snippet``      |
     |                     | (модуль                                  |
     |                     | :mod:`~dds_core.application.             |
-    |                     | snippet_terms_extractor`). Порядок —     |
+    |                     | snippet_builder`). Порядок —     |
     |                     | порядок первого появления. Пустой        |
     |                     | кортеж, если сниппет пуст или маркеров   |
     |                     | в нём нет (например, для виртуальной     |
@@ -361,6 +524,9 @@ class PageHit:
     page_number: int
     snippet: str
     terms: tuple[str, ...] = ()
+    source: str = "pdf"
+    layout: str = ""
+    handle: str = ""
 
 
 @dataclass
@@ -411,7 +577,15 @@ class SearchResult:
     doc_id: str
     file_path: str
     pages: list[PageHit] = field(default_factory=list)
+    pages_total: int = 0
     relevance_score: float = 0.0
+    last_modified: str = ""
+    standard_name: str = ""
+    doc_title: str = ""
+    building_object_code: str = ""
+
+
+SEARCH_SORT_OPTIONS = ("relevance", "date_desc", "date_asc", "name_asc", "name_desc")
 
 
 @dataclass
@@ -444,6 +618,10 @@ class SearchFilters:
         соответствуют ни одному из активных фильтров или справочнику.
         Используется для контроля полноты таблиц-справочников.
         По умолчанию False.
+    file_name_pattern: Подстрока имени файла (SQL LIKE, без учёта
+        регистра). При наличии этого фильтра остальные фильтры
+        метаданных игнорируются — режим «поиск по имени» имеет
+        приоритет над обычными фильтрами.
     """
 
     file_path_pattern: str | None = None
@@ -452,6 +630,17 @@ class SearchFilters:
     discipline_code: str | None = None
     document_type_code: str | None = None
     unmatched_only: bool = False
+    roles: tuple[str, ...] = ()
+    file_name_pattern: str | None = None
+    sort_by: str = "relevance"
+    latest_revisions_only: bool = False
+    doc_id: str | None = None
+    page_limit: int = 0
+    tags_only: bool = False
+    tag_query: str | None = None
+    # D-01 keyset pagination: opaque cursor for relevance-sorted
+    # document-level search. Empty/None means the first page/offset mode.
+    cursor: str | None = None
 
 
 # ----------------------------------------------------------------------
@@ -496,6 +685,7 @@ class HashResult:
     last_modified: str = ""
     doc_id: str = ""
     error_message: str = ""
+    file_bytes: bytes | None = None
 
 
 # ----------------------------------------------------------------------
@@ -536,6 +726,17 @@ class ScanProgress:
     +---------------------+--------------------------------------------+
     | current_file        | Путь к текущему обрабатываемому файлу.     |
     +---------------------+--------------------------------------------+
+    | stage               | Текущий этап конвейера:                    |
+    |                     | ``directory_scan``, ``hashing``,           |
+    |                     | ``extracting``, ``finalizing``, ``done``.  |
+    +---------------------+--------------------------------------------+
+    | elapsed_seconds     | Время с начала сканирования (секунды).     |
+    +---------------------+--------------------------------------------+
+    | rate_files_per_second | Средняя скорость обработки (файлов/с).   |
+    +---------------------+--------------------------------------------+
+    | eta_seconds         | Оценка оставшегося времени (секунды) или   |
+    |                     | ``None``, если данных недостаточно.        |
+    +---------------------+--------------------------------------------+
     """
 
     phase: ScanPhase = ScanPhase.PRIMARY
@@ -548,6 +749,11 @@ class ScanProgress:
     duplicate_files: int = 0
     skipped_files: int = 0
     error_files: int = 0
+    # Индикация времени и этапа (обратная совместимость — defaults)
+    stage: str = ""
+    elapsed_seconds: float = 0.0
+    rate_files_per_second: float = 0.0
+    eta_seconds: float | None = None
 
     @property
     def progress_percent(self) -> float:
@@ -591,6 +797,8 @@ class IndexStatus:
     +--------------------------+-----------------------------------------+
     | unindexed_files          | Количество непроиндексированных файлов  |
     |                          | (new_files + modified_files).           |
+    | excluded_files           | Файлы, исключённые по свойствам источника|
+    |                          | (пустые/битые/слишком большие).         |
     +--------------------------+-----------------------------------------+
     | search_available         | Доступен ли поиск.                      |
     |                          | True, если есть хотя бы один документ.  |
@@ -606,6 +814,7 @@ class IndexStatus:
     new_files: int = 0
     modified_files: int = 0
     unindexed_files: int = 0
+    excluded_files: int = 0
     search_available: bool = False
     message: str = ""
 

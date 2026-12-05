@@ -1,0 +1,165 @@
+name: Code quality
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'dds_core/**'
+      - 'dds_web/**'
+      - 'tools/**'
+      - 'tests/**'
+      - 'docs/**'
+      - 'reports/**'
+      - 'README.md'
+      - 'requirements.txt'
+      - 'requirements-dev.txt'
+      - 'pyproject.toml'
+      - 'schemas/**'
+      - 'assets/**'
+      - 'run.py'
+      - 'deploy/**'
+      - '.github/workflows/code-quality.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'dds_core/**'
+      - 'dds_web/**'
+      - 'tools/**'
+      - 'tests/**'
+      - 'docs/**'
+      - 'reports/**'
+      - 'README.md'
+      - 'requirements.txt'
+      - 'requirements-dev.txt'
+      - 'pyproject.toml'
+      - 'schemas/**'
+      - 'assets/**'
+      - 'run.py'
+      - 'deploy/**'
+      - '.github/workflows/code-quality.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dead-code-and-links:
+    name: Vulture + Markdown links
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Vulture (confidence 80)
+        run: |
+          vulture dds_core dds_web tools run.py --min-confidence 80
+      - name: Markdown link check
+        run: |
+          python tools/check_markdown_links.py
+      - name: Performance gate
+        run: |
+          python tools/perf_smoke_gate.py
+
+  quality:
+    name: Ruff + mypy + architecture + unit + bundles
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Rust tests and schema
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          cargo fmt --manifest-path tools/dwg_extract/Cargo.toml -- --check
+          cargo test --manifest-path tools/dwg_extract/Cargo.toml --locked
+          cargo build --release --manifest-path tools/dwg_extract/Cargo.toml --locked
+          DDS_DWG_EXTRACTOR_BIN="$PWD/target/release/dds-dwg-extract" python tools/check_scene_schema.py
+      - name: Ruff
+        run: ruff check dds_core dds_web tests tools run.py
+      - name: mypy
+        run: mypy dds_core dds_web tools
+      - name: Architecture contracts
+        run: |
+          lint-imports
+          python tools/generate_importlinter_config.py --check
+          python tools/check_import_linter_exceptions.py
+      - name: Unit tests with coverage (including scan-worker)
+        env:
+          COVERAGE_PROCESS_START: ${{ github.workspace }}/.coveragerc
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/tools/coverage_sitecustomize
+        run: |
+          coverage erase
+          coverage run -m pytest tests --ignore=tests/smoke --ignore=tests/benchmarks -q
+          coverage combine
+          coverage json -o coverage.json
+          coverage report --fail-under=80
+          python tools/check_coverage_gate.py --json coverage.json --line 80 --branch 68
+      - name: Frontend tests (Node)
+        run: node --test tests/js/*.test.mjs
+      - name: Frontend bundle build and freshness
+        run: |
+          python tools/build_frontend_bundle.py
+          python tools/build_frontend_bundle.py --check
+
+  smoke-dwg:
+    name: Smoke (Playwright, all)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Smoke (all)
+        env:
+          DDS_SMOKE_HEADLESS: '1'
+        run: pytest tests/smoke/ -q --strict-markers --tb=short

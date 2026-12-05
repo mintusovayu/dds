@@ -1,0 +1,13 @@
+digraph STORE {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.65];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  login [label="login / auto-login\ncanonical IP only", fillcolor="#243b53"];
+  svc [label="AuthService\nPBKDF2 · role · TTL", fillcolor="#1f3a2d"];
+  sql [label="auth.sqlite\nusers + sessions\nWAL · 0600", shape=cylinder, fillcolor="#203040", color="#58a6ff"];
+  cleanup [label="session cleanup loop\nTTL · expired rows", fillcolor="#1f3a2d"];
+  api [label="/api\nrequire_api_session", fillcolor="#1f3a2d"];
+  login -> svc -> sql; cleanup -> sql; svc -> api;
+  note [shape=note, label="Positive changes:\n• сессии переживают restart web-worker\n• cleanup удаляет expired\n• auto-login использует canonical IP\n• нет :memory: auth store", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  sql -> note [style=dashed, arrowhead=none];
+}

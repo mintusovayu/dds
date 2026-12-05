@@ -1,0 +1,284 @@
+.dwg-viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: grid;
+    place-items: center;
+    padding: var(--space-3);
+    background: color-mix(in srgb, var(--bg-editor) 72%, transparent);
+}
+
+.dwg-viewer__dialog {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    width: min(1400px, 100%);
+    height: min(900px, 100%);
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-card);
+    background: var(--bg-sidebar);
+    color: var(--fg-primary);
+    box-shadow: var(--shadow-modal);
+}
+
+.dwg-viewer__header,
+.dwg-viewer__footer {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.dwg-viewer__footer {
+    border-top: 1px solid var(--border-color);
+    border-bottom: 0;
+    flex-wrap: wrap;
+}
+
+.dwg-viewer__title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dwg-viewer__body {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr) 280px;
+    min-height: 0;
+}
+
+.dwg-viewer__side,
+.dwg-viewer__props {
+    overflow: auto;
+    padding: var(--space-2);
+    border-right: 1px solid var(--border-color);
+    background: var(--bg-editor);
+}
+
+.dwg-viewer__props {
+    border-right: 0;
+    border-left: 1px solid var(--border-color);
+}
+
+.dwg-viewer__layers {
+    display: grid;
+    gap: var(--space-1);
+}
+
+.dwg-viewer__layer {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    gap: var(--space-1);
+    align-items: center;
+    font-size: var(--font-size-sm);
+}
+
+.dwg-viewer__swatch {
+    width: 10px;
+    height: 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+}
+
+.dwg-viewer__layer-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dwg-viewer__layer-only {
+    min-width: var(--control-sm);
+    padding: 0 var(--space-1);
+    font-size: var(--font-size-xs);
+    height: var(--control-sm);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+    color: var(--fg-primary);
+}
+
+.dwg-viewer__opacity {
+    grid-column: 1 / -1;
+    width: 100%;
+    accent-color: var(--fg-accent);
+}
+
+.dwg-viewer__canvas-wrap {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg-editor, var(--bg-editor));
+}
+
+.dwg-viewer__tools {
+    position: absolute;
+    z-index: 2;
+    top: var(--space-2);
+    left: var(--space-2);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--bg-sidebar) 92%, transparent);
+    box-shadow: var(--shadow-modal);
+}
+
+.dwg-viewer__tool {
+    width: var(--control-md);
+    height: var(--control-md);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-primary);
+    font-size: var(--font-size-md);
+    line-height: 1;
+    cursor: pointer;
+}
+
+.dwg-viewer__tool:hover,
+.dwg-viewer__tool.is-active {
+    background: var(--bg-selected);
+    color: var(--fg-accent);
+}
+
+.dwg-viewer__tool-hint {
+    flex: 1 0 100%;
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.dwg-viewer__canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+}
+
+.dwg-viewer__prop {
+    display: grid;
+    gap: 2px;
+    padding: var(--space-1) 0;
+    border-bottom: 1px solid var(--border-color);
+    font-size: var(--font-size-sm);
+}
+
+.dwg-viewer__prop-label {
+    color: var(--text-muted);
+}
+
+.dwg-viewer__prop-value {
+    overflow-wrap: anywhere;
+}
+
+.dwg-viewer__button,
+.dwg-viewer__select,
+.dwg-viewer__search {
+    min-height: var(--control-md);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+    color: var(--fg-primary);
+    padding: 0 var(--space-2);
+}
+
+.dwg-viewer__search {
+    flex: 1;
+    min-width: 160px;
+}
+
+.dwg-viewer__error {
+    padding: var(--space-2);
+    color: var(--fg-error);
+    border-top: 1px solid var(--border-color);
+}
+
+@media (max-width: 760px) {
+    .dwg-viewer {
+        padding: 0;
+    }
+    .dwg-viewer__dialog {
+        height: 100%;
+        border-radius: 0;
+    }
+    .dwg-viewer__body {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) auto auto;
+    }
+    .dwg-viewer__side,
+    .dwg-viewer__props {
+        max-height: 180px;
+        border: 0;
+        border-top: 1px solid var(--border-color);
+    }
+}
+
+.dwg-viewer__calibration {
+    position: fixed;
+    inset: 0;
+    z-index: 2100;
+    display: grid;
+    place-items: center;
+    padding: var(--space-3);
+    background: color-mix(in srgb, var(--bg-editor) 68%, transparent);
+}
+
+.dwg-viewer__calibration-card {
+    display: grid;
+    gap: var(--space-2);
+    width: min(420px, 100%);
+    padding: var(--space-3);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-card);
+    background: var(--bg-sidebar);
+    color: var(--fg-primary);
+    box-shadow: var(--shadow-modal);
+}
+
+.dwg-viewer__calibration-title {
+    margin: 0;
+    font-size: var(--font-size-md);
+}
+
+.dwg-viewer__calibration-hint {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.dwg-viewer__calibration-input {
+    height: var(--control-md);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+    color: var(--fg-primary);
+    font-size: var(--font-size-md);
+}
+
+.dwg-viewer__calibration-error {
+    min-height: 1.2em;
+    margin: 0;
+    color: var(--danger, #dc2626);
+    font-size: var(--font-size-xs);
+}
+
+.dwg-viewer__calibration-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+.dwg-viewer__button--primary {
+    background: var(--fg-accent);
+    color: var(--bg-sidebar);
+    border-color: var(--fg-accent);
+}
+
+.dwg-viewer__tool:disabled {
+    opacity: 0.35;
+    cursor: default;
+}

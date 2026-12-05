@@ -1,0 +1,749 @@
+/*
+ * DDS design layer (accepted ocean/dense direction).
+ * Colour-free: every colour comes from the active theme variables.
+ * Loaded after base.css and before the active theme stylesheet.
+ */
+/* Structural tokens live in tokens.css. */
+
+
+body {
+    background-image:
+        radial-gradient(1100px 520px at 18% -12%, color-mix(in srgb, var(--fg-accent) 7%, transparent), transparent 62%),
+        radial-gradient(900px 420px at 100% 0%, color-mix(in srgb, var(--fg-link) 5%, transparent), transparent 58%);
+    background-attachment: fixed;
+}
+
+/* Sidebar: quieter hierarchy, accent markers instead of heavy borders. */
+.sidebar {
+    background-image: linear-gradient(180deg, var(--bg-sidebar), color-mix(in srgb, var(--bg-sidebar) 92%, var(--color-black)));
+    border-right-color: var(--border-subtle);
+}
+
+.sidebar__section-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--fg-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 700;
+    letter-spacing: 0.075em;
+    text-transform: uppercase;
+}
+
+.sidebar__section-title::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--fg-accent);
+    box-shadow: var(--shadow-accent-glow);
+}
+
+.sidebar__section {
+    margin-bottom: 9px;
+}
+
+.filter-checkbox-group label,
+.filter-role-tile {
+    border-radius: var(--radius);
+}
+
+.filter-role-tile {
+    border-color: var(--border-color);
+    background: var(--bg-input);
+    color: var(--fg-muted);
+    transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.filter-role-tile:hover {
+    border-color: var(--fg-accent);
+    color: var(--fg-primary);
+}
+
+.filter-role-tile:has(input:checked) {
+    border-color: var(--fg-accent);
+    background: var(--bg-selected);
+    color: var(--fg-primary);
+    box-shadow: var(--shadow-accent-ring-soft);
+}
+
+.filter-role-code {
+    color: inherit;
+    font-weight: 750;
+    letter-spacing: 0.035em;
+}
+
+.filter-role-symbol svg {
+    stroke: currentColor;
+}
+
+/* Inputs and controls. */
+.input,
+.search-form input,
+.search-form select,
+select.input,
+textarea.input {
+    border-radius: var(--radius);
+    border-color: var(--border-color);
+    background: var(--bg-input);
+    color: var(--fg-primary);
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.input:focus,
+.search-form input:focus,
+.search-form select:focus,
+select.input:focus,
+textarea.input:focus {
+    outline: none;
+    border-color: var(--border-focus);
+    box-shadow: var(--shadow-input-focus);
+}
+
+.input::placeholder {
+    color: var(--fg-muted);
+}
+
+/* Tabs and status: one continuous ocean/graphite surface. */
+.tab-bar {
+    background: var(--bg-tabbar);
+    border-bottom-color: var(--border-subtle);
+}
+
+.tab {
+    border-right-color: var(--border-subtle);
+    color: var(--fg-muted);
+}
+
+.tab.active {
+    color: var(--fg-primary);
+    border-top-color: var(--fg-accent);
+}
+
+.tab.active::after {
+    background: var(--fg-accent);
+}
+
+.status-bar {
+    background: linear-gradient(90deg, var(--bg-statusbar), color-mix(in srgb, var(--bg-statusbar) 82%, var(--bg-editor)));
+    border-top: 1px solid color-mix(in srgb, var(--fg-accent) 18%, transparent);
+    box-shadow: var(--shadow-inset);
+}
+
+.status-bar__dot--ok {
+    background: var(--fg-success);
+    box-shadow: var(--shadow-success-glow);
+}
+
+.status-bar__dot--partial,
+.status-bar__dot--running {
+    background: var(--fg-warning);
+}
+
+.status-bar__dot--error {
+    background: var(--fg-error);
+}
+
+/* Primary action: one accent, consistent radius and hover. */
+.btn {
+    border-radius: var(--radius);
+    font-weight: 600;
+}
+
+.btn--primary {
+    background: linear-gradient(180deg, var(--bg-button-hover), var(--bg-button));
+    border-color: color-mix(in srgb, var(--bg-button-hover) 70%, var(--border-focus));
+    color: var(--fg-button);
+    box-shadow: var(--shadow-button);
+}
+
+.btn--primary:hover:not(:disabled) {
+    background: var(--bg-button-hover);
+    border-color: var(--border-focus);
+}
+
+.btn--ghost {
+    background: var(--bg-input);
+    border-color: var(--border-color);
+    color: var(--fg-secondary);
+}
+
+.btn--ghost:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--fg-primary);
+}
+
+/* Tables: readable headers, subtle row rhythm. */
+.table {
+    border-color: var(--border-subtle);
+}
+
+.table th {
+    background: color-mix(in srgb, var(--bg-sidebar) 76%, var(--bg-editor));
+    border-bottom-color: var(--border-color);
+    color: var(--fg-muted);
+    letter-spacing: 0.055em;
+}
+
+.table td {
+    border-bottom-color: var(--border-subtle);
+}
+
+.search-doc-row > td:first-child {
+    box-shadow: none;
+}
+
+.search-doc-row:hover > td:first-child {
+    box-shadow: var(--shadow-inset-accent);
+}
+
+.search-doc-row.active > td:first-child {
+    box-shadow: var(--shadow-inset-accent);
+}
+
+.filter-applied {
+    color: var(--fg-accent) !important;
+    border-color: var(--fg-accent) !important;
+    box-shadow: var(--shadow-accent-ring) !important;
+}
+
+.table a,
+.search-result-link {
+    color: var(--fg-link);
+}
+
+/* Login: approved split concept, theme-driven colours only. */
+.login-page {
+    overflow: hidden;
+}
+
+.login-page .sidebar,
+.login-page .tab-bar,
+.login-page .status-bar,
+.login-page .settings-fab,
+.login-page .mobile-toolbar {
+    display: none !important;
+}
+
+.login-page .app-container {
+    display: block;
+    height: 100%;
+}
+
+.login-page .editor-area {
+    height: 100vh;
+    min-height: 100vh;
+}
+
+.login-page .editor-content {
+    height: 100%;
+    overflow: hidden;
+    padding: 0;
+}
+
+.login-page .login-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    grid-auto-rows: 1fr;
+    align-items: stretch;
+    justify-items: stretch;
+    width: 100%;
+    min-height: 100vh;
+    height: 100vh;
+    background: var(--bg-editor);
+}
+
+.login-visual {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    padding: clamp(28px, 4vw, 52px);
+    color: var(--fg-primary);
+    border-right: 1px solid var(--border-subtle);
+    background:
+        radial-gradient(700px 500px at 78% 82%, color-mix(in srgb, var(--fg-accent) 16%, transparent), transparent 62%),
+        radial-gradient(500px 360px at 8% 12%, color-mix(in srgb, var(--fg-link) 8%, transparent), transparent 65%),
+        linear-gradient(135deg, var(--bg-activitybar) 0%, var(--bg-sidebar) 58%, color-mix(in srgb, var(--bg-sidebar) 70%, var(--bg-editor)) 100%);
+}
+
+.login-visual::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        linear-gradient(color-mix(in srgb, var(--fg-accent) 9%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--fg-accent) 9%, transparent) 1px, transparent 1px);
+    background-size: 52px 52px;
+    mask-image: linear-gradient(180deg, var(--mask-fade-strong), transparent 88%);
+}
+
+.login-visual::after {
+    content: "";
+    position: absolute;
+    right: -190px;
+    bottom: -230px;
+    width: 520px;
+    height: 520px;
+    border: 1px solid color-mix(in srgb, var(--fg-accent) 20%, transparent);
+    border-radius: 50%;
+    box-shadow: var(--shadow-login-orbit);
+    pointer-events: none;
+}
+
+.login-brand {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.login-brand-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-brand);
+}
+
+.login-brand-name {
+    color: var(--fg-primary);
+    font-size: var(--font-size-sm);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+
+.login-brand-sub {
+    color: var(--fg-muted);
+    font-size: var(--font-size-2xs);
+}
+
+.login-visual-body {
+    position: relative;
+    z-index: 1;
+    margin-top: auto;
+    max-width: 510px;
+}
+
+.login-kicker {
+    color: var(--fg-accent);
+    font-size: var(--font-size-2xs);
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.login-visual h1 {
+    margin: 13px 0 12px;
+    color: var(--fg-primary);
+    font-size: var(--font-size-hero);
+    font-weight: 750;
+    line-height: 1.06;
+    letter-spacing: -0.045em;
+}
+
+.login-visual-body p {
+    max-width: 430px;
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.6;
+}
+
+.login-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+    margin-top: 28px;
+}
+
+.login-stat b {
+    display: block;
+    color: var(--fg-primary);
+    font-size: var(--font-size-lg);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+}
+
+.login-stat span {
+    color: var(--fg-muted);
+    font-size: var(--font-size-2xs);
+}
+
+.login-visual-foot {
+    position: relative;
+    z-index: 1;
+    margin-top: 32px;
+    color: var(--fg-muted);
+    font-size: var(--font-size-2xs);
+}
+
+.login-form-panel {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    padding: clamp(24px, 4vw, 46px);
+    background:
+        radial-gradient(620px 420px at 70% 30%, color-mix(in srgb, var(--fg-accent) 6%, transparent), transparent 65%),
+        var(--bg-editor);
+}
+
+.login-form-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        linear-gradient(color-mix(in srgb, var(--fg-muted) 4%, transparent) 1px, transparent 1px),
+        linear-gradient(90deg, color-mix(in srgb, var(--fg-muted) 4%, transparent) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: linear-gradient(180deg, transparent, var(--overlay-strong), transparent);
+}
+
+.login-mobile-brand {
+    display: none;
+}
+
+.login-form-wrap {
+    position: relative;
+    z-index: 1;
+    width: min(100%, 360px);
+}
+
+.login-form-wrap h2 {
+    margin: 8px 0 5px;
+    color: var(--fg-primary);
+    font-size: var(--font-size-xl);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+}
+
+.login-lead {
+    margin: 0 0 24px;
+    color: var(--fg-muted);
+    font-size: var(--font-size-2xs);
+    line-height: 1.5;
+}
+
+.login-page .login-form {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.login-page .login-form .form-group {
+    margin-bottom: 14px;
+}
+
+.login-page .login-form label {
+    margin-bottom: 6px;
+    color: var(--fg-secondary);
+    font-size: var(--font-size-2xs);
+    font-weight: 600;
+}
+
+.login-page .login-form .input {
+    height: 42px;
+    font-size: var(--font-size-sm);
+}
+
+.login-page .login-form .btn {
+    height: 42px;
+    font-size: var(--font-size-sm);
+}
+
+.login-page .login-form .alert {
+    margin-bottom: 14px;
+}
+
+.login-security {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: 22px;
+    color: var(--fg-muted);
+    font-size: var(--font-size-2xs);
+}
+
+.login-security svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: var(--fg-success);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+@media (max-width: 900px) {
+    .login-page .login-container {
+        grid-template-columns: 1fr;
+    }
+
+    .login-visual {
+        display: none;
+    }
+
+    .login-form-panel {
+        padding: 24px 18px;
+        align-content: center;
+        gap: var(--space-5);
+    }
+
+    .login-mobile-brand {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        width: min(100%, 360px);
+        margin: 0 auto;
+        color: var(--fg-primary);
+        font-size: var(--font-size-sm);
+        font-weight: 700;
+    }
+
+    .login-mobile-brand img {
+        width: 30px;
+        height: 30px;
+        border-radius: var(--radius);
+    }
+}
+
+/* Cards, tag card, modal surfaces. */
+.card,
+.tag-card {
+    border-color: var(--border-color);
+    background: var(--bg-sidebar);
+}
+
+.tag-card {
+    border-radius: var(--radius-lg);
+}
+
+.tag-card-modal__backdrop {
+    background: var(--overlay-strong);
+}
+
+.tag-card-modal__panel {
+    border-color: var(--border-color);
+    box-shadow: var(--shadow-modal);
+}
+
+/* Code/readability accents. */
+.snippet mark,
+mark {
+    background: color-mix(in srgb, var(--fg-accent) 22%, transparent);
+    color: var(--fg-primary);
+    border-radius: var(--radius-sm);
+}
+
+/* Focus visible for keyboard users. */
+:focus-visible {
+    outline: 1px solid var(--border-focus);
+    outline-offset: 2px;
+}
+
+/* Tighter, quieter scrollbars across DDS. */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--fg-muted) 55%, transparent) transparent;
+}
+
+*::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--fg-muted) 55%, transparent);
+    border-radius: var(--radius-pill);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+    background: var(--fg-muted);
+}
+
+/* Date is separated from the action icons: above it are downloads,
+   below is a readable metadata line in the accent colour. */
+#search-results-body td.search-document-cell {
+    padding-bottom: 15px;
+}
+
+#search-results-body td.search-document-cell .search-file-actions {
+    vertical-align: top;
+}
+
+#search-results-body td.search-document-cell .search-result-date {
+    left: 66px;
+    bottom: 3px;
+    color: var(--fg-primary);
+    font-size: var(--font-size-2xs);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    opacity: 1;
+}
+
+/* Tag results use the same table frame, row rhythm and pagination
+   as document results; only the columns differ. */
+#tag-results-wrapper {
+    min-height: 0;
+    overflow: auto;
+}
+
+body.search-panel-active #tag-results-wrapper {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+}
+
+.tag-results-table {
+    width: 100%;
+    table-layout: fixed;
+}
+
+.tag-results-table th:first-child,
+.tag-results-table td:first-child {
+    width: 25%;
+}
+
+.tag-result-what {
+    display: table-cell;
+    max-width: none;
+    vertical-align: middle;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tag-result-where,
+.tag-result-type,
+.tag-result-source {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tag-result-type {
+    white-space: normal;
+}
+
+.tag-type-code {
+    display: block;
+    margin-top: 2px;
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-2xs);
+}
+
+#tag-pagination {
+    margin-top: 8px;
+}
+
+/* Compact DDS loading orb: sonar sweep around the Depth Lens mark. */
+.search-loading {
+    position: fixed;
+    right: 24px;
+    bottom: calc(var(--statusbar-height) + 24px);
+    z-index: 95;
+    width: 64px;
+    height: 64px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--fg-accent) 30%, var(--border-color));
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--fg-accent) 12%, transparent), transparent 62%),
+        color-mix(in srgb, var(--bg-sidebar) 92%, var(--bg-editor));
+    box-shadow: var(--shadow-orb);
+    display: grid;
+    place-items: center;
+    overflow: visible;
+}
+
+.search-loading__orb {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+}
+
+.search-loading__sweep {
+    position: absolute;
+    inset: 2px;
+    border-radius: 50%;
+    background: conic-gradient(
+        from 0deg,
+        transparent 0 62%,
+        color-mix(in srgb, var(--fg-accent) 55%, transparent) 80%,
+        transparent 100%
+    );
+    -webkit-mask: radial-gradient(circle, transparent 52%, var(--color-black) 54%);
+    mask: radial-gradient(circle, transparent 52%, var(--color-black) 54%);
+    animation: dds-orb-spin 1.6s linear infinite;
+}
+
+.search-loading__ring {
+    position: absolute;
+    inset: 8px;
+    border: 1px solid color-mix(in srgb, var(--fg-accent) 45%, transparent);
+    border-radius: 50%;
+    box-shadow: var(--shadow-orb-ring);
+    animation: dds-orb-pulse 2s ease-in-out infinite;
+}
+
+.search-loading__mark {
+    position: relative;
+    z-index: 1;
+    width: 25px;
+    height: 25px;
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-chip);
+}
+
+.search-loading__cancel {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    z-index: 2;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    border-radius: 50%;
+    background: var(--bg-sidebar);
+    color: var(--fg-muted);
+    font-size: var(--font-size-2xs);
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.search-loading:hover .search-loading__cancel,
+.search-loading__cancel:focus-visible {
+    opacity: 0.9;
+    color: var(--fg-primary);
+    border-color: var(--fg-accent);
+}
+
+@keyframes dds-orb-spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes dds-orb-pulse {
+    0%, 100% { opacity: 0.55; transform: scale(0.94); }
+    50% { opacity: 1; transform: scale(1); }
+}
+

@@ -22,7 +22,7 @@ from __future__ import annotations
 import importlib
 import re
 
-from ..domain.interfaces import IDatabase
+from ..domain.database import IDatabase
 from ..domain.models import ModuleManifest
 
 # ----------------------------------------------------------------------

@@ -1,0 +1,25 @@
+digraph Lifecycle {
+  graph [rankdir=TB, bgcolor="white", fontname="DejaVu Sans", nodesep=0.3, ranksep=0.45];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, fillcolor="#f5f7fa", color="#4b5563"];
+  edge [fontname="DejaVu Sans", fontsize=8];
+  config [label="load config\nvalidate paths"];
+  preflight [label="preflight DB\nschema status\nquick_check (optional)"];
+  lock [label="InstanceLock"];
+  runtime [label="Runtime\nEventBus • logging • 3 thread pools\nProcessTaskRunner"];
+  stores [label="Event/command/auth stores"];
+  components [label="components\nDB • search • modules"];
+  worker_sup [label="ScanWorkerSupervisor"];
+  bg [label="BackgroundTaskRegistry\nsession/relation/cleanup/recovery"];
+  ready [label="ready"];
+  fail [label="startup failure"];
+  stack [label="ResourceStack LIFO\na close registered resources"];
+  stop [label="shutdown\ncancel scans → drain → close"];
+  config -> preflight -> lock -> runtime -> stores -> components -> worker_sup -> bg -> ready;
+  preflight -> fail [style=dashed,label="recovery"];
+  runtime -> stack [style=dotted];
+  stores -> stack [style=dotted];
+  components -> stack [style=dotted];
+  ready -> stop [label="SIGTERM/SIGINT"];
+  fail -> stack [label="rollback"];
+  stop -> stack [label="idempotent close"];
+}

@@ -229,25 +229,19 @@ def load_config_module(path: Path) -> ModuleType:
     if not path.is_file():
         raise ConfigError(f"Конфиг-модуль не найден: {path}")
 
-    # Уникальное имя модуля, чтобы не конфликтовать с реальным
-    # dds_core.domain.config при его параллельной загрузке.
-    module_name = "_dds_docs_check_config"
-
+    # config.py imports sibling modules (native_formats), so it must be
+    # loaded as part of the ``dds_core.domain`` package rather than as a
+    # standalone file spec.
+    project_root = path.resolve().parents[2]
+    if str(project_root) not in sys.path:
+        sys.path.insert(0, str(project_root))
+    module_name = "dds_core.domain.config"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
     try:
-        spec = importlib.util.spec_from_file_location(module_name, path)
-    except (ValueError, ImportError) as exc:
-        raise ConfigError(f"Не удалось создать spec для {path}: {exc}") from exc
-
-    if spec is None or spec.loader is None:
-        raise ConfigError(f"Некорректный spec для {path}.")
-
-    module = importlib.util.module_from_spec(spec)
-    try:
-        spec.loader.exec_module(module)
+        return importlib.import_module(module_name)
     except Exception as exc:
         raise ConfigError(f"Ошибка импорта {path}: {exc}") from exc
-
-    return module
 
 
 # =====================================================================

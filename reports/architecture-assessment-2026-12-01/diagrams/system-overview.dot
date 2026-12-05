@@ -1,0 +1,41 @@
+digraph DDS {
+  graph [rankdir=LR, bgcolor="#10161c", fontname="DejaVu Sans", fontcolor="#e6edf3", pad=0.3, nodesep=0.45, ranksep=0.8];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=10, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3", margin=0.12];
+  edge [fontname="DejaVu Sans", fontsize=9, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  client [label="Browser / API client\nsession cookie · SSE", fillcolor="#243b53", color="#58a6ff"];
+  nginx [label="nginx TLS (optional)\nreverse proxy", fillcolor="#1f2d3d"];
+  supervisor [label="Supervisor process\n:8000\nmaintenance UI · proxy\nadmin API · worker restart", fillcolor="#3a2b4a", color="#bc8cff"];
+  worker [label="Application worker\nuvicorn / FastAPI\nrouters · services\nSSE · auth", fillcolor="#1f3a2d", color="#56d364"];
+
+  subgraph cluster_core {
+    label="Application core"; color="#30363d"; fontcolor="#8b949e";
+    app [label="application services\nsearch · scan · documents\nrelations · tags · suggestions"];
+    domain [label="domain contracts\nProtocols · events · models"];
+    infra [label="infrastructure\nSQLite · FTS5 · PyMuPDF\nprocess runner · files"];
+    app -> domain;
+    app -> infra;
+  }
+
+  scan [label="Scan worker process\nqueue consumer\nprimary + secondary", fillcolor="#4a341f", color="#e3b341"];
+  pdf [label="PDF worker subprocesses\nforkserver · extract plans", fillcolor="#3d2b1f"];
+  db [label="SQLite database\nWAL + FTS5", shape=cylinder, fillcolor="#203040", color="#58a6ff"];
+  side [label="Sidecar stores\nauth.sqlite\nevents.sqlite\ncommands.sqlite\nleader.lock", shape=cylinder, fillcolor="#2b2b2b"];
+  rd [label="RD catalog\nPDF files (NTFS)", shape=folder, fillcolor="#2b2b2b"];
+
+  client -> nginx [label="HTTPS"];
+  nginx -> supervisor [label="HTTP 127.0.0.1"];
+  client -> supervisor [label="direct LAN (risk)" style=dashed color="#f85149" fontcolor="#f85149"];
+  supervisor -> worker [label="proxy / restart"];
+  worker -> app;
+  worker -> scan [label="spawns when queue enabled"];
+  scan -> app [label="reads services"];
+  scan -> pdf;
+  worker -> db;
+  scan -> db;
+  worker -> side;
+  scan -> side;
+  app -> db;
+  pdf -> rd;
+  db -> rd [style=dotted label="paths"];
+}

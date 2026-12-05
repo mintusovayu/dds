@@ -1,0 +1,89 @@
+{
+    "_header": {
+        "_comment": "Пример конфигурации Deep Doc Search (DDS).",
+        "_usage": "Скопируйте в config.json и измените параметры под целевое окружение.",
+        "_warning": "Не храните реальные пароли в репозитории; используйте env или password_hash."
+    },
+    "dds": {
+        "_comment": "Основные параметры ядра DDS.",
+        "_params": {
+            "db_path": "Путь к файлу базы данных SQLite. Относительный путь создаётся в рабочем каталоге. Для production рекомендуется абсолютный путь.",
+            "rd_directory": "Путь к каталогу рабочей документации (РД) с PDF-файлами. Обязательный параметр. Для production рекомендуется абсолютный путь.",
+            "modules_directory": "Путь к каталогу модулей расширений. Относительный путь создаётся в рабочем каталоге.",
+            "host": "Адрес веб-сервера. 0.0.0.0 — все интерфейсы, 127.0.0.1 — только локальный.",
+            "port": "Порт веб-сервера.",
+            "reference_data_path": "Путь к эталонному JSON-файлу со справочниками для фильтрации (коды и псевдонимы). Если файл отсутствует или таблицы уже заполнены, инициализация пропускается. По умолчанию: docs/default_references.json",
+            "tqr_registry_path": "Путь к реестру TQR (Excel/JSON), если используется импорт реестра.",
+            "log_directory": "Каталог для всех логов DDS. По умолчанию: dds_logs.",
+            "log_level": "Уровень логирования: DEBUG/INFO/WARNING/ERROR.",
+            "backup_keep": "Сколько последних backup хранить (0 — не удалять)."
+        },
+        "db_path": "dds_base/dds_database.db",
+        "rd_directory": "/path/to/rd",
+        "modules_directory": "dds_modules",
+        "host": "0.0.0.0",
+        "port": 8000,
+        "reference_data_path": "docs/default_references.json",
+        "tqr_registry_path": "docs/registry.xlsx",
+        "log_directory": "dds_logs",
+        "log_level": "INFO",
+        "backup_keep": 30
+    },
+    "modules": {},
+    "auth": {
+        "_comment": "Настройки аутентификации и авторизации.",
+        "_auth_warning": "Пароли в открытом виде допустимы только для локальной разработки. Для эксплуатации используйте переменные окружения или хэши паролей. Слабые пароли (короче 10 символов, из чёрного списка, совпадающие с логином, чисто цифровые) отклоняются при запуске.",
+        "_password_policy": {
+            "_min_length": "Минимальная длина пароля — 10 символов.",
+            "_blacklist": "Пароль не должен входить в список распространённых паролей.",
+            "_username_match": "Пароль не должен совпадать с именем пользователя.",
+            "_digits_only": "Пароль не должен состоять только из цифр."
+        },
+        "auto_login": {
+            "_comment": "Автологин по IP. Для production настройте CIDR и статические DHCP bindings.",
+            "enabled": false,
+            "allowed_networks": [],
+            "ip_user_map": {}
+        },
+        "_params": {
+            "users": "Список пользователей. Каждый пользователь: username (уникальное имя), password (пароль в открытом виде для разработки), role (роль: 'admin' или 'user').",
+            "session_ttl_seconds": "Время жизни сессии в секундах. По истечении сессия удаляется, пользователь должен войти снова. По умолчанию: 3600 (1 час)."
+        },
+        "users": [
+            {
+                "username": "admin",
+                "password": "CHANGE_ME_STRONG_PASSWORD",
+                "role": "admin"
+            }
+        ],
+        "session_ttl_seconds": 3600
+    },
+    "config_version": 1,
+    "runtime": {
+        "scan_extract_workers": "auto",
+        "scan_hash_workers": "auto",
+        "scan_executor_max_workers": "auto",
+        "api_executor_max_workers": "auto",
+        "max_document_size_mb": 500,
+        "max_document_pages": 10000,
+        "scan_commit_interval": 500
+    },
+    "_params": {
+        "config_version": "Версия контракта config.json. Сейчас 1.",
+        "runtime": "Переопределения производительности: scan_extract_workers, scan_hash_workers, scan_executor_max_workers, api_executor_max_workers, max_document_size_mb, max_document_pages, scan_commit_interval.",
+        "security": "Security headers, trusted proxies, login rate limit, HSTS.",
+        "observability": "Пороги алертов: свободное место, возраст backup, длительность scan."
+    },
+    "security": {
+        "headers_enabled": true,
+        "trusted_proxies": [],
+        "login_max_attempts": 0,
+        "login_window_seconds": 900,
+        "hsts_seconds": 31536000
+    },
+    "observability": {
+        "disk_free_min_mb": 1024,
+        "backup_max_age_hours": 36,
+        "scan_stale_minutes": 30
+    }
+}

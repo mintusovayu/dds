@@ -87,7 +87,7 @@
 | Безопасное завершение при     | При отмене сканирования остаток буфера   |
 | отмене                        | не записывается в БД. При вынужденном    |
 |                               | сбросе (RuntimeError, timeout) потери    |
-|                               | логируются через ``_log_buffer_loss``.   |
+|                               | логируются через ``BufferLossHandler.log_loss``.   |
 +-------------------------------+------------------------------------------+
 | Отмена через ``asyncio.Event``| Механика отмены построена на             |
 |                               | ``_cancel_event`` (не на булевом флаге). |
@@ -145,12 +145,24 @@
 |                               | ``process_runner`` и ``index_plan_worker``|
 |                               | через DI из composition root.            |
 +-------------------------------+------------------------------------------+
+| Учёт flush (шаг 1)            | Финальный сброс буфера планов больше не  |
+|                               | теряет счётчики молча: при таймауте —    |
+|                               | одна повторная попытка (запись           |
+|                               | идемпотентна по ``doc_id``), затем потери |
+|                               | учитываются как ошибки, воркер           |
+|                               | останавливается, а сканирование          |
+|                               | помечается ``COMPLETED_WITH_ERRORS``.    |
+|                               | В конце проверяется инвариант            |
+|                               | ``processed_files == total_files``;      |
+|                               | его нарушение — ``ERROR``.               |
++-------------------------------+------------------------------------------+
 
 Принципы:
 - Application layer: оркестрирует, не содержит бизнес-логики.
 - DIP: зависит от абстракций, реализации через DI.
-- Не выполняет логирование (кроме потерь буфера при отмене),
-  публикует важные события через шину.
+- Публикует важные события через шину; дополнительно пишет в
+  ``dds.scan_pipeline`` собственный журнал жизненного цикла
+  (старт, стадии, итоговая сводка) и per-file DEBUG.
 - Конвейер является асинхронной корутиной.
 """
 
@@ -158,44 +170,65 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
-import uuid
+import time
 from collections.abc import Callable
 from concurrent.futures import Executor
-from dataclasses import dataclass
-from typing import Any, Final, TypeVar
+from typing import Any, TypeVar
 
 from ..domain import config
-from ..domain.events import FileProcessingFailed
-from ..domain.index_plan import DocumentIndexPlan
-from ..domain.interfaces import (
-    IDatabase,
-    IDocumentCache,
-    IEventBus,
-    IHasher,
-    IProcessTaskRunner,
-    IScanner,
-    ITextExtractor,
-    ITextIndexer,
-)
+from ..domain.database import IDatabase
+from ..domain.documents import ITextExtractor, ITextIndexer
+from ..domain.event_bus import IEventBus
 from ..domain.models import (
-    HashOutcome,
-    HashResult,
+    ScanErrorCode,
     ScanProgress,
     ScanStatus,
 )
+from ..domain.repositories import (
+    IScanErrorRepository,
+    IScanMetricsRepository,
+)
+from ..domain.scanning import (
+    IDocumentCache,
+    IHasher,
+    IProcessTaskRunner,
+    IScanner,
+)
 from .async_utils import run_blocking_in_executor
 from .progress_tracker import ScanProgressTracker
+from .scan_accounting import ScanAccounting
+from .scan_batch_writer import ScanBatchWriter
+from .scan_buffer_loss import BufferLossHandler
+from .scan_directory import DirectoryScanProducer
+from .scan_error_recorder import ScanErrorRecorder
+from .scan_extract import ExtractPlanProcessor
+from .scan_finalizer import ScanFinalizer
+from .scan_hash import FileHashService
+from .scan_metrics_recorder import ScanMetricsRecorder, ScanMetricsSnapshot
+from .scan_pipeline_phases import (
+    extract_worker,
+    extract_worker_pool,
+    hash_worker,
+    hash_worker_pool,
+)
+from .scan_queue import (
+    QueueSentinel as _QueueSentinel,
+)
+from .scan_tasks import FileTask as _FileTask
 from .timeout_guard import run_with_timeout
 
 # ----------------------------------------------------------------------
-# Логгер потерь буфера
+# Логгер конвейера
 # ----------------------------------------------------------------------
 
 _logger = logging.getLogger("dds.scan_pipeline")
-"""Логгер конвейера. Используется только для сообщений о потере
-несохранённых документов при финальном сбросе буфера (RuntimeError,
-timeout, отмена). Все остальные события публикуются через шину."""
+"""Логгер конвейера.
+
+INFO — старт/завершение сканирования, длительности стадий,
+итоговая сводка счётчиков. DEBUG — per-file исходы (полезно при
+разборе проблемных каталогов). WARNING/ERROR — потеря буфера,
+сбои записи отчёта и прочие аномалии. Остальные события
+публикуются через шину событий."""
 
 
 # ----------------------------------------------------------------------
@@ -218,69 +251,9 @@ _T = TypeVar("_T")
 # ----------------------------------------------------------------------
 
 
-@dataclass
-class _FileTask:
-    """Задача обработки одного файла в конвейере.
-
-    Передаётся между этапами через ``asyncio.Queue``.
-
-    Заполнение полей по этапам:
-
-    +--------------------+-----------+------------------------------------+
-    | Поле               | Этап      | Описание                           |
-    +====================+===========+====================================+
-    | ``abs_file_path``  | 1         | Абсолютный путь к файлу.           |
-    +--------------------+-----------+------------------------------------+
-    | ``relative_path``  | 1         | Относительный путь от каталога РД. |
-    +--------------------+-----------+------------------------------------+
-    | ``file_hash``      | 2         | Хеш файла (SHA-256).               |
-    +--------------------+-----------+------------------------------------+
-    | ``file_size``      | 2         | Размер файла в байтах.             |
-    +--------------------+-----------+------------------------------------+
-    | ``last_modified``  | 2         | Дата изменения (ISO 8601).         |
-    +--------------------+-----------+------------------------------------+
-    | ``doc_id``         | 2         | UUID (новый) или существующий      |
-    |                    |           | ``doc_id`` (переиндексация).       |
-    +--------------------+-----------+------------------------------------+
-    """
-
-    abs_file_path: str
-    relative_path: str
-    file_hash: str = ""
-    file_size: int = 0
-    last_modified: str = ""
-    doc_id: str = ""
-
-
 # ----------------------------------------------------------------------
 # Сигнальный объект для завершения очереди
 # ----------------------------------------------------------------------
-
-
-class _QueueSentinel:
-    """Уникальный маркер завершения очереди.
-
-    Экземпляр класса создаётся один раз на уровне модуля
-    (константа ``_QUEUE_SENTINEL``). Воркеры распознают его через
-    проверку ``is _QUEUE_SENTINEL``. Отдельный класс нужен, чтобы
-    отличать маркер от ``None`` (сигнал кооперативной отмены):
-    при использовании ``None`` в качестве сентинела оба сигнала
-    совпали бы, и воркер не смог бы отличить нормальное завершение
-    от отмены.
-
-    Атрибутов нет: класс используется как уникальный тип-маркер.
-    """
-
-    __slots__ = ()
-
-
-_QUEUE_SENTINEL: Final = _QueueSentinel()
-"""Единственный экземпляр маркера завершения очереди.
-
-Передаётся через очереди ``_file_queue`` и ``_extract_queue``,
-чтобы воркеры корректно завершили цикл обработки после того,
-как продюсер закончил отправку задач.
-"""
 
 
 # ----------------------------------------------------------------------
@@ -339,7 +312,7 @@ class ScanPipeline:
     Безопасное завершение при отмене:
     При отмене сканирования (``_cancel_event.is_set()``) остаток
     буфера планов **не записывается** в БД. При вынужденном
-    сбросе потери логируются через ``_log_buffer_loss``.
+    сбросе потери логируются через ``BufferLossHandler.log_loss``.
 
     Атрибуты очередей:
     Поля ``_file_queue`` и ``_extract_queue`` создаются в
@@ -414,6 +387,8 @@ class ScanPipeline:
         max_extract_workers: int | None = None,
         scan_executor: Executor | None = None,
         document_cache: IDocumentCache | None = None,
+        scan_error_repository: IScanErrorRepository | None = None,
+        scan_metrics_repository: IScanMetricsRepository | None = None,
     ) -> None:
         """
         Инициализирует конвейер параллельного сканирования.
@@ -487,6 +462,11 @@ class ScanPipeline:
         |                      | ``None``, используется прямое        |
         |                      | обращение к БД через ``ITextIndexer``.|
         +----------------------+--------------------------------------+
+        | ``scan_error_repository`` | Репозиторий отчёта об ошибках  |
+        |                      | (``IScanErrorRepository``). Если     |
+        |                      | ``None``, ошибки не сохраняются      |
+        |                      | (тесты, сценарии без БД).            |
+        +----------------------+--------------------------------------+
         """
         self._db = db
         self._scanner = scanner
@@ -504,6 +484,38 @@ class ScanPipeline:
         self._tracker = ScanProgressTracker(event_bus)
         self._rd_directory: str = ""
         self._correlation_id: str = ""
+        self._scan_id: int = 0
+        self._accounting = ScanAccounting()
+        self._finalizer = ScanFinalizer(self._tracker)
+        self._buffer_loss = BufferLossHandler(
+            self._tracker,
+            self._accounting,
+            lambda: self._cancel_event,
+        )
+        self._hash_snapshot: ScanProgress | None = None
+        self._extract_snapshot: ScanProgress | None = None
+        self._metrics_recorder = ScanMetricsRecorder(scan_metrics_repository, scan_executor)
+        self._error_recorder = ScanErrorRecorder(scan_error_repository, scan_executor)
+        self._batch_writer = ScanBatchWriter(indexer, scan_executor)
+        self._plan_processor = ExtractPlanProcessor(
+            process_runner=process_runner,
+            index_plan_worker=index_plan_worker,
+            event_bus=event_bus,
+        )
+        self._hash_service = FileHashService(
+            scanner=scanner,
+            hasher=hasher,
+            document_cache=document_cache,
+            indexer=indexer,
+        )
+        self._directory_producer = DirectoryScanProducer(
+            scanner=scanner,
+            executor=scan_executor,
+            event_bus=event_bus,
+            tracker=self._tracker,
+            db=db,
+            max_hash_workers=self._max_hash_workers,
+        )
         # Очереди создаются сразу с non-Optional типами. В run_async
         # они пересоздаются свежими экземплярами для изоляции
         # между запусками. Создание asyncio.Queue вне event loop
@@ -515,8 +527,11 @@ class ScanPipeline:
         self._extract_queue: asyncio.Queue[_FileTask | _QueueSentinel] = asyncio.Queue(
             maxsize=config.SCAN_QUEUE_MAX_SIZE
         )
+        self._scanned_paths: set[str] = set()
         self._scan_executor = scan_executor
         self._document_cache = document_cache
+        self._scan_error_repository = scan_error_repository
+        self._scan_metrics_repository = scan_metrics_repository
         self._process_runner = process_runner
         self._index_plan_worker = index_plan_worker
 
@@ -524,178 +539,97 @@ class ScanPipeline:
     # Вспомогательные методы
     # ------------------------------------------------------------------
 
-    def _log_buffer_loss(self, count: int, reason: str) -> None:
-        """Логирует потерю несохранённых планов.
+    @property
+    def scanned_paths(self) -> set[str]:
+        """Относительные пути файлов, найденных текущим сканом.
 
-        Вызывается при вынужденном сбросе буфера в финальном
-        ``flush_buffer`` (RuntimeError от закрытого executor'а,
-        timeout, отмена). Потери происходят при отмене сканирования,
-        таймауте записи или закрытии БД.
-
-        Логирование выполняется через стандартный ``logging``, а не
-        через шину событий: это не ошибка обработки конкретного файла,
-        а отмена на уровне конвейера.
-
-        Args:
-            count: Количество потерянных планов в буфере.
-            reason: Краткое описание причины (например,
-                ``"timeout"``, ``"RuntimeError: ..."``).
+        Снимок используется после успешного первичного сканирования
+        для удаления документов, чьи файлы исчезли из каталога.
         """
-        _logger.warning(
-            "Потеряно %d планов при финальном flush (причина: %s)",
-            count,
-            reason,
-        )
+        return set(self._scanned_paths)
 
-    def _check_error_threshold(self) -> bool:
-        """Проверяет, превышен ли порог ошибок сканирования.
-
-        Если количество ошибок достигло или превысило
-        ``config.MAX_SCAN_ERRORS``, устанавливает статус ``ERROR``
-        и устанавливает ``_cancel_event``, возвращая ``True``.
-        В противном случае возвращает ``False``.
-
-        Returns:
-            ``True``, если порог превышен и сканирование должно
-            быть остановлено; ``False`` в противном случае.
-        """
-        if self._tracker.get_error_count() >= config.MAX_SCAN_ERRORS:
-            self._tracker.set_status(ScanStatus.ERROR)
-            if self._cancel_event is not None:
-                self._cancel_event.set()
-            return True
-        return False
-
-    async def _wait_task_or_cancel(
+    async def _record_scan_error(
         self,
-        queue: asyncio.Queue[_T],
-    ) -> _T | None:
-        """Ожидает задачу из очереди или кооперативную отмену.
-
-        Создаёт две задачи: получение элемента из очереди и ожидание
-        события отмены. Ждёт первую завершившуюся через
-        ``asyncio.wait``.
-
-        Приоритет отмене: если сработала отмена (даже если
-        одновременно готова задача из очереди), метод возвращает
-        ``None``. Задача ``get_task`` отменяется; если элемент уже
-        был получен из очереди, он **не теряется** — остаётся в
-        локальной переменной до уничтожения конвейера.
-
-        Если сработала задача — отменяет ``cancel_task`` и
-        возвращает результат ``get_task``.
-
-        Args:
-            queue: Очередь для получения задачи. Тип элемента —
-                ``_T`` (обобщённый). Возвращаемое значение имеет
-                тип ``_T | None``, что позволяет вызывающему коду
-                сузить тип через ``isinstance``-проверки.
-
-        Returns:
-            Задача из очереди (тип ``_T``) или ``None`` при отмене.
-
-        Raises:
-            RuntimeError: Если ``_cancel_event`` не инициализирован
-                (вызов до ``run_async``).
-        """
-        if self._cancel_event is None:
-            raise RuntimeError("_cancel_event не инициализирован")
-
-        get_task: asyncio.Task[_T] = asyncio.create_task(queue.get())
-        cancel_task: asyncio.Task[bool] = asyncio.create_task(self._cancel_event.wait())
-
-        done, _ = await asyncio.wait(
-            {get_task, cancel_task},
-            return_when=asyncio.FIRST_COMPLETED,
+        file_path: str,
+        stage: str,
+        error_code: ScanErrorCode,
+        message: str = "",
+        doc_id: str | None = None,
+        *,
+        page_number: int | None = None,
+        error_type: str = "",
+        attempt: int = 1,
+        duration_ms: float = 0.0,
+        file_size: int = 0,
+    ) -> None:
+        """Делегирует запись одной ошибки ScanErrorRecorder."""
+        await self._error_recorder.record_one(
+            self._scan_id,
+            file_path,
+            stage,
+            error_code,
+            message,
+            doc_id,
+            page_number=page_number,
+            error_type=error_type,
+            attempt=attempt,
+            duration_ms=duration_ms,
+            file_size=file_size,
         )
 
-        # Приоритет отмене: если сработала — игнорируем полученную
-        # задачу. Она не потеряется: останется в очереди до
-        # уничтожения конвейера.
-        if cancel_task in done:
-            get_task.cancel()
-            try:
-                await get_task
-            except asyncio.CancelledError:
-                pass
-            return None
-
-        # Задача получена, отмена не сработала.
-        cancel_task.cancel()
-        try:
-            await cancel_task
-        except asyncio.CancelledError:
-            pass
-        return get_task.result()
-
-    async def _put_or_cancel(
+    async def _record_scan_metrics(
         self,
-        queue: asyncio.Queue[_T],
-        item: _T,
-    ) -> bool:
-        """Кладёт элемент в очередь с возможностью кооперативной отмены.
-
-        Симметричен ``_wait_task_or_cancel``: гоняет ``queue.put(item)``
-        против ``cancel_event.wait()`` через ``asyncio.wait``.
-        Приоритет отмене: при одновременной готовности обеих задач
-        элемент **не кладётся** в очередь (или, если put уже успел
-        завершиться, элемент остаётся в очереди, но потребители его
-        проигнорируют после отмены).
-
-        Без этого метода hash-воркеры могут блокироваться на
-        ``await extract_queue.put(task)`` при заполненной очереди и
-        не проверять ``_cancel_event`` — это приводит к deadlock
-        всего конвейера.
-
-        Args:
-            queue: Очередь для отправки.
-            item: Элемент для отправки. Тип элемента — ``_T``
-                (обобщённый, должен совпадать с типом элемента
-                очереди).
-
-        Returns:
-            ``True``, если элемент положен в очередь.
-            ``False``, если сработала отмена (элемент не положен).
-        """
-        if self._cancel_event is None:
-            # Конвейер не запущен через run_async — put без отмены.
-            await queue.put(item)
-            return True
-
-        if self._cancel_event.is_set():
-            return False
-
-        put_task: asyncio.Task[None] = asyncio.create_task(queue.put(item))
-        cancel_task: asyncio.Task[bool] = asyncio.create_task(self._cancel_event.wait())
-
-        done, _ = await asyncio.wait(
-            {put_task, cancel_task},
-            return_when=asyncio.FIRST_COMPLETED,
+        scan_id: int,
+        total_elapsed_ms: float,
+    ) -> None:
+        """Передаёт снимок метрик отдельному рекордеру."""
+        snapshot = ScanMetricsSnapshot(
+            stage_durations_ms=dict(self._accounting.stage_durations_ms),
+            file_durations_ms=list(self._accounting.file_durations_ms),
+            write_durations_ms=list(self._accounting.write_durations_ms),
+            total_bytes=self._accounting.total_bytes,
+            hash_to_index=self._accounting.hash_to_index,
+            hash_duplicates=self._accounting.hash_duplicates,
+            hash_skipped=self._accounting.hash_skipped,
+            hash_errors=self._accounting.hash_errors,
+            hash_bytes_read=self._accounting.hash_bytes_read,
+            extract_attempted=self._accounting.extract_attempted,
+            extract_indexed=self._accounting.extract_indexed,
+            extract_errors=self._accounting.extract_errors,
+            textless_with_annotations=self._accounting.textless_with_annotations,
+            textless_without_annotations=self._accounting.textless_without_annotations,
+            write_success=self._accounting.write_success,
+            write_failed=self._accounting.write_failed,
+            write_bytes=self._accounting.write_bytes,
+            queue_wait_ms=list(self._accounting.queue_wait_ms),
+            process_overhead_ms=list(self._accounting.process_overhead_ms),
+        )
+        await self._metrics_recorder.record(
+            scan_id,
+            total_elapsed_ms,
+            self.get_progress(),
+            snapshot,
         )
 
-        # Приоритет отмене: если сработала — отменяем put (если ещё
-        # не завершился). Если put уже завершился, элемент остаётся
-        # в очереди — это допустимо: после отмены потребители его
-        # проигнорируют.
-        if cancel_task in done:
-            put_task.cancel()
-            try:
-                await put_task
-            except asyncio.CancelledError:
-                pass
-            return False
+    @staticmethod
+    def _classify_hash_error(message: str) -> ScanErrorCode:
+        """Классифицирует ошибку хеширования по тексту.
 
-        # Put завершился, отмена не сработала.
-        cancel_task.cancel()
-        try:
-            await cancel_task
-        except asyncio.CancelledError:
-            pass
-        return True
+        ``FileHasher`` бросает ``ValueError`` с сообщением о пустом
+        файле; остальные ошибки (``OSError``, ``FileNotFoundError``)
+        относятся к I/O. Более точная классификация появится при
+        расширении контракта ``HashResult``.
 
-    # ------------------------------------------------------------------
-    # Публичные методы
-    # ------------------------------------------------------------------
+        Args:
+            message: Текст ошибки.
+
+        Returns:
+            ``EMPTY_FILE`` или ``IO_ERROR``.
+        """
+        lowered = message.lower()
+        if "пуст" in lowered or "0 байт" in lowered:
+            return ScanErrorCode.EMPTY_FILE
+        return ScanErrorCode.IO_ERROR
 
     async def run_async(
         self,
@@ -751,12 +685,19 @@ class ScanPipeline:
         self._cancel_event = asyncio.Event()
         self._rd_directory = rd_directory
         self._correlation_id = correlation_id
+        self._scan_id = scan_id
+        self._scanned_paths = set()
+        self._accounting.reset()
+        scan_started_at = time.monotonic()
+        _logger.info(
+            "Сканирование #%d начато: каталог=%s, correlation_id=%s",
+            scan_id,
+            rd_directory,
+            correlation_id,
+        )
 
-        # Настройка трекера для текущего запуска
         self._tracker.configure(correlation_id)
 
-        # Загрузка кэша документов (если доступен)
-        # с таймаутом
         if self._document_cache is not None:
             try:
                 await run_with_timeout(
@@ -787,6 +728,11 @@ class ScanPipeline:
                 tg.create_task(self._extract_worker_pool(scan_id))
         except asyncio.CancelledError:
             self._tracker.set_status(ScanStatus.INTERRUPTED)
+            # External task.cancel() does not set the cooperative flag.
+            # Setting it lets queue producers/consumers leave their
+            # wait loops instead of keeping TaskGroup cleanup blocked.
+            if self._cancel_event is not None:
+                self._cancel_event.set()
             raise  # Обязательно пробрасываем для корректной
             # обработки в ScanOrchestrator.run_primary_scan
         except ExceptionGroup:
@@ -794,13 +740,32 @@ class ScanPipeline:
         except Exception:
             self._tracker.set_status(ScanStatus.ERROR)
 
-        if self._tracker.get_status() == ScanStatus.RUNNING:
-            if self._cancel_event is not None and self._cancel_event.is_set():
-                self._tracker.set_status(ScanStatus.INTERRUPTED)
-            else:
-                self._tracker.set_status(ScanStatus.COMPLETED)
+        self._finalizer.finish(scan_id, self._cancel_event)
 
-        return self.get_progress()
+        progress = self.get_progress()
+        _logger.info(
+            "Сканирование #%d завершено: статус=%s, processed=%d/%d, "
+            "indexed=%d, duplicate=%d, skipped=%d, errors=%d, "
+            "elapsed=%.2f с",
+            scan_id,
+            progress.status.value,
+            progress.processed_files,
+            progress.total_files,
+            progress.indexed_files,
+            progress.duplicate_files,
+            progress.skipped_files,
+            progress.error_files,
+            time.monotonic() - scan_started_at,
+        )
+        await self._record_scan_metrics(
+            scan_id,
+            (time.monotonic() - scan_started_at) * 1000,
+        )
+        return progress
+
+    async def drain_writers(self, timeout: float = 30.0) -> None:
+        """Waits for batch-writer futures that survived a timeout/cancel."""
+        await self._batch_writer.drain(timeout=timeout)
 
     def cancel(self) -> None:
         """Запрашивает кооперативную отмену сканирования.
@@ -844,496 +809,34 @@ class ScanPipeline:
         rd_directory: str,
         scan_id: int,
     ) -> None:
-        """Этап 1: сканирование каталога и заполнение очереди файлов.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | ``scan_directory`` в пуле потоков с таймаутом       |
-        |   | ``scan.directory_scan``. При таймауте:              |
-        |   | a. Установка статуса ``ERROR``.                     |
-        |   | b. Установка ``_cancel_event``.                     |
-        |   | c. Выход (hash-воркеры завершатся по флагу).        |
-        +---+-----------------------------------------------------+
-        | 2 | Установка ``total_files`` через трекер.             |
-        +---+-----------------------------------------------------+
-        | 3 | Отправка путей в ``_file_queue`` через              |
-        |   | ``_put_or_cancel``. При отмене — выход.             |
-        +---+-----------------------------------------------------+
-        | 4 | Отправка ``_QUEUE_SENTINEL`` через ``_put_or_cancel``|
-        |   | — по одному на hash-воркера. При отмене — выход.    |
-        +---+-----------------------------------------------------+
-
-        Примечание:
-            Отправка через ``_put_or_cancel`` защищает от
-            блокировки при заполненной очереди и установленном
-            ``_cancel_event``.
-        """
-        try:
-            files = await run_with_timeout(
-                run_blocking_in_executor(
-                    self._scan_executor,
-                    self._scanner.scan_directory,
-                    rd_directory,
-                ),
-                operation="scan.directory_scan",
-                event_bus=self._event_bus,
-                context=rd_directory,
-                recovery_action="Сканирование каталога прервано.",
-            )
-        except TimeoutError:
-            self._tracker.set_status(ScanStatus.ERROR)
-            if self._cancel_event is not None:
-                self._cancel_event.set()
-            return
-
-        self._tracker.set_total_files(len(files))
-
-        await run_blocking_in_executor(
-            self._scan_executor,
-            self._db.execute_write,
-            "UPDATE scan_state SET total_files = ? WHERE scan_id = ?",
-            (len(files), scan_id),
+        """Этап 1: делегирует обход DirectoryScanProducer."""
+        result = await self._directory_producer.produce(
+            rd_directory,
+            scan_id,
+            self._file_queue,
+            self._cancel_event,
         )
-
-        for file_path in files:
-            if not await self._put_or_cancel(self._file_queue, file_path):
-                return  # Отмена
-
-        for _ in range(self._max_hash_workers):
-            if not await self._put_or_cancel(self._file_queue, _QUEUE_SENTINEL):
-                return  # Отмена
+        if result is None:
+            return
+        self._scanned_paths = result.scanned_paths
+        self._accounting.stage_durations_ms["directory_scan"] = result.duration_ms
 
     # ------------------------------------------------------------------
     # Этап 2: Ленивое хеширование
     # ------------------------------------------------------------------
 
-    async def _hash_worker_pool(self, scan_id: int) -> None:
-        """Этап 2: пул асинхронных воркеров для ленивого хеширования.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Запуск воркеров в ``TaskGroup``.                    |
-        +---+-----------------------------------------------------+
-        | 2 | Отправка ``_QUEUE_SENTINEL`` в ``_extract_queue``    |
-        |   | через ``_put_or_cancel`` (по одному на              |
-        |   | extract-воркера). При отмене — выход.               |
-        +---+-----------------------------------------------------+
-
-        Примечание:
-            Отправка сентинелов вынесена за пределы TaskGroup
-            hash-воркеров. К моменту выхода из TaskGroup все
-            hash-воркеры завершены, новые задачи в ``_extract_queue``
-            не поступают. ``_put_or_cancel`` разблокируется, так как
-            extract-воркеры продолжают читать очередь (или
-            завершаются по отмене).
-        """
-        async with asyncio.TaskGroup() as tg:
-            for _ in range(self._max_hash_workers):
-                tg.create_task(self._hash_worker(scan_id))
-
-        # Все hash-воркеры завершены. Отправляем сентинелы в extract.
-        # При отмене _put_or_cancel вернёт False, и мы выйдем.
-        for _ in range(self._max_extract_workers):
-            if not await self._put_or_cancel(self._extract_queue, _QUEUE_SENTINEL):
-                return
-
-    async def _hash_worker(self, scan_id: int) -> None:
-        """Один воркер ленивого хеширования.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Ожидание задачи через ``_wait_task_or_cancel``.     |
-        +---+-----------------------------------------------------+
-        | 2 | Если ``None`` — отмена, выход из цикла.             |
-        +---+-----------------------------------------------------+
-        | 3 | Если ``_QueueSentinel`` — завершение очереди,       |
-        |   | ``task_done()`` и выход.                            |
-        +---+-----------------------------------------------------+
-        | 4 | Вызов ``_hash_single_file`` в пуле потоков.         |
-        +---+-----------------------------------------------------+
-        | 5 | Обновление счётчиков через трекер.                  |
-        +---+-----------------------------------------------------+
-        | 6 | Проверка ``MAX_SCAN_ERRORS``.                       |
-        +---+-----------------------------------------------------+
-        | 7 | Отправка задачи в ``_extract_queue`` через          |
-        |   | ``_put_or_cancel`` при исходе ``TO_INDEX``.         |
-        +---+-----------------------------------------------------+
-        | 8 | Публикация ``FileProcessingFailed`` при ошибке.     |
-        +---+-----------------------------------------------------+
-        | 9 | Троттлинг публикации прогресса через трекер.        |
-        +---+-----------------------------------------------------+
-        | 10| ``task_done()`` для ``_file_queue``.                |
-        +---+-----------------------------------------------------+
-
-        Примечание:
-            Отправка в ``_extract_queue`` через ``_put_or_cancel``
-            предотвращает deadlock: без этого при заполненной
-            очереди и установленном ``_cancel_event`` воркер
-            заблокировался бы на ``put`` и не увидел бы отмену.
-        """
-        while True:
-            item = await self._wait_task_or_cancel(self._file_queue)
-            if item is None:
-                # Кооперативная отмена.
-                break
-            if isinstance(item, _QueueSentinel):
-                self._file_queue.task_done()
-                break
-
-            # mypy: после исключения None и _QueueSentinel item: str.
-            file_path: str = item
-            self._tracker.set_current_file(file_path)
-
-            # Блокирующая операция хеширования
-            result: HashResult = await run_blocking_in_executor(
-                self._scan_executor,
-                self._hash_single_file,
-                file_path,
-            )
-
-            # Обновление счётчиков через трекер
-            self._tracker.record_hash_outcome(result.outcome, file_path)
-
-            # Проверка порога ошибок
-            self._check_error_threshold()
-
-            # Отправка в следующий этап
-            put_ok = True
-            if result.outcome == HashOutcome.TO_INDEX:
-                task = _FileTask(
-                    abs_file_path=result.abs_file_path,
-                    relative_path=result.relative_path,
-                    file_hash=result.file_hash,
-                    file_size=result.file_size,
-                    last_modified=result.last_modified,
-                    doc_id=result.doc_id,
-                )
-                put_ok = await self._put_or_cancel(self._extract_queue, task)
-            elif result.outcome == HashOutcome.ERROR:
-                # Публикация события об ошибке хеширования
-                self._event_bus.publish(
-                    FileProcessingFailed(
-                        correlation_id=self._correlation_id,
-                        source="ScanPipeline",
-                        stage="hashing",
-                        scan_id=scan_id,
-                        file_path=result.relative_path or result.abs_file_path,
-                        error_type="HashError",
-                        error_message=result.error_message,
-                        traceback="",
-                    )
-                )
-
-            # Троттлинг публикации прогресса
-            self._tracker.publish_throttled(scan_id, "hashing")
-
-            self._file_queue.task_done()
-
-            if not put_ok:
-                # Отмена во время отправки в extract_queue.
-                break
-
-    def _hash_single_file(
-        self,
-        file_path: str,
-    ) -> HashResult:
-        """Ленивое хеширование одного файла (выполняется в пуле потоков).
-
-        Операции:
-
-        +----+----------------------------------------------------+
-        | №  | Описание                                           |
-        +====+====================================================+
-        | 1  | Получение метаданных файла.                        |
-        +----+----------------------------------------------------+
-        | 2  | Поиск в ``_document_cache`` (если задан) или через |
-        |    | ``_indexer.get_document_metadata``.                |
-        |    | Возвращает 4-элементный кортеж                     |
-        |    | ``(doc_id, file_hash, cached_size, cached_mtime)``.|
-        |    | Если метаданные совпадают → ``SKIPPED_UNCHANGED``. |
-        +----+----------------------------------------------------+
-        | 3  | Вычисление хеша.                                   |
-        +----+----------------------------------------------------+
-        | 4  | Проверка дубликата по хешу через кэш/индексатор.   |
-        |    | Если найден → ``DUPLICATE``.                       |
-        +----+----------------------------------------------------+
-        | 5  | Если есть ``doc_id`` по пути (переиндексация),     |
-        |    | регистрируется хеш и возвращается ``TO_INDEX``     |
-        |    | с существующим ``doc_id``.                         |
-        +----+----------------------------------------------------+
-        | 6  | Иначе создаётся новый ``doc_id`` и регистрируется  |
-        |    | хеш, возвращается ``TO_INDEX``.                    |
-        +----+----------------------------------------------------+
-        | 7  | При ``Exception`` → ``ERROR``.                     |
-        +----+----------------------------------------------------+
-        """
-        try:
-            file_info = self._scanner.get_file_info(file_path)
-            relative_path = self._scanner.get_relative_path(
-                file_path,
-                self._rd_directory,
-            )
-
-            # 1. Ленивое хеширование: поиск метаданных в кэше или БД.
-            cached: tuple[str, str, int, str] | None
-            if self._document_cache is not None:
-                cached = self._document_cache.get_by_path(relative_path)
-            else:
-                cached = self._indexer.get_document_metadata(relative_path)
-
-            cached_doc_id: str = ""
-            cached_size: int = 0
-            cached_mtime: str = ""
-            if cached is not None:
-                # file_hash из кэша не используется: он нужен только
-                # для сравнения метаданных, а оно идёт по size и mtime.
-                cached_doc_id, _cached_hash, cached_size, cached_mtime = cached
-
-            current_size = file_info.get("file_size", 0)
-            current_mtime = file_info.get("last_modified", "")
-
-            if cached is not None and cached_size == current_size and cached_mtime == current_mtime:
-                return HashResult(
-                    outcome=HashOutcome.SKIPPED_UNCHANGED,
-                    abs_file_path=file_path,
-                    relative_path=relative_path,
-                    file_size=current_size,
-                    last_modified=current_mtime,
-                )
-
-            # 2. Вычисление хеша
-            file_hash = self._hasher.compute_hash(file_path)
-
-            # 3. Проверка дубликата по хешу
-            existing_by_hash: str | None
-            if self._document_cache is not None:
-                existing_by_hash = self._document_cache.get_doc_id_by_hash(file_hash)
-            else:
-                existing_by_hash = self._indexer.get_document_by_hash(file_hash)
-
-            if existing_by_hash is not None:
-                return HashResult(
-                    outcome=HashOutcome.DUPLICATE,
-                    abs_file_path=file_path,
-                    relative_path=relative_path,
-                    file_hash=file_hash,
-                    file_size=current_size,
-                    last_modified=current_mtime,
-                )
-
-            # 4. Переиндексация по пути
-            if cached_doc_id:
-                if self._document_cache is not None:
-                    self._document_cache.register_hash(file_hash, cached_doc_id)
-                return HashResult(
-                    outcome=HashOutcome.TO_INDEX,
-                    abs_file_path=file_path,
-                    relative_path=relative_path,
-                    file_hash=file_hash,
-                    file_size=current_size,
-                    last_modified=current_mtime,
-                    doc_id=cached_doc_id,
-                )
-
-            # 5. Новый файл
-            new_doc_id = str(uuid.uuid4())
-            if self._document_cache is not None:
-                self._document_cache.register_hash(file_hash, new_doc_id)
-            return HashResult(
-                outcome=HashOutcome.TO_INDEX,
-                abs_file_path=file_path,
-                relative_path=relative_path,
-                file_hash=file_hash,
-                file_size=current_size,
-                last_modified=current_mtime,
-                doc_id=new_doc_id,
-            )
-        except Exception as e:
-            return HashResult(
-                outcome=HashOutcome.ERROR,
-                abs_file_path=file_path,
-                error_message=str(e),
-            )
-
     # ------------------------------------------------------------------
     # Этап 3: Формирование планов индексации и батчевая запись
     # ------------------------------------------------------------------
 
+    async def _hash_worker_pool(self, scan_id: int) -> None:
+        await hash_worker_pool(self, scan_id)
+
+    async def _hash_worker(self, scan_id: int) -> None:
+        await hash_worker(self, scan_id)
+
     async def _extract_worker_pool(self, scan_id: int) -> None:
-        """Этап 3: пул асинхронных воркеров для формирования планов
-        индексации и батчевой записи.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Запуск воркеров в ``TaskGroup``.                    |
-        +---+-----------------------------------------------------+
-        """
-        async with asyncio.TaskGroup() as tg:
-            for _ in range(self._max_extract_workers):
-                tg.create_task(self._extract_worker(scan_id))
+        await extract_worker_pool(self, scan_id)
 
     async def _extract_worker(self, scan_id: int) -> None:
-        """Один воркер формирования планов индексации и записи.
-
-        Операции:
-
-        +----+----------------------------------------------------+
-        | №  | Описание                                           |
-        +====+====================================================+
-        | 1  | Ожидание задачи через ``_wait_task_or_cancel``.    |
-        +----+----------------------------------------------------+
-        | 2  | Если ``None`` — отмена, выход из цикла.             |
-        +----+----------------------------------------------------+
-        | 3  | Если ``_QueueSentinel`` — завершение очереди.       |
-        +----+----------------------------------------------------+
-        | 4  | Проверка ``MAX_SCAN_ERRORS``.                      |
-        +----+----------------------------------------------------+
-        | 5  | Формирование плана через ``process_runner.run(     |
-        |    | index_plan_worker, ...)`` с таймаутом              |
-        |    | ``scan.extract``.                                   |
-        +----+----------------------------------------------------+
-        | 6  | При ``TimeoutError``:                              |
-        |    | a. ``_tracker.record_stuck_process()``.            |
-        |    | b. ``_tracker.record_extract_result(0, 1, ...)``.  |
-        |    | c. ``task_done()`` и ``continue``.                 |
-        +----+----------------------------------------------------+
-        | 7  | При успехе — добавление плана в буфер.             |
-        +----+----------------------------------------------------+
-        | 8  | При ошибке — обновление счётчика и публикация.     |
-        +----+----------------------------------------------------+
-        | 9  | При заполнении буфера до ``SCAN_COMMIT_INTERVAL``  |
-        |    | — вызов ``flush_buffer()``.                        |
-        +----+----------------------------------------------------+
-        | 10 | Троттлинг публикации прогресса.                    |
-        +----+----------------------------------------------------+
-        | 11 | При завершении (сентинел/отмена) — запись          |
-        |    | остатка буфера только если ``_cancel_event``       |
-        |    | не установлен.                                     |
-        +----+----------------------------------------------------+
-        """
-        plan_buffer: list[DocumentIndexPlan] = []
-
-        async def flush_buffer() -> None:
-            """Записывает накопленный буфер планов."""
-            if not plan_buffer:
-                return
-            success, failed = await run_blocking_in_executor(
-                self._scan_executor,
-                self._indexer.write_index_plans,
-                plan_buffer,
-            )
-            plan_buffer.clear()
-            self._tracker.record_extract_result(success, failed)
-
-        while True:
-            item = await self._wait_task_or_cancel(self._extract_queue)
-            if item is None:
-                # Кооперативная отмена.
-                break
-            if isinstance(item, _QueueSentinel):
-                self._extract_queue.task_done()
-                break
-
-            # mypy: после исключения None и _QueueSentinel item: _FileTask.
-            task: _FileTask = item
-
-            # Проверка MAX_SCAN_ERRORS
-            if self._check_error_threshold():
-                self._extract_queue.task_done()
-                continue
-
-            # Формирование плана индексации
-            # с таймаутом
-            plan: DocumentIndexPlan | None = None
-            try:
-                # Формирование плана в subprocess через
-                # IProcessTaskRunner (Фаза 5, ADR-005). Worker —
-                # picklable-функция уровня модуля (передаётся как
-                # index_plan_worker из composition root). Аргументы
-                # соответствуют сигнатуре build_index_plan_in_subprocess
-                # в subprocess_tasks.
-                plan = await run_with_timeout(
-                    self._process_runner.run(
-                        self._index_plan_worker,
-                        task.doc_id,
-                        task.relative_path,
-                        task.file_hash,
-                        task.file_size,
-                        task.last_modified,
-                        task.abs_file_path,
-                        timeout=config.OPERATION_TIMEOUTS["scan.extract"],
-                    ),
-                    operation="scan.extract",
-                    event_bus=self._event_bus,
-                    context=task.relative_path,
-                    recovery_action="Файл помечен как ошибочный.",
-                )
-            except TimeoutError:
-                self._tracker.record_stuck_process()
-                self._tracker.record_extract_result(0, 1, task.relative_path)
-                self._extract_queue.task_done()
-                continue
-            except Exception:
-                plan = None
-
-            if plan is not None:
-                plan_buffer.append(plan)
-            else:
-                # Ошибка формирования плана
-                self._tracker.record_extract_result(0, 1, task.relative_path)
-                self._event_bus.publish(
-                    FileProcessingFailed(
-                        correlation_id=self._correlation_id,
-                        source="ScanPipeline",
-                        stage="indexing",
-                        scan_id=scan_id,
-                        file_path=task.relative_path,
-                        error_type="IndexPlanBuildError",
-                        error_message="Не удалось построить план индексации документа",
-                        traceback="",
-                    )
-                )
-
-            # Батчевая запись при достижении порога
-            if len(plan_buffer) >= config.SCAN_COMMIT_INTERVAL:
-                await flush_buffer()
-
-            # Троттлинг публикации прогресса
-            self._tracker.publish_throttled(scan_id, "indexing")
-
-            self._extract_queue.task_done()
-
-        # Записать остаток буфера при завершении воркера,
-        # только если отмена не запрошена. При сбое потери
-        # логируются через _log_buffer_loss.
-        if plan_buffer and not (self._cancel_event is not None and self._cancel_event.is_set()):
-            try:
-                await asyncio.wait_for(
-                    flush_buffer(),
-                    timeout=config.OPERATION_TIMEOUTS["scan.db_write_batch"],
-                )
-            except TimeoutError:
-                self._log_buffer_loss(len(plan_buffer), "timeout")
-                plan_buffer.clear()
-            except asyncio.CancelledError:
-                self._log_buffer_loss(len(plan_buffer), "cancelled")
-                plan_buffer.clear()
-                raise
-            except (RuntimeError, sqlite3.Error) as e:
-                self._log_buffer_loss(
-                    len(plan_buffer),
-                    f"{type(e).__name__}: {e}",
-                )
-                plan_buffer.clear()
+        await extract_worker(self, scan_id)

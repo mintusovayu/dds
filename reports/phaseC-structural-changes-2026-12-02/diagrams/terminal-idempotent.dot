@@ -1,0 +1,17 @@
+digraph TERMINAL {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  running [label="running\nscan_id=N", fillcolor="#1f3a2d"];
+  complete [label="publish ScanCompleted\nkey=(N,'completed')", fillcolor="#1f3a2d", color="#56d364"];
+  cancel [label="publish ScanCancelled\nkey=(N,'cancelled')", fillcolor="#3d2b1f", color="#e3b341"];
+  guard [label="terminal_published\nset of keys", fillcolor="#3a2b4a", color="#bc8cff"];
+  dup [label="duplicate publish\n→ suppressed", fillcolor="#3d2b1f", color="#e3b341"];
+  running -> complete;
+  running -> cancel;
+  complete -> guard;
+  cancel -> guard;
+  guard -> dup [label="key already present"];
+  guard -> bus [label="first publish", color="#56d364"];
+  bus [label="event bus / outbox / SSE", fillcolor="#1f3a2d"];
+}

@@ -28,8 +28,8 @@ from __future__ import annotations
 import threading
 import time
 
+from ..domain.event_bus import IEventBus
 from ..domain.events import ScanProgressUpdated
-from ..domain.interfaces import IEventBus
 from ..domain.models import (
     HashOutcome,
     ScanPhase,
@@ -104,6 +104,8 @@ class ScanProgressTracker:
         self._lock = threading.Lock()
         self._last_publish_time: float = 0.0
         self._stuck_processes_count: int = 0
+        self._started_at: float = 0.0
+        self._stage: str = ""
         self._progress = ScanProgress(
             phase=ScanPhase.PRIMARY,
             status=ScanStatus.RUNNING,
@@ -138,6 +140,8 @@ class ScanProgressTracker:
         self._last_publish_time = 0.0
         self._stuck_processes_count = 0
         with self._lock:
+            self._started_at = time.monotonic()
+            self._stage = "directory_scan"
             self._progress = ScanProgress(
                 phase=ScanPhase.PRIMARY,
                 status=ScanStatus.RUNNING,
@@ -191,6 +195,19 @@ class ScanProgressTracker:
         with self._lock:
             self._progress.current_file = file_path
 
+    def set_stage(self, stage: str) -> None:
+        """Устанавливает текущий этап конвейера.
+
+        Этапы: ``directory_scan``, ``hashing``, ``extracting``,
+        ``finalizing``, ``done``. Используется для детальной
+        индикации (UI показывает этап и рассчитывает ETA).
+
+        Args:
+            stage: Имя этапа.
+        """
+        with self._lock:
+            self._stage = stage
+
     def set_status(self, status: ScanStatus) -> None:
         """Устанавливает статус сканирования.
 
@@ -235,27 +252,6 @@ class ScanProgressTracker:
         """
         with self._lock:
             return self._progress.status
-
-    def get_error_count(self) -> int:
-        """Возвращает количество ошибок.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Захват блокировки.                                  |
-        +---+-----------------------------------------------------+
-        | 2 | Чтение ``error_files`` из текущего прогресса.       |
-        +---+-----------------------------------------------------+
-        | 3 | Освобождение блокировки и возврат значения.         |
-        +---+-----------------------------------------------------+
-
-        Returns:
-            Количество файлов, обработанных с ошибкой.
-        """
-        with self._lock:
-            return self._progress.error_files
 
     def record_stuck_process(self) -> None:
         """Регистрирует зависший процесс извлечения.
@@ -472,17 +468,8 @@ class ScanProgressTracker:
             if self._progress.total_files == 0 and not force:
                 return
             self._last_publish_time = now
-            snapshot = ScanProgress(
-                phase=self._progress.phase,
-                status=self._progress.status,
-                total_files=self._progress.total_files,
-                processed_files=self._progress.processed_files,
-                current_file=self._progress.current_file,
-                error_files=self._progress.error_files,
-                indexed_files=self._progress.indexed_files,
-                duplicate_files=self._progress.duplicate_files,
-                skipped_files=self._progress.skipped_files,
-            )
+            self._stage = stage
+            snapshot = self._snapshot_locked(now)
 
         if snapshot is not None:
             self._event_bus.publish(
@@ -500,8 +487,47 @@ class ScanProgressTracker:
                     duplicate_files=snapshot.duplicate_files,
                     skipped_files=snapshot.skipped_files,
                     error_files=snapshot.error_files,
+                    elapsed_seconds=snapshot.elapsed_seconds,
+                    rate_files_per_second=snapshot.rate_files_per_second,
+                    eta_seconds=snapshot.eta_seconds,
                 )
             )
+
+    def _snapshot_locked(self, now: float) -> ScanProgress:
+        """Создаёт снапшот прогресса с метриками времени.
+
+        Вызывается под ``self._lock``.
+
+        Args:
+            now: Текущее значение ``time.monotonic()``.
+
+        Returns:
+            Копия прогресса с рассчитанными ``elapsed_seconds``,
+            ``rate_files_per_second`` и ``eta_seconds``.
+        """
+        elapsed = max(0.0, now - self._started_at) if self._started_at else 0.0
+        processed = self._progress.processed_files
+        total = self._progress.total_files
+        rate = processed / elapsed if elapsed >= 0.5 and processed > 0 else 0.0
+        eta: float | None = None
+        if total > processed and rate > 0:
+            eta = (total - processed) / rate
+
+        return ScanProgress(
+            phase=self._progress.phase,
+            status=self._progress.status,
+            total_files=total,
+            processed_files=processed,
+            current_file=self._progress.current_file,
+            error_files=self._progress.error_files,
+            indexed_files=self._progress.indexed_files,
+            duplicate_files=self._progress.duplicate_files,
+            skipped_files=self._progress.skipped_files,
+            stage=self._stage,
+            elapsed_seconds=elapsed,
+            rate_files_per_second=rate,
+            eta_seconds=eta,
+        )
 
     def get_progress(self) -> ScanProgress:
         """Возвращает копию текущего прогресса.
@@ -522,14 +548,4 @@ class ScanProgressTracker:
             Копия текущего состояния прогресса.
         """
         with self._lock:
-            return ScanProgress(
-                phase=self._progress.phase,
-                status=self._progress.status,
-                total_files=self._progress.total_files,
-                processed_files=self._progress.processed_files,
-                current_file=self._progress.current_file,
-                error_files=self._progress.error_files,
-                indexed_files=self._progress.indexed_files,
-                duplicate_files=self._progress.duplicate_files,
-                skipped_files=self._progress.skipped_files,
-            )
+            return self._snapshot_locked(time.monotonic())

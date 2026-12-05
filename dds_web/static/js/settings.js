@@ -23,7 +23,6 @@
  * Рефакторинг интерфейса:
  * - Раздел «Интерфейс» содержит активный выпадающий список
  *   для выбора темы оформления (загрузка через ``ThemeManager``).
- * - Размер шрифта остаётся заглушкой (``disabled``).
  * - Все emoji-иконки заменены на плоские SVG-иконки в стиле
  *   Feather/VSCode. SVG помечены ``aria-hidden="true"``, доступность
  *   обеспечивается текстовым содержимым кнопки.
@@ -103,441 +102,25 @@
        ============================================================== */
 
     var DocumentUtils = window.DocumentUtils;
+    window.SettingsScanErrorState = window.SettingsScanErrorState || {
+        summaryHtml: "Загрузка…",
+        listHtml: ""
+    };
+    var SettingsScanErrorState = window.SettingsScanErrorState;
+    var _scanErrorsLoaded = false;
+    var _scanErrorsLoading = false;
 
     /* ==============================================================
        2. Клиент для REST API настроек и сканирования
        ============================================================== */
 
-    var SettingsAPI = {
-        getScanStatus: function () {
-            return fetch("/api/scan/status")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки статуса сканирования");
-                    }
-                    return response.json();
-                });
-        },
-
-        startScan: function () {
-            return fetch("/api/scan/start", { method: "POST" })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка запуска сканирования");
-                        });
-                    }
-                    return response.json();
-                });
-        },
-
-        cancelScan: function () {
-            return fetch("/api/scan/cancel", { method: "POST" })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка отмены сканирования");
-                        });
-                    }
-                    return response.json();
-                });
-        },
-
-        getModules: function () {
-            return fetch("/api/modules")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки списка модулей");
-                    }
-                    return response.json();
-                });
-        },
-
-        getSettings: function () {
-            return fetch("/api/settings")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки настроек");
-                    }
-                    return response.json();
-                });
-        },
-
-        updateSettings: function (data) {
-            return fetch("/api/settings", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(data),
-            })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (d) {
-                            throw new Error(d.detail || "Ошибка обновления настроек");
-                        });
-                    }
-                    return response.json();
-                });
-        },
-
-        getDiagnostics: function () {
-            return fetch("/api/diagnostics")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки диагностики");
-                    }
-                    return response.json();
-                });
-        },
-
-        changePassword: function (username, oldPassword, newPassword) {
-            return fetch("/api/auth/change-password", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    username: username,
-                    old_password: oldPassword,
-                    new_password: newPassword,
-                }),
-            })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (d) {
-                            throw new Error(d.detail || "Ошибка смены пароля");
-                        });
-                    }
-                    return response.json();
-                });
-        }
-    };
+    var SettingsAPI = window.SettingsAPI;
 
     /* ==============================================================
        3. Рендеринг разделов настроек
        ============================================================== */
 
-    var SettingsRenderer = {
-        renderProfile: function (data) {
-            var html =
-                '<div class="settings-section">' +
-                '<h3>Профиль</h3>' +
-                '<table class="settings-table">' +
-                '<tr>' +
-                '<td class="settings-label">Имя пользователя</td>' +
-                '<td>' + DocumentUtils.escapeHtml(data.username || "") + '</td>' +
-                '</tr>' +
-                '<tr>' +
-                '<td class="settings-label">Роль</td>' +
-                '<td>' + DocumentUtils.escapeHtml(data.role || "") + '</td>' +
-                '</tr>' +
-                '</table>' +
-                '</div>';
-            html +=
-                '<div class="settings-section">' +
-                '<h4>Смена пароля</h4>' +
-                '<form id="settings-change-password-form">' +
-                '<div class="settings-form-group">' +
-                '<label for="settings-old-password">Текущий пароль</label>' +
-                '<input type="password" id="settings-old-password" ' +
-                'autocomplete="current-password" required>' +
-                '</div>' +
-                '<div class="settings-form-group">' +
-                '<label for="settings-new-password">Новый пароль</label>' +
-                '<input type="password" id="settings-new-password" ' +
-                'autocomplete="new-password" required>' +
-                '<p class="settings-hint">' +
-                'Минимум 10 символов. Не должен совпадать с именем ' +
-                'пользователя или состоять только из цифр.' +
-                '</p>' +
-                '</div>' +
-                '<div class="settings-form-group">' +
-                '<label for="settings-confirm-password">' +
-                'Подтверждение нового пароля</label>' +
-                '<input type="password" id="settings-confirm-password" ' +
-                'autocomplete="new-password" required>' +
-                '</div>' +
-                '<button type="submit" class="btn btn--primary">' +
-                'Сменить пароль</button>' +
-                '</form>' +
-                '<div id="settings-profile-message" ' +
-                'class="settings-message"></div>' +
-                '</div>';
-            return html;
-        },
-
-        renderInterfaceSection: function () {
-            var html =
-                '<div class="settings-section">' +
-                '<h3>Интерфейс</h3>' +
-                '<div class="settings-form-group">' +
-                '<label for="settings-theme">Тема оформления</label>' +
-                '<select id="settings-theme" class="input">' +
-                '<option value="">Загрузка…</option>' +
-                '</select>' +
-                '</div>' +
-                '<div class="settings-form-group">' +
-                '<label for="settings-font-size">Размер шрифта</label>' +
-                '<select id="settings-font-size" disabled>' +
-                '<option value="small">Маленький</option>' +
-                '<option value="medium" selected>Средний</option>' +
-                '<option value="large">Большой</option>' +
-                '</select>' +
-                '</div>' +
-                '<p class="settings-hint">' +
-                'Настройки размера шрифта будут доступны в будущих версиях.' +
-                '</p>' +
-                '</div>';
-            return html;
-        },
-
-        renderScanSection: function (data) {
-            var statusText = getScanStatusText(data.status);
-            var isRunning = data.status === "running";
-            var progressPercent = data.progress_percent || 0;
-            var html =
-                '<div class="settings-section">' +
-                '<h3>Сканирование</h3>' +
-                '<div class="settings-scan-status">' +
-                '<div class="settings-scan-status-row">' +
-                '<span class="settings-label">Статус:</span>' +
-                '<span class="settings-value badge--' + DocumentUtils.escapeHtml(data.status) + '">' +
-                DocumentUtils.escapeHtml(statusText) + '</span>' +
-                '</div>';
-            if (isRunning || data.status === "completed" || data.status === "interrupted") {
-                html +=
-                    '<div class="settings-scan-status-row">' +
-                    '<span class="settings-label">Прогресс:</span>' +
-                    '<span class="settings-value">' +
-                    progressPercent.toFixed(1) + '%</span>' +
-                    '</div>' +
-                    '<div class="settings-progress">' +
-                    '<div class="settings-progress-bar" ' +
-                    'style="width: ' + progressPercent.toFixed(1) + '%"></div>' +
-                    '</div>' +
-                    '<div class="settings-scan-status-row">' +
-                    '<span class="settings-label">Обработано:</span>' +
-                    '<span class="settings-value">' +
-                    data.processed_files + ' / ' + data.total_files + '</span>' +
-                    '</div>';
-                if (data.current_file) {
-                    html +=
-                        '<div class="settings-scan-status-row">' +
-                        '<span class="settings-label">Текущий файл:</span>' +
-                        '<span class="settings-value settings-file-path">' +
-                        DocumentUtils.escapeHtml(data.current_file) + '</span>' +
-                        '</div>';
-                }
-                html +=
-                    '<div class="settings-scan-counters">' +
-                    '<span>Проиндексировано: <b>' + data.indexed_files + '</b></span>' +
-                    '<span>Дубликаты: <b>' + data.duplicate_files + '</b></span>' +
-                    '<span>Пропущено: <b>' + data.skipped_files + '</b></span>' +
-                    '<span>Ошибки: <b>' + data.error_files + '</b></span>' +
-                    '</div>';
-            }
-            html += '</div>';
-            html += '<div class="settings-scan-controls">';
-            if (isRunning) {
-                // Плоская SVG-иконка «стоп» (Feather: square)
-                html +=
-                    '<button id="settings-btn-cancel-scan" class="btn btn--danger">' +
-                    '  <svg xmlns="http://www.w3.org/2000/svg" ' +
-                    '       viewBox="0 0 24 24" ' +
-                    '       class="icon icon--sm" ' +
-                    '       aria-hidden="true">' +
-                    '    <rect x="5" y="5" width="14" height="14" rx="1"></rect>' +
-                    '  </svg>' +
-                    '  <span>Отменить сканирование</span>' +
-                    '</button>';
-            } else {
-                // Плоская SVG-иконка «воспроизведение» (Feather: play)
-                html +=
-                    '<button id="settings-btn-start-scan" class="btn btn--primary">' +
-                    '  <svg xmlns="http://www.w3.org/2000/svg" ' +
-                    '       viewBox="0 0 24 24" ' +
-                    '       class="icon icon--sm" ' +
-                    '       aria-hidden="true">' +
-                    '    <polygon points="6 4 20 12 6 20 6 4"></polygon>' +
-                    '  </svg>' +
-                    '  <span>Запустить сканирование</span>' +
-                    '</button>';
-            }
-            html += '</div>';
-            html += '<div id="settings-scan-message" class="settings-message"></div>';
-            html += '</div>';
-            return html;
-        },
-
-        renderSecondaryScanSection: function (data) {
-            var statusText = "Вторичная обработка…";
-            var isRunning = data.status === "running" || data.stage === "started" ||
-                data.stage === "metadata_update" || data.stage === "modules";
-            var progressPercent = data.progress_percent || 0;
-            var stageText = "";
-
-            if (data.stage === "metadata_update") {
-                stageText = " (обновление метаданных)";
-            } else if (data.stage === "modules" && data.module_name) {
-                stageText = " (" + data.module_name + ")";
-            }
-
-            var html =
-                '<div class="settings-section">' +
-                '<h3>Сканирование</h3>' +
-                '<div class="settings-scan-status">' +
-                '<div class="settings-scan-status-row">' +
-                '<span class="settings-label">Статус:</span>' +
-                '<span class="settings-value badge--running">' +
-                DocumentUtils.escapeHtml(statusText) + '</span>' +
-                '</div>' +
-                '<div class="settings-scan-status-row">' +
-                '<span class="settings-label">Прогресс:</span>' +
-                '<span class="settings-value">' +
-                progressPercent.toFixed(1) + '%' + stageText + '</span>' +
-                '</div>' +
-                '<div class="settings-progress">' +
-                '<div class="settings-progress-bar" ' +
-                'style="width: ' + progressPercent.toFixed(1) + '%"></div>' +
-                '</div>';
-
-            if (typeof data.processed_documents !== "undefined" &&
-                typeof data.total_documents !== "undefined") {
-                html +=
-                    '<div class="settings-scan-status-row">' +
-                    '<span class="settings-label">Обработано:</span>' +
-                    '<span class="settings-value">' +
-                    data.processed_documents + ' / ' + data.total_documents + '</span>' +
-                    '</div>';
-            }
-
-            html += '</div>';
-
-            html += '<div class="settings-scan-controls">';
-            if (isRunning) {
-                html +=
-                    '<button id="settings-btn-cancel-scan" class="btn btn--danger">' +
-                    '  <svg xmlns="http://www.w3.org/2000/svg" ' +
-                    '       viewBox="0 0 24 24" ' +
-                    '       class="icon icon--sm" ' +
-                    '       aria-hidden="true">' +
-                    '    <rect x="5" y="5" width="14" height="14" rx="1"></rect>' +
-                    '  </svg>' +
-                    '  <span>Отменить сканирование</span>' +
-                    '</button>';
-            }
-            html += '</div>';
-            html += '<div id="settings-scan-message" class="settings-message"></div>';
-            html += '</div>';
-            return html;
-        },
-
-        renderModulesSection: function (data) {
-            var modules = data.modules || [];
-            var html =
-                '<div class="settings-section">' +
-                '<h3>Модули</h3>';
-            if (modules.length === 0) {
-                html += '<p class="settings-empty">Модули не обнаружены.</p>';
-            } else {
-                html += '<table class="settings-table">';
-                html += '<thead><tr><th>Имя модуля</th><th>Статус</th></tr></thead><tbody>';
-                for (var i = 0; i < modules.length; i++) {
-                    var module = modules[i];
-                    html +=
-                        '<tr>' +
-                        '<td>' + DocumentUtils.escapeHtml(module.module_name) + '</td>' +
-                        '<td><span class="badge badge--' +
-                        DocumentUtils.escapeHtml(module.status) + '">' +
-                        DocumentUtils.escapeHtml(module.status) + '</span></td>' +
-                        '</tr>';
-                }
-                html += '</tbody></table>';
-            }
-            html += '</div>';
-            return html;
-        },
-
-        renderSystemSection: function (data) {
-            var html =
-                '<div class="settings-section">' +
-                '<h3>Система</h3>' +
-                '<form id="settings-system-form">' +
-                '<div class="settings-form-group">' +
-                '<label for="settings-rd-directory">Путь к каталогу с документацией</label>' +
-                '<input type="text" id="settings-rd-directory" ' +
-                'value="' + DocumentUtils.escapeHtml(data.rd_directory || "") + '" ' +
-                'placeholder="/path/to/rd_documents">' +
-                '<p class="settings-hint">Каталог с PDF-файлами рабочей документации.</p>' +
-                '</div>' +
-                '<div class="settings-form-group">' +
-                '<label for="settings-db-path">Путь к файлу базы данных</label>' +
-                '<input type="text" id="settings-db-path" ' +
-                'value="' + DocumentUtils.escapeHtml(data.db_path || "") + '" ' +
-                'placeholder="/path/to/dds_database.db">' +
-                '<p class="settings-hint">Изменение требует перезапуска DDS.</p>' +
-                '</div>' +
-                '<div class="settings-form-group">' +
-                '<label for="settings-modules-directory">Путь к каталогу модулей</label>' +
-                '<input type="text" id="settings-modules-directory" ' +
-                'value="' + DocumentUtils.escapeHtml(data.modules_directory || "") + '" disabled>' +
-                '<p class="settings-hint">Изменение через веб-интерфейс не поддерживается.</p>' +
-                '</div>' +
-                // Плоская SVG-иконка «сохранить» (Feather: save)
-                '<button type="submit" class="btn btn--primary">' +
-                '  <svg xmlns="http://www.w3.org/2000/svg" ' +
-                '       viewBox="0 0 24 24" ' +
-                '       class="icon icon--sm" ' +
-                '       aria-hidden="true">' +
-                '    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>' +
-                '    <polyline points="17 21 17 13 7 13 7 21"></polyline>' +
-                '    <polyline points="7 3 7 8 15 8"></polyline>' +
-                '  </svg>' +
-                '  <span>Сохранить настройки</span>' +
-                '</button>' +
-                '</form>' +
-                '<div id="settings-system-message" class="settings-message"></div>' +
-                '</div>';
-            return html;
-        },
-
-        renderDiagnosticsSection: function (data) {
-            var html =
-                '<div class="settings-section">' +
-                '<h3>Диагностика</h3>';
-            if (data.event_bus) {
-                html +=
-                    '<h4>Шина событий</h4>' +
-                    '<table class="settings-table">' +
-                    '<tr><td>Размер очереди</td><td>' + data.event_bus.queue_size + '</td></tr>' +
-                    '<tr><td>Потеряно событий</td><td>' + data.event_bus.dropped_events_total + '</td></tr>' +
-                    '<tr><td>Подписчиков</td><td>' + data.event_bus.subscriber_count + '</td></tr>' +
-                    '<tr><td>Работает</td><td>' + (data.event_bus.running ? 'Да' : 'Нет') + '</td></tr>' +
-                    '</table>';
-            }
-            if (data.search_capabilities) {
-                html +=
-                    '<h4>Возможности поиска</h4>' +
-                    '<p>' + DocumentUtils.escapeHtml(data.search_capabilities.join(', ')) + '</p>';
-            }
-            if (data.db_pool) {
-                html +=
-                    '<h4>Пул соединений БД</h4>' +
-                    '<table class="settings-table">' +
-                    '<tr><td>Размер пула чтения</td><td>' + data.db_pool.read_pool_size + '</td></tr>' +
-                    '<tr><td>Пул чтения закрыт</td><td>' + (data.db_pool.read_pool_closed ? 'Да' : 'Нет') + '</td></tr>' +
-                    '<tr><td>Соединение записи активно</td><td>' + (data.db_pool.write_connection_active ? 'Да' : 'Нет') + '</td></tr>' +
-                    '</table>';
-            }
-            html += '</div>';
-            return html;
-        }
-    };
-
-    /* ==============================================================
-       4. Управление панелью настроек
-       ============================================================== */
+    var SettingsRenderer = window.SettingsRenderer;
 
     var SettingsPanel = {
         isOpen: false,
@@ -551,8 +134,6 @@
          * @type {boolean}
          * @private
          */
-        _searchIconActiveBefore: false,
-
         /**
          * Флаг привязки SSE-обработчиков (скорректированный план,
          * шаг 5.6 рефакторинга v5.0).
@@ -569,6 +150,8 @@
          * @private
          */
         _sseBound: false,
+        _loadSeq: 0,
+        _renderedScanStatus: "",
 
         init: function (options) {
             this.userData = {
@@ -588,22 +171,41 @@
                 });
             }
             this.initSSEHandlers();
+            var self = this;
+            if (!this._operationsBound) {
+                this._operationsBound = true;
+                window.addEventListener("dds:operation-complete", function (event) {
+                    var detail = event.detail || {};
+                    if (!/^database-health/.test(detail.type || "")) return;
+                    if (!detail.ok) {
+                        if (self.isOpen && self.activeSection === "database") {
+                            var content = document.getElementById("settings-content");
+                            if (content) {
+                                content.innerHTML =
+                                    '<div class="settings-error">' +
+                                    DocumentUtils.escapeHtml(
+                                        detail.error || "Ошибка проверки БД"
+                                    ) + '</div>';
+                            }
+                        }
+                        return;
+                    }
+                    self._databaseHealth = detail.data;
+                    if (self.isOpen && self.activeSection === "database") {
+                        var node = document.getElementById("settings-content");
+                        if (node) {
+                            node.innerHTML =
+                                SettingsRenderer.renderDatabaseSection(detail.data);
+                            self.bindDatabaseEvents();
+                        }
+                    }
+                });
+            }
         },
 
         open: function () {
             if (this.isOpen) return;
             this.isOpen = true;
-
-            // Запоминаем текущее состояние иконки поиска и временно
-            // его снимаем, чтобы визуально активной была только иконка настроек.
-            if (typeof window.DDSApp !== "undefined" &&
-                typeof window.DDSApp.getSearchIconActive === "function" &&
-                typeof window.DDSApp.setSearchIconActive === "function") {
-                this._searchIconActiveBefore = window.DDSApp.getSearchIconActive();
-                window.DDSApp.setSearchIconActive(false);
-            } else {
-                this._searchIconActiveBefore = false;
-            }
 
             this._setActivityIconActive(true);
 
@@ -635,13 +237,6 @@
             this.isOpen = false;
 
             this._setActivityIconActive(false);
-
-            // Восстанавливаем активное состояние иконки поиска,
-            // если оно было активно до открытия панели настроек.
-            if (typeof window.DDSApp !== "undefined" &&
-                typeof window.DDSApp.setSearchIconActive === "function") {
-                window.DDSApp.setSearchIconActive(this._searchIconActiveBefore);
-            }
 
             var overlay = document.getElementById("settings-overlay");
             if (overlay) {
@@ -678,7 +273,10 @@
                 html += '<button class="settings-nav-item" data-section="scan">Сканирование</button>';
                 html += '<button class="settings-nav-item" data-section="modules">Модули</button>';
                 html += '<button class="settings-nav-item" data-section="system">Система</button>';
+                html += '<button class="settings-nav-item" data-section="rb-doc-card">Импорт инфо</button>';
+                html += '<button class="settings-nav-item" data-section="database">База данных</button>';
                 html += '<button class="settings-nav-item" data-section="diagnostics">Диагностика</button>';
+                html += '<button class="settings-nav-item" data-section="logs">Логи</button>';
             }
             html += '</div>';
             html += '<div class="settings-content" id="settings-content"></div>';
@@ -703,6 +301,10 @@
             var content = document.getElementById("settings-content");
             if (!content) return;
             var self = this;
+            var seq = (this._loadSeq = (this._loadSeq || 0) + 1);
+            var isCurrent = function () {
+                return seq === self._loadSeq && self.activeSection === sectionId;
+            };
             switch (sectionId) {
                 case "profile":
                     content.innerHTML = SettingsRenderer.renderProfile(this.userData);
@@ -713,12 +315,22 @@
                     self.bindInterfaceEvents();
                     break;
                 case "scan":
+                    _scanErrorsLoaded = false;
                     SettingsAPI.getScanStatus()
                         .then(function (data) {
+                            if (!isCurrent()) return;
+                            self._renderedScanStatus = data.status;
+                            self._indexRefreshRunning = !!data.index_refresh_running;
                             content.innerHTML = SettingsRenderer.renderScanSection(data);
+                            UIStateManager.update({
+                                scan_status: data.status,
+                                index_refresh_running: !!data.index_refresh_running
+                            });
                             self.bindScanEvents(data.status);
+                            self.loadScanErrors();
                             self.registerScanRules();
                             UIStateManager.apply();
+                            self.startScanPolling();
                             if (data.status === "running") {
                                 if (typeof window.DDSApp !== "undefined" &&
                                     window.DDSApp.startScanMonitoring) {
@@ -727,6 +339,7 @@
                             }
                         })
                         .catch(function (error) {
+                            if (!isCurrent()) return;
                             content.innerHTML =
                                 '<div class="settings-error">' +
                                 DocumentUtils.escapeHtml(error.message) + '</div>';
@@ -735,34 +348,71 @@
                 case "modules":
                     SettingsAPI.getModules()
                         .then(function (data) {
+                            if (!isCurrent()) return;
                             content.innerHTML = SettingsRenderer.renderModulesSection(data);
                         })
                         .catch(function (error) {
+                            if (!isCurrent()) return;
                             content.innerHTML =
                                 '<div class="settings-error">' +
                                 DocumentUtils.escapeHtml(error.message) + '</div>';
                         });
                     break;
+                case "rb-doc-card":
+                    content.innerHTML = SettingsRenderer.renderRbDocCardSection();
+                    self.bindRbDocCardEvents();
+                    break;
                 case "system":
                     SettingsAPI.getSettings()
                         .then(function (data) {
+                            if (!isCurrent()) return;
                             content.innerHTML = SettingsRenderer.renderSystemSection(data);
                             self.bindSystemEvents();
                             self.registerSystemRules();
                             UIStateManager.apply();
                         })
                         .catch(function (error) {
+                            if (!isCurrent()) return;
                             content.innerHTML =
                                 '<div class="settings-error">' +
                                 DocumentUtils.escapeHtml(error.message) + '</div>';
                         });
                     break;
+                case "database":
+                    if (self._databaseHealth) {
+                        content.innerHTML = SettingsRenderer.renderDatabaseSection(
+                            self._databaseHealth
+                        );
+                        self.bindDatabaseEvents();
+                    } else {
+                        content.innerHTML =
+                            SettingsRenderer.renderDatabaseChecking();
+                        self.startDatabaseCheck(false);
+                    }
+                    break;
                 case "diagnostics":
                     SettingsAPI.getDiagnostics()
                         .then(function (data) {
+                            if (!isCurrent()) return;
                             content.innerHTML = SettingsRenderer.renderDiagnosticsSection(data);
                         })
                         .catch(function (error) {
+                            if (!isCurrent()) return;
+                            content.innerHTML =
+                                '<div class="settings-error">' +
+                                DocumentUtils.escapeHtml(error.message) + '</div>';
+                        });
+                    break;
+                case "logs":
+                    content.innerHTML = '<div class="settings-loading">Загрузка логов…</div>';
+                    SettingsAPI.getLogs()
+                        .then(function (data) {
+                            if (!isCurrent()) return;
+                            content.innerHTML = SettingsRenderer.renderLogsSection(data);
+                            self.bindLogsEvents();
+                        })
+                        .catch(function (error) {
+                            if (!isCurrent()) return;
                             content.innerHTML =
                                 '<div class="settings-error">' +
                                 DocumentUtils.escapeHtml(error.message) + '</div>';
@@ -776,7 +426,7 @@
         registerScanRules: function () {
             if (typeof UIStateManager === "undefined") return;
             UIStateManager.addRule("settings-btn-start-scan", function (f) {
-                return f.scan_status !== "running";
+                return f.scan_status !== "running" && !f.index_refresh_running;
             });
             UIStateManager.addRule("settings-btn-cancel-scan", function (f) {
                 return f.scan_status === "running";
@@ -788,6 +438,66 @@
             UIStateManager.addRule("settings-system-form", function (f) {
                 return f.scan_status !== "running";
             }, { target: "form" });
+        },
+
+        _themeVar: function (css, name) {
+            var match = css.match(new RegExp(name + "\\s*:\\s*([^;]+);"));
+            return match ? match[1].trim() : "";
+        },
+
+        _syncThemePreview: function (theme) {
+            var cards = document.querySelectorAll(".theme-preview-card");
+            for (var i = 0; i < cards.length; i += 1) {
+                cards[i].classList.toggle(
+                    "is-active",
+                    cards[i].getAttribute("data-theme") === theme
+                );
+            }
+        },
+
+        _renderThemePreviews: function (themes, currentTheme) {
+            var container = document.getElementById("settings-theme-preview");
+            if (!container) return;
+            container.replaceChildren();
+            themes.forEach(function (theme) {
+                var card = document.createElement("button");
+                card.type = "button";
+                card.className = "theme-preview-card";
+                card.dataset.theme = theme;
+                card.setAttribute("aria-label", "Применить тему " + theme);
+                var swatches = document.createElement("span");
+                swatches.className = "theme-preview__swatches";
+                ["--bg-editor", "--bg-sidebar", "--fg-accent", "--fg-primary"].forEach(
+                    function () {
+                        var swatch = document.createElement("span");
+                        swatch.className = "theme-preview__swatch";
+                        swatches.appendChild(swatch);
+                    }
+                );
+                var label = document.createElement("span");
+                label.textContent = theme.charAt(0).toUpperCase() + theme.slice(1);
+                card.appendChild(swatches);
+                card.appendChild(label);
+                card.addEventListener("click", function () {
+                    ThemeManager.applyTheme(theme);
+                    SettingsPanel._syncThemePreview(theme);
+                    var select = document.getElementById("settings-theme");
+                    if (select) select.value = theme;
+                });
+                container.appendChild(card);
+                card.classList.toggle("is-active", theme === currentTheme);
+                fetch("/static/css/theme-" + theme + ".css")
+                    .then(function (response) { return response.text(); })
+                    .then(function (css) {
+                        var names = ["--bg-editor", "--bg-sidebar", "--fg-accent", "--fg-primary"];
+                        var swatchNodes = card.querySelectorAll(".theme-preview__swatch");
+                        for (var i = 0; i < names.length && i < swatchNodes.length; i += 1) {
+                            var value = SettingsPanel._themeVar(css, names[i]);
+                            if (value) swatchNodes[i].style.background = value;
+                        }
+                    })
+                    .catch(function () {});
+            });
         },
 
         bindInterfaceEvents: function () {
@@ -813,6 +523,7 @@
                         }
                         themeSelect.appendChild(option);
                     });
+                    SettingsPanel._renderThemePreviews(themes, currentTheme);
                 })
                 .catch(function (error) {
                     themeSelect.innerHTML = '<option value="dark">Dark (по умолчанию)</option>';
@@ -824,8 +535,17 @@
                 var selectedTheme = themeSelect.value;
                 if (selectedTheme) {
                     ThemeManager.applyTheme(selectedTheme);
+                    SettingsPanel._syncThemePreview(selectedTheme);
                 }
             });
+
+            var densitySelect = document.getElementById("settings-density");
+            if (densitySelect && typeof DDSDensity !== "undefined") {
+                densitySelect.value = DDSDensity.get();
+                densitySelect.addEventListener("change", function () {
+                    DDSDensity.set(densitySelect.value);
+                });
+            }
         },
 
         /**
@@ -857,13 +577,14 @@
 
             SSEModule.onProgress(function (data) {
                 if (!self.isOpen || self.activeSection !== "scan") return;
-                var content = document.getElementById("settings-content");
-                if (content) {
-                    content.innerHTML = SettingsRenderer.renderScanSection(data);
-                    self.bindScanEvents(data.status);
-                    self.registerScanRules();
-                    UIStateManager.apply();
+                if (self._renderedScanStatus !== data.status) {
+                    self.loadSection("scan");
+                    return;
                 }
+                SettingsRenderer.updateScanSection(data);
+                self.loadScanErrors();
+                self.registerScanRules();
+                UIStateManager.apply();
             });
 
             SSEModule.onComplete(function (data) {
@@ -871,13 +592,7 @@
                     UIStateManager.update({ scan_status: data.status });
                 }
                 if (self.isOpen && self.activeSection === "scan") {
-                    var content = document.getElementById("settings-content");
-                    if (content) {
-                        content.innerHTML = SettingsRenderer.renderScanSection(data);
-                        self.bindScanEvents(data.status);
-                        self.registerScanRules();
-                        UIStateManager.apply();
-                    }
+                    self.loadSection("scan");
                 }
             });
 
@@ -985,6 +700,31 @@
             }
         },
 
+        startScanPolling: function () {
+            var self = this;
+            if (this._scanPollTimer) {
+                clearInterval(this._scanPollTimer);
+                this._scanPollTimer = null;
+            }
+            this._scanPollTimer = setInterval(function () {
+                if (document.hidden) { return; }
+                if (!self.isOpen || self.activeSection !== "scan") {
+                    clearInterval(self._scanPollTimer);
+                    self._scanPollTimer = null;
+                    return;
+                }
+                SettingsAPI.getScanStatus()
+                    .then(function (data) {
+                        var running = !!data.index_refresh_running;
+                        if (running !== self._indexRefreshRunning) {
+                            self._indexRefreshRunning = running;
+                            self.loadSection("scan");
+                        }
+                    })
+                    .catch(function () { /* статус-бар покажет ошибку */ });
+            }, 5000);
+        },
+
         bindScanEvents: function (currentStatus) {
             var self = this;
             var startBtn = document.getElementById("settings-btn-start-scan");
@@ -1015,7 +755,10 @@
                     SettingsAPI.cancelScan()
                         .then(function (data) {
                             self.showScanMessage(data.message || "Отмена запрошена.", "info");
-                            self.loadSection("scan");
+                            window.dispatchEvent(new Event("dds:scan-cancel-requested"));
+                            var badge = document.getElementById("settings-scan-status-badge");
+                            if (badge) badge.textContent = "Остановка запрошена";
+                            cancelBtn.disabled = true;
                         })
                         .catch(function (error) {
                             self.showScanMessage(error.message, "error");
@@ -1024,16 +767,419 @@
                         });
                 });
             }
+            var errorsBox = document.getElementById("settings-scan-errors");
+            if (errorsBox) {
+                errorsBox.addEventListener("click", function (event) {
+                    var showBtn = event.target.closest("[data-scan-errors-show]");
+                    if (showBtn) {
+                        self._showScanErrors(
+                            parseInt(showBtn.dataset.scanErrorsShow, 10)
+                        );
+                        return;
+                    }
+                    var deleteBtn = event.target.closest("[data-scan-errors-delete]");
+                    if (deleteBtn) {
+                        self._deleteScanErrors(
+                            parseInt(deleteBtn.dataset.scanErrorsDelete, 10)
+                        );
+                    }
+                });
+            }
+        },
+
+        loadScanErrors: function () {
+            var summary = document.getElementById("settings-scan-errors-summary");
+            var list = document.getElementById("settings-scan-errors-list");
+            if (!summary || !list) return;
+            var self = this;
+            var apply = function () {
+                var s = document.getElementById("settings-scan-errors-summary");
+                var l = document.getElementById("settings-scan-errors-list");
+                if (s) s.innerHTML = SettingsScanErrorState.summaryHtml;
+                if (l) l.innerHTML = SettingsScanErrorState.listHtml;
+            };
+            if (!this.isAdmin) {
+                SettingsScanErrorState.summaryHtml = "Недостаточно прав для просмотра ошибок.";
+                SettingsScanErrorState.listHtml = "";
+                _scanErrorsLoaded = true;
+                apply();
+                return;
+            }
+            if (_scanErrorsLoading) return;
+            if (_scanErrorsLoaded) {
+                apply();
+                return;
+            }
+            _scanErrorsLoading = true;
+            summary.textContent = "Загрузка…";
+            SettingsAPI.getScanErrorStats()
+                .then(function (data) {
+                    var sizeKb = Math.round((data.size_bytes || 0) / 1024);
+                    SettingsScanErrorState.summaryHtml =
+                        "Всего записей: " + data.rows_total +
+                        ", сканирований: " + data.scans_total +
+                        ", размер: " + sizeKb + " КБ";
+                    var scans = data.scans || [];
+                    if (scans.length === 0) {
+                        SettingsScanErrorState.listHtml = '<p class="settings-empty">Ошибок нет.</p>';
+                    } else {
+                        var html = '<table class="settings-table">' +
+                            '<thead><tr><th>Скан</th><th>Ошибок</th><th></th></tr></thead><tbody>';
+                        for (var i = 0; i < scans.length; i++) {
+                            var item = scans[i];
+                            html += '<tr>' +
+                                '<td>#' + item.scan_id + '</td>' +
+                                '<td>' + item.errors + '</td>' +
+                                '<td>' +
+                                '<button class="btn" data-scan-errors-show="' +
+                                item.scan_id + '">Показать</button> ' +
+                                '<button class="btn btn--danger" data-scan-errors-delete="' +
+                                item.scan_id + '">Удалить</button>' +
+                                '</td></tr>';
+                        }
+                        html += '</tbody></table>';
+                        SettingsScanErrorState.listHtml = html;
+                    }
+                    _scanErrorsLoaded = true;
+                    apply();
+                })
+                .catch(function (error) {
+                    SettingsScanErrorState.summaryHtml = "Не удалось загрузить ошибки: " +
+                        (error.message || "неизвестная ошибка");
+                    SettingsScanErrorState.listHtml = "";
+                    _scanErrorsLoaded = true;
+                    apply();
+                })
+                .finally(function () {
+                    _scanErrorsLoading = false;
+                });
+        },
+
+        _showScanErrors: function (scanId) {
+            var details = document.getElementById("settings-scan-errors-details");
+            if (!details) return;
+            details.innerHTML = '<p class="settings-hint">Загрузка…</p>';
+            SettingsAPI.getScanErrors(scanId, 100, 0)
+                .then(function (data) {
+                    if (!data.errors || data.errors.length === 0) {
+                        details.innerHTML = '<p class="settings-empty">Ошибок нет.</p>';
+                        return;
+                    }
+                    var labels = {
+                        too_big: "слишком большой файл",
+                        empty_file: "пустой файл",
+                        corrupt: "повреждённый PDF",
+                        encrypted: "PDF под паролем",
+                        timeout: "таймаут извлечения",
+                        io_error: "ошибка доступа к файлу",
+                        index_plan_error: "не удалось построить план",
+                        flush_loss: "потеря буфера",
+                        write_error: "ошибка записи"
+                    };
+                    var advice = {
+                        too_big: "уменьшить файл или поднять лимит",
+                        empty_file: "восстановить файл",
+                        corrupt: "пересохранить PDF",
+                        encrypted: "снять пароль или исключить файл"
+                    };
+                    var groups = {};
+                    for (var gi = 0; gi < data.errors.length; gi++) {
+                        var code = data.errors[gi].error_code || "unknown";
+                        groups[code] = (groups[code] || 0) + 1;
+                    }
+                    var html = '<h5>Ошибки скана #' + data.scan_id +
+                        ' (показано ' + data.errors.length + ' из ' + data.total + ')</h5>';
+                    html += '<div class="settings-scan-error-groups">' +
+                        '<p class="settings-hint">Повторное сканирование не исправит ' +
+                        'файлы с ошибками источника. Сгруппировано по причине:</p>' +
+                        '<table class="settings-table"><thead><tr>' +
+                        '<th>Причина</th><th>Кол-во</th><th>Что делать</th>' +
+                        '</tr></thead><tbody>';
+                    Object.keys(groups).forEach(function (code) {
+                        html += '<tr><td>' +
+                            DocumentUtils.escapeHtml(labels[code] || code) + '</td>' +
+                            '<td>' + groups[code] + '</td><td>' +
+                            DocumentUtils.escapeHtml(advice[code] || "проверить файл") +
+                            '</td></tr>';
+                    });
+                    html += '</tbody></table></div>';
+                    html += '<table class="settings-table">' +
+                        '<thead><tr><th>Файл</th><th>Этап</th><th>Код</th>' +
+                        '<th>Сообщение</th></tr></thead><tbody>';
+                    for (var i = 0; i < data.errors.length; i++) {
+                        var error = data.errors[i];
+                        html += '<tr>' +
+                            '<td class="settings-file-path">' +
+                            DocumentUtils.escapeHtml(error.file_path) + '</td>' +
+                            '<td>' + DocumentUtils.escapeHtml(error.stage) + '</td>' +
+                            '<td>' + DocumentUtils.escapeHtml(error.error_code || "—") + '</td>' +
+                            '<td>' + DocumentUtils.escapeHtml(error.message) + '</td>' +
+                            '</tr>';
+                    }
+                    html += '</tbody></table>';
+                    details.innerHTML = html;
+                })
+                .catch(function (error) {
+                    details.innerHTML = '<div class="settings-error">' +
+                        DocumentUtils.escapeHtml(error.message) + '</div>';
+                });
+        },
+
+        _deleteScanErrors: function (scanId) {
+            if (!window.confirm("Удалить ошибки сканирования #" + scanId + "?")) {
+                return;
+            }
+            var self = this;
+            SettingsAPI.deleteScanErrors(scanId)
+                .then(function (data) {
+                    var details = document.getElementById("settings-scan-errors-details");
+                    if (details) details.innerHTML = "";
+                    self.showScanMessage("Удалено записей: " + data.deleted, "info");
+                    self.loadScanErrors();
+                })
+                .catch(function (error) {
+                    self.showScanMessage(error.message, "error");
+                });
+        },
+
+        loadFileNamesExportInfo: function () {
+            var pathEl = document.getElementById("settings-file-names-path");
+            var button = document.getElementById("settings-btn-export-file-names");
+            if (!pathEl || !button) return;
+            SettingsAPI.getFileNamesExportInfo()
+                .then(function (data) {
+                    pathEl.textContent = data.path +
+                        " · документов: " + data.document_count;
+                    button.disabled = false;
+                    button.dataset.exportPath = data.path;
+                })
+                .catch(function (error) {
+                    pathEl.textContent = "Не удалось получить путь: " +
+                        (error.message || "неизвестная ошибка");
+                    button.disabled = true;
+                });
+        },
+
+        bindFileNamesExport: function () {
+            var button = document.getElementById("settings-btn-export-file-names");
+            var message = document.getElementById("settings-file-names-message");
+            var pathEl = document.getElementById("settings-file-names-path");
+            if (!button) return;
+            button.addEventListener("click", function () {
+                if (button.disabled) return;
+                var originalHtml = button.innerHTML;
+                button.disabled = true;
+                button.textContent = "Выгрузка...";
+                button.setAttribute("aria-busy", "true");
+                if (message) {
+                    message.className = "settings-message";
+                    message.textContent = "Выгрузка...";
+                }
+                SettingsAPI.exportFileNames()
+                    .then(function (data) {
+                        if (message) {
+                            message.className = "settings-message success";
+                            message.textContent = "Файл сформирован, начинается скачивание · записей: " +
+                                data.document_count;
+                        }
+                        SettingsAPI.downloadFileNamesExport();
+                        if (pathEl) {
+                            pathEl.textContent = data.path +
+                                " · документов: " + data.document_count;
+                        }
+                    })
+                    .catch(function (error) {
+                        if (message) {
+                            message.className = "settings-message error";
+                            message.textContent = "Ошибка выгрузки: " +
+                                (error.message || "неизвестная ошибка");
+                        }
+                    })
+                    .finally(function () {
+                        button.innerHTML = originalHtml;
+                        button.disabled = false;
+                        button.removeAttribute("aria-busy");
+                    });
+            });
+        },
+
+        bindLogsEvents: function () {
+            var self = this;
+            var refresh = document.getElementById("settings-logs-refresh");
+            if (refresh) {
+                refresh.addEventListener("click", function () {
+                    self.loadSection("logs");
+                });
+            }
+            var downloadAll = document.getElementById("settings-logs-download-all");
+            if (downloadAll) {
+                downloadAll.addEventListener("click", function () {
+                    SettingsAPI.downloadAllLogs();
+                });
+            }
+            var buttons = document.querySelectorAll("[data-log-download]");
+            for (var i = 0; i < buttons.length; i++) {
+                buttons[i].addEventListener("click", function () {
+                    SettingsAPI.downloadLog(this.getAttribute("data-log-download"));
+                });
+            }
+        },
+
+        startDatabaseCheck: function (deep) {
+            var type = deep ? "database-health-deep" : "database-health";
+            var label = deep ? "Полная проверка БД" : "Проверка БД";
+            var url = "/api/database/health" + (deep ? "?deep=true" : "");
+            if (typeof DDSOperations === "undefined") {
+                this.showScanMessage("Модуль операций недоступен.", "error");
+                return;
+            }
+            if (DDSOperations.start(type, label, url)) {
+                var content = document.getElementById("settings-content");
+                if (content) content.innerHTML =
+                    SettingsRenderer.renderDatabaseChecking();
+            }
+        },
+
+        bindDatabaseEvents: function () {
+            var self = this;
+            var message = document.getElementById("settings-db-message");
+            var reload = function (deep) {
+                self._databaseHealth = null;
+                self.startDatabaseCheck(Boolean(deep));
+            };
+            var refresh = document.getElementById("settings-db-refresh");
+            if (refresh) refresh.addEventListener("click", function () { reload(false); });
+            var deep = document.getElementById("settings-db-deep");
+            if (deep) deep.addEventListener("click", function () { reload(true); });
+            var backup = document.getElementById("settings-db-backup");
+            if (backup) {
+                backup.addEventListener("click", function () {
+                    backup.disabled = true;
+                    if (message) {
+                        message.className = "settings-message";
+                        message.textContent = "Создание и проверка сжатого backup…";
+                    }
+                    SettingsAPI.createDatabaseBackup()
+                        .then(function (data) {
+                            if (message) {
+                                message.className = "settings-message success";
+                                message.textContent = "Backup: " + data.backup +
+                                    " · " + data.documents + " документов";
+                            }
+                        })
+                        .catch(function (error) {
+                            if (message) {
+                                message.className = "settings-message error";
+                                message.textContent = "Ошибка backup: " + error.message;
+                            }
+                        })
+                        .finally(function () { backup.disabled = false; });
+                });
+            }
+        },
+
+        bindRbDocCardEvents: function () {
+            var self = this;
+            var input = document.getElementById("settings-rb-file");
+            var previewBtn = document.getElementById("settings-rb-preview");
+            var applyBtn = document.getElementById("settings-rb-apply");
+            var message = document.getElementById("settings-rb-message");
+            var preview = document.getElementById("settings-rb-preview-result");
+            if (!input || !previewBtn || !applyBtn || !message || !preview) return;
+            var selectedFile = null;
+            previewBtn.addEventListener("click", function () {
+                if (!input.files || !input.files.length) {
+                    message.textContent = "Выберите файл RB_DocCard.xlsx.";
+                    return;
+                }
+                selectedFile = input.files[0];
+                previewBtn.disabled = true;
+                applyBtn.disabled = true;
+                message.textContent = "Проверка…";
+                SettingsAPI.previewRbDocCard(selectedFile)
+                    .then(function (data) {
+                        preview.innerHTML = SettingsRenderer.renderRbDocCardPreview(data);
+                        message.textContent = "Проверка завершена. Проверьте цифры перед применением.";
+                        applyBtn.disabled = false;
+                    })
+                    .catch(function (error) {
+                        message.textContent = error.message;
+                    })
+                    .finally(function () {
+                        previewBtn.disabled = false;
+                    });
+            });
+            applyBtn.addEventListener("click", function () {
+                if (!selectedFile) return;
+                if (!window.confirm("Применить изменения WBS, дисциплины, DocTitle и ObjectCode?")) {
+                    return;
+                }
+                applyBtn.disabled = true;
+                previewBtn.disabled = true;
+                message.textContent = "Применение…";
+                SettingsAPI.applyRbDocCard(selectedFile)
+                    .then(function (data) {
+                        message.textContent =
+                            "Обновлено документов: " + data.updated_documents +
+                            "; не найдено кодов: " + data.missing_rows + ".";
+                        if (window.SearchModule && window.SearchModule.performSearch) {
+                            window.SearchModule.performSearch("", 1);
+                        }
+                    })
+                    .catch(function (error) {
+                        message.textContent = error.message;
+                        applyBtn.disabled = false;
+                    })
+                    .finally(function () {
+                        previewBtn.disabled = false;
+                    });
+            });
         },
 
         bindSystemEvents: function () {
             var self = this;
+            var tqrUpload = document.getElementById("settings-tqr-upload");
+            var tqrFile = document.getElementById("settings-tqr-registry-file");
+            var tqrMessage = document.getElementById("settings-tqr-upload-message");
+            if (tqrUpload && tqrFile) {
+                tqrUpload.addEventListener("click", function () {
+                    if (!tqrFile.files || !tqrFile.files.length) {
+                        if (tqrMessage) tqrMessage.textContent = "Выберите .xlsx-файл.";
+                        return;
+                    }
+                    tqrUpload.disabled = true;
+                    if (tqrMessage) {
+                        tqrMessage.className = "settings-message";
+                        tqrMessage.textContent = "Загрузка и импорт реестра…";
+                    }
+                    SettingsAPI.uploadTqrRegistry(tqrFile.files[0])
+                        .then(function (result) {
+                            var pathInput = document.getElementById("settings-tqr-registry-path");
+                            if (pathInput) pathInput.value = result.path;
+                            if (tqrMessage) {
+                                tqrMessage.className = "settings-message success";
+                                tqrMessage.textContent = result.message;
+                            }
+                        })
+                        .catch(function (error) {
+                            if (tqrMessage) {
+                                tqrMessage.className = "settings-message error";
+                                tqrMessage.textContent = error.message;
+                            }
+                        })
+                        .finally(function () { tqrUpload.disabled = false; });
+                });
+            }
+            self.bindFileNamesExport();
+            self.loadFileNamesExportInfo();
             var form = document.getElementById("settings-system-form");
             if (form) {
                 form.addEventListener("submit", function (e) {
                     e.preventDefault();
                     var rdDirectory = document.getElementById("settings-rd-directory");
                     var dbPath = document.getElementById("settings-db-path");
+                    var tqrRegistry = document.getElementById("settings-tqr-registry-path");
+                    var logDirectory = document.getElementById("settings-log-directory");
                     var data = {};
                     if (rdDirectory && rdDirectory.value.trim()) {
                         data.rd_directory = rdDirectory.value.trim();
@@ -1041,7 +1187,14 @@
                     if (dbPath && dbPath.value.trim()) {
                         data.db_path = dbPath.value.trim();
                     }
-                    if (!data.rd_directory && !data.db_path) {
+                    if (tqrRegistry) {
+                        data.tqr_registry_path = tqrRegistry.value.trim();
+                    }
+                    if (logDirectory) {
+                        data.log_directory = logDirectory.value.trim();
+                    }
+                    if (!data.rd_directory && !data.db_path &&
+                            !data.tqr_registry_path && !data.log_directory) {
                         self.showSystemMessage("Заполните хотя бы одно поле.", "error");
                         return;
                     }
@@ -1088,23 +1241,6 @@
     /* ==============================================================
        5. Вспомогательные функции
        ============================================================== */
-
-    function getScanStatusText(status) {
-        switch (status) {
-            case "running":
-                return "Выполняется";
-            case "completed":
-                return "Завершено";
-            case "interrupted":
-                return "Прервано";
-            case "error":
-                return "Ошибка";
-            case "idle":
-                return "Ожидание";
-            default:
-                return status;
-        }
-    }
 
     /* ==============================================================
        6. Экспорт для внешних модулей

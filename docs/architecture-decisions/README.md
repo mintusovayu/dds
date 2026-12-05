@@ -25,6 +25,9 @@ commit-истории и чатам.
   от race condition;
 - разделение read-контракта на `IDocumentRepository` (ADR-008),
   а не расширение `IIndexWriter` до write+read.
+- `IDocumentRepository` — read-side контракт, симметричный
+  write-side `IIndexWriter`, вместо расширения `IIndexWriter`
+  до write+read (ADR-008).
 
 Без журнала такие решения выглядят как произвольные. С журналом —
 как результат анализа альтернатив. Любая попытка «упростить» их
@@ -244,8 +247,30 @@ deprecation-запись может ссылаться на ADR, вводящи�
 | ADR-004 | ProcessTaskRunner | accepted | 4 |
 | ADR-005 | DocumentIndexPlan | accepted | 5 |
 | ADR-006 | Server-side Terms | accepted | 6 |
-| ADR-007 | Client AbortController | accepted | 7 |
+| ADR-007 | Client cleanup | accepted | 7 |
 | ADR-008 | Read-side SQL cleanup | accepted | 8 |
+| ADR-009 | Scan error report | accepted | 9 |
+| ADR-010 | Page text table | accepted | 10 |
+| ADR-011 | Scan diagnostics & metrics | accepted | 11 |
+| ADR-012 | Scan metrics v2 | accepted | 12 |
+| ADR-013 | Identifier search | accepted | 13 |
+| ADR-014 | Render cache and rotation-aware highlights | accepted | 14 |
+| ADR-015 | Document families and AS/FD/TQR relations | accepted | 15 |
+| ADR-016 | Database maintenance boundary | accepted | 16 |
+| ADR-017 | Domain index write error | accepted | 17 |
+| ADR-018 | External-content FTS5 | accepted | 18 |
+| ADR-019 | Server-side search suggestions | accepted | 19 |
+| ADR-020 | Materialized suggestion terms | accepted | 20 |
+| ADR-021 | Suggestion quality, popularity, profiles | accepted | 21 |
+| ADR-022 | DocCard family metadata and WBS backfill | accepted | 22 |
+| ADR-023 | Term lemmatization | accepted | 23 |
+| ADR-024 | Tag cards and evidence index | accepted | 24 |
+| ADR-025 | Tag autocomplete | accepted | 25 |
+| ADR-034 | DWG extraction sidecar and cache | accepted | A |
+| ADR-035 | DWG effective text, correlation and FTS | accepted | B |
+| ADR-036 | Read-only Canvas2D DWG viewer | accepted | C |
+| ADR-037 | Viewport scene queries and LOD priorities | accepted | D |
+| ADR-038 | Merge effective DWG text into document search | accepted | E |
 
 ### Superseded
 
@@ -329,43 +354,28 @@ ADR не заменяет их; он **дополняет** их ответом 
    с автоматическими проверками CI.
 ````
 
----
+- [ADR-026: Владелец и жизненный цикл сканирования](ADR-026-scan-lifecycle.md)
 
-## Сводка изменений
+- [ADR-027: Architecture guardrails](ADR-027-architecture-guardrails.md)
 
-| Раздел | Изменение |
-|---|---|
-| **Раздел 1 «Зачем это в DDS»** | В список примеров неочевидных решений добавлена строка:<br>`- \`AbortController\` вместо счётчика \`_seq\` для клиентской защиты от race condition.` |
-| **Раздел 3 «Именование файлов»** | В список примеров добавлена строка:<br>`- \`ADR-007-client-abort-controller.md\`` |
-| **Раздел 9 «Индекс ADR»** → «Принятые» | В таблицу добавлена строка:<br>`| ADR-007 | Client AbortController | accepted | 7 |` |
+- [ADR-028: Транзакционный startup и владение процессами](ADR-028-transactional-process-ownership.md)
 
-**Не тронуто:** разделы 2, 4, 5, 6, 7, 8, 10, 11, 12 — идентичны оригиналу. Заголовки, таблицы, комментарии, ссылки — без изменений.
+- [ADR-029: Cancel contract и доставка scan-событий](ADR-029-scan-cancel-event-delivery.md)
 
-**Опечатка в запросе.** Файл называется `README.md` (не `READMY.md`). Использовано корректное имя.
+- [ADR-030: Data performance guardrails](ADR-030-data-performance-guardrails.md)
 
----
+- [ADR-031: Reproducible release and legacy cleanup](ADR-031-reproducible-release-and-legacy.md)
 
-## Проверка
+- [ADR-032: Contentless FTS и doc-level поиск](ADR-032-contentless-fts-and-doc-search.md)
 
-```fish
-cd ~/workspace/dds; and source .venv/bin/activate.fish
+- [ADR-033: Trigram FTS для substring-поиска тегов](ADR-033-tag-trigram-search.md)
 
-echo "=== grep AbortController ==="
-grep -n "AbortController" docs/architecture-decisions/README.md
-# Ожидание: 1 строка (раздел 1)
+- [ADR-034: DWG extraction sidecar and cache](ADR-034-dwg-extraction-sidecar.md)
 
-echo "=== grep ADR-007 ==="
-grep -n "ADR-007" docs/architecture-decisions/README.md
-# Ожидание: 2 строки (раздел 3 и раздел 9)
+- [ADR-035: DWG effective text, correlation and FTS](ADR-035-dwg-text-correlation-and-fts.md)
 
-echo "=== Структура ==="
-grep -c "^## " docs/architecture-decisions/README.md
-# Ожидание: 12 (разделы 1-12)
-```
+- [ADR-036: Read-only Canvas2D DWG viewer](ADR-036-dwg-canvas-viewer.md)
 
-**Ожидание:**
-- `AbortController` — 1 совпадение.
-- `ADR-007` — 2 совпадения.
-- 12 разделов уровня `##`.
+- [ADR-037: Viewport scene queries and LOD priorities](ADR-037-viewport-scene-query.md)
 
----
+- [ADR-038: Merge effective DWG text into document search](ADR-038-dwg-text-search-merge.md)

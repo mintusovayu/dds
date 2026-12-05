@@ -18,15 +18,14 @@
     ├── ScanSecondaryStarted, ScanSecondaryProgressUpdated, ScanSecondaryCompleted
     ├── ScanCancelRequested, ScanCancelled
     ├── OperationTimedOut
-    ├── FileProcessingFailed
-    ├── DatabaseQuerySlow, DatabaseError
-    ├── SearchPerformed
+    ├── FileProcessingFailed, BackgroundTaskFailed
+    ├── DatabaseQuerySlow, DatabaseError, DatabaseDegraded, DatabaseRecovered
     ├── RequestStarted, RequestCompleted
     ├── AutoLoginPerformed
     ├── CoordinateSystemAnomalyDetected
     └── ModuleLoaded, ModuleLoadFailed, ModuleError
 
-Всего 23 события.
+Всего 25 событий.
 
 Расширяемость:
 Модули расширения могут определять собственные события,
@@ -73,6 +72,7 @@ class Event:
     timestamp: float = field(default_factory=time.time)
     source: str = ""
     stage: str = ""
+    event_id: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -87,6 +87,7 @@ class Event:
             "timestamp": self.timestamp,
             "source": self.source,
             "stage": self.stage,
+            "event_id": self.event_id,
         }
 
 
@@ -103,16 +104,30 @@ class ApplicationStarted(Event):
 
     Дополнительные атрибуты:
         version: версия DDS.
+        build_hash: идентификатор сборки (``DDS_BUILD_HASH``).
+        db_schema_version: фактическая версия схемы БД.
+        db_schema_target: целевая версия схемы текущего кода.
         config_path: путь к использованному файлу конфигурации.
     """
 
     event_type: ClassVar[str] = "app.started"
     version: str = ""
+    build_hash: str = ""
+    db_schema_version: int = 0
+    db_schema_target: int = 0
     config_path: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
-        data.update({"version": self.version, "config_path": self.config_path})
+        data.update(
+            {
+                "version": self.version,
+                "build_hash": self.build_hash,
+                "db_schema_version": self.db_schema_version,
+                "db_schema_target": self.db_schema_target,
+                "config_path": self.config_path,
+            }
+        )
         return data
 
 
@@ -198,6 +213,7 @@ class ScanCompleted(Event):
     duplicate_files: int = 0
     skipped_files: int = 0
     error_files: int = 0
+    elapsed_seconds: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
@@ -212,6 +228,36 @@ class ScanCompleted(Event):
                 "duplicate_files": self.duplicate_files,
                 "skipped_files": self.skipped_files,
                 "error_files": self.error_files,
+                "elapsed_seconds": self.elapsed_seconds,
+            }
+        )
+        return data
+
+
+@dataclass(frozen=True)
+class ScanBatchLost(Event):
+    """Потеря пачки планов индексации при записи.
+
+    Публикуется, когда batch write не удался после повторной попытки.
+    Содержит структурированные поля для поиска и алертинга.
+    """
+
+    event_type: ClassVar[str] = "scan.batch_lost"
+    scan_id: int = 0
+    batch_size: int = 0
+    duration_ms: float = 0.0
+    error_type: str = ""
+    error_message: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(
+            {
+                "scan_id": self.scan_id,
+                "batch_size": self.batch_size,
+                "duration_ms": self.duration_ms,
+                "error_type": self.error_type,
+                "error_message": self.error_message,
             }
         )
         return data
@@ -235,6 +281,9 @@ class ScanProgressUpdated(Event):
         duplicate_files: количество файлов, пропущенных как дубликаты по хешу.
         skipped_files: количество файлов, пропущенных без хеширования (по метаданным).
         error_files: количество файлов, обработанных с ошибкой.
+        elapsed_seconds: время с начала сканирования (секунды).
+        rate_files_per_second: средняя скорость обработки.
+        eta_seconds: оценка оставшегося времени или ``None``.
     """
 
     event_type: ClassVar[str] = "scan.progress"
@@ -248,6 +297,9 @@ class ScanProgressUpdated(Event):
     duplicate_files: int = 0
     skipped_files: int = 0
     error_files: int = 0
+    elapsed_seconds: float = 0.0
+    rate_files_per_second: float = 0.0
+    eta_seconds: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
@@ -263,6 +315,9 @@ class ScanProgressUpdated(Event):
                 "duplicate_files": self.duplicate_files,
                 "skipped_files": self.skipped_files,
                 "error_files": self.error_files,
+                "elapsed_seconds": self.elapsed_seconds,
+                "rate_files_per_second": self.rate_files_per_second,
+                "eta_seconds": self.eta_seconds,
             }
         )
         return data
@@ -435,6 +490,31 @@ class ScanCancelled(Event):
 
 
 @dataclass(frozen=True)
+class PdfTextlessDetected(Event):
+    """PDF без текстового слоя (только диагностическое предупреждение)."""
+
+    event_type: ClassVar[str] = "pdf.no_text_layer"
+    scan_id: int = 0
+    file_path: str = ""
+    page_count: int = 0
+    has_annotations: bool = False
+    annotation_count: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(
+            {
+                "scan_id": self.scan_id,
+                "file_path": self.file_path,
+                "page_count": self.page_count,
+                "has_annotations": self.has_annotations,
+                "annotation_count": self.annotation_count,
+            }
+        )
+        return data
+
+
+@dataclass(frozen=True)
 class FileProcessingFailed(Event):
     """Ошибка при обработке файла.
 
@@ -449,6 +529,8 @@ class FileProcessingFailed(Event):
     event_type: ClassVar[str] = "file.processing_failed"
     scan_id: int = 0
     file_path: str = ""
+    file_size: int = 0
+    error_code: str = ""
     error_type: str = ""
     error_message: str = ""
     traceback: str = ""
@@ -459,6 +541,31 @@ class FileProcessingFailed(Event):
             {
                 "scan_id": self.scan_id,
                 "file_path": self.file_path,
+                "file_size": self.file_size,
+                "error_code": self.error_code,
+                "error_type": self.error_type,
+                "error_message": self.error_message,
+                "traceback": self.traceback,
+            }
+        )
+        return data
+
+
+@dataclass(frozen=True)
+class BackgroundTaskFailed(Event):
+    """Ошибка фоновой задачи, не связанной с конкретным файлом."""
+
+    event_type: ClassVar[str] = "background_task.failed"
+    task: str = ""
+    error_type: str = ""
+    error_message: str = ""
+    traceback: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(
+            {
+                "task": self.task,
                 "error_type": self.error_type,
                 "error_message": self.error_message,
                 "traceback": self.traceback,
@@ -485,6 +592,9 @@ class DatabaseQuerySlow(Event):
 
     event_type: ClassVar[str] = "db.query_slow"
     query: str = ""
+    query_hash: str = ""
+    query_preview: str = ""
+    params_count: int = 0
     duration_ms: float = 0.0
     explain_plan: str = ""
 
@@ -493,6 +603,9 @@ class DatabaseQuerySlow(Event):
         data.update(
             {
                 "query": self.query,
+                "query_hash": self.query_hash,
+                "query_preview": self.query_preview,
+                "params_count": self.params_count,
                 "duration_ms": self.duration_ms,
                 "explain_plan": self.explain_plan,
             }
@@ -524,6 +637,41 @@ class DatabaseError(Event):
                 "error_message": self.error_message,
             }
         )
+        return data
+
+
+@dataclass(frozen=True)
+class DatabaseDegraded(Event):
+    """DDS запущен на recovery-БД."""
+
+    event_type: ClassVar[str] = "db.degraded"
+    reason: str = ""
+    active_path: str = ""
+    original_path: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(
+            {
+                "reason": self.reason,
+                "active_path": self.active_path,
+                "original_path": self.original_path,
+            }
+        )
+        return data
+
+
+@dataclass(frozen=True)
+class DatabaseRecovered(Event):
+    """Original-БД восстановлена из backup."""
+
+    event_type: ClassVar[str] = "db.recovered"
+    original_path: str = ""
+    backup_path: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update({"original_path": self.original_path, "backup_path": self.backup_path})
         return data
 
 
@@ -579,33 +727,6 @@ class OperationTimedOut(Event):
 # ----------------------------------------------------------------------
 # События поиска
 # ----------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class SearchPerformed(Event):
-    """Выполнен поисковый запрос.
-
-    Дополнительные атрибуты:
-        query: текст поискового запроса.
-        result_count: количество найденных результатов.
-        duration_ms: длительность выполнения запроса.
-    """
-
-    event_type: ClassVar[str] = "search.performed"
-    query: str = ""
-    result_count: int = 0
-    duration_ms: float = 0.0
-
-    def to_dict(self) -> dict[str, Any]:
-        data = super().to_dict()
-        data.update(
-            {
-                "query": self.query,
-                "result_count": self.result_count,
-                "duration_ms": self.duration_ms,
-            }
-        )
-        return data
 
 
 # ----------------------------------------------------------------------
@@ -834,6 +955,27 @@ class ModuleError(Event):
                 "module_name": self.module_name,
                 "error_type": self.error_type,
                 "error_message": self.error_message,
+            }
+        )
+        return data
+
+
+@dataclass(frozen=True)
+class EventStreamGap(Event):
+    """Signals that a subscriber missed events due to backpressure."""
+
+    event_type: ClassVar[str] = "event.gap"
+    dropped: int = 0
+    from_seq: int = 0
+    to_seq: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(
+            {
+                "dropped": self.dropped,
+                "from_seq": self.from_seq,
+                "to_seq": self.to_seq,
             }
         )
         return data

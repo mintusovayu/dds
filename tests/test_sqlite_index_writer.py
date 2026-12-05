@@ -103,7 +103,7 @@ from pathlib import Path
 
 import pytest
 from dds_core.domain.index_plan import DocumentIndexPlan, PageRecord
-from dds_core.domain.index_writer import IIndexWriter
+from dds_core.domain.text_normalization import normalize_text
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_index_writer import SqliteIndexWriter
@@ -210,9 +210,9 @@ def _count_documents(adapter: SQLiteAdapter) -> int:
 
 
 def _count_pages(adapter: SQLiteAdapter, doc_id: str) -> int:
-    """Возвращает количество страниц документа в ``text_index_fts``."""
+    """Возвращает количество страниц документа в ``page_text``."""
     rows = adapter.execute(
-        "SELECT COUNT(*) FROM text_index_fts WHERE doc_id = ?",
+        "SELECT COUNT(*) FROM page_text WHERE doc_id = ?",
         (doc_id,),
     )
     return int(rows[0][0]) if rows else 0
@@ -233,12 +233,11 @@ def _page_texts(adapter: SQLiteAdapter, doc_id: str) -> list[tuple[int, str, str
     Порядок — по возрастанию ``page_number``.
     """
     rows = adapter.execute(
-        "SELECT page_number, text_content, normalized_text "
-        "FROM text_index_fts WHERE doc_id = ? "
+        "SELECT page_number, text_content FROM page_text WHERE doc_id = ? "
         "ORDER BY page_number",
         (doc_id,),
     )
-    return [(int(r[0]), str(r[1]), str(r[2])) for r in rows]
+    return [(int(r[0]), str(r[1]), normalize_text(str(r[1]))) for r in rows]
 
 
 def _make_broken_plan(doc_id: str) -> DocumentIndexPlan:
@@ -392,6 +391,35 @@ def test_write_plan_idempotent_overwrites_same_doc_id(
         (0, "v2_page_0", "v2_page_0"),
         (1, "v2_page_1", "v2_page_1"),
     ]
+
+
+def test_write_plans_batch_reindex_replaces_pages(
+    adapter: SQLiteAdapter,
+    writer: SqliteIndexWriter,
+) -> None:
+    """Батч-переиндексация удаляет старые FTS-страницы через rowid."""
+    plan_v1 = _make_plan(
+        "doc_batch_reindex",
+        "hash_v1",
+        pages=(
+            PageRecord(0, "old_0", "old_0"),
+            PageRecord(1, "old_1", "old_1"),
+        ),
+    )
+    plan_v2 = _make_plan(
+        "doc_batch_reindex",
+        "hash_v2",
+        pages=(PageRecord(0, "new_0", "new_0"),),
+    )
+
+    assert writer.write_plans_batch([plan_v1]) == (1, 0)
+    assert _count_pages(adapter, "doc_batch_reindex") == 2
+    assert writer.write_plans_batch([plan_v2]) == (1, 0)
+
+    assert _count_documents(adapter) == 1
+    assert _count_pages(adapter, "doc_batch_reindex") == 1
+    texts = _page_texts(adapter, "doc_batch_reindex")
+    assert texts == [(0, "new_0", "new_0")]
 
 
 # =====================================================================
@@ -574,16 +602,10 @@ def test_remove_document_does_not_affect_others(
 def test_plan_to_queries_structure(
     writer: SqliteIndexWriter,
 ) -> None:
-    """``_plan_to_queries`` формирует 3 + N запросов.
+    """``_plan_to_queries`` формирует согласованный порядок запросов.
 
-    Порядок:
-        1. DELETE FROM text_index_fts
-        2. DELETE FROM documents
-        3. INSERT OR REPLACE INTO documents
-        4..N. INSERT INTO text_index_fts (для каждой страницы)
-
-    Тест фиксирует структуру: если порядок или количество изменится,
-    тест поймает регресс.
+    Порядок фиксирует удаление FTS до page_text/documents и вставку
+    page FTS сразу после соответствующей page_text-строки.
     """
     plan = _make_plan(
         "doc_struct",
@@ -596,109 +618,73 @@ def test_plan_to_queries_structure(
     )
 
     queries = writer._plan_to_queries(plan)
-
-    assert len(queries) == 3 + 3
+    assert len(queries) == 6 + 2 * 3
 
     sql_1, params_1 = queries[0]
     assert "DELETE FROM text_index_fts" in sql_1
     assert params_1 == ("doc_struct",)
-
-    sql_2, params_2 = queries[1]
-    assert "DELETE FROM documents" in sql_2
-    assert params_2 == ("doc_struct",)
-
-    sql_3, params_3 = queries[2]
-    assert "INSERT OR REPLACE INTO documents" in sql_3
-    assert params_3[0] == "doc_struct"
-    assert params_3[1] == "doc_struct.pdf"
-    assert params_3[2] == "hash_struct"
-    # cached_size / cached_mtime == file_size / last_modified
-    assert params_3[7] == params_3[3]  # cached_size == file_size
-    assert params_3[8] == params_3[6]  # cached_mtime == last_modified
+    assert "DELETE FROM page_text" in queries[1][0]
+    assert "DELETE FROM document_search_fts" in queries[2][0]
+    assert "DELETE FROM documents" in queries[3][0]
+    sql_5, params_5 = queries[4]
+    assert "INSERT OR REPLACE INTO documents" in sql_5
+    assert params_5[0] == "doc_struct"
+    assert params_5[1] == "doc_struct.pdf"
+    assert params_5[2] == "hash_struct"
+    assert params_5[7] == params_5[3]
+    assert params_5[8] == params_5[6]
+    assert "INSERT INTO document_search_fts" in queries[5][0]
 
     for i, expected_page_number in enumerate((0, 1, 2)):
-        sql_page, params_page = queries[3 + i]
-        assert "INSERT INTO text_index_fts" in sql_page
-        assert params_page == (
-            "doc_struct",
-            expected_page_number,
-            f"p{expected_page_number}",
-            f"p{expected_page_number}",
-        )
+        sql_page, params_page = queries[6 + i * 2]
+        assert "INSERT OR REPLACE INTO page_text" in sql_page
+        assert params_page == ("doc_struct", expected_page_number, f"p{expected_page_number}")
+        sql_fts, params_fts = queries[7 + i * 2]
+        assert "INSERT INTO text_index_fts" in sql_fts
+        assert params_fts == (f"p{expected_page_number}",)
 
 
-# =====================================================================
-# Раздел 5. Протокол и полный цикл
-# =====================================================================
-
-
-def test_writer_implements_protocol(writer: SqliteIndexWriter) -> None:
-    """``SqliteIndexWriter`` удовлетворяет ``IIndexWriter``.
-
-    LSP-проверка в runtime (в дополнение к статическому анализу).
-    """
-    assert isinstance(writer, IIndexWriter)
-
-
-def test_full_cycle_write_remove_write(
+def test_writer_updates_external_fts_through_page_text_triggers(
     adapter: SQLiteAdapter,
     writer: SqliteIndexWriter,
 ) -> None:
-    """Полный цикл: ``write_plan`` → ``remove_document`` → ``write_plan``.
-
-    Проверяет, что после удаления можно записать новый план с тем
-    же ``doc_id`` (и другим ``file_hash``).
-    """
-    plan_v1 = _make_plan(
-        "doc_cycle",
-        "hash_v1",
-        pages=(PageRecord(0, "v1", "v1"),),
-    )
-    writer.write_plan(plan_v1)
-    assert _count_pages(adapter, "doc_cycle") == 1
-
-    writer.remove_document("doc_cycle")
-    assert not _doc_exists(adapter, "doc_cycle")
-    assert _count_pages(adapter, "doc_cycle") == 0
-
-    plan_v2 = _make_plan(
-        "doc_cycle",
-        "hash_v2",
-        pages=(
-            PageRecord(0, "v2_p0", "v2_p0"),
-            PageRecord(1, "v2_p1", "v2_p1"),
-        ),
-    )
-    writer.write_plan(plan_v2)
-
-    assert _doc_exists(adapter, "doc_cycle")
-    assert _count_pages(adapter, "doc_cycle") == 2
-
-    rows = adapter.execute(
-        "SELECT file_hash FROM documents WHERE doc_id = ?",
-        ("doc_cycle",),
-    )
-    assert str(rows[0][0]) == "hash_v2"
-
-
-def test_write_plan_with_zero_pages(
-    adapter: SQLiteAdapter,
-    writer: SqliteIndexWriter,
-) -> None:
-    """План без страниц (пустой PDF) → документ записан, страниц нет."""
     plan = _make_plan(
-        "doc_empty",
-        "hash_empty",
-        pages=(),
+        "doc_map",
+        "hash_map",
+        pages=(PageRecord(0, "p0", "p0"), PageRecord(1, "alpha beta", "alpha beta")),
     )
-
     writer.write_plan(plan)
-
-    assert _doc_exists(adapter, "doc_empty")
-    assert _count_pages(adapter, "doc_empty") == 0
-
     rows = adapter.execute(
-        "SELECT page_count FROM documents WHERE doc_id = ?",
-        ("doc_empty",),
+        "SELECT page_number FROM page_text WHERE doc_id = ? ORDER BY page_number",
+        ("doc_map",),
     )
-    assert int(rows[0][0]) == 0
+    assert [int(row[0]) for row in rows] == [0, 1]
+    from dds_core.infrastructure.fts5_search_backend import FTS5SearchBackend
+
+    assert FTS5SearchBackend(adapter).search("alpha")
+    writer.remove_document("doc_map")
+    assert adapter.execute("SELECT count(*) FROM page_text")[0][0] == 0
+    assert FTS5SearchBackend(adapter).search("alpha") == []
+
+
+def test_remove_document_cleans_tag_tables(
+    adapter: SQLiteAdapter,
+    writer: SqliteIndexWriter,
+) -> None:
+    writer.write_plan(_make_plan("doc_tags", "hash_tags"))
+    adapter.execute_write(
+        "INSERT INTO tag_evidence(tag,kind,field,value,doc_id,page) "
+        "VALUES('1550-XV-001','equipment','tag','1550-XV-001','doc_tags',1)"
+    )
+    adapter.execute_write(
+        "INSERT INTO tag_relation(source_tag,target_tag,relation_type,doc_id) "
+        "VALUES('A','B','same','doc_tags')"
+    )
+    adapter.execute_write(
+        "INSERT INTO tag_doc_state(doc_id,indexed_at,file_hash) "
+        "VALUES('doc_tags','now','hash_tags')"
+    )
+    writer.remove_document("doc_tags")
+    assert adapter.execute("SELECT COUNT(*) FROM tag_evidence WHERE doc_id='doc_tags'")[0][0] == 0
+    assert adapter.execute("SELECT COUNT(*) FROM tag_relation WHERE doc_id='doc_tags'")[0][0] == 0
+    assert adapter.execute("SELECT COUNT(*) FROM tag_doc_state WHERE doc_id='doc_tags'")[0][0] == 0

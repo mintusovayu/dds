@@ -1,0 +1,20 @@
+digraph AUTH {
+  graph [rankdir=LR, bgcolor="#10161c", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.6];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  browser [label="client\nsession cookie / password", fillcolor="#243b53"];
+  nginx [label="nginx\n$proxy_add_x_forwarded_for\nX-Forwarded-Proto", fillcolor="#1f2d3d"];
+  sup [label="supervisor\nforwards headers as-is\nno XFF synthesis", fillcolor="#3a2b4a", color="#bc8cff"];
+  app [label="FastAPI worker"];
+  cip [label="client_ip()\ntrusted proxy? first XFF element", fillcolor="#4a1f1f", color="#f85149"];
+  rl [label="login rate limiter\nkey = client_ip", fillcolor="#3d2b1f", color="#e3b341"];
+  al [label="auto-login\nip_user_map", fillcolor="#3d2b1f", color="#e3b341"];
+  sess [label="session cookie\nSQLite auth store\nis_auto flag", fillcolor="#1f3a2d"];
+  api [label="/api/*\nrequire_api_session\nadmin deps", fillcolor="#1f3a2d"];
+  browser -> nginx -> sup -> app -> cip;
+  cip -> rl; cip -> al; al -> sess; rl -> sess; sess -> api;
+  threat [shape=note, label="If client supplies X-Forwarded-For:\nleft element is trusted → spoofed IP\n→ auto-login/admin session or rate-limit evasion", fillcolor="#3d1f1f", color="#f85149", fontcolor="#f85149"];
+  cip -> threat [style=dashed, color="#f85149", arrowhead=none];
+  note2 [shape=note, label="Without nginx XFF synthesis all clients\nappear as 127.0.0.1: one global login bucket;\nauto-login map does not match", fillcolor="#3d2b1f", color="#e3b341", fontcolor="#e6edf3"];
+  sup -> note2 [style=dashed, arrowhead=none];
+}

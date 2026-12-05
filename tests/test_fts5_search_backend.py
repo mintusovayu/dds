@@ -25,7 +25,7 @@
 Границы покрытия:
     Не проверяется чистый контракт ``extract_terms_from_snippet``
     на искусственных входах — это область
-    ``test_snippet_terms_extractor.py`` (Шаг 6). Здесь проверяется
+    ``test_snippet_builder.py`` (Шаг 6). Здесь проверяется
     интеграция: FTS5 → snippet → denormalize → extract → PageHit.
 
 Примечание об ограничениях FTS5, выявленных при разработке:
@@ -53,7 +53,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from dds_core.domain.models import PageHit, SearchResult
+from dds_core.domain import config as core_config
+from dds_core.domain.models import PageHit, SearchFilters, SearchResult
 from dds_core.domain.text_normalization import normalize_text
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.fts5_search_backend import FTS5SearchBackend
@@ -124,11 +125,20 @@ def _insert_page(
         text: Оригинальный текст страницы.
     """
     adapter.execute_write(
-        "INSERT INTO text_index_fts "
-        "(doc_id, page_number, text_content, normalized_text) "
-        "VALUES (?, ?, ?, ?)",
-        (doc_id, page_number, text, normalize_text(text)),
+        "INSERT INTO page_text (doc_id, page_number, text_content) VALUES (?, ?, ?)",
+        (doc_id, page_number, text),
     )
+    rowid = int(
+        adapter.execute(
+            "SELECT rowid FROM page_text WHERE doc_id = ? AND page_number = ?",
+            (doc_id, page_number),
+        )[0][0]
+    )
+    adapter.execute_write(
+        "INSERT INTO text_index_fts(rowid, normalized_text) VALUES (?, ?)",
+        (rowid, normalize_text(text)),
+    )
+    _rebuild_doc_fts(adapter, doc_id)
 
 
 def _add_document_with_pages(
@@ -147,6 +157,28 @@ def _add_document_with_pages(
     _insert_document(adapter, doc_id, f"dir/{doc_id}.pdf", len(pages))
     for page_number, text in enumerate(pages):
         _insert_page(adapter, doc_id, page_number, text)
+
+
+def _rebuild_doc_fts(adapter: SQLiteAdapter, doc_id: str) -> None:
+    """Пересобирает doc-level FTS после ручного заполнения страниц."""
+    row = adapter.execute(
+        "SELECT rowid, file_path FROM documents WHERE doc_id = ?", (doc_id,)
+    )
+    if not row:
+        return
+    doc_rowid, file_path = int(row[0][0]), str(row[0][1])
+    pages = adapter.execute(
+        "SELECT text_content FROM page_text WHERE doc_id = ? ORDER BY page_number",
+        (doc_id,),
+    )
+    body = " ".join([normalize_text(file_path), *(normalize_text(str(p[0])) for p in pages)])
+    adapter.execute_write(
+        "DELETE FROM document_search_fts WHERE rowid = ?", (doc_rowid,)
+    )
+    adapter.execute_write(
+        "INSERT INTO document_search_fts(rowid, normalized_text) VALUES (?, ?)",
+        (doc_rowid, body.strip()),
+    )
 
 
 def _find_page(results: list[SearchResult], doc_id: str, page_number: int) -> PageHit:
@@ -556,3 +588,236 @@ def test_search_prefix_query_still_works(
     results = backend.search("cor*")
     assert len(results) == 1
     assert results[0].doc_id == "doc-prefix"
+
+
+def test_search_with_count_returns_total_in_one_pass(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    """``search_with_count`` возвращает total и результаты за один проход."""
+    _add_document_with_pages(adapter, "doc_001", ["alpha page"])
+    _add_document_with_pages(adapter, "doc_002", ["alpha page"])
+
+    results, total = backend.search_with_count("alpha", limit=1)
+
+    assert total == 2
+    assert len(results) == 1
+    assert total == backend.count("alpha")
+
+
+def test_snippet_preserves_latin_and_codes(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    """Сниппет и terms берутся из оригинала, а не из normalized_text."""
+    _add_document_with_pages(
+        adapter,
+        "doc_latin",
+        ["process plant TQR-163-C"],
+    )
+
+    results = backend.search("process")
+    page = _find_page(results, "doc_latin", 0)
+
+    assert "process" in page.snippet
+    assert "рrосесс" not in page.snippet
+    assert page.terms == ("process",)
+
+    code_results = backend.search("TQR")
+    code_page = _find_page(code_results, "doc_latin", 0)
+    code_plain = code_page.snippet.replace(core_config.SNIPPET_HIGHLIGHT_START, "").replace(
+        core_config.SNIPPET_HIGHLIGHT_END, ""
+    )
+    assert "TQR-163-C" in code_plain
+    assert "тqr-163-с" not in code_page.snippet
+    assert code_page.terms == ("TQR",)
+
+
+def test_role_filter_selects_fd_and_tqr(adapter: SQLiteAdapter, backend: FTS5SearchBackend) -> None:
+    for doc_id, role in (("fd", "fd"), ("tqr", "tqr"), ("base", "official")):
+        _insert_document(adapter, doc_id, f"dir/{doc_id}.pdf", 1)
+        _insert_page(adapter, doc_id, 0, "общий текст")
+        adapter.execute_write(
+            "INSERT OR REPLACE INTO document_families "
+            "(family_id, family_key, project_code, object_code, "
+            " discipline_code, document_type, sequence_code, "
+            " created_at, updated_at) VALUES (?, ?, '', '', '', '', '', '', '')",
+            (f"fam_{doc_id}", f"key_{doc_id}"),
+        )
+        adapter.execute_write(
+            "INSERT OR REPLACE INTO document_family_members "
+            "(doc_id, family_id, role, official_revision, construction_kind, "
+            " construction_number, construction_revision, parse_source, "
+            " parse_confidence) VALUES (?, ?, ?, '', '', '', '', 'filename', 1.0)",
+            (doc_id, f"fam_{doc_id}", role),
+        )
+    results = backend.search("", SearchFilters(roles=("fd", "tqr")))
+    assert {item.doc_id for item in results} == {"fd", "tqr"}
+    results = backend.search("общий", SearchFilters(roles=("fd", "tqr")))
+    assert {item.doc_id for item in results} == {"fd", "tqr"}
+
+
+@pytest.mark.parametrize(
+    ("query", "page_text"),
+    [
+        ("1800-2330-265-DTL-026", "Документ 1800-2330-265-DTL-026"),
+        ("A/B", "Узел A/B на схеме"),
+        ("бетон", "Конструкция Ж/бетон"),
+        ("кабел*", "Силовые кабели и кабельные лотки"),
+        ("TP_014", "Лист TP_014 в комплекте"),
+        ("№1", "Корпус №1 на плане"),
+    ],
+)
+def test_hard_punctuation_query_returns_page(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+    query: str,
+    page_text: str,
+) -> None:
+    _add_document_with_pages(adapter, "doc_hard", [page_text])
+    results = backend.search(query)
+    assert _find_page(results, "doc_hard", 0)
+
+
+def test_search_offset_beyond_total_returns_total(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    _add_document_with_pages(adapter, "doc_a", ["alpha beta"])
+    _add_document_with_pages(adapter, "doc_b", ["alpha gamma"])
+
+    results, total = backend.search_with_count("alpha", limit=1, offset=10)
+
+    assert results == []
+    assert total == 2
+
+
+def _set_modified(adapter: SQLiteAdapter, doc_id: str, value: str) -> None:
+    adapter.execute_write(
+        "UPDATE documents SET last_modified = ? WHERE doc_id = ?",
+        (value, doc_id),
+    )
+
+
+def _add_family_member(
+    adapter: SQLiteAdapter,
+    doc_id: str,
+    family_id: str,
+    role: str,
+    revision: str | None = None,
+) -> None:
+    adapter.execute_write(
+        "INSERT INTO document_family_members "
+        "(doc_id, family_id, role, official_revision, parse_source, parse_confidence) "
+        "VALUES (?, ?, ?, ?, 'filename', 1.0)",
+        (doc_id, family_id, role, revision),
+    )
+
+
+def test_search_sorts_by_date_and_name(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    _add_document_with_pages(adapter, "old", ["alpha 2020"])
+    _add_document_with_pages(adapter, "new", ["alpha 2024"])
+    _add_document_with_pages(adapter, "mid", ["alpha 2022"])
+    _set_modified(adapter, "old", "2020-01-01T00:00:00+00:00")
+    _set_modified(adapter, "mid", "2022-01-01T00:00:00+00:00")
+    _set_modified(adapter, "new", "2024-01-01T00:00:00+00:00")
+    # Переименуем пути для проверки алфавита.
+    adapter.execute_write("UPDATE documents SET file_path='C.pdf' WHERE doc_id='old'")
+    adapter.execute_write("UPDATE documents SET file_path='A.pdf' WHERE doc_id='new'")
+    adapter.execute_write("UPDATE documents SET file_path='B.pdf' WHERE doc_id='mid'")
+
+    date_results, _ = backend.search_with_count(
+        "alpha", SearchFilters(sort_by="date_desc"), limit=10
+    )
+    assert [item.doc_id for item in date_results] == ["new", "mid", "old"]
+    assert date_results[0].last_modified.startswith("2024")
+
+    name_results, _ = backend.search_with_count(
+        "alpha", SearchFilters(sort_by="name_asc"), limit=10
+    )
+    assert [item.doc_id for item in name_results] == ["new", "mid", "old"]
+
+    empty_results, _ = backend.search_with_count("", SearchFilters(sort_by="date_asc"), limit=10)
+    assert [item.doc_id for item in empty_results] == ["old", "mid", "new"]
+
+
+def test_latest_revisions_only_keeps_newest_official(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    _add_document_with_pages(adapter, "rev0", ["alpha rev0"])
+    _add_document_with_pages(adapter, "rev1", ["alpha rev1"])
+    _add_document_with_pages(adapter, "as1", ["alpha as1"])
+    adapter.execute_write(
+        "INSERT INTO document_families "
+        "(family_id, family_key, created_at, updated_at) "
+        "VALUES ('family-1', '1800-1410-214-DTL-001', '', '')"
+    )
+    _add_family_member(adapter, "rev0", "family-1", "official", "0")
+    _add_family_member(adapter, "rev1", "family-1", "official", "1")
+    _add_family_member(adapter, "as1", "family-1", "as", "1")
+    _set_modified(adapter, "rev0", "2020-01-01T00:00:00+00:00")
+    _set_modified(adapter, "rev1", "2021-01-01T00:00:00+00:00")
+    _set_modified(adapter, "as1", "2021-01-01T00:00:00+00:00")
+
+    results, total = backend.search_with_count(
+        "alpha", SearchFilters(latest_revisions_only=True), limit=10
+    )
+    ids = {item.doc_id for item in results}
+    assert total == 2
+    assert "rev1" in ids
+    assert "as1" in ids
+    assert "rev0" not in ids
+
+
+def test_page_limit_and_doc_filter_are_applied_after_grouping(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    """Lazy-страницы: лимит не влияет на total, doc_id фильтрует документ."""
+    _add_document_with_pages(adapter, "doc_multi", ["alpha one", "alpha two", "alpha three"])
+    _add_document_with_pages(adapter, "doc_other", ["alpha four"])
+
+    results, total = backend.search_with_count(
+        "alpha",
+        SearchFilters(page_limit=1),
+        limit=10,
+    )
+    by_id = {item.doc_id: item for item in results}
+    assert total == 2
+    assert len(by_id["doc_multi"].pages) == 1
+    assert by_id["doc_multi"].pages_total == 3
+
+    one, one_total = backend.search_with_count(
+        "alpha",
+        SearchFilters(doc_id="doc_multi", page_limit=0),
+        limit=10,
+    )
+    assert one_total == 1
+    assert [item.doc_id for item in one] == ["doc_multi"]
+    assert len(one[0].pages) == 3
+    assert one[0].pages_total == 3
+
+
+def test_search_result_carries_doc_title_and_object_code(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    """RB_DocCard-поля доступны и для пустого, и для текстового поиска."""
+    _add_document_with_pages(adapter, "rb_doc", ["alpha text"])
+    adapter.execute_write(
+        "UPDATE documents SET doc_title = ?, building_object_code = ? "
+        "WHERE doc_id = ?",
+        ("Наименование по RB", "04a", "rb_doc"),
+    )
+
+    empty = backend.search("", limit=10)
+    assert empty[0].doc_title == "Наименование по RB"
+    assert empty[0].building_object_code == "04a"
+
+    text = backend.search("alpha", limit=10)
+    assert text[0].doc_title == "Наименование по RB"
+    assert text[0].building_object_code == "04a"

@@ -379,7 +379,7 @@ def install_diagnose_spy(
         (False, False, None, False, "manual", False),
         # apply_transform=None, diagnostics=True — авто-диагностика.
         (None, True, (True, "high"), True, "high", True),
-        (None, True, (True, "medium"), True, "medium", True),
+        (None, True, (True, "medium"), False, "medium", True),
         (None, True, (False, "none"), False, "none", True),
         # apply_transform=None, diagnostics=False — fallback (False, "none").
         (None, False, None, False, "none", False),

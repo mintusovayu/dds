@@ -73,6 +73,9 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 
 ## Архитектурные принципы
 
+Нормативные правила и актуальный legacy-allowlist:
+[`architecture-rules.md`](architecture-rules.md).
+
 ### Инверсия зависимостей
 
 Все компоненты зависят от абстракций (интерфейсов), а не от конкретных
@@ -105,10 +108,16 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 │     reference_data_initializer,                 │
 │     query_tokenizer,                            │
 │     index_plan_builder,                         │
-│     snippet_terms_extractor,                    │
+│     snippet_builder,                    │
 │     highlights_service,                         │
-│     coordinate_diagnostics,                     │
-│     word_index_cache)                           │
+│     coordinate_diagnostics, word_index_cache,   │
+│     document_relation_service (facade),         │
+│     document_relation_builder,                  │
+│     document_card_query,                        │
+│     tqr_resolution_service,                     │
+│     tqr_reference_extractor,                    │
+│     tqr_resolution_extractor,                   │
+│     render_cache)                               │
 │                                                 │
 │    Зависит от domain/interfaces.py              │
 │    Не знает о конкретных реализациях            │
@@ -125,6 +134,15 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 │     sqlite_reference_repository,                │
 │     sqlite_index_writer,                        │
 │     sqlite_document_repository,                 │
+│     sqlite_document_card_repository,            │
+│     sqlite_document_relation_repository,        │
+│     sqlite_document_metadata_repository,        │
+│     sqlite_scan_state_repository,               │
+│     sqlite_tqr_resolution_repository,           │
+│     sqlite_file_names_exporter,                 │
+│     sqlite_identifier_indexer/repository,       │
+│     sqlite_scan_error/metrics_repository,       │
+│     tqr_registry_importer,                      │
 │     process_task_runner)                        │
 │                                                 │
 │    Реализует интерфейсы из domain/interfaces.py │
@@ -169,7 +187,7 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 - **Построение плана индексации** —
   `dds_core/application/index_plan_builder.py`.
 - **Извлечение терминов подсветки из сниппета** —
-  `dds_core/application/snippet_terms_extractor.py` (Фаза 6, ADR-006).
+  `dds_core/application/snippet_builder.py` (Фаза 6, ADR-006).
 - **Поиск совпадений для подсветки** —
   `dds_core/application/highlights_service.py`.
 - **Диагностика и коррекция системы координат подсветки** —
@@ -210,11 +228,11 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 выглядеть как нарушения «идеальной» слоистой архитектуры, но
 оправданы практическими соображениями.
 
-#### `snippet_terms_extractor`: infrastructure → application
+#### `snippet_builder`: infrastructure → application
 
 Модуль `dds_core/infrastructure/fts5_search_backend.py` импортирует
 функцию `extract_terms_from_snippet` из
-`dds_core/application/snippet_terms_extractor.py` (Фаза 6, ADR-006).
+`dds_core/application/snippet_builder.py` (Фаза 6, ADR-006).
 Формально это infrastructure → application.
 
 Оправдание:
@@ -349,7 +367,7 @@ dds/
 │   │   ├── scan_orchestrator.py
 │   │   ├── scan_pipeline.py
 │   │   ├── search_engine.py
-│   │   ├── snippet_terms_extractor.py
+│   │   ├── snippet_builder.py
 │   │   ├── timeout_guard.py
 │   │   └── word_index_cache.py
 │   ├── infrastructure/
@@ -374,21 +392,42 @@ dds/
 │       └── pdf_workers.py
 ├── dds_web/
 │   ├── api.py
+│   ├── context.py
+│   ├── config_io.py
+│   ├── bootstrap/
+│   │   └── components.py
+│   ├── documents.py
 │   ├── auth.py
 │   ├── auto_login.py
+│   ├── routers/
+│   │   ├── system.py
+│   │   ├── modules.py
+│   │   ├── search.py
+│   │   ├── reference.py
+│   │   ├── auth.py
+│   │   ├── index.py
+│   │   ├── documents.py
+│   │   └── scan.py
+│   ├── schemas/
+│   │   ├── system.py
+│   │   ├── modules.py
+│   │   ├── search.py
+│   │   ├── auth.py
+│   │   ├── index.py
+│   │   ├── documents.py
+│   │   └── scan.py
 │   ├── pages.py
 │   ├── lifespan.py
 │   ├── security.py
 │   ├── static/
 │   │   ├── css/
 │   │   │   ├── base.css
+│   │   │   ├── design.css
 │   │   │   ├── theme-dark.css
 │   │   │   ├── theme-coffee.css
-│   │   │   ├── theme-forest.css
+│   │   │   ├── theme-green.css
 │   │   │   ├── theme-nord.css
-│   │   │   ├── theme-ocean.css
-│   │   │   ├── theme-purple.css
-│   │   │   └── theme-sunset.css
+│   │   │   └── theme-ocean.css
 │   │   └── js/
 │   │       ├── debug_utils.js
 │   │       ├── ui_state_manager.js
@@ -408,7 +447,7 @@ dds/
 │   ├── test_auth_env_password.py
 │   ├── test_document_metadata_batch.py
 │   ├── test_fts5_search_backend.py
-│   ├── test_snippet_terms_extractor.py
+│   ├── test_snippet_builder.py
 │   ├── test_scan_pipeline_cancellation.py
 │   ├── ... (прочие тесты)
 ├── config.json
@@ -495,7 +534,7 @@ dds/
 | Пул / компонент | Тип | Назначение | Размер |
 |---|---|---|---|
 | `api_executor` | ThreadPoolExecutor | Веб-запросы | `API_EXECUTOR_MAX_WORKERS` (4) |
-| `scan_executor` | ThreadPoolExecutor | Сканирование, рендер PDF, построение индексов слов | `SCAN_EXECUTOR_MAX_WORKERS` (6) |
+| `scan_executor` | ThreadPoolExecutor | Сканирование, рендер PDF, построение индексов слов | `SCAN_EXECUTOR_MAX_WORKERS` (16) |
 | `ProcessTaskRunner` | process-per-task (forkserver) | Формирование планов индексации PDF | `PROCESS_RUNNER_MAX_CONCURRENT` (6) |
 
 **Важно:** эндпоинты `/render` и `/highlights` выполняют блокирующие
@@ -536,10 +575,12 @@ dds/
 | last_modified | TEXT | Дата изменения файла |
 | cached_size | INTEGER | Размер файла при индексировании (для ленивого хеширования) |
 | cached_mtime | TEXT | Дата изменения файла при индексировании (для ленивого хеширования) |
-| object_code | TEXT | Код объекта из имени файла |
-| discipline_code | TEXT | Код дисциплины из имени файла |
+| object_code | TEXT | WBS-код (из имени файла; синхронизируется из RB_DocCard) |
+| discipline_code | TEXT | Код дисциплины (синхронизируется из RB_DocCard) |
 | document_type_code | TEXT | Код типа документа из имени файла |
 | unmatched_flag | INTEGER DEFAULT 0 | Флаг несоответствия справочникам |
+| doc_title | TEXT NOT NULL DEFAULT '' | Наименование из RB_DocCard |
+| building_object_code | TEXT | ObjectCode из RB_DocCard (строительный объект) |
 
 **Индексы:**
 - `idx_documents_file_path`
@@ -547,6 +588,7 @@ dds/
 - `idx_documents_discipline_code`
 - `idx_documents_document_type_code`
 - `idx_documents_unmatched_flag`
+- `idx_documents_building_object_code`
 
 (Индекс `idx_documents_file_hash` не создаётся: UNIQUE constraint
 на колонке `file_hash` обеспечивает автоиндекс SQLite.)
@@ -580,14 +622,14 @@ dds/
 
 ### Таблица `text_index_fts`
 
-Полнотекстовый индекс через FTS5. Содержит четыре колонки:
+Contentless FTS через FTS5 (schema v30). Хранит только индекс
+нормализованного текста; rowid соответствует `page_text.rowid`.
+Оригинальный текст и сниппеты читаются из `page_text`.
 
-| Колонка | Описание |
+| Виртуальная таблица | Содержимое |
 |---|---|
-| doc_id | Идентификатор документа |
-| page_number | Номер страницы (0-based) |
-| text_content | Оригинальный текст страницы |
-| normalized_text | Нормализованная версия текста для нечувствительного к раскладке поиска |
+| `text_index_fts` | page-level индекс `normalized_text` |
+| `document_search_fts` | doc-level индекс (path + нормализованный текст страниц), rowid = `documents.rowid` |
 
 Нормализация выполняется при индексации с помощью модуля
 `dds_core/domain/text_normalization.py`. Пользовательский запрос
@@ -602,9 +644,68 @@ dds/
 
 Состояние сканирования.
 
+### Таблица `page_text`
+
+Read-model текста страниц (ADR-010, v30): `doc_id`,
+`page_number`, `text_content`, PK `(doc_id, page_number)`, FK на
+`documents`. Нормализованная копия не хранится; она передаётся
+только в contentless FTS.
+Заполняется `SqliteIndexWriter` одновременно с `text_index_fts`.
+Используется `get_page_text`, чтобы читать страницу по PK вместо
+полного сканирования FTS-таблицы (раньше — 2.5–3 с).
+
+### Таблица `scan_errors`
+
+Долговременный отчёт об ошибках обработки файлов (ADR-009,
+расширен в ADR-011). Колонки: `error_id`, `scan_id`, `doc_id`,
+`file_path`, `stage`, `error_code`, `message`, `occurred_at`,
+`page_number`, `error_type`, `attempt`, `duration_ms`, `file_size`.
+Внешний ключ `scan_id → scan_state(scan_id)` с `ON DELETE CASCADE`;
+индекс по `scan_id`. Ошибки читаются/удаляются через API (только
+администратор) и отображаются в панели «Сканирование».
+
+### Таблица `scan_metrics`
+
+Метрики этапов сканирования (ADR-011, v2 — ADR-012): `scan_id`,
+`stage`, `duration_ms`, `files`, `errors`, `bytes`, `avg_file_ms`,
+`p50/p95/p99/max_file_ms`, `processed_files`, `indexed_files`,
+`skipped_files`, `duplicate_files`, `bytes_read`, `bytes_written`,
+`config`, `details` (queue wait и process overhead), `created_at`. Этапы: `directory_scan`,
+`hashing`, `extracting`, `writing`, `total`. `errors` привязаны к
+этапу; `config` — JSON-снимок workers/лимитов/commit interval.
+Читается через admin-API.
+
+### Первый скан: один проход по файлу
+
+`FileHasher` может вернуть вместе с SHA-256 уже прочитанные байты
+(до `HASH_STREAM_CACHE_MAX_BYTES`, по умолчанию 2 МиБ). Байты
+передаются в extraction-воркер, и PDF открывается PyMuPDF из памяти,
+без второго чтения с холодного NTFS. Если файл больше лимита или
+открытие из байтов не удалось, используется обычный путь по файлу.
+Параллелизм: 16 hash-воркеров, 12 extraction-процессов, 32 потока
+scan-executor.
+
+### Рендер страниц и подсветка
+
+`GET /render` кэширует PNG в `PageRenderCache` по
+`(file_hash, page, dpi)` (LRU, 32 записи). Для страниц с
+`rotation` 90/180/270 `HighlightsService` пересчитывает bbox из
+неразвёрнутой системы в отображаемую; `transform_confidence` =
+`rotation`. Для rotation 0 сохранена прежняя диагностика аномалий.
+
+### Таблица `document_identifiers`
+
+Идентификаторы/теги (ADR-013): `doc_id`, `page_number`, `start_offset`,
+`end_offset`, `original`, `skeleton`, `features`; trigram-FTS
+`identifier_fts` по skeleton; поиск — exact skeleton, затем
+trigram-кандидаты + confusable-aware Levenshtein; pure-letter теги
+ищутся query-time вариантами через обычный FTS. Post-scan
+обновляются identifiers только изменённых документов; ручной
+rebuild — `tools/build_identifier_index.py`.
+
 ### Таблица `schema_version`
 
-Версия схемы БД (текущая — **6**).
+Версия схемы БД (текущая — **11**).
 
 ## Управление соединениями и потокобезопасность
 
@@ -619,21 +720,63 @@ dds/
 
 Живой прогресс из памяти конвейера, кэшированное состояние индексации.
 
+`ScanProgress` содержит не только счётчики, но и метрики времени:
+`stage` (`directory_scan` → `hashing` → `extracting` → `finalizing` →
+`done`), `elapsed_seconds`, `rate_files_per_second` и `eta_seconds`
+(оценка по средней скорости; `None`, пока данных недостаточно).
+Метрики передаются в `/api/scan/status`, SSE-события
+`scan.progress` и отображаются в статус-баре и панели
+«Сканирование».
+
+Учёт прогресса строится на инварианте
+`processed_files == indexed_files + duplicate_files + skipped_files +
+error_files`. По завершении конвейер дополнительно проверяет
+`processed_files == total_files`: нарушение означает потерю учёта и
+переводит сканирование в статус `error`.
+
+Статус `completed_with_errors` выставляется, если инвариант соблюдён,
+но часть файлов завершилась ошибкой (`error_files > 0`), в том числе
+при потере буфера записи (flush): потерянные планы учитываются как
+ошибки, чтобы индикация оставалась достоверной. `completed` — только
+при нулевом числе ошибок.
+
 ## Поэтапное сканирование
 
 ### Фаза 1 (primary): индексирование текстового слоя
 
 Без изменений: сканирование, ленивое хеширование, извлечение текста,
-батчевая запись. При записи страницы в `text_index_fts` добавляется
-нормализованная копия текста в колонку `normalized_text`.
+батчевая запись. Writer передаёт нормализованный текст в
+contentless `text_index_fts` и `document_search_fts`, не сохраняя
+его второй копией в `page_text`.
+
+**Отказоустойчивость извлечения.** Ошибка отдельной страницы
+логируется и пропускается: документ индексируется по остальным
+страницам. Если не удалось извлечь ни одной страницы — результат
+`INDEX_PLAN_ERROR`. Предупреждения stderr PyMuPDF при открытии не
+считаются фатальными, если документ открылся (MuPDF часто
+восстанавливает повреждённые файлы). Транзиентная `OSError` при
+открытии повторяется один раз.
+
+Для шумных PDF stderr перехватывается в переиспользуемый временный
+файл (а не в pipe): поток предупреждений MuPDF не блокирует
+извлечение, а open/close не выполняются на каждую страницу. Размер
+dиагностических сообщений ограничен.
+
+**Запись батча.** При переиндексации FTS-страницы удаляются по
+`rowid`, найденным одним `SELECT ... WHERE doc_id IN (...)` на батч:
+`DELETE ... WHERE doc_id=?` в FTS5 сканирует всю таблицу и на больших
+БД приводил к таймаутам записи. Детали и метрики — в
+`docs/scan-diagnostics-2026-11-17.md`.
 
 **Отмена сканирования (скорректированный план):**
 Механика кооперативной отмены построена на `asyncio.Event`
 (`ScanPipeline._cancel_event`). Воркеры ожидают задачу через
 `_wait_task_or_cancel` и отправляют результаты через
 `_put_or_cancel`; оба метода используют `asyncio.wait` с
-приоритетом отмены. При превышении порога `MAX_SCAN_ERRORS` или
-таймауте каталога `_cancel_event` устанавливается автоматически.
+приоритетом отмены. При таймауте каталога `_cancel_event`
+устанавливается автоматически. Файловые ошибки (битые, пустые,
+неоткрываемые PDF) **не прерывают** сканирование: они учитываются
+в `error_files`, а итоговый статус — `completed_with_errors`.
 Внешняя отмена через `task.cancel()` приводит к пробросу
 `CancelledError` и публикации `ScanCancelled`.
 
@@ -712,12 +855,27 @@ dds/
   Клиент использует готовый список для запроса подсветки и не
   парсит сниппеты.
 
-**Двухзапросный подход.**
+Сниппет и термины подсветки строятся из оригинального
+`page_text.text_content`; поиск и BM25 — по нормализованному
+contentless FTS. Это сохраняет регистр, латиницу и технические
+коды в выдаче.
 
-Серверная группировка реализована через **два последовательных
-SQL-запроса** с Python-side агрегацией между ними.
+**Doc-level + page-hits.**
 
-**Query 1 — плоская выборка пар `(doc_id, rank)`:**
+- Query 1 считает и выбирает документы по `document_search_fts`
+  (одна строка на документ, без GROUP BY страниц).
+- Query 2 для выбранных документов получает page-hits и сниппеты
+  из `text_index_fts` + `page_text`.
+- Для relevance-сортировки поддерживается keyset-cursor
+  `(rank, doc_id)`: API принимает `cursor` и возвращает
+  `next_cursor`; `OFFSET` для cursor-запроса не используется.
+
+
+`JOIN documents` добавляется только при наличии фильтров (условия
+ссылаются на `d.*`); без фильтров лишний JOIN не выполняется.
+`search_with_count` вычисляет `total` из тех же строк Query 1, не
+вызывая `count()` повторно — для частых терминов это убирает второе
+полное сканирование FTS.
 
 ```sql
 SELECT fts.doc_id AS doc_id,
@@ -805,14 +963,13 @@ LIMIT ? OFFSET ?
 
 ### Нормализация текста для поиска
 
-1. **При индексации** каждая страница сохраняется в двух колонках
-   `text_index_fts`: `text_content` (оригинал) и `normalized_text`
-   (нормализованная версия).
+1. **При индексации** оригинал сохраняется в `page_text.text_content`;
+   нормализованная форма передаётся в contentless page/doc FTS.
 2. **При поиске** пользовательский запрос обрабатывается функцией
    `normalize_search_query()`, добавляющей префикс
    `normalized_text:` к каждому слову или фразе.
-3. **Сниппеты** формируются из колонки `normalized_text` (индекс 3)
-   и денормализуются на Python-стороне.
+3. **Сниппеты** формируются из оригинального `page_text.text_content`
+   на Python-стороне; денормализация для отображения не требуется.
 
 ### Термины подсветки (Фаза 6, ADR-006)
 
@@ -829,8 +986,8 @@ LIMIT ? OFFSET ?
 сниппеты; он использует `pages[i].terms` напрямую.
 
 Функция `extract_terms_from_snippet` находится в модуле
-`dds_core/application/snippet_terms_extractor.py`. Она покрыта
-23 unit-тестами (`tests/test_snippet_terms_extractor.py`) и 11
+`dds_core/application/snippet_builder.py`. Она покрыта
+23 unit-тестами (`tests/test_snippet_builder.py`) и 11
 интеграционными (`tests/test_fts5_search_backend.py`).
 
 ### Безопасный рендеринг сниппетов
@@ -1034,7 +1191,8 @@ Cache-busting тем реализован в
 
 **Диагностика.** Два независимых признака: OOB (доля слов за
 границами страницы) и Dominance (доля «вертикальных» слов).
-Комбинирование: оба → `"high"`; один → `"medium"`; ни один →
+Комбинирование: оба → `"high"` (авто-трансформация); один →
+`"medium"` (без авто-трансформации, ручное включение); ни один →
 `"none"`.
 
 **Коррекция.** `transform_bbox` преобразует координаты из bottom-left
@@ -1063,7 +1221,7 @@ WARNING.
 #### Источник терминов для подсветки (Фаза 6, ADR-006)
 
 Термины извлекаются на **сервере** при формировании результатов
-поиска (модуль `dds_core/application/snippet_terms_extractor.py`)
+поиска (модуль `dds_core/application/snippet_builder.py`)
 и передаются клиенту в поле `pages[i].terms` ответа `/api/search`.
 
 Клиент не парсит сниппеты: `search.js` формирует карту
@@ -1081,7 +1239,7 @@ WARNING.
 - хрупкую JS-логику, не покрытую тестами.
 
 Функция `extract_terms_from_snippet` покрыта 23 unit-тестами
-(`tests/test_snippet_terms_extractor.py`) и 11 интеграционными
+(`tests/test_snippet_builder.py`) и 11 интеграционными
 (`tests/test_fts5_search_backend.py`).
 
 #### Визуализация подсветки
@@ -1198,13 +1356,17 @@ search.js::_loadFirstPagesBatch (при пустом запросе):
 | POST | /api/documents/{id}/pages/{page}/highlights | Прямоугольники подсветки совпадений |
 | GET | /api/documents/{id}/download | Скачивание исходного PDF |
 | DELETE | /api/documents/{id} | Удаление документа (админ) |
-| GET | /api/scan/status | Статус сканирования |
+| GET | /api/scan/status | Статус сканирования; включает `stage`, `elapsed_seconds`, `rate_files_per_second`, `eta_seconds` |
 | POST | /api/scan/start | Запуск сканирования |
 | POST | /api/scan/cancel | Отмена сканирования |
-| GET | /api/scan/progress | SSE прогресс (включая вторичное сканирование) |
+| GET | /api/scan/progress | SSE прогресс (включая вторичное сканирование); события содержат метрики времени |
 | GET | /api/index/status | Состояние индексации |
 | GET | /api/filters/metadata | Получение справочников с разделением языков |
 | POST | /api/scan/refresh-metadata | Повторное обновление метаданных документов (админ) |
+| GET | /api/scan/errors/stats | Статистика отчёта об ошибках (админ) |
+| GET | /api/scan/{scan_id}/metrics | Метрики этапов сканирования (админ) |
+| GET | /api/scan/{scan_id}/errors | Ошибки сканирования постранично (админ) |
+| DELETE | /api/scan/{scan_id}/errors | Удаление ошибок сканирования (админ) |
 | GET | /api/modules | Список модулей |
 | GET | /api/modules/{name} | Статус модуля |
 | GET/POST | /api/settings | Настройки (админ) |
@@ -1297,7 +1459,7 @@ middleware `auto_login_middleware` при успешном создании се
   построения индекса и поиска подсветки.
 - `OPERATION_TIMEOUTS["scan.cancel_grace"] = 5.0` — таймаут
   ожидания завершения сканирования при shutdown. Используется
-  в `dds_web/lifespan.py::SHUTDOWN_SCAN_TIMEOUT_SECONDS`.
+  в `dds_web/bootstrap/shutdown.py::SHUTDOWN_SCAN_TIMEOUT_SECONDS`.
 - `COORD_DIAGNOSTICS_ENABLED = True` — глобальный переключатель
   авто-диагностики системы координат.
 - `COORD_TEXT_OOB_THRESHOLD = 0.05` — порог доли слов за границами

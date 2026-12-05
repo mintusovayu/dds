@@ -1,0 +1,17 @@
+digraph DBPATH {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.38, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  config [label="config.json\ndds.db_path", fillcolor="#243b53"];
+  web [label="web startup\nrecovery fallback", fillcolor="#1f3a2d"];
+  eff [label="effective_db_path\ncomponents.db.get_db_path()", fillcolor="#1f3a2d", color="#56d364"];
+  env [label="DDS_EFFECTIVE_DB_PATH\nchild env", fillcolor="#1f3a2d", color="#56d364"];
+  worker [label="scan-worker\napply before components", fillcolor="#1f3a2d", color="#56d364"];
+  side [label="auth · leader · secondary\nscan_events · scan_commands", fillcolor="#203040"];
+  config -> web -> eff -> env -> worker;
+  eff -> side [label="same path"];
+  worker -> side [label="same path"];
+  before [shape=note, label="ДО: worker читал исходный config\nи мог мигрировать degraded DB;\nsidecar paths расходились", fillcolor="#3d1f1f", color="#f85149", fontcolor="#f85149"];
+  config -> before [style=dashed, color="#f85149", arrowhead=none];
+}

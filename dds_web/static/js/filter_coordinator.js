@@ -7,29 +7,18 @@
  * код, русский псевдоним или английский псевдоним; выпадающий список
  * динамически показывает соответствующие варианты.
  *
- * Фильтры категорий объединяются по логическому «И». Чекбокс
- * «Только несоответствующие» является специальным фильтром,
- * который может применяться только при наличии хотя бы одного
- * активного обычного фильтра (кода объекта, дисциплины или типа
- * документа). Чекбоксы «Только фильтр» и «Только содержание»
- * взаимоисключающие.
+ * Фильтры категорий объединяются по логическому «И».
+ * Режимы «только фильтр» и «только содержание» взаимоисключающие.
  *
  * При изменении текста в поле фильтра соответствующий применённый
- * фильтр автоматически сбрасывается. Если после этого не осталось
- * активных обычных фильтров, чекбокс «Только несоответствующие»
- * снимается и блокируется. Также он блокируется при активации
- * режима «Только содержание».
+ * фильтр автоматически сбрасывается.
  *
  * Модуль загружает справочники через REST API ``GET /api/filters/metadata``.
  *
  * Архитектурные улучшения:
- * - Единый метод ``hasActiveOrdinaryFilters()`` для проверки наличия
- *   обычных фильтров.
- * - Централизованные методы установки состояний чекбоксов
- *   (``_setFilterOnly``, ``_setContentOnly``, ``_setUnmatchedOnly``),
- *   которые обеспечивают взаимные сбросы и обновление доступности.
- * - Чекбокс «Только несоответствующие» автоматически блокируется,
- *   если его использование невозможно.
+ * - централизованные методы установки режимов
+ *   (``_setFilterOnly``, ``_setContentOnly``);
+ * - общий заголовок «Только» для компактной группы переключателей.
  *
  * Принципы:
  * - Модуль не содержит бизнес-логики — только управление
@@ -64,10 +53,14 @@
         documentType: "filter-document-type-dropdown"
     };
 
-    var CHECKBOX_ID = "filter-unmatched-only";
-    var RESET_BUTTON_ID = "btn-reset-filters";
+    var NAME_INPUT_ID = "filter-file-name";
+    var NAME_NOTE_ID = "filter-name-note";
+    var FD_ONLY_CHECKBOX_ID = "filter-fd-only";
+    var AS_ONLY_CHECKBOX_ID = "filter-as-only";
+    var TQR_ONLY_CHECKBOX_ID = "filter-tqr-only";
     var FILTER_ONLY_CHECKBOX_ID = "search-filter-only";
     var CONTENT_ONLY_CHECKBOX_ID = "search-content-only";
+    var TAGS_ONLY_CHECKBOX_ID = "search-tags-only";
     var API_ENDPOINT = "/api/filters/metadata";
 
     /* ==============================================================
@@ -78,9 +71,13 @@
         objectCode: null,
         disciplineCode: null,
         documentTypeCode: null,
-        unmatchedOnly: false,
+        onlyFd: false,
+        onlyAs: false,
+        onlyTqr: false,
         searchFilterOnly: false,
         searchContentOnly: false,
+        searchTagsOnly: false,
+        fileNameQuery: "",
         references: {
             objects: { codes: [], aliases_en: [], aliases_ru: [] },
             disciplines: { codes: [], aliases_en: [], aliases_ru: [] },
@@ -150,11 +147,13 @@
 
                     self._setupAutocomplete();
                     self._bindEvents();
+                    self._bindSearchNavigation();
                     self._applyState();
                 })
                 .catch(function (error) {
                     console.error("Не удалось инициализировать фильтры:", error);
                     self._bindEvents();
+                    self._bindSearchNavigation();
                 });
         },
 
@@ -168,41 +167,95 @@
          *   ``document_type_code``, ``unmatched_only``.
          */
         getFilterValues: function () {
-            if (FilterState.searchContentOnly) {
+            // Поиск по имени — отдельный режим и имеет приоритет
+            // над всеми обычными фильтрами.
+            if (this.isNameSearchMode()) {
                 return {
+                    file_name: FilterState.fileNameQuery.trim(),
                     object_code: null,
                     discipline_code: null,
                     document_type_code: null,
-                    unmatched_only: false
+                    unmatched_only: false,
+                    only_fd: false,
+                    only_as: false,
+                    only_tqr: false
+                };
+            }
+            if (FilterState.searchContentOnly) {
+                return {
+                    file_name: null,
+                    object_code: null,
+                    discipline_code: null,
+                    document_type_code: null,
+                    unmatched_only: false,
+                    only_fd: false,
+                    only_as: false,
+                    only_tqr: false
                 };
             }
             return {
+                file_name: null,
                 object_code: FilterState.objectCode,
                 discipline_code: FilterState.disciplineCode,
                 document_type_code: FilterState.documentTypeCode,
-                unmatched_only: FilterState.unmatchedOnly
+                unmatched_only: false,
+                only_fd: FilterState.onlyFd,
+                only_as: FilterState.onlyAs,
+                only_tqr: FilterState.onlyTqr
             };
         },
 
         /**
-         * Проверяет, есть ли активные обычные фильтры (коды).
+         * Возвращает загруженные справочники для подсказок поиска.
          *
-         * @returns {boolean} true, если хотя бы один из кодов задан.
+         * @returns {Object} objects / disciplines / documentTypes.
          */
-        hasActiveOrdinaryFilters: function () {
-            return FilterState.objectCode !== null ||
-                FilterState.disciplineCode !== null ||
-                FilterState.documentTypeCode !== null;
+        getReferences: function () {
+            return FilterState.references;
         },
 
         /**
-         * Устанавливает значение фильтра «только несоответствующие».
-         * Синхронизирует состояние и DOM.
+         * Устанавливает значение одного фильтра из автодополнения поиска.
          *
-         * @param {boolean} value — новое значение.
+         * @param {string} category — object | discipline | document_type.
+         * @param {string} code — код справочника.
          */
-        setUnmatchedOnly: function (value) {
-            this._setUnmatchedOnly(value);
+        setFilterValue: function (category, code) {
+            var mapping = {
+                object: ["objectCode", "object"],
+                discipline: ["disciplineCode", "discipline"],
+                document_type: ["documentTypeCode", "documentType"]
+            };
+            var target = mapping[category];
+            if (!target) return;
+            if (this.isNameSearchMode()) {
+                FilterState.fileNameQuery = "";
+                var nameInput = document.getElementById(NAME_INPUT_ID);
+                if (nameInput) nameInput.value = "";
+            }
+            if (FilterState.searchContentOnly) {
+                this._setContentOnly(false);
+            }
+            FilterState[target[0]] = code || null;
+            var input = document.getElementById(INPUT_IDS[target[1]]);
+            if (input) {
+                input.value = code || "";
+                this._setAppliedMarker(input, Boolean(code));
+            }
+            this._applyState();
+        },
+
+        /**
+         * Активен ли режим поиска по имени.
+         *
+         * @returns {boolean}
+         */
+        isNameSearchMode: function () {
+            return Boolean(
+                !FilterState.searchContentOnly &&
+                FilterState.fileNameQuery &&
+                FilterState.fileNameQuery.trim()
+            );
         },
 
         /**
@@ -224,12 +277,91 @@
         },
 
         /**
-         * Возвращает признак, активен ли фильтр «только несоответствующие».
+         * Возвращает признак режима «только теги».
          *
          * @returns {boolean}
          */
-        isUnmatchedActive: function () {
-            return FilterState.unmatchedOnly;
+        isTagsOnlyMode: function () {
+            return FilterState.searchTagsOnly;
+        },
+
+        _notifyFilterChips: function () {
+            if (window.ScanMonitor && typeof window.ScanMonitor.renderFilters === "function") {
+                window.ScanMonitor.renderFilters();
+            }
+        },
+
+        /**
+         * Снимает один активный фильтр (чип над результатами).
+         *
+         * @param {string} key — object_code | discipline_code |
+         *   document_type_code | file_name | only_fd | only_as | only_tqr.
+         */
+        clearFilter: function (key) {
+            if (key === "object_code") {
+                this._clearFilterForCategory("object");
+                var objectInput = document.getElementById(INPUT_IDS.object);
+                if (objectInput) objectInput.value = "";
+                this._clearAppliedMarker(INPUT_IDS.object);
+            } else if (key === "discipline_code") {
+                this._clearFilterForCategory("discipline");
+                var disciplineInput = document.getElementById(INPUT_IDS.discipline);
+                if (disciplineInput) disciplineInput.value = "";
+                this._clearAppliedMarker(INPUT_IDS.discipline);
+            } else if (key === "document_type_code") {
+                this._clearFilterForCategory("documentType");
+                var typeInput = document.getElementById(INPUT_IDS.documentType);
+                if (typeInput) typeInput.value = "";
+                this._clearAppliedMarker(INPUT_IDS.documentType);
+            } else if (key === "file_name") {
+                FilterState.fileNameQuery = "";
+                var nameInput = document.getElementById(NAME_INPUT_ID);
+                if (nameInput) nameInput.value = "";
+            } else if (key === "only_fd") {
+                this._setRole("onlyFd", false);
+                return;
+            } else if (key === "only_as") {
+                this._setRole("onlyAs", false);
+                return;
+            } else if (key === "only_tqr") {
+                this._setRole("onlyTqr", false);
+                return;
+            }
+            this._applyState();
+        },
+
+        /**
+         * Применяет сохранённый набор фильтров.
+         *
+         * @param {Object} filters — объект с полями object_code,
+         *   discipline_code, document_type_code, file_name,
+         *   only_fd, only_as, only_tqr.
+         */
+        applySaved: function (filters) {
+            filters = filters || {};
+            FilterState.objectCode = filters.object_code || null;
+            FilterState.disciplineCode = filters.discipline_code || null;
+            FilterState.documentTypeCode = filters.document_type_code || null;
+            FilterState.fileNameQuery = filters.file_name || "";
+            var values = [
+                [INPUT_IDS.object, FilterState.objectCode],
+                [INPUT_IDS.discipline, FilterState.disciplineCode],
+                [INPUT_IDS.documentType, FilterState.documentTypeCode],
+                [NAME_INPUT_ID, FilterState.fileNameQuery]
+            ];
+            values.forEach(function (pair) {
+                var input = document.getElementById(pair[0]);
+                if (input) input.value = pair[1] || "";
+                if (pair[1]) {
+                    this._setAppliedMarker(input, true);
+                } else {
+                    this._clearAppliedMarker(pair[0]);
+                }
+            }, this);
+            this._setRole("onlyFd", Boolean(filters.only_fd));
+            this._setRole("onlyAs", Boolean(filters.only_as));
+            this._setRole("onlyTqr", Boolean(filters.only_tqr));
+            this._applyState();
         },
 
         /**
@@ -239,9 +371,15 @@
             FilterState.objectCode = null;
             FilterState.disciplineCode = null;
             FilterState.documentTypeCode = null;
-            this._setUnmatchedOnly(false);
+            FilterState.fileNameQuery = "";
+            var nameInput = document.getElementById(NAME_INPUT_ID);
+            if (nameInput) nameInput.value = "";
             this._setFilterOnly(false);
             this._setContentOnly(false);
+            this._setTagsOnly(false);
+            this._setRole("onlyFd", false);
+            this._setRole("onlyAs", false);
+            this._setRole("onlyTqr", false);
 
             for (var key in INPUT_IDS) {
                 if (INPUT_IDS.hasOwnProperty(key)) {
@@ -282,9 +420,9 @@
                 if (!input) continue;
 
                 if (mapping[key]) {
-                    input.classList.add("filter-applied");
+                    this._setAppliedMarker(input, true);
                 } else {
-                    input.classList.remove("filter-applied");
+                    this._setAppliedMarker(input, false);
                     var component = FilterState.autocompleteComponents[key];
                     if (component && typeof component.clear === "function") {
                         component.clear();
@@ -303,7 +441,7 @@
                 if (INPUT_IDS.hasOwnProperty(key)) {
                     var input = document.getElementById(INPUT_IDS[key]);
                     if (input) {
-                        input.classList.remove("filter-applied");
+                        this._setAppliedMarker(input, false);
                     }
                 }
             }
@@ -319,6 +457,7 @@
             FilterState.references.objects = data.objects || { codes: [], aliases_en: [], aliases_ru: [] };
             FilterState.references.disciplines = data.disciplines || { codes: [], aliases_en: [], aliases_ru: [] };
             FilterState.references.documentTypes = data.documentTypes || { codes: [], aliases_en: [], aliases_ru: [] };
+            document.dispatchEvent(new CustomEvent("dds:references-loaded"));
         },
 
         /**
@@ -339,18 +478,25 @@
                     key: "object",
                     inputId: INPUT_IDS.object,
                     dropdownId: DROPDOWN_IDS.object,
+                    nextId: INPUT_IDS.discipline,
+                    prevId: "search-input",
                     references: FilterState.references.objects
                 },
                 {
                     key: "discipline",
                     inputId: INPUT_IDS.discipline,
                     dropdownId: DROPDOWN_IDS.discipline,
+                    nextId: INPUT_IDS.documentType,
+                    prevId: INPUT_IDS.object,
                     references: FilterState.references.disciplines
                 },
                 {
                     key: "documentType",
                     inputId: INPUT_IDS.documentType,
                     dropdownId: DROPDOWN_IDS.documentType,
+                    nextId: "search-input",
+                    arrowNextId: NAME_INPUT_ID,
+                    prevId: INPUT_IDS.discipline,
                     references: FilterState.references.documentTypes
                 }
             ];
@@ -387,10 +533,76 @@
                         self._clearAppliedMarker(config.inputId);
                         // Автоматически пересчитать состояние чекбоксов
                         self._applyState();
+                    },
+                    onEnter: function () {
+                        self._focusNext(config.nextId);
+                    },
+                    onConfirm: function () {
+                        self._focusNext(config.nextId);
+                    },
+                    onArrowDown: function () {
+                        self._focusNext(config.arrowNextId || config.nextId);
+                    },
+                    onArrowUp: function () {
+                        self._focusPrev(config.prevId);
                     }
                 });
 
                 FilterState.autocompleteComponents[config.key] = component;
+            });
+        },
+
+        /**
+         * Переводит фокус на следующее поле фильтра или поиска.
+         *
+         * @param {string} nextId — id следующего элемента.
+         * @private
+         */
+        _focusNext: function (nextId) {
+            var next = document.getElementById(nextId);
+            if (next) {
+                next.focus();
+            }
+        },
+
+        /**
+         * Переводит фокус на предыдущее поле фильтра или поиска.
+         *
+         * @param {string} prevId — id предыдущего элемента.
+         * @private
+         */
+        _focusPrev: function (prevId) {
+            var prev = document.getElementById(prevId);
+            if (prev) {
+                prev.focus();
+            }
+        },
+
+        /**
+         * Навигация стрелками с поля поиска: вниз — к первому
+         * фильтру, вверх — к последнему фильтру.
+         *
+         * @private
+         */
+        _bindSearchNavigation: function () {
+            var searchInput = document.getElementById("search-input");
+            if (!searchInput || searchInput.dataset.filterNavBound === "true") {
+                return;
+            }
+            searchInput.dataset.filterNavBound = "true";
+            searchInput.addEventListener("keydown", function (event) {
+                if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+                    return;
+                }
+                event.preventDefault();
+                if (FilterCoordinator.isNameSearchMode()) {
+                    // Неактивные фильтры не должны попадать в цикл.
+                    FilterCoordinator._focusPrev(NAME_INPUT_ID);
+                } else if (event.key === "ArrowDown") {
+                    FilterCoordinator._focusNext(INPUT_IDS.object);
+                } else {
+                    FilterCoordinator._focusPrev(NAME_INPUT_ID);
+                }
             });
         },
 
@@ -423,7 +635,24 @@
         _clearAppliedMarker: function (inputId) {
             var input = document.getElementById(inputId);
             if (input) {
-                input.classList.remove("filter-applied");
+                this._setAppliedMarker(input, false);
+            }
+        },
+
+        /**
+         * Устанавливает визуальный маркер применённого фильтра
+         * на поле и его секцию.
+         *
+         * @param {Element} input — поле ввода.
+         * @param {boolean} applied — выбран ли фильтр.
+         * @private
+         */
+        _setAppliedMarker: function (input, applied) {
+            if (!input) return;
+            input.classList.toggle("filter-applied", applied);
+            var section = input.closest(".filter-standard-section");
+            if (section) {
+                section.classList.toggle("filter-section--applied", applied);
             }
         },
 
@@ -530,6 +759,9 @@
                     break;
             }
 
+            var selectedInput = document.getElementById(INPUT_IDS[categoryKey]);
+            this._setAppliedMarker(selectedInput, true);
+
             if (window.DebugUtils && window.DEBUG_FILTERS) {
                 window.DebugUtils.sendDebugEvent("item_selected", {
                     category: categoryKey,
@@ -550,13 +782,6 @@
         _bindEvents: function () {
             var self = this;
 
-            var checkbox = document.getElementById(CHECKBOX_ID);
-            if (checkbox) {
-                checkbox.addEventListener("change", function () {
-                    self._setUnmatchedOnly(this.checked);
-                });
-            }
-
             var filterOnlyCheckbox = document.getElementById(FILTER_ONLY_CHECKBOX_ID);
             if (filterOnlyCheckbox) {
                 filterOnlyCheckbox.addEventListener("change", function () {
@@ -571,12 +796,90 @@
                 });
             }
 
-            var resetButton = document.getElementById(RESET_BUTTON_ID);
-            if (resetButton) {
-                resetButton.addEventListener("click", function () {
-                    self.reset();
+            var tagsOnlyCheckbox = document.getElementById(TAGS_ONLY_CHECKBOX_ID);
+            if (tagsOnlyCheckbox) {
+                tagsOnlyCheckbox.addEventListener("change", function () {
+                    self._setTagsOnly(this.checked);
+                    var searchInput = document.getElementById("search-input");
+                    if (window.SearchModule && searchInput) {
+                        window.SearchModule.performSearch(searchInput.value, 1);
+                    }
                 });
             }
+
+            [["onlyFd", FD_ONLY_CHECKBOX_ID],
+             ["onlyAs", AS_ONLY_CHECKBOX_ID],
+             ["onlyTqr", TQR_ONLY_CHECKBOX_ID]].forEach(function (pair) {
+                var roleCheckbox = document.getElementById(pair[1]);
+                if (roleCheckbox) {
+                    roleCheckbox.addEventListener("change", function () {
+                        self._setRole(pair[0], this.checked);
+                    });
+                }
+            });
+
+            this._bindNameSearch();
+
+        },
+
+        /**
+         * Привязывает поле поиска по имени: наличие текста включает режим.
+         *
+         * @private
+         */
+        _bindNameSearch: function () {
+            var self = this;
+            var input = document.getElementById(NAME_INPUT_ID);
+            if (!input || input.dataset.nameFilterBound === "true") {
+                return;
+            }
+            input.dataset.nameFilterBound = "true";
+            input.addEventListener("input", function () {
+                FilterState.fileNameQuery = this.value;
+                self._applyState();
+            });
+            input.addEventListener("keydown", function (event) {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    self._focusNext("search-input");
+                    return;
+                }
+                if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+                    return;
+                }
+                event.preventDefault();
+                if (self.isNameSearchMode()) {
+                    // В режиме поиска по имени остальные фильтры
+                    // отключены: цикл только «имя файла» ↔ «поиск».
+                    self._focusNext("search-input");
+                } else if (event.key === "ArrowDown") {
+                    self._focusNext("search-input");
+                } else {
+                    self._focusPrev(INPUT_IDS.documentType);
+                }
+            });
+        },
+
+        /**
+         * Устанавливает состояние ролевого чекбокса.
+         *
+         * @param {string} key — onlyFd | onlyAs | onlyTqr.
+         * @param {boolean} value — новое значение.
+         * @private
+         */
+        _setRole: function (key, value) {
+            var map = {
+                onlyFd: FD_ONLY_CHECKBOX_ID,
+                onlyAs: AS_ONLY_CHECKBOX_ID,
+                onlyTqr: TQR_ONLY_CHECKBOX_ID
+            };
+            if (!map[key]) return;
+            FilterState[key] = value;
+            var checkbox = document.getElementById(map[key]);
+            if (checkbox) {
+                checkbox.checked = value;
+            }
+            this._applyState();
         },
 
         /**
@@ -593,6 +896,7 @@
             }
             if (value) {
                 this._setContentOnly(false);
+                this._setTagsOnly(false);
             }
             this._applyState();
         },
@@ -611,74 +915,102 @@
             }
             if (value) {
                 this._setFilterOnly(false);
-                // «Только содержание» исключает «Только несоответствующие»
-                this._setUnmatchedOnly(false);
+                this._setTagsOnly(false);
             }
             this._applyState();
         },
 
         /**
-         * Устанавливает состояние «Только несоответствующие».
+         * Устанавливает состояние «Только теги».
          *
          * @param {boolean} value — новое значение.
          * @private
          */
-        _setUnmatchedOnly: function (value) {
-            FilterState.unmatchedOnly = value;
-            var checkbox = document.getElementById(CHECKBOX_ID);
+        _setTagsOnly: function (value) {
+            FilterState.searchTagsOnly = value;
+            var checkbox = document.getElementById(TAGS_ONLY_CHECKBOX_ID);
             if (checkbox) {
                 checkbox.checked = value;
             }
             if (value) {
-                // Исключаем «Только содержание»
+                this._setFilterOnly(false);
                 this._setContentOnly(false);
             }
             this._applyState();
         },
 
         /**
-         * Обновляет доступность чекбокса «Только несоответствующие».
-         * Блокирует его, если нет активных обычных фильтров или
-         * включён режим «Только содержание».
-         *
-         * @private
-         */
-        _updateUnmatchedAvailability: function () {
-            var checkbox = document.getElementById(CHECKBOX_ID);
-            if (!checkbox) return;
-
-            var disabled = !this.hasActiveOrdinaryFilters() || FilterState.searchContentOnly;
-            checkbox.disabled = disabled;
-
-            if (disabled && FilterState.unmatchedOnly) {
-                // Если чекбокс стал недоступен, снимаем его
-                this._setUnmatchedOnly(false);
-            }
-        },
-
-        /**
          * Применяет текущее состояние к DOM.
          *
-         * Блокирует поля ввода фильтров при активном режиме
-         * «Только несоответствующие» (в этом режиме обычные
-         * фильтры игнорируются) и обновляет доступность чекбокса
-         * «Только несоответствующие».
+         * Оставляет поля ввода фильтров доступными.
          *
          * @private
          */
         _applyState: function () {
-            var unmatched = FilterState.unmatchedOnly;
+            var nameActive = this.isNameSearchMode();
+            var contentActive = FilterState.searchContentOnly;
+            var inactive = nameActive || contentActive;
+            var sidebar = document.querySelector(".sidebar");
+            if (sidebar) {
+                sidebar.classList.toggle("sidebar--filters-inactive", inactive);
+                sidebar.classList.toggle("sidebar--name-search", nameActive);
+                sidebar.classList.toggle("sidebar--content-only", contentActive);
+            }
 
             for (var key in INPUT_IDS) {
                 if (INPUT_IDS.hasOwnProperty(key)) {
                     var input = document.getElementById(INPUT_IDS[key]);
-                    if (input) {
-                        input.disabled = unmatched;
-                    }
+                    if (input) input.disabled = inactive;
+                }
+            }
+            [FILTER_ONLY_CHECKBOX_ID, FD_ONLY_CHECKBOX_ID,
+             AS_ONLY_CHECKBOX_ID, TQR_ONLY_CHECKBOX_ID].forEach(function (id) {
+                var checkbox = document.getElementById(id);
+                if (checkbox) checkbox.disabled = inactive;
+            });
+
+            var nameInput = document.getElementById(NAME_INPUT_ID);
+            if (nameInput) nameInput.disabled = contentActive;
+
+            // Режим «Только фильтр» отключает текстовый поиск.
+            var filterOnly = FilterState.searchFilterOnly;
+            var searchInput = document.getElementById("search-input");
+            var searchSubmit = document.getElementById("search-submit");
+            var searchForm = document.getElementById("search-form");
+            if (searchInput) {
+                if (filterOnly &&
+                        document.activeElement === searchInput &&
+                        searchSubmit) {
+                    searchSubmit.focus();
+                }
+                searchInput.disabled = filterOnly;
+                searchInput.title = filterOnly
+                    ? "В режиме «Только фильтр» текстовый поиск недоступен"
+                    : "";
+            }
+            if (searchForm) {
+                searchForm.classList.toggle("search-form--filter-only", filterOnly);
+            }
+
+            var note = document.getElementById(NAME_NOTE_ID);
+            if (note) {
+                if (nameActive) {
+                    note.textContent = "Остальные фильтры не применяются";
+                    note.hidden = false;
+                } else if (contentActive) {
+                    note.textContent = "Выбран режим «Содержание»: фильтры не применяются";
+                    note.hidden = false;
+                } else {
+                    note.textContent = "";
+                    note.hidden = true;
                 }
             }
 
-            this._updateUnmatchedAvailability();
+            // Любое изменение фильтров/режимов/имени должно обновить
+            // чипы и видимость inline-reset. Раньше режимы «Фильтр» и
+            // «Содержание» не уведомляли SearchPanel, поэтому кнопка
+            // сброса могла остаться после снятия режима.
+            this._notifyFilterChips();
         }
     };
 

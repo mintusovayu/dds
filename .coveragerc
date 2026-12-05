@@ -1,0 +1,20 @@
+[run]
+source = dds_core,dds_web
+parallel = True
+branch = True
+omit =
+    */tests/*
+    */tools/*
+    # Protocol definitions contain only typing stubs (`...`); branch
+    # coverage counts their annotation branches and is not meaningful.
+    dds_core/domain/repositories.py
+
+[paths]
+source =
+    dds_core
+    dds_web
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:

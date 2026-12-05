@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="DDS Aperture D">
+  <defs>
+    <linearGradient id="ocean3" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f3a45"/><stop offset="1" stop-color="#06131c"/>
+    </linearGradient>
+    <linearGradient id="aqua3" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="116" height="116" rx="28" fill="url(#ocean3)" stroke="#1d4656" stroke-width="1.5"/>
+  <path d="M35 29h20c23 0 38 12 38 31s-15 31-38 31H35z" fill="none" stroke="#e6f7fa" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M70 44c9 0 15 7 15 16s-6 16-15 16" fill="none" stroke="url(#aqua3)" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M70 51c5 0 8 4 8 9s-3 9-8 9" fill="none" stroke="#2dd4bf" stroke-width="2.8" stroke-linecap="round" opacity=".75"/>
+  <circle cx="43" cy="43" r="3" fill="#38bdf8"/>
+  <circle cx="43" cy="60" r="3" fill="#2dd4bf"/>
+  <circle cx="43" cy="77" r="3" fill="#5eead4"/>
+</svg>

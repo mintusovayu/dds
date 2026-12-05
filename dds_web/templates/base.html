@@ -54,7 +54,7 @@
 
 Cache-busting статических ресурсов (Фаза 6, ADR-006):
 Статические CSS/JS-ассеты подключаются с query-параметром
-``?v={{ build_hash }}``. ``build_hash`` доступен во всех шаблонах
+``?v={{ build_hash }}-3``. ``build_hash`` доступен во всех шаблонах
 через ``templates.env.globals`` (см. ``dds_web/pages.py``) —
 явная передача в контекст каждого ``TemplateResponse`` не требуется.
 При изменении содержимого ассета (или при пересборке через
@@ -80,7 +80,7 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
 +---------------------+------------------------------------------+
 
 Примечание:
-Переменная ``hide_nav`` не используется. Элемент ``<aside class="sidebar">``
+Переменная ``hide_nav`` не используется. Элемент ``<aside class="sidebar" id="filters-sidebar">``
     рендерится всегда. На страницах без навигации (например, ``/login``)
     содержимое боковой панели переопределяется пустым блоком
     ``{% block sidebar %}{% endblock %}`` в соответствующем шаблоне.
@@ -97,37 +97,91 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
              theme-stylesheet — динамический href, управляется
              theme_manager.js (без ?v= во избежание потери
              параметра при смене темы). -->
-        <link rel="stylesheet" href="/static/css/base.css?v={{ build_hash }}">
+        <link rel="icon" type="image/svg+xml" href="/static/img/favicon.svg">
+        <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32.png">
+        <link rel="icon" type="image/png" sizes="16x16" href="/static/img/favicon-16.png">
+        <link rel="stylesheet" href="/static/css/base.css?v={{ build_hash }}-3">
+        <link rel="stylesheet" href="/static/css/tokens.css?v={{ build_hash }}-3">
+        <link rel="stylesheet" href="/static/css/design.css?v={{ build_hash }}-3">
+        <link rel="stylesheet" href="/static/css/components.css?v={{ build_hash }}-3">
+        <link rel="stylesheet" href="/static/css/dwg_viewer.css?v={{ build_hash }}-3">
         <link id="theme-stylesheet" rel="stylesheet" href="/static/css/theme-dark.css">
+        <link rel="stylesheet" href="/static/css/responsive.css?v={{ build_hash }}-3">
         <!-- Ранняя установка темы для предотвращения мигания -->
         <script>
             (function () {
                 var THEME_STORAGE_KEY = "dds-theme";
                 var DEFAULT_THEME = "dark";
                 var THEME_NAME_PATTERN = /^[a-zA-Z0-9-]+$/;
+                var KNOWN_THEMES = ["dark", "coffee", "green", "nord", "ocean", "paper", "contrast"];
+                var THEME_ALIASES = {coffe: "coffee", forest: "green"};
+                var BUILD_HASH = "{{ build_hash }}";
                 var themeLink = document.getElementById("theme-stylesheet");
 
                 function isValidThemeName(name) {
                     return typeof name === "string" && THEME_NAME_PATTERN.test(name);
                 }
 
-                function getSavedTheme() {
-                    try {
-                        var saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-                        return isValidThemeName(saved) ? saved : DEFAULT_THEME;
-                    } catch (e) {
-                        return DEFAULT_THEME;
+                function normalizeThemeName(name) {
+                    if (!isValidThemeName(name)) return DEFAULT_THEME;
+                    var normalized = THEME_ALIASES[name] || name;
+                    return KNOWN_THEMES.indexOf(normalized) === -1
+                        ? DEFAULT_THEME : normalized;
+                }
+
+                function getCookieTheme() {
+                    var prefix = THEME_STORAGE_KEY + "=";
+                    var parts = document.cookie ? document.cookie.split("; ") : [];
+                    for (var i = 0; i < parts.length; i++) {
+                        if (parts[i].indexOf(prefix) === 0) {
+                            return decodeURIComponent(parts[i].slice(prefix.length));
+                        }
                     }
+                    return null;
+                }
+
+                function saveTheme(name) {
+                    try {
+                        window.localStorage.setItem(THEME_STORAGE_KEY, name);
+                    } catch (e) {
+                        // localStorage может быть запрещён политикой браузера.
+                    }
+                    document.cookie = THEME_STORAGE_KEY + "=" +
+                        encodeURIComponent(name) + "; Path=/; SameSite=Lax";
+                }
+
+                function getSavedTheme() {
+                    var saved = null;
+                    try {
+                        saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+                    } catch (e) {
+                        saved = null;
+                    }
+                    if (saved === null || saved === "") {
+                        saved = getCookieTheme();
+                    }
+                    var normalized = normalizeThemeName(saved);
+                    // Migrate old "coffe" while keeping the user's choice.
+                    if (isValidThemeName(normalized)) saveTheme(normalized);
+                    return normalized;
                 }
 
                 if (themeLink) {
-                    themeLink.href = "/static/css/theme-" + getSavedTheme() + ".css";
+                    themeLink.addEventListener("error", function () {
+                        if (themeLink.dataset.ddsThemeFallback === "1") return;
+                        themeLink.dataset.ddsThemeFallback = "1";
+                        themeLink.href = "/static/css/theme-dark.css?v=" +
+                            encodeURIComponent(BUILD_HASH || "dev");
+                    });
+                    themeLink.href = "/static/css/theme-" + getSavedTheme() +
+                        ".css?v=" + encodeURIComponent(BUILD_HASH || "dev");
                 }
             })();
         </script>
     </head>
 
-    <body>
+    <body class="{% block body_class %}{% endblock %}">
+        <a class="skip-link" href="#search-input">Перейти к поиску</a>
         <!-- ================================================================
     Основной контейнер
     ================================================================ -->
@@ -138,32 +192,11 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
         Все SVG помечены aria-hidden="true" — доступность обеспечивается
         атрибутом title на кнопке.
         ================================================================ -->
-            <nav class="activity-bar">
-                <!-- Кнопка поиска (управляется через TabManager из app.js) -->
-                <button id="activity-search" data-action="search" class="activity-bar__item" title="Поиск">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="icon" aria-hidden="true">
-                        <circle cx="11" cy="11" r="7"></circle>
-                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                    </svg>
-                </button>
-
-                <div class="activity-bar__spacer"></div>
-
-                <!-- Кнопка настроек (управляется через SettingsModule из settings.js) -->
-                <button id="activity-settings" data-action="settings" class="activity-bar__item" title="Настройки">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="icon" aria-hidden="true">
-                        <circle cx="12" cy="12" r="3"></circle>
-                        <path
-                            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
-                        </path>
-                    </svg>
-                </button>
-            </nav>
 
             <!-- ============================================================
         Sidebar
         ================================================================ -->
-            <aside class="sidebar">
+            <aside class="sidebar" id="filters-sidebar">
                 {% block sidebar %}{% endblock %}
             </aside>
 
@@ -171,6 +204,7 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
         Editor Area
         ================================================================ -->
             <main class="editor-area">
+                {% block mobile_toolbar %}{% endblock %}
                 <!-- Tab Bar -->
                 <div class="tab-bar">
                     {% block tabs %}{% endblock %}
@@ -182,6 +216,17 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
                 </div>
             </main>
         </div>
+
+        <!-- Настройки: фиксированная кнопка в левом нижнем углу. -->
+        <button id="activity-settings" class="settings-fab"
+                data-action="settings" title="Настройки" aria-label="Настройки">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" class="icon" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path
+                    d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
+                </path>
+            </svg>
+        </button>
 
         <!-- ================================================================
     Status Bar
@@ -222,7 +267,7 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
         <!-- ================================================================
     Подключение ThemeManager
     ================================================================ -->
-        <script src="/static/js/theme_manager.js?v={{ build_hash }}"></script>
+        <script src="/static/js/theme_manager.js?v={{ build_hash }}-3"></script>
 
         <!-- ================================================================
     Дополнительные скрипты страницы

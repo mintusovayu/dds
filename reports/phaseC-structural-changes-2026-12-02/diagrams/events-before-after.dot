@@ -1,0 +1,28 @@
+digraph EVENTS_DELTA {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", pad=0.35, nodesep=0.35, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО: queue 10, drop без сигнала"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    bbus [label="event bus", fillcolor="#3d1f1f", color="#f85149"];
+    bsub [label="SSE queue 10", fillcolor="#3d1f1f", color="#f85149"];
+    bdrop [label="drop silently\nonly global counter", fillcolor="#3d1f1f", color="#f85149"];
+    bclient [label="client\nno gap", fillcolor="#3d1f1f", color="#f85149"];
+    bbus -> bsub -> bdrop -> bclient;
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ: queue 100 + gap"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    abus [label="event bus", fillcolor="#1f3a2d"];
+    asub [label="SSE queue 100", fillcolor="#1f3a2d"];
+    agap [label="event.gap\ndropped=N", fillcolor="#3a2b4a", color="#bc8cff"];
+    aclient [label="client warning\n+ recovery", fillcolor="#1f3a2d"];
+    abus -> asub;
+    asub -> agap [label="overflow"];
+    agap -> aclient;
+  }
+
+  controls [shape=note, label="Дополнительно:\n• terminal не вытесняется gap\n• journal drain on stop\n• logging all event types\n• outbox failure → live bus fallback", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  asub -> controls [style=dashed, arrowhead=none];
+}

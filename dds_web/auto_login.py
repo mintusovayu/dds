@@ -80,7 +80,7 @@ from .auth import (
     SESSION_COOKIE_NAME,
     AuthService,
 )
-from .security import should_use_secure_cookie
+from .security import client_ip, should_use_secure_cookie
 
 # ----------------------------------------------------------------------
 # Константы модуля
@@ -514,10 +514,11 @@ async def auto_login_middleware(
     if cookie and auth.validate_session(cookie) is not None:
         return await call_next(request)
 
-    # Шаг 6: IP клиента.
+    # Шаг 6: canonical IP (X-DDS-Client-IP от supervisor/X-Real-IP от trusted proxy).
     if request.client is None:
         return await call_next(request)
-    ip_str = request.client.host
+    security_settings = getattr(request.app.state, "security_settings", None)
+    ip_str = client_ip(request, security_settings)
 
     # Шаги 7–9: резолв, создание сессии, инжект токена.
     try:
@@ -555,7 +556,7 @@ async def auto_login_middleware(
         value=token,
         httponly=True,
         samesite="lax",
-        secure=should_use_secure_cookie(request),
+        secure=should_use_secure_cookie(request, security_settings),
         max_age=auth.session_ttl,
         path="/",
     )

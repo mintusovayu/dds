@@ -7,7 +7,7 @@
 | Статус | accepted |
 | Supersedes | — |
 | Superseded-by | — |
-| Связанные ADR | ADR-003 (Domain Text Normalization), ADR-004 (ProcessTaskRunner) |
+| Связанные ADR | ADR-003 (Domain Text Normalization), ADR-004 (ProcessTaskRunner), ADR-006 (Server-side Terms), ADR-008 (Read-side SQL cleanup) |
 | Фаза внедрения | 5 |
 
 ---
@@ -441,19 +441,20 @@ Read-операции (`get_document_by_hash`, `get_document_by_path`,
 
 ### Известные ограничения
 
-- **Read-side SQL остаётся.** `IDatabase.execute(...)` в
+- **Read-side SQL — устранён в Фазе 8 (ADR-008).**
   `TextIndexer.get_document_metadata` / `get_document_by_hash` /
-  `get_document_by_path`, `MetadataFilterQueryBuilder.build`,
-  `DocumentCache.load`, `SQLiteAdapter.execute` — все ещё
-  содержат SQL-строки. Это осознанное решение: рефакторинг
-  read-side отложен на **Фазу 8** (см. план v9). Причина — задача
-  Фазы 5 — устранить SQL из **пути записи**; read-side менее
-  критичен (нет доменной структуры, которую нужно защищать от
-  SQL-специфики).
-- **`DocumentCache` использует прямой SELECT.** Возвращает
-  `tuple[str, str, int, str]`, что согласовано с
-  `ITextIndexer.get_document_metadata`. При рефакторинге
-  read-side в Фазе 8 можно ввести `DocumentMetadata` dataclass.
+  `get_document_by_path` делегируют чтение в
+  `IDocumentRepository`. `DocumentCache.load` использует
+  `IDocumentRepository.load_all()`. Application-слой больше не
+  содержит SQL-строк ни на запись, ни на чтение.
+  `MetadataFilterQueryBuilder` остаётся shared helper в
+  application — используется из infrastructure
+  (`FTS5SearchBackend`).
+- **`DocumentCache` переведён на `IDocumentRepository` в Фазе 8.**
+  Хранит `tuple[str, str, int, str]` внутри (совместимость с
+  `ScanPipeline._hash_single_file`), но получает данные через
+  `IDocumentRepository.load_all()` в виде
+  `DocumentMetadata` (frozen dataclass).
 - **`indexed_at` проставляется в `build_index_plan`, а не в
   `SqliteIndexWriter`.** Обоснование: план формируется в
   subprocess, где `datetime.now(UTC)` доступен. Если бы

@@ -112,8 +112,8 @@ from collections.abc import Awaitable
 from typing import Any
 
 from ..domain import config
+from ..domain.event_bus import IEventBus
 from ..domain.events import OperationTimedOut
-from ..domain.interfaces import IEventBus
 
 
 def publish_timeout(

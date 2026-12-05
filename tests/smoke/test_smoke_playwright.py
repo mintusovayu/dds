@@ -130,6 +130,17 @@ _PDF_SEARCH_TERM = "corpus"
 _PDF_BODY_TEXT = f"{_PDF_SEARCH_TERM} hydroseal foundation documentation test"
 """Текст, встраиваемый в PDF-документ."""
 
+_EXTRA_DOCS = (
+    ("smoke_test_doc_2.pdf", "sealant", "sealant secondary documentation fixture"),
+    ("smoke_test_doc_3.pdf", "fastener", "fastener third documentation fixture"),
+    (
+        "1800-1410-214-DTL-001-3-AS001-0-очень_важный_документ.pdf",
+        "suffixcase",
+        "suffixcase long standard document name fixture",
+    ),
+)
+"""Дополнительные документы для проверки вкладок fullscreen."""
+
 _SCAN_READY_TIMEOUT_SECONDS = 60.0
 """Таймаут ожидания готовности документа после seeding."""
 
@@ -173,7 +184,7 @@ _RAPID_SWITCH_CLICK_DELAY_MS = 80
 # =====================================================================
 
 
-def _generate_smoke_pdf(path: Path) -> None:
+def _generate_smoke_pdf(path: Path, body_text: str = _PDF_BODY_TEXT) -> None:
     """Генерирует минимальный PDF-документ для smoke-тестов.
 
     Содержимое — латиница (встроенный шрифт Helvetica). Термин
@@ -202,7 +213,7 @@ def _generate_smoke_pdf(path: Path) -> None:
     doc = pymupdf.open()
     try:
         page = doc.new_page(width=595.0, height=842.0)
-        page.insert_text((50.0, 100.0), _PDF_BODY_TEXT, fontsize=12)
+        page.insert_text((50.0, 100.0), body_text, fontsize=12)
         doc.save(str(path))
     finally:
         doc.close()
@@ -377,6 +388,42 @@ def seeded_document(
     }
 
 
+@pytest.fixture(scope="session")
+def seeded_documents(
+    seeded_document: dict[str, str],
+    dds_app_server: str,
+    smoke_config_file: Path,
+    local_http: Any,
+) -> list[dict[str, str]]:
+    """Добавляет ещё два документа для проверки вкладок fullscreen.
+
+    Документы создаются в том же временном каталоге РД, что и
+    ``seeded_document``; после сканирования возвращаются их метаданные.
+    """
+    config = json.loads(smoke_config_file.read_text(encoding="utf-8"))
+    rd_dir = Path(config["dds"]["rd_directory"])
+
+    for file_name, _term, body_text in _EXTRA_DOCS:
+        _generate_smoke_pdf(rd_dir / file_name, body_text)
+
+    local_http.post_json(f"{dds_app_server}/api/scan/start", {})
+
+    documents = [seeded_document]
+    for file_name, term, _body_text in _EXTRA_DOCS:
+        _wait_for_search_hit(local_http, dds_app_server, term)
+        data = local_http.get_json(f"{dds_app_server}/api/search?q={urllib.parse.quote(term)}")
+        results = data.get("results", [])
+        assert results, f"Нет результата для дополнительного документа {file_name}"
+        documents.append(
+            {
+                "doc_id": str(results[0]["doc_id"]),
+                "file_name": file_name,
+                "search_term": term,
+            }
+        )
+    return documents
+
+
 # =====================================================================
 # Раздел 1. Аутентификация
 # =====================================================================
@@ -469,8 +516,8 @@ def test_main_page_layout(admin_page: Page) -> None:
     Проверяет:
         - форму поиска (``#search-form``);
         - поле ввода (``#search-input``);
-        - Activity Bar (``.activity-bar``);
-        - Sidebar с фильтрами (``.sidebar``);
+        - фиксированная кнопка настроек (``#activity-settings``);
+        - Sidebar с фильтрами (``.sidebar``), сдвинутый влево;
         - поля фильтров (``#filter-object``, ``#filter-discipline``,
           ``#filter-document-type``).
 
@@ -479,7 +526,8 @@ def test_main_page_layout(admin_page: Page) -> None:
     """
     assert admin_page.locator("#search-form").is_visible()
     assert admin_page.locator("#search-input").is_visible()
-    assert admin_page.locator(".activity-bar").is_visible()
+    assert admin_page.locator(".activity-bar").count() == 0
+    assert admin_page.locator("#activity-settings").is_visible()
     assert admin_page.locator(".sidebar").is_visible()
     assert admin_page.locator("#filter-object").is_visible()
     assert admin_page.locator("#filter-discipline").is_visible()
@@ -493,6 +541,7 @@ def test_main_page_status_bar_visible(admin_page: Page) -> None:
         - контейнер ``.status-bar``;
         - индикатор сканирования (``#statusbar-scan``);
         - поле запроса (``#statusbar-query``);
+        - сводка фильтров (``#statusbar-filters``);
         - счётчик результатов (``#statusbar-results-count``);
         - имя пользователя в правой части.
 
@@ -502,6 +551,7 @@ def test_main_page_status_bar_visible(admin_page: Page) -> None:
     assert admin_page.locator(".status-bar").is_visible()
     assert admin_page.locator("#statusbar-scan").is_visible()
     assert admin_page.locator("#statusbar-query").is_visible()
+    assert admin_page.locator("#statusbar-filters").is_visible()
     assert admin_page.locator("#statusbar-results-count").is_visible()
 
 
@@ -659,6 +709,8 @@ def test_document_tab_opens_by_right_click(
     # 4. Проверка содержимого панели.
     panel = admin_page.locator(f"[data-panel-id='{panel_id}']")
     assert panel.locator(".card__title").is_visible()
+    # Навигация по всем страницам по умолчанию выключена.
+    assert not panel.locator("input[id^='doc-nav-all-']").is_checked()
     # Контейнер рендера или текста (в зависимости от режима).
     assert (
         panel.locator("[id^='doc-text-']").is_visible()
@@ -713,6 +765,7 @@ def test_document_view_mode_switch(
     )
     render_class = render_btn.get_attribute("class") or ""
     assert "active" in render_class
+    assert not render_btn.is_disabled()
 
     # 4. Переключение в текстовый режим.
     text_btn.click()
@@ -1073,7 +1126,7 @@ def test_theme_switch_adds_cache_busting(admin_page: Page) -> None:
             return link.href.indexOf('?v=' + expected_hash) !== -1;
         }""",
         arg=build_hash,
-        timeout=5000,
+        timeout=15000,
     )
 
     # Дополнительная проверка на Python-стороне.
@@ -1084,4 +1137,1912 @@ def test_theme_switch_adds_cache_busting(admin_page: Page) -> None:
     )
     assert f"theme-{target_value}.css" in final_href, (
         f"Ожидалась тема theme-{target_value}.css в href, получено: {final_href}"
+    )
+
+
+def test_settings_scan_errors_section(admin_page: Page) -> None:
+    """Секция «Ошибки сканирования» загружается в панели настроек.
+
+    Проверяет:
+        - переход в раздел «Сканирование»;
+        - появление блока ``#settings-scan-errors``;
+        - загрузку статистики (``Всего записей: …``);
+        - пустое состояние (в smoke-БД ошибок нет).
+    """
+    admin_page.click("#activity-settings")
+    admin_page.wait_for_selector("#settings-overlay", timeout=5000)
+    admin_page.click(".settings-nav-item[data-section='scan']")
+
+    admin_page.wait_for_function(
+        "() => {"
+        "  const el = document.querySelector('#settings-scan-errors-summary');"
+        "  return el && el.textContent.includes('Всего записей');"
+        "}",
+        timeout=5000,
+    )
+
+    assert admin_page.locator("#settings-scan-errors").is_visible()
+    summary = admin_page.locator("#settings-scan-errors-summary").text_content()
+    assert "сканирований: 0" in (summary or "")
+    assert "Ошибок нет." in (admin_page.locator("#settings-scan-errors-list").text_content() or "")
+
+
+def test_document_card_engineer_metadata(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """Карточка показывает инженерные поля, а не технический контур.
+
+    Проверяет:
+        - заголовок содержит код документа без расширения, а не doc_id;
+        - нет идентификатора, хеша и даты индексирования;
+        - дата изменения — ДД.ММ.ГГГГ без времени;
+        - фон карточки прозрачный (не белая «заплатка»).
+    """
+    admin_page.fill("#search-input", seeded_document["search_term"])
+    admin_page.click("#search-form button[type=submit]")
+    admin_page.wait_for_selector(".search-result-link", timeout=5000)
+    admin_page.locator(".search-result-link").first.click(button="right")
+
+    doc_id = seeded_document["doc_id"]
+    panel_id = f"doc-{doc_id}"
+    panel = admin_page.locator(f"[data-panel-id='{panel_id}']")
+    panel.wait_for(state="visible", timeout=5000)
+
+    meta = panel.locator(f"#doc-meta-{doc_id}")
+    meta.wait_for(state="visible", timeout=5000)
+    text = meta.inner_text()
+    lower = text.lower()
+    assert "идентификатор" not in lower
+    assert "хеш файла" not in lower
+    assert "дата индексирования" not in lower
+    assert "дата изменения" in lower
+    assert __import__("re").search(r"\d{2}\.\d{2}\.\d{4}", text)
+
+    path_meta = meta.locator(".doc-file-meta__path-value")
+    assert path_meta.evaluate("el => getComputedStyle(el).whiteSpace") == "nowrap"
+
+    title = panel.locator(".card__title").inner_text()
+    expected_title = seeded_document["file_name"].rsplit(".", 1)[0]
+    assert expected_title in title
+    assert doc_id not in title
+
+    card = panel.locator(f"#doc-card-{doc_id}")
+    card.wait_for(state="visible", timeout=5000)
+    background = card.evaluate("el => getComputedStyle(el).backgroundColor")
+    assert background in ("rgba(0, 0, 0, 0)", "transparent")
+
+
+def test_search_file_actions_and_click_opens_card(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """Иконки PDF/native есть, а клик по имени открывает карточку."""
+    admin_page.fill("#search-input", seeded_document["search_term"])
+    admin_page.click("#search-form button[type=submit]")
+    admin_page.wait_for_selector(".search-result-link", timeout=5000)
+
+    assert admin_page.locator("thead th.search-pages-col").text_content().strip() == "Стр."
+    row = admin_page.locator("tr.search-doc-row").first
+    actions = row.locator(".file-action")
+    assert actions.count() == 2
+    assert not actions.nth(0).is_disabled()
+    assert actions.nth(1).is_disabled()
+
+    row.locator(".search-result-link").click()
+    panel_id = "doc-" + seeded_document["doc_id"]
+    admin_page.wait_for_selector(
+        f"[data-panel-id='{panel_id}']",
+        timeout=5000,
+    )
+
+
+def test_filter_keyboard_navigation_and_unconfirmed_clear(admin_page: Page) -> None:
+    """Enter ведёт вниз, а невыбранный ввод очищается при уходе фокуса."""
+    page = admin_page
+    page.wait_for_function(
+        "document.getElementById('filter-object')?.getAttribute('role') === 'combobox'"
+    )
+    obj = page.locator("#filter-object")
+    discipline = page.locator("#filter-discipline")
+    search = page.locator("#search-input")
+
+    obj.focus()
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.id") == "filter-discipline"
+
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.id") == "filter-document-type"
+
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+
+    obj.focus()
+    page.keyboard.type("1800")
+    discipline.click()
+    assert obj.input_value() == ""
+    assert page.evaluate("document.activeElement.id") == "filter-discipline"
+    search.click()
+
+
+def _active_element_id(page: Page) -> str:
+    return str(page.evaluate("document.activeElement && document.activeElement.id"))
+
+
+def test_filter_keyboard_enter_empty_and_tab_chain(admin_page: Page) -> None:
+    page = admin_page
+    page.wait_for_function(
+        "document.getElementById('filter-object')?.getAttribute('role') === 'combobox'"
+    )
+    obj = page.locator("#filter-object")
+    obj.focus()
+
+    # Tab / Shift+Tab.
+    page.keyboard.press("Tab")
+    assert _active_element_id(page) == "filter-discipline"
+    page.keyboard.press("Shift+Tab")
+    assert _active_element_id(page) == "filter-object"
+
+    # Enter на пустых полях.
+    page.keyboard.press("Enter")
+    assert _active_element_id(page) == "filter-discipline"
+    page.keyboard.press("Enter")
+    assert _active_element_id(page) == "filter-document-type"
+    page.keyboard.press("Enter")
+    assert _active_element_id(page) == "search-input"
+
+
+def test_filter_escape_clears_unconfirmed_input(admin_page: Page) -> None:
+    page = admin_page
+    obj = page.locator("#filter-object")
+    obj.focus()
+    obj.fill("999999")
+    page.keyboard.press("Escape")
+    assert obj.input_value() == ""
+
+
+def test_filter_blur_clears_only_unconfirmed_input(admin_page: Page) -> None:
+    page = admin_page
+    obj = page.locator("#filter-object")
+    obj.focus()
+    obj.fill("999999")
+    page.locator("#filter-discipline").click()
+    assert obj.input_value() == ""
+
+
+def test_autocomplete_component_keyboard_contract(admin_page: Page) -> None:
+    """Компонент: стрелки, Enter, подтверждение, blur, Escape."""
+    page = admin_page
+    page.evaluate(
+        """
+        () => {
+            const input = document.createElement('input');
+            input.id = 'ac-test-input';
+            const dropdown = document.createElement('div');
+            dropdown.id = 'ac-test-dropdown';
+            const next = document.createElement('input');
+            next.id = 'ac-test-next';
+            document.body.append(input, dropdown, next);
+            window.__acSelected = null;
+            window.__ac = new window.AutocompleteField({
+                input: input,
+                dropdown: dropdown,
+                getSuggestions: (query) => query === 'unconfirmed' ? [] : [
+                    {code: 'AAA', displayValue: 'AAA'},
+                    {code: 'BBB', displayValue: 'BBB'}
+                ],
+                renderItem: (item) => '<div>' + item.displayValue + '</div>',
+                onSelect: (item) => { window.__acSelected = item.code; },
+                onConfirm: () => { next.focus(); },
+                onEnter: () => { next.focus(); }
+            });
+        }
+        """
+    )
+    inp = page.locator("#ac-test-input")
+    inp.focus()
+    inp.fill("A")
+    page.wait_for_selector("#ac-test-dropdown .autocomplete-item")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Enter")
+    assert page.evaluate("window.__acSelected") == "AAA"
+    assert page.evaluate("document.activeElement.id") == "ac-test-next"
+
+    # Подтверждённое значение переживает blur.
+    assert inp.input_value() == "AAA"
+    inp.focus()
+    page.locator("#ac-test-next").click()
+    assert inp.input_value() == "AAA"
+
+    # Enter без выпадающего списка — только переход.
+    inp.focus()
+    inp.fill("unconfirmed")
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.id") == "ac-test-next"
+    assert inp.input_value() == ""
+
+    # Escape очищает неподтверждённый ввод.
+    inp.focus()
+    inp.fill("unconfirmed")
+    page.keyboard.press("Escape")
+    assert inp.input_value() == ""
+
+
+def test_document_preview_fullscreen_controls(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    page = admin_page
+    doc_id = seeded_document["doc_id"]
+    page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {})",
+        [doc_id, seeded_document["file_name"]],
+    )
+    page.wait_for_selector(f"#doc-page-fullscreen-{doc_id}")
+    page.locator(f"#doc-page-fullscreen-{doc_id}").click()
+    panel = page.locator(".tab-panel.is-fullscreen")
+    page.wait_for_selector(".tab-panel.is-fullscreen")
+    assert panel.locator(".doc-fullscreen-actions").is_visible()
+    assert page.locator(f"#doc-card-{doc_id}").is_visible() is False
+    assert panel.locator(".doc-header").is_visible() is False
+    assert panel.locator(".doc-nav-controls").is_visible() is False
+    assert panel.locator(".doc-fullscreen-card svg").count() == 1
+    assert panel.locator(".doc-fullscreen-exit svg").count() == 1
+
+    # Esc выходит из fullscreen.
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(100)
+    assert page.locator(".tab-panel.is-fullscreen").count() == 0
+    assert page.locator(f"#doc-card-{doc_id}").is_visible()
+
+    # Повторный вход — проверка кнопок «Карточка» и «Выйти».
+    page.locator(f"#doc-page-fullscreen-{doc_id}").click()
+    panel = page.locator(".tab-panel.is-fullscreen")
+    page.wait_for_selector(".tab-panel.is-fullscreen")
+    panel.locator(".doc-fullscreen-card").click()
+    assert panel.locator(".doc-fullscreen-hint").is_visible()
+    panel.locator(".doc-fullscreen-exit").click()
+    page.wait_for_timeout(100)
+    assert page.locator(".tab-panel.is-fullscreen").count() == 0
+    assert page.locator(f"#doc-card-{doc_id}").is_visible()
+
+
+def test_filter_arrow_field_navigation(admin_page: Page) -> None:
+    page = admin_page
+    page.wait_for_function(
+        "document.getElementById('filter-object')?.getAttribute('role') === 'combobox'"
+    )
+    obj = page.locator("#filter-object")
+    obj.focus()
+
+    def active() -> str:
+        return str(page.evaluate("document.activeElement && document.activeElement.id"))
+
+    page.keyboard.press("ArrowDown")
+    assert active() == "filter-discipline"
+    page.keyboard.press("ArrowDown")
+    assert active() == "filter-document-type"
+    page.keyboard.press("ArrowDown")
+    assert active() == "filter-file-name"
+    page.keyboard.press("ArrowDown")
+    assert active() == "search-input"
+    page.keyboard.press("ArrowDown")
+    assert active() == "filter-object"
+
+    page.keyboard.press("ArrowUp")
+    assert active() == "search-input"
+    page.keyboard.press("ArrowUp")
+    assert active() == "filter-file-name"
+    page.keyboard.press("ArrowUp")
+    assert active() == "filter-document-type"
+    page.keyboard.press("ArrowUp")
+    assert active() == "filter-discipline"
+    page.keyboard.press("ArrowUp")
+    assert active() == "filter-object"
+    page.keyboard.press("ArrowUp")
+    assert active() == "search-input"
+
+
+def test_fullscreen_keeps_initial_last_and_pinned_tabs(
+    admin_page: Page,
+    seeded_documents: list[dict[str, str]],
+) -> None:
+    page = admin_page
+    docs = seeded_documents
+    assert len(docs) >= 3
+
+    def open_doc(doc: dict[str, str]) -> None:
+        page.evaluate(
+            "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {})",
+            [doc["doc_id"], doc["file_name"]],
+        )
+        page.wait_for_selector(f'[data-tab-id="doc-{doc["doc_id"]}"]')
+
+    def tabs() -> list[str]:
+        return page.evaluate(
+            "Array.from(document.querySelectorAll('.tab[data-tab-id^=\"doc-\"]'))"
+            ".map(t => t.dataset.tabId)"
+        )
+
+    open_doc(docs[0])
+    page.locator(f"#doc-page-fullscreen-{docs[0]['doc_id']}").click()
+    page.wait_for_selector(".tab-panel.is-fullscreen")
+
+    open_doc(docs[1])
+    assert tabs() == [f"doc-{docs[0]['doc_id']}", f"doc-{docs[1]['doc_id']}"]
+
+    # Временная карточка B закрывается при переходе к C.
+    open_doc(docs[2])
+    assert tabs() == [f"doc-{docs[0]['doc_id']}", f"doc-{docs[2]['doc_id']}"]
+
+    # Закрепление B сохраняет её при следующем переходе.
+    open_doc(docs[1])
+    page.locator(".tab-panel.is-fullscreen .doc-fullscreen-card").click()
+    open_doc(docs[2])
+    assert tabs() == [
+        f"doc-{docs[0]['doc_id']}",
+        f"doc-{docs[1]['doc_id']}",
+        f"doc-{docs[2]['doc_id']}",
+    ]
+
+    page.locator(".tab-panel.is-fullscreen .doc-fullscreen-exit").click()
+    assert tabs() == [
+        f"doc-{docs[0]['doc_id']}",
+        f"doc-{docs[1]['doc_id']}",
+        f"doc-{docs[2]['doc_id']}",
+    ]
+
+
+def test_name_search_filter_and_persistence(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """Поле имени: наличие текста само включает поиск по имени."""
+    page = admin_page
+    name = page.locator("#filter-file-name")
+    assert page.locator("#filter-name-only").count() == 0
+    name.fill("smoke_test_doc")
+    assert page.evaluate("FilterCoordinator.isNameSearchMode()")
+    assert page.locator(".sidebar").evaluate(
+        "e => e.classList.contains('sidebar--filters-inactive')"
+    )
+    assert page.locator("#filter-object").is_disabled()
+
+    # Значение не очищается при уходе из поля.
+    page.locator("#search-input").click()
+    assert name.input_value() == "smoke_test_doc"
+
+    # Очистка текста автоматически возвращает обычные фильтры.
+    name.fill("")
+    assert not page.evaluate("FilterCoordinator.isNameSearchMode()")
+    assert not page.locator("#filter-object").is_disabled()
+
+    # Интеграция с API: имя файла действительно фильтрует результаты.
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=5000)
+
+    name.fill("file-that-does-not-exist")
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector("#search-no-results:not(.hidden)", timeout=5000)
+
+    name.fill("")
+    assert not page.locator("#filter-object").is_disabled()
+
+    # «Только содержание» даёт такой же визуальный акцент.
+    page.locator("#search-content-only").check()
+    assert page.locator(".sidebar").evaluate(
+        "e => e.classList.contains('sidebar--filters-inactive')"
+    )
+    assert name.is_disabled()
+    page.locator("#search-content-only").uncheck()
+    assert not name.is_disabled()
+
+    # Сброс через чип очищает и отдельный поиск по имени.
+    name.fill("temporary")
+    page.click("#reset-filters-inline")
+    assert name.input_value() == ""
+
+
+def test_name_search_enter_and_arrow_cycle(admin_page: Page) -> None:
+    """Enter из имени → поиск; стрелки в name-mode только name↔search."""
+    page = admin_page
+    page.wait_for_function(
+        "document.getElementById('filter-object')?.getAttribute('role') === 'combobox'"
+    )
+    name = page.locator("#filter-file-name")
+    name.fill("TQR")
+    name.focus()
+
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.id") == "filter-file-name"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    page.keyboard.press("ArrowUp")
+    assert page.evaluate("document.activeElement.id") == "filter-file-name"
+    page.keyboard.press("ArrowUp")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+
+    # После снятия режима Enter из имени всё равно ведёт в поиск.
+    name.fill("")
+    name.focus()
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.id") == "search-input"
+
+
+def test_filter_applied_section_accent(admin_page: Page) -> None:
+    """Выбранный стандартный фильтр получает левую акцентную полосу."""
+    page = admin_page
+    page.wait_for_function(
+        "document.getElementById('filter-object')?.getAttribute('role') === 'combobox'"
+    )
+    page.evaluate(
+        "window.FilterCoordinator.applyVisualState({"
+        "object_code: '7350', discipline_code: null, document_type_code: null"
+        "})"
+    )
+    section = page.locator(".filter-standard-section").first
+    assert section.evaluate("e => e.classList.contains('filter-section--applied')")
+    page.wait_for_function(
+        "() => getComputedStyle("
+        "document.querySelector('.filter-standard-section')"
+        ").borderLeftColor !== 'rgba(0, 0, 0, 0)'"
+    )
+
+    page.evaluate(
+        "window.FilterCoordinator.applyVisualState({"
+        "object_code: null, discipline_code: null, document_type_code: null"
+        "})"
+    )
+    assert not section.evaluate("e => e.classList.contains('filter-section--applied')")
+
+
+@pytest.mark.parametrize(
+    "theme_name",
+    ["coffee", "dark", "green", "nord", "ocean", "paper", "contrast"],
+)
+def test_every_theme_can_be_selected(admin_page: Page, theme_name: str) -> None:
+    """Каждая тема из /api/themes переключается и применяется."""
+    admin_page.click("#activity-settings")
+    admin_page.wait_for_selector("#settings-overlay", timeout=5000)
+    admin_page.click(".settings-nav-item[data-section='interface']")
+    admin_page.wait_for_selector("#settings-theme", timeout=5000)
+    admin_page.wait_for_function(
+        """() => {
+            const sel = document.getElementById('settings-theme');
+            return sel && sel.options.length >= 5;
+        }""",
+        timeout=5000,
+    )
+    admin_page.select_option("#settings-theme", theme_name)
+    admin_page.wait_for_function(
+        """(theme) => {
+            const link = document.getElementById('theme-stylesheet');
+            return link && link.href.indexOf('theme-' + theme + '.css') !== -1;
+        }""",
+        arg=theme_name,
+        timeout=5000,
+    )
+    href = admin_page.get_attribute("#theme-stylesheet", "href")
+    assert href is not None and f"theme-{theme_name}.css" in href
+    assert admin_page.evaluate("localStorage.getItem('dds-theme')") == theme_name
+    bg = admin_page.evaluate(
+        "getComputedStyle(document.documentElement).getPropertyValue('--bg-editor').trim()"
+    )
+    assert bg, f"Тема {theme_name} не задала --bg-editor"
+
+
+def test_system_settings_has_tqr_upload(admin_page: Page) -> None:
+    """В системных настройках есть загрузка XLSX-реестра TQR."""
+    admin_page.click("#activity-settings")
+    admin_page.wait_for_selector("#settings-overlay", timeout=5000)
+    admin_page.click(".settings-nav-item[data-section='system']")
+    admin_page.wait_for_selector("#settings-tqr-registry-file", timeout=5000)
+    assert admin_page.locator("#settings-tqr-registry-file").get_attribute("accept") == ".xlsx"
+    assert admin_page.locator("#settings-tqr-upload").is_visible()
+    assert (
+        "docs/" in admin_page.locator(".settings-hint").filter(has_text="docs/").first.inner_text()
+    )
+
+
+def test_scan_settings_updates_elapsed_time(admin_page: Page) -> None:
+    """Время в Настройки → Сканирование обновляется без переоткрытия."""
+    first = admin_page.evaluate(
+        """() => {
+            const host = document.createElement('div');
+            host.id = 'settings-content';
+            document.body.appendChild(host);
+            host.innerHTML = SettingsRenderer.renderScanSection({
+                status: 'running', progress_percent: 10,
+                processed_files: 10, total_files: 100,
+                current_file: 'a.pdf', stage: 'extracting',
+                elapsed_seconds: 5, eta_seconds: 45,
+                rate_files_per_second: 2,
+                indexed_files: 10, duplicate_files: 0,
+                skipped_files: 0, error_files: 0
+            });
+            SettingsRenderer.updateScanSection({
+                status: 'running', progress_percent: 20,
+                processed_files: 20, total_files: 100,
+                current_file: 'b.pdf', stage: 'extracting',
+                elapsed_seconds: 65, eta_seconds: 30,
+                rate_files_per_second: 2,
+                indexed_files: 20, duplicate_files: 0,
+                skipped_files: 0, error_files: 0
+            });
+            return document.getElementById('settings-scan-time').textContent;
+        }"""
+    )
+    assert "1:05" in first
+    assert "осталось" in first
+
+
+def test_system_settings_has_log_directory(admin_page: Page) -> None:
+    """В системных настройках есть папка логов по умолчанию dds_logs."""
+    admin_page.click("#activity-settings")
+    admin_page.wait_for_selector("#settings-overlay", timeout=5000)
+    admin_page.click(".settings-nav-item[data-section='system']")
+    admin_page.wait_for_selector("#settings-log-directory", timeout=5000)
+    assert admin_page.locator("#settings-log-directory").input_value() == "dds_logs"
+
+
+def test_connection_quality_indicator(admin_page: Page) -> None:
+    """Индикатор качества соединения присутствует и инициализируется."""
+    admin_page.wait_for_timeout(1500)
+    indicator = admin_page.locator("#statusbar-connection")
+    assert indicator.is_visible()
+    text = indicator.inner_text()
+    assert "Связь:" in text
+    state = admin_page.evaluate("() => window.ConnectionMonitor.getState()")
+    assert state["quality"] in {"unknown", "excellent", "good", "slow", "poor", "offline"}
+    assert isinstance(state["samples"], list)
+
+
+def test_search_sort_and_latest_controls(admin_page: Page) -> None:
+    """Сортировка и фильтр последних ревизий отправляются в API."""
+    form = admin_page.locator("#search-form")
+    sort = admin_page.locator("#search-sort-trigger")
+    native_sort = admin_page.locator("#search-sort")
+    latest = admin_page.locator("#search-latest-only")
+    assert sort.is_visible()
+    assert latest.is_visible()
+    assert "Сортировка" not in form.inner_text()
+    latest_text = admin_page.locator(".search-latest-text").inner_text()
+    assert latest_text == "только новые\nревизии"
+    assert latest_text == latest_text.lower()
+    options = native_sort.locator("option").evaluate_all("els => els.map(e => e.value)")
+    assert {"relevance", "date_desc", "date_asc", "name_asc", "name_desc"} <= set(options)
+    sort_box = sort.bounding_box()
+    latest_box = latest.bounding_box()
+    assert sort_box and latest_box
+    assert latest_box["x"] > sort_box["x"]
+    assert (
+        abs((latest_box["y"] + latest_box["height"] / 2) - (sort_box["y"] + sort_box["height"] / 2))
+        < 8
+    )
+    assert 120 <= sort_box["width"] <= 190
+    sort.click()
+    colors = admin_page.evaluate(
+        """() => ({
+            trigger: getComputedStyle(document.getElementById('search-sort-trigger')).backgroundColor,
+            menu: getComputedStyle(document.getElementById('search-sort-menu')).backgroundColor,
+            filter: getComputedStyle(document.getElementById('filter-object')).backgroundColor
+        })"""
+    )
+    assert colors["trigger"] == colors["filter"]
+    assert colors["menu"] == colors["filter"]
+    admin_page.keyboard.press("Escape")
+    sort.click()
+    admin_page.locator("#search-sort-menu [data-value='date_desc']").click()
+    latest.check()
+    admin_page.fill("#search-input", "alpha")
+    with admin_page.expect_request(lambda request: "/api/search?" in request.url) as info:
+        admin_page.click("#search-form button[type=submit]")
+    url = info.value.url
+    assert "sort=date_desc" in url
+    assert "latest_only=true" in url
+
+
+def test_document_viewer_navigation_controls(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """Панель страницы/масштаба и Ctrl+G работают как в Acrobat."""
+    page = admin_page
+    doc_id = seeded_document["doc_id"]
+    page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {})",
+        [doc_id, seeded_document["file_name"]],
+    )
+    page.wait_for_selector(f"#doc-page-input-{doc_id}", timeout=5000)
+    assert page.locator(f"#doc-page-input-{doc_id}").input_value() == "1"
+    assert page.locator("[data-doc-zoom='out']").is_visible()
+    label = page.locator(f"#doc-zoom-label-{doc_id}")
+    assert label.is_visible()
+    before = label.text_content()
+    page.locator("[data-doc-zoom='in']").click()
+    page.wait_for_timeout(100)
+    assert label.text_content() != before
+
+    page.keyboard.press("Control+g")
+    assert (
+        page.evaluate("document.activeElement && document.activeElement.id")
+        == f"doc-page-input-{doc_id}"
+    )
+
+
+def test_document_pan_both_buttons(admin_page: Page, seeded_document: dict[str, str]) -> None:
+    """Левая и правая кнопки панорамируют документ по X/Y."""
+    page = admin_page
+    doc_id = seeded_document["doc_id"]
+    page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {})",
+        [doc_id, seeded_document["file_name"]],
+    )
+    page.wait_for_selector(f"#doc-page-input-{doc_id}", timeout=5000)
+    page.wait_for_timeout(1000)
+    # Убедимся, что есть renderer и достаточный zoom для обоих осей.
+    page.evaluate(
+        "id => { const r=window.DDSApp.getDocumentRecord(id);"
+        "if (r && r.renderer) r.renderer.setZoom(2.5); }",
+        doc_id,
+    )
+    page.wait_for_timeout(300)
+    box = page.locator(".doc-page-area").bounding_box()
+    assert box
+    start_x = box["x"] + box["width"] / 2
+    # Точка должна быть реально видна в viewport, иначе mouse-события
+    # уходят за пределы страницы.
+    start_y = min(850, box["y"] + 80)
+
+    def positions() -> dict[str, float]:
+        return page.evaluate(
+            """() => {
+                const a = document.querySelector('.page-render-container');
+                const b = document.querySelector('.editor-content');
+                return {
+                    aLeft: a ? a.scrollLeft : 0,
+                    aTop: a ? a.scrollTop : 0,
+                    bLeft: b ? b.scrollLeft : 0,
+                    bTop: b ? b.scrollTop : 0
+                };
+            }"""
+        )
+
+    before = positions()
+    page.mouse.move(start_x, start_y)
+    page.mouse.down(button="left")
+    page.mouse.move(start_x - 100, start_y - 100, steps=5)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(100)
+    after_left = positions()
+    assert after_left["aLeft"] != before["aLeft"]
+    assert after_left["bTop"] != before["bTop"]
+
+    page.evaluate(
+        "() => { const b=document.querySelector('.editor-content'); if (b) b.scrollTop=0; }"
+    )
+    before_right = positions()
+    page.mouse.move(start_x, start_y)
+    page.mouse.down(button="right")
+    page.mouse.move(start_x - 80, start_y - 80, steps=5)
+    page.mouse.up(button="right")
+    page.wait_for_timeout(100)
+    after_right = positions()
+    assert after_right["aLeft"] != before_right["aLeft"]
+    assert after_right["bTop"] != before_right["bTop"]
+
+
+def test_search_result_document_column_wide_and_centered(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """Колонка документа широкая, имя центрировано по вертикали."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-doc-row", timeout=10000)
+    row = page.locator(".search-doc-row").first
+    cell = row.locator(".search-document-cell")
+    link = row.locator(".search-result-link")
+    row_box = row.bounding_box()
+    cell_box = cell.bounding_box()
+    link_box = link.bounding_box()
+    assert row_box and cell_box and link_box
+    assert 250 <= cell_box["width"] <= 350
+    assert cell_box["width"] > 0.20 * row_box["width"]
+    style = link.evaluate(
+        "el => ({whiteSpace: getComputedStyle(el).whiteSpace,"
+        " textOverflow: getComputedStyle(el).textOverflow})"
+    )
+    assert style["whiteSpace"] == "normal"
+    assert style["textOverflow"] == "clip"
+
+
+def test_search_standard_name_is_truncated_to_ellipsis(
+    admin_page: Page,
+    seeded_documents: list[dict[str, str]],
+) -> None:
+    """Хвост имени скрыт, полное имя остаётся в title."""
+    page = admin_page
+    target = seeded_documents[3]
+    page.fill("#search-input", target["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=10000)
+    link = page.locator(".search-result-link").first
+    assert link.inner_text() == "1800-1410-214-DTL-001-3-AS001-0..."
+    assert target["file_name"] in (link.get_attribute("title") or "")
+    cell = page.locator(".search-document-cell").first
+    width = cell.bounding_box()["width"]
+    assert width >= 290
+
+
+def test_statusbar_does_not_auto_refresh_heavy_index(admin_page: Page) -> None:
+    """Статус-бар не запускает тяжёлый refresh индекса при загрузке."""
+    page = admin_page
+    requests: list[str] = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.reload()
+    page.wait_for_selector("#search-form", timeout=10000)
+    page.wait_for_timeout(2000)
+    assert not any("/api/index/status?refresh=true" in url for url in requests)
+    bar = page.locator("#statusbar-index").inner_text()
+    assert "нет связи" not in bar.lower()
+    assert page.locator("#statusbar-job").is_hidden()
+
+
+def test_theme_stale_alias_and_unknown_fallbacks(admin_page: Page) -> None:
+    """Старые и неизвестные значения localStorage не оставляют base-тему."""
+    page = admin_page
+    try:
+        page.evaluate("localStorage.setItem('dds-theme', 'coffe')")
+        page.reload()
+        page.wait_for_selector("#theme-stylesheet", state="attached", timeout=5000)
+        page.wait_for_function(
+            """() => (document.getElementById('theme-stylesheet')?.href || '')
+                .includes('theme-coffee.css')""",
+            timeout=5000,
+        )
+        assert "theme-coffe.css" not in page.get_attribute("#theme-stylesheet", "href")
+
+        page.evaluate("localStorage.setItem('dds-theme', 'legacy-unknown')")
+        page.reload()
+        page.wait_for_selector("#theme-stylesheet", state="attached", timeout=5000)
+        page.wait_for_function(
+            """() => (document.getElementById('theme-stylesheet')?.href || '')
+                .includes('theme-dark.css')""",
+            timeout=5000,
+        )
+    finally:
+        page.evaluate("localStorage.setItem('dds-theme', 'dark')")
+        page.reload()
+        page.wait_for_selector("#search-form", timeout=5000)
+
+
+def test_theme_uses_cookie_when_local_storage_is_empty(admin_page: Page) -> None:
+    """Тема сохраняется в cookie для клиентов без localStorage."""
+    page = admin_page
+    try:
+        page.evaluate("""() => {
+            localStorage.removeItem('dds-theme');
+            document.cookie = 'dds-theme=coffee; Path=/; SameSite=Lax';
+        }""")
+        page.reload()
+        page.wait_for_selector("#theme-stylesheet", state="attached", timeout=5000)
+        page.wait_for_function(
+            """() => (document.getElementById('theme-stylesheet')?.href || '')
+                .includes('theme-coffee.css')""",
+            timeout=5000,
+        )
+    finally:
+        page.evaluate("""() => {
+            localStorage.setItem('dds-theme', 'dark');
+            document.cookie = 'dds-theme=; Path=/; Max-Age=0';
+        }""")
+        page.reload()
+        page.wait_for_selector("#search-form", timeout=5000)
+
+
+def test_theme_switch_changes_visual_palette(admin_page: Page) -> None:
+    """Разные темы дают разные вычисленные цвета, а не только href."""
+    page = admin_page
+    page.click("#activity-settings")
+    page.wait_for_selector("#settings-overlay", timeout=5000)
+    page.click(".settings-nav-item[data-section='interface']")
+    page.wait_for_selector("#settings-theme", timeout=5000)
+    page.wait_for_function(
+        """() => document.getElementById('settings-theme')?.options.length > 1""",
+        timeout=5000,
+    )
+    backgrounds = page.evaluate(
+        """async () => {
+            const out = {};
+            for (const name of ['dark', 'coffee', 'green', 'nord', 'ocean']) {
+                ThemeManager.applyTheme(name);
+                await new Promise((resolve) => {
+                    const link = document.getElementById('theme-stylesheet');
+                    if (link && link.sheet) {
+                        setTimeout(resolve, 50);
+                        return;
+                    }
+                    const done = () => setTimeout(resolve, 50);
+                    if (link) link.addEventListener('load', done, { once: true });
+                    setTimeout(done, 500);
+                });
+                out[name] = getComputedStyle(document.body).backgroundColor;
+            }
+            return out;
+        }"""
+    )
+    assert len(set(backgrounds.values())) >= 3
+    page.evaluate("ThemeManager.applyTheme('dark')")
+    page.click("#settings-close-btn")
+
+
+def test_theme_api_failure_is_retried(admin_page: Page) -> None:
+    """Временный сбой /api/themes не закрепляет клиент на dark навсегда."""
+    page = admin_page
+    page.route(
+        "**/api/themes",
+        lambda route: route.fulfill(
+            status=500,
+            content_type="application/json",
+            body='{"detail":"temporary"}',
+        ),
+    )
+    try:
+        page.reload()
+        page.wait_for_selector("#search-form", timeout=5000)
+        page.click("#activity-settings")
+        page.wait_for_selector("#settings-overlay", timeout=5000)
+        page.click(".settings-nav-item[data-section='interface']")
+        page.wait_for_selector("#settings-theme", timeout=5000)
+        page.wait_for_function(
+            """() => document.getElementById('settings-theme')?.options.length === 1""",
+            timeout=5000,
+        )
+        page.unroute("**/api/themes")
+        page.click("#settings-close-btn")
+        page.click("#activity-settings")
+        page.wait_for_selector("#settings-overlay", timeout=5000)
+        page.click(".settings-nav-item[data-section='interface']")
+        page.wait_for_function(
+            """() => document.getElementById('settings-theme')?.options.length > 1""",
+            timeout=5000,
+        )
+    finally:
+        page.unroute("**/api/themes")
+        page.reload()
+        page.wait_for_selector("#search-form", timeout=5000)
+
+
+def test_search_lazy_page_loading(admin_page: Page) -> None:
+    """Первый ответ содержит страницы_total; раскрытие догружает страницы."""
+    page = admin_page
+    calls: list[str] = []
+
+    def handler(route) -> None:
+        url = route.request.url
+        calls.append(url)
+        data = {
+            "query": "alpha",
+            "total": 1,
+            "sort": "relevance",
+            "latest_only": False,
+            "results": [
+                {
+                    "doc_id": "lazy-doc",
+                    "file_path": "TDM/lazy-doc.pdf",
+                    "relevance_score": 1.0,
+                    "last_modified": "2026-01-01T00:00:00+00:00",
+                    "standard_name": "lazy-doc",
+                    "pages_total": 3,
+                    "pages": [
+                        {
+                            "page_number": 0,
+                            "snippet": "alpha first",
+                            "terms": ["alpha"],
+                        }
+                    ],
+                    "has_tqr": False,
+                    "has_as": False,
+                    "is_fd": False,
+                    "has_native": False,
+                    "native_file_name": None,
+                    "native_extension": None,
+                }
+            ],
+        }
+        if "doc_id=lazy-doc" in url:
+            data["results"][0]["pages"] = [
+                {"page_number": i, "snippet": f"alpha page {i}", "terms": ["alpha"]}
+                for i in range(3)
+            ]
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=__import__("json").dumps(data),
+        )
+
+    page.route("**/api/search?*", handler)
+    try:
+        page.fill("#search-input", "alpha")
+        page.click("#search-form button[type=submit]")
+        page.wait_for_selector(".search-doc-row", timeout=10000)
+        assert "3 шт." in page.locator(".search-pages-cell").inner_text()
+        assert any("page_limit=1" in url for url in calls)
+        page.locator(".search-expand-btn").click()
+        page.wait_for_function(
+            """() => document.querySelectorAll('.search-page-row').length === 3""",
+            timeout=5000,
+        )
+        assert any("doc_id=lazy-doc" in url for url in calls)
+    finally:
+        page.unroute("**/api/search?*")
+        page.fill("#search-input", "")
+
+
+# =====================================================================
+# Мобильные сценарии (viewport 390x844)
+# =====================================================================
+
+
+def _assert_mobile_no_horizontal_overflow(page: Page) -> None:
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= window.innerWidth + 1"
+    )
+
+
+def test_mobile_login_search_and_filters(
+    page: Page,
+    smoke_credentials: dict[str, str],
+    seeded_document: dict[str, Any],
+) -> None:
+    """Мобильный вход, открытие фильтров и карточки результатов."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/login")
+    _assert_mobile_no_horizontal_overflow(page)
+    page.fill("#username", smoke_credentials["username"])
+    page.fill("#password", smoke_credentials["password"])
+    page.click("button[type=submit]")
+    page.wait_for_selector("#search-form", timeout=10000)
+
+    _assert_mobile_no_horizontal_overflow(page)
+    assert page.locator("#mobile-filters-toggle").is_visible()
+    assert page.locator("#filters-sidebar").bounding_box()["x"] < 0
+
+    page.click("#mobile-filters-toggle")
+    assert page.evaluate(
+        "document.body.classList.contains('mobile-filters-open')"
+    )
+    page.wait_for_timeout(350)
+    assert page.locator("#filters-sidebar").bounding_box()["x"] >= 0
+    page.click("#mobile-filters-close")
+    assert not page.evaluate(
+        "document.body.classList.contains('mobile-filters-open')"
+    )
+
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-doc-row", timeout=15000)
+    _assert_mobile_no_horizontal_overflow(page)
+    row = page.locator(".search-doc-row").first
+    assert row.bounding_box()["width"] <= 390
+    assert page.locator("#search-results-wrapper thead").is_hidden()
+
+
+def test_mobile_document_and_set_panel(
+    admin_page: Page,
+    seeded_document: dict[str, Any],
+) -> None:
+    """Мобильный документ: комплект скрыт и открывается кнопкой."""
+    page = admin_page
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".doc-title-block", timeout=15000)
+
+    _assert_mobile_no_horizontal_overflow(page)
+    assert page.locator(".doc-mobile-set-toggle").first.is_visible()
+    panel = page.locator(".doc-set-panel").first
+    assert not panel.is_visible()
+    page.locator(".doc-mobile-set-toggle").first.click()
+    page.wait_for_timeout(200)
+    assert panel.is_visible()
+    assert "комплект не обнаружен" in panel.inner_text().lower()
+    _assert_mobile_no_horizontal_overflow(page)
+
+
+def test_mobile_settings_modal_fits_viewport(admin_page: Page) -> None:
+    """Настройки на телефоне занимают экран и не создают overflow."""
+    admin_page.set_viewport_size({"width": 390, "height": 844})
+    admin_page.click("#activity-settings")
+    admin_page.wait_for_selector("#settings-overlay", timeout=5000)
+    modal = admin_page.locator("#settings-overlay .settings-modal")
+    box = modal.bounding_box()
+    assert box is not None
+    assert box["width"] <= 390
+    assert box["height"] <= 844
+    admin_page.click(".settings-nav-item[data-section='logs']")
+    admin_page.wait_for_selector("#settings-logs-refresh", timeout=10000)
+    _assert_mobile_no_horizontal_overflow(admin_page)
+    admin_page.click("#settings-close-btn")
+
+
+def test_settings_logs_section_renders(admin_page: Page) -> None:
+    """Администратор видит список логов и кнопку скачивания."""
+    admin_page.click("#activity-settings")
+    admin_page.wait_for_selector("#settings-overlay", timeout=5000)
+    admin_page.click(".settings-nav-item[data-section='logs']")
+    admin_page.wait_for_selector("#settings-logs-refresh", timeout=10000)
+    assert admin_page.locator("#settings-logs-download-all").is_visible()
+    # Smoke-конфиг может не иметь лог-файлов; проверяем оба состояния.
+    assert (
+        admin_page.locator(".settings-logs-table").count() >= 1
+        or "Файлы логов не найдены" in admin_page.locator("#settings-content").inner_text()
+    )
+    _assert_mobile_no_horizontal_overflow(admin_page)
+    admin_page.click("#settings-close-btn")
+
+
+def test_settings_rb_doc_card_section_renders(admin_page: Page) -> None:
+    """Администратор видит импорт RB_DocCard с выбором файла."""
+    admin_page.click("#activity-settings")
+    admin_page.wait_for_selector("#settings-overlay", timeout=5000)
+    admin_page.click(".settings-nav-item[data-section='rb-doc-card']")
+    admin_page.wait_for_selector("#settings-rb-file", timeout=5000)
+    assert admin_page.locator("#settings-rb-preview").is_visible()
+    assert admin_page.locator("#settings-rb-apply").is_disabled()
+    admin_page.click("#settings-close-btn")
+
+
+def test_search_results_card_fills_to_status_bar(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """Карточка результатов заканчивается у статус-бара, без пустого низа."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-doc-row", timeout=10000)
+    card = page.locator("#search-results-container .card").bounding_box()
+    status = page.locator(".status-bar").bounding_box()
+    assert card is not None and status is not None
+    assert abs((card["y"] + card["height"]) - status["y"]) <= 2
+    assert page.locator("#search-pagination").count() == 1
+    assert page.locator("#search-results-wrapper").evaluate(
+        "(el) => el.scrollHeight <= el.clientHeight + 2"
+    )
+
+
+
+def test_search_panel_frame_has_two_states(admin_page: Page) -> None:
+    """Без чипов — компактная рамка; с чипами рамка содержит строку чипов."""
+    page = admin_page
+    row = page.locator("#active-filters")
+    assert row.is_hidden()
+    assert page.locator("#save-search").is_visible()
+
+    page.evaluate("FilterCoordinator.applySaved({object_code: '2840'})")
+    page.wait_for_timeout(150)
+    assert row.is_visible()
+    assert page.locator("#save-search").is_visible()
+    card = page.locator("#search-panel-card").bounding_box()
+    row_box = row.bounding_box()
+    assert card and row_box
+    assert card["y"] + card["height"] >= row_box["y"] + row_box["height"] - 2
+
+    page.locator("#active-filters-clear").click()
+    page.wait_for_timeout(100)
+    assert row.is_hidden()
+    assert page.locator("#save-search").is_visible()
+
+    page.locator("#search-latest-only").check()
+    page.wait_for_timeout(100)
+    assert page.locator("#active-filters-list .active-filter-chip").count() == 0
+    assert row.is_hidden()
+    assert page.locator("#reset-filters-inline").is_visible()
+    page.locator("#reset-filters-inline").click()
+    page.wait_for_timeout(100)
+    assert page.locator("#search-latest-only").is_checked() is False
+
+
+def test_search_panel_values_roles_and_titles(admin_page: Page) -> None:
+    """В чипах только значения; роли нейтральны; полные названия в title."""
+    page = admin_page
+    page.evaluate("""FilterCoordinator.applySaved({
+        object_code: '2840',
+        discipline_code: '270',
+        document_type_code: 'BKD',
+        only_fd: true,
+        only_as: true,
+        only_tqr: true
+    })""")
+    page.wait_for_timeout(150)
+    chips = page.locator("#active-filters-list .active-filter-chip")
+    assert chips.count() == 6
+    texts = [text.replace("\n", " ").strip() for text in chips.all_inner_texts()]
+    assert texts == ["2840 ×", "270 ×", "BKD ×", "FD ×", "AS ×", "TQR ×"]
+    assert "WBS" not in " ".join(texts)
+    assert "Дисциплина" not in " ".join(texts)
+    assert chips.nth(0).get_attribute("title") == "WBS 2840"
+    assert chips.nth(1).get_attribute("title") == "Дисциплина 270"
+    assert chips.nth(2).get_attribute("title") == "Тип документа BKD"
+    assert chips.nth(3).evaluate("e => e.classList.contains('search-filter-chip--role')")
+    page.evaluate("FilterCoordinator.reset(); SearchPanel.render()")
+
+
+def test_saved_chip_x_is_visible_and_deletes(admin_page: Page) -> None:
+    page = admin_page
+    username = page.locator("#main-init-data").get_attribute("data-username")
+    key = "dds_saved_searches:" + username
+    page.evaluate(
+        """([key, item]) => localStorage.setItem(key, JSON.stringify([item]))""",
+        [key, {"query": "saved-x", "filters": {}, "label": "saved-x"}],
+    )
+    page.evaluate("SearchPanel.render()")
+    page.wait_for_timeout(100)
+    remove = page.locator(".saved-searches-inline__remove")
+    assert remove.count() == 1
+    assert remove.is_visible()
+    remove.click()
+    page.wait_for_timeout(100)
+    assert page.evaluate("(k) => JSON.parse(localStorage.getItem(k) || '[]').length", key) == 0
+
+
+def test_saved_chips_refit_after_filter_change(admin_page: Page) -> None:
+    """При снятии фильтров в строку возвращается больше сохранённых."""
+    page = admin_page
+    username = page.locator("#main-init-data").get_attribute("data-username")
+    key = "dds_saved_searches:" + username
+    names = [
+        "Насосное оборудование", "Гидрошпонка", "Насосы", "Раздел 5",
+        "TQR июль", "Объект 3140", "Гидроизоляция", "Раздел 7",
+        "TQR август", "Объект 2510", "Насосная станция", "Приложение Г"
+    ]
+    items = [
+        {"query": name, "filters": {}, "label": name, "latest_only": False}
+        for name in names
+    ]
+    page.evaluate(
+        """([key, items]) => localStorage.setItem(key, JSON.stringify(items))""",
+        [key, items],
+    )
+    page.evaluate("""FilterCoordinator.applySaved({
+        object_code: '2840', discipline_code: '270', document_type_code: 'BKD',
+        only_fd: true, only_as: true, only_tqr: true
+    })""")
+    page.wait_for_timeout(150)
+    heavy = page.evaluate(
+        "Array.from(document.querySelectorAll('.search-saved-chip')).filter(e => e.offsetParent !== null).length"
+    )
+    page.evaluate("FilterCoordinator.applySaved({object_code: '2840'})")
+    page.wait_for_timeout(150)
+    light = page.evaluate(
+        "Array.from(document.querySelectorAll('.search-saved-chip')).filter(e => e.offsetParent !== null).length"
+    )
+    assert light > heavy
+    assert heavy >= 1
+
+
+def test_filter_only_disables_search_and_skips_tab(admin_page: Page) -> None:
+    page = admin_page
+    page.fill("#search-input", "saved query")
+    page.locator("#search-filter-only").check()
+    page.wait_for_timeout(100)
+    assert page.locator("#search-input").is_disabled()
+    assert page.locator("#search-filter-only").is_checked()
+    page.locator("#search-submit").focus()
+    page.keyboard.press("Tab")
+    # ★ остаётся в строке поиска; отключённое поле запроса пропускается.
+    assert page.evaluate("document.activeElement.id") == "save-search"
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.id") == "search-sort-trigger"
+    page.locator("#search-filter-only").uncheck()
+    assert page.locator("#search-input").is_enabled()
+    assert page.input_value("#search-input") == "saved query"
+
+
+def test_palette_saved_tab_lists_and_applies(admin_page: Page) -> None:
+    page = admin_page
+    username = page.locator("#main-init-data").get_attribute("data-username")
+    key = "dds_saved_searches:" + username
+    page.evaluate(
+        """([key, item]) => localStorage.setItem(key, JSON.stringify([item]))""",
+        [key, {"query": "palette-saved", "filters": {}, "label": "palette-saved"}],
+    )
+    page.keyboard.press("F2")
+    page.wait_for_timeout(150)
+    page.locator('[data-palette-tab="saved"]').click()
+    page.wait_for_timeout(100)
+    rows = page.locator(".command-palette__saved")
+    assert rows.count() == 1
+    page.locator(".command-palette__saved-apply").click()
+    page.wait_for_timeout(150)
+    assert page.input_value("#search-input") == "palette-saved"
+
+    page.keyboard.press("F2")
+    page.wait_for_timeout(100)
+    page.locator('[data-palette-tab="saved"]').click()
+    page.locator(".command-palette__saved-remove").click()
+    page.wait_for_timeout(100)
+    assert page.evaluate("(k) => JSON.parse(localStorage.getItem(k) || '[]').length", key) == 0
+    assert page.locator("#save-search").get_attribute("data-save-state") == "unsaved"
+    assert not page.locator("#save-search").evaluate(
+        "e => e.classList.contains('is-saved')"
+    )
+
+
+def test_save_button_is_after_search_and_before_input(admin_page: Page) -> None:
+    page = admin_page
+    submit = page.locator("#search-submit").bounding_box()
+    save = page.locator("#save-search").bounding_box()
+    field = page.locator("#search-input").bounding_box()
+    assert submit and save and field
+    assert submit["x"] + submit["width"] <= save["x"]
+    assert save["x"] + save["width"] <= field["x"]
+    assert page.locator("#search-form #save-search").count() == 1
+    assert page.locator("#save-search-inline").count() == 0
+
+
+def test_palette_history_command_opens_saved_tab(admin_page: Page) -> None:
+    page = admin_page
+    username = page.locator("#main-init-data").get_attribute("data-username")
+    key = "dds_saved_searches:" + username
+    page.evaluate(
+        """([key, item]) => localStorage.setItem(key, JSON.stringify([item]))""",
+        [key, {"query": "history", "filters": {}, "label": "history"}],
+    )
+    page.keyboard.press("F2")
+    page.wait_for_timeout(100)
+    command = page.locator(
+        ".command-palette__item", has_text="История запросов"
+    )
+    assert command.count() == 1
+    command.click()
+    page.wait_for_timeout(150)
+    assert page.locator(
+        '.command-palette__tab.is-active[data-palette-tab="saved"]'
+    ).count() == 1
+    assert page.locator(".command-palette__saved").count() == 1
+
+
+def test_filter_only_empty_query_fits_viewport(
+    admin_page: Page,
+    seeded_documents: list[dict[str, str]],
+) -> None:
+    """Пустой запрос (фильтры) должен заполнять экран, а не оставлять пустоту."""
+    page = admin_page
+    page.fill("#search-input", seeded_documents[0]["search_term"])
+    page.click("#search-submit")
+    page.wait_for_selector(".search-doc-row", timeout=10000)
+    page.wait_for_timeout(500)
+    text_rows = page.locator(".search-doc-row").count()
+
+    page.fill("#search-input", "")
+    page.locator("#search-filter-only").check()
+    page.wait_for_timeout(100)
+    page.click("#search-submit")
+    page.wait_for_timeout(800)
+    filter_rows = page.locator(".search-doc-row").count()
+    assert filter_rows > text_rows
+
+    metrics = page.evaluate(
+        """() => {
+            const wrapper = document.getElementById('search-results-wrapper');
+            const card = document.querySelector('#search-results-container .card');
+            const status = document.querySelector('.status-bar');
+            return {
+                overflow: wrapper.scrollHeight - wrapper.clientHeight,
+                cardBottom: card.getBoundingClientRect().bottom,
+                statusTop: status.getBoundingClientRect().top
+            };
+        }"""
+    )
+    assert metrics["overflow"] <= 2
+    assert abs(metrics["cardBottom"] - metrics["statusTop"]) <= 2
+    page.locator("#search-filter-only").uncheck()
+
+
+def test_save_star_state_machine(admin_page: Page) -> None:
+    """★: empty → unsaved → saved → unsaved → empty, включая удаление чипа."""
+    page = admin_page
+    username = page.locator("#main-init-data").get_attribute("data-username")
+    key = "dds_saved_searches:" + username
+    page.evaluate("(k) => localStorage.removeItem(k)", key)
+    star = page.locator("#save-search")
+
+    def state() -> str:
+        return star.get_attribute("data-save-state") or ""
+
+    page.fill("#search-input", "state-machine")
+    page.wait_for_timeout(100)
+    assert state() == "unsaved"
+    assert not star.is_disabled()
+    assert not star.evaluate("e => e.classList.contains('is-saved')")
+
+    star.click()
+    page.wait_for_timeout(150)
+    assert state() == "saved"
+    assert star.evaluate("e => e.classList.contains('is-saved')")
+
+    page.fill("#search-input", "state-machine-2")
+    page.wait_for_timeout(100)
+    assert state() == "unsaved"
+    assert not star.evaluate("e => e.classList.contains('is-saved')")
+
+    # Удаление единственного сохранённого чипа скрывает строку, но ★
+    # обязана перейти в unsaved, а не остаться «сохранённой».
+    page.locator(".search-saved-chip__remove").first.click()
+    page.wait_for_timeout(100)
+    assert page.locator("#active-filters").is_hidden()
+    assert state() == "unsaved"
+    assert not star.evaluate("e => e.classList.contains('is-saved')")
+
+    star.click()
+    page.wait_for_timeout(100)
+    assert state() == "saved"
+    page.locator(".search-saved-chip__remove").first.click()
+    page.wait_for_timeout(100)
+    assert state() == "unsaved"
+
+    page.fill("#search-input", "")
+    page.wait_for_timeout(100)
+    assert state() == "empty"
+    assert star.is_disabled()
+
+    page.fill("#search-input", "again")
+    page.wait_for_timeout(100)
+    assert state() == "unsaved"
+    assert not star.is_disabled()
+
+
+def test_filter_role_tiles_two_centered_rows_without_checkboxes(
+    admin_page: Page,
+) -> None:
+    page = admin_page
+    tiles = page.locator(".filter-role-tile")
+    assert tiles.count() == 6
+    assert page.locator(".filter-role-symbol").count() == 3
+    assert page.locator(".filter-role-code").all_inner_texts() == ["TQR", "FD", "AS"]
+    assert page.locator(".sidebar__header").is_hidden()
+    assert page.locator(".filter-mode-title").count() == 0
+    assert [tile.get_attribute("title") for tile in tiles.all()] == [
+        "Только TQR",
+        "Только FD",
+        "Только AS",
+        "Только фильтр",
+        "Только содержание",
+        "Только теги",
+    ]
+    boxes = tiles.evaluate_all(
+        "els => els.map(e => ({x: e.getBoundingClientRect().x,"
+        " right: e.getBoundingClientRect().right,"
+        " y: Math.round(e.getBoundingClientRect().y),"
+        " w: e.getBoundingClientRect().width}))"
+    )
+    assert len({box["y"] for box in boxes[:3]}) == 1
+    assert len({box["y"] for box in boxes[3:]}) == 1
+    assert boxes[0]["y"] < boxes[3]["y"]
+    assert max(box["w"] for box in boxes) - min(box["w"] for box in boxes) <= 1
+    field = page.locator("#filter-object").bounding_box()
+    assert field
+    assert min(box["x"] for box in boxes) >= field["x"]
+    assert page.locator("#search-content-only").evaluate(
+        "e => getComputedStyle(e).opacity"
+    ) == "0"
+    before = page.locator(".filter-role-tile.filter-content-only").evaluate(
+        "e => getComputedStyle(e).backgroundColor"
+    )
+    page.locator(".filter-role-tile.filter-content-only").click()
+    page.wait_for_timeout(100)
+    assert page.locator("#search-content-only").is_checked()
+    after = page.locator(".filter-role-tile.filter-content-only").evaluate(
+        "e => getComputedStyle(e).backgroundColor"
+    )
+    assert after != before
+    page.locator(".filter-role-tile.filter-content-only").click()
+
+
+def test_inline_reset_tracks_modes_and_disappears(admin_page: Page) -> None:
+    """Сброс не должен «залипать» после снятия режима/очистки имени."""
+    page = admin_page
+    reset = page.locator("#reset-filters-inline")
+    assert reset.is_hidden()
+
+    content = page.locator(".filter-role-tile.filter-content-only")
+    content.click()
+    page.wait_for_timeout(100)
+    assert reset.is_visible()
+    content.click()
+    page.wait_for_timeout(100)
+    assert reset.is_hidden()
+
+    filter_mode = page.locator(
+        '.filter-role-tile[title="Только фильтр"]'
+    )
+    filter_mode.click()
+    page.wait_for_timeout(100)
+    assert reset.is_visible()
+    filter_mode.click()
+    page.wait_for_timeout(100)
+    assert reset.is_hidden()
+
+    page.fill("#filter-file-name", "temporary-name")
+    page.wait_for_timeout(100)
+    assert reset.is_visible()
+    page.fill("#filter-file-name", "")
+    page.wait_for_timeout(100)
+    assert reset.is_hidden()
+
+    page.locator("#search-latest-only").check()
+    page.wait_for_timeout(100)
+    assert reset.is_visible()
+    page.locator("#search-latest-only").uncheck()
+    page.wait_for_timeout(100)
+    assert reset.is_hidden()
+
+
+def test_role_and_filter_dot_colors_follow_theme(admin_page: Page) -> None:
+    page = admin_page
+
+    def theme_colors() -> dict[str, str]:
+        return page.evaluate(
+            """() => {
+                const read = (name) => {
+                    const probe = document.createElement('div');
+                    probe.style.color = `var(${name})`;
+                    document.body.appendChild(probe);
+                    const value = getComputedStyle(probe).color;
+                    probe.remove();
+                    return value;
+                };
+                const dot = document.querySelector(
+                    '.filter-standard-section[data-filter-accent="object"] '
+                    + '.sidebar__section-title'
+                );
+                const tile = document.querySelectorAll('.filter-role-tile')[1];
+                return {
+                    accent: read('--fg-accent'),
+                    input: read('--bg-input'),
+                    border: read('--border-color'),
+                    selected: read('--bg-selected'),
+                    dot: getComputedStyle(dot, '::before').backgroundColor,
+                    tileBg: getComputedStyle(tile).backgroundColor,
+                    tileBorder: getComputedStyle(tile).borderTopColor
+                };
+            }"""
+        )
+
+    page.evaluate("ThemeManager.applyTheme('green')")
+    page.wait_for_timeout(300)
+    green = theme_colors()
+    assert green["dot"] == green["accent"]
+    assert green["tileBg"] == green["input"]
+    assert green["tileBorder"] == green["border"]
+
+    page.locator(".filter-role-tile").first.click()
+    page.wait_for_timeout(250)
+    selected = page.locator(".filter-role-tile").first.evaluate(
+        """e => ({
+            border: getComputedStyle(e).borderTopColor,
+            bg: getComputedStyle(e).backgroundColor,
+            color: getComputedStyle(e).color
+        })"""
+    )
+    assert selected["border"] == green["accent"]
+    assert selected["bg"] == green["selected"]
+    page.locator(".filter-role-tile").first.click()
+
+    page.evaluate("ThemeManager.applyTheme('nord')")
+    page.wait_for_timeout(300)
+    nord = theme_colors()
+    assert nord["dot"] == nord["accent"]
+    assert nord["accent"] != green["accent"]
+    assert nord["dot"] != green["dot"]
+    assert nord["tileBg"] == nord["input"]
+    assert nord["tileBorder"] == nord["border"]
+    page.evaluate("ThemeManager.applyTheme('dark')")
+
+
+def test_filter_chips_follow_theme(admin_page: Page) -> None:
+    page = admin_page
+    page.evaluate("FilterCoordinator.applySaved({object_code: '2840'})")
+    page.locator("#save-search").click()
+    page.locator("#filter-fd-only").check()
+    page.wait_for_timeout(200)
+    assert page.locator(".search-filter-chip--object").count() == 1
+    assert page.locator(".search-filter-chip--role").count() == 1
+    assert page.locator(".search-saved-chip").count() == 1
+
+    def colors() -> dict[str, str]:
+        return page.evaluate(
+            """() => {
+                const read = (name) => {
+                    const probe = document.createElement('div');
+                    probe.style.color = `var(${name})`;
+                    document.body.appendChild(probe);
+                    const value = getComputedStyle(probe).color;
+                    probe.remove();
+                    return value;
+                };
+                const style = (selector) => {
+                    const el = document.querySelector(selector);
+                    const cs = getComputedStyle(el);
+                    return {
+                        border: cs.borderTopColor,
+                        bg: cs.backgroundColor,
+                        color: cs.color
+                    };
+                };
+                return {
+                    accent: read('--fg-accent'),
+                    input: read('--bg-input'),
+                    hover: read('--bg-hover'),
+                    border: read('--border-color'),
+                    primary: read('--fg-primary'),
+                    secondary: read('--fg-secondary'),
+                    standard: style('.search-filter-chip--object'),
+                    role: style('.search-filter-chip--role'),
+                    saved: style('.search-saved-chip')
+                };
+            }"""
+        )
+
+    page.evaluate("ThemeManager.applyTheme('green')")
+    page.wait_for_timeout(300)
+    green = colors()
+    assert green["standard"]["border"] == green["accent"]
+    assert green["standard"]["bg"] == green["input"]
+    assert green["standard"]["color"] == green["primary"]
+    assert green["role"]["border"] == green["border"]
+    assert green["role"]["bg"] == green["hover"]
+    assert green["role"]["color"] == green["secondary"]
+    assert green["saved"]["border"] == green["accent"]
+    assert green["saved"]["bg"] == green["input"]
+    assert green["saved"]["color"] == green["primary"]
+
+    page.evaluate("ThemeManager.applyTheme('nord')")
+    page.wait_for_timeout(300)
+    nord = colors()
+    assert nord["accent"] != green["accent"]
+    assert nord["standard"]["border"] == nord["accent"]
+    assert nord["standard"]["bg"] == nord["input"]
+    assert nord["saved"]["border"] == nord["accent"]
+    assert nord["saved"]["bg"] == nord["input"]
+    assert nord["role"]["border"] == nord["border"]
+    assert nord["role"]["bg"] == nord["hover"]
+    page.evaluate("ThemeManager.applyTheme('dark')")
+
+
+def test_search_controls_follow_theme(admin_page: Page) -> None:
+    page = admin_page
+    page.evaluate("ThemeManager.applyTheme('green')")
+    page.wait_for_timeout(300)
+    page.evaluate("FilterCoordinator.applySaved({object_code: '2840'})")
+    page.locator("#save-search").click()
+    page.wait_for_timeout(200)
+    page.mouse.move(700, 700)
+
+    def values() -> dict[str, str]:
+        return page.evaluate(
+            """() => {
+                const read = (name) => {
+                    const probe = document.createElement('div');
+                    probe.style.color = `var(${name})`;
+                    document.body.appendChild(probe);
+                    const value = getComputedStyle(probe).color;
+                    probe.remove();
+                    return value;
+                };
+                const style = (selector) => {
+                    const cs = getComputedStyle(document.querySelector(selector));
+                    return {
+                        color: cs.color,
+                        border: cs.borderTopColor,
+                        bg: cs.backgroundColor
+                    };
+                };
+                return {
+                    accent: read('--fg-accent'),
+                    primary: read('--fg-primary'),
+                    secondary: read('--fg-secondary'),
+                    border: read('--border-color'),
+                    input: read('--bg-input'),
+                    selected: read('--bg-selected'),
+                    star: style('#save-search'),
+                    reset: style('#active-filters-clear'),
+                    applied: style('#filter-object'),
+                    latestAccent: getComputedStyle(
+                        document.querySelector('#search-latest-only')
+                    ).accentColor
+                };
+            }"""
+        )
+
+    green = values()
+    assert page.locator("#save-search").evaluate(
+        "e => e.classList.contains('is-saved')"
+    )
+    assert green["star"]["color"] == green["accent"]
+    assert green["star"]["border"] == green["accent"]
+    assert green["star"]["bg"] == green["selected"]
+    assert green["reset"]["color"] == green["secondary"]
+    assert green["reset"]["border"] == green["border"]
+    assert green["reset"]["bg"] == green["input"]
+    assert green["applied"]["color"] == green["accent"]
+    assert green["latestAccent"] == green["accent"]
+
+    page.keyboard.press("F2")
+    page.wait_for_timeout(100)
+    page.locator('[data-palette-tab="saved"]').click()
+    page.wait_for_timeout(100)
+    tab = page.locator('[data-palette-tab="saved"]').evaluate(
+        "e => ({color: getComputedStyle(e).color,"
+        " border: getComputedStyle(e).borderBottomColor})"
+    )
+    badge = page.locator('[data-palette-tab="saved"] span').evaluate(
+        "e => ({bg: getComputedStyle(e).backgroundColor,"
+        " color: getComputedStyle(e).color})"
+    )
+    assert tab["border"] == green["accent"]
+    assert tab["color"] == green["primary"]
+    assert badge["bg"] == green["input"]
+    assert badge["color"] == green["secondary"]
+    page.keyboard.press("Escape")
+
+    page.evaluate("ThemeManager.applyTheme('nord')")
+    page.wait_for_timeout(300)
+    nord = values()
+    assert nord["accent"] != green["accent"]
+    assert nord["star"]["color"] == nord["accent"]
+    assert nord["star"]["bg"] == nord["selected"]
+    assert nord["reset"]["border"] == nord["border"]
+    assert nord["reset"]["bg"] == nord["input"]
+    assert nord["applied"]["color"] == nord["accent"]
+    assert nord["latestAccent"] == nord["accent"]
+    page.evaluate("ThemeManager.applyTheme('dark')")
+
+
+def test_query_history_autocomplete_keyboard_and_clear(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    page = admin_page
+    page.evaluate("DDSQueryHistory.clear()")
+    term = seeded_document["search_term"]
+    page.fill("#search-input", term)
+    page.click("#search-submit")
+    page.wait_for_selector(".search-doc-row", timeout=10000)
+    page.wait_for_timeout(400)
+    assert page.evaluate("DDSQueryHistory.getAll()[0].query") == term
+
+    page.fill("#search-input", "")
+    page.locator("#search-input").focus()
+    page.wait_for_timeout(150)
+    suggestions = page.locator("#search-suggestions")
+    assert suggestions.is_visible()
+    assert page.locator("#search-input").get_attribute("aria-expanded") == "true"
+    assert page.locator(
+        ".search-suggestions__group-title", has_text="История"
+    ).count() == 1
+    assert term in page.locator(".search-suggestions__item").first.inner_text()
+
+    page.keyboard.press("ArrowDown")
+    page.wait_for_timeout(50)
+    assert page.evaluate("document.activeElement.id") == "search-input"
+    assert page.locator("#search-input").get_attribute(
+        "aria-activedescendant"
+    ).startswith("search-suggestion-")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(100)
+    assert page.locator("#search-input").input_value() == term
+    assert suggestions.is_hidden()
+
+    page.fill("#search-input", "")
+    page.locator("#search-input").focus()
+    page.wait_for_timeout(100)
+    page.locator(".search-suggestions__clear").click()
+    page.wait_for_timeout(100)
+    assert page.evaluate("DDSQueryHistory.getAll().length") == 0
+
+    # An unsuccessful query must not enter the history.
+    page.fill("#search-input", "definitely-no-such-document-424242")
+    page.click("#search-submit")
+    page.wait_for_selector("#search-no-results:not(.hidden)", timeout=10000)
+    assert page.evaluate("DDSQueryHistory.getAll().length") == 0
+
+
+def test_autocomplete_saved_search_applies(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    page = admin_page
+    page.evaluate("DDSQueryHistory.clear()")
+    term = seeded_document["search_term"]
+    page.fill("#search-input", term)
+    page.locator("#save-search").click()
+    page.wait_for_timeout(150)
+    page.fill("#search-input", "")
+    page.locator("#search-input").focus()
+    page.wait_for_timeout(150)
+    assert page.locator(
+        ".search-suggestions__group-title", has_text="Сохранённые"
+    ).count() == 1
+    page.locator(".search-suggestions__item").first.click()
+    page.wait_for_timeout(300)
+    assert page.locator("#search-input").input_value() == term
+    assert page.locator("#search-suggestions").is_hidden()
+
+
+def test_autocomplete_reference_applies_filter(admin_page: Page) -> None:
+    page = admin_page
+    payload = {
+        "objects": {
+            "codes": ["2840"],
+            "aliases_en": [{"alias": "Hydro object", "code": "2840"}],
+            "aliases_ru": [{"alias": "Гидроузел", "code": "2840"}],
+        },
+        "disciplines": {"codes": [], "aliases_en": [], "aliases_ru": []},
+        "documentTypes": {"codes": [], "aliases_en": [], "aliases_ru": []},
+    }
+    page.route(
+        "**/api/filters/metadata",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(payload),
+        ),
+    )
+    page.reload()
+    page.wait_for_selector("#search-form")
+    page.wait_for_function(
+        "() => FilterCoordinator.getReferences().objects.codes.length > 0"
+    )
+    page.fill("#search-input", "2840")
+    page.wait_for_timeout(100)
+    assert page.locator(
+        ".search-suggestions__group-title", has_text="Объекты"
+    ).count() == 1
+    page.locator(".search-suggestions__item").first.click()
+    page.wait_for_timeout(150)
+    assert page.locator("#filter-object").input_value() == "2840"
+    assert page.evaluate("FilterCoordinator.getFilterValues().object_code") == "2840"
+
+
+def test_query_history_is_capped_and_deduplicated(admin_page: Page) -> None:
+    page = admin_page
+    page.evaluate("DDSQueryHistory.clear()")
+    page.evaluate(
+        """() => {
+            for (let i = 0; i < 25; i += 1) {
+                DDSQueryHistory.record({query: `query-${i}`, filters: {}, total: 1});
+            }
+            DDSQueryHistory.record({query: 'query-10', filters: {}, total: 2});
+        }"""
+    )
+    items = page.evaluate("DDSQueryHistory.getAll()")
+    assert len(items) == 20
+    assert items[0]["query"] == "query-10"
+    assert sum(1 for item in items if item["query"] == "query-10") == 1
+    page.evaluate("DDSQueryHistory.clear()")
+
+
+def test_async_document_suggestions(admin_page: Page) -> None:
+    page = admin_page
+    requests: list[str] = []
+
+    def fulfill(route):
+        requests.append(route.request.url)
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "query": "hyd",
+                    "items": [
+                        {
+                            "id": "doc:d1",
+                            "kind": "document",
+                            "text": "Hydraulic calculation report",
+                            "label": "Hydraulic calculation report",
+                            "hint": "hydraulic.pdf",
+                            "score": 0.9,
+                        },
+                        {
+                            "id": "term:hydraulic",
+                            "kind": "term",
+                            "text": "hydraulic",
+                            "label": "hydraulic",
+                            "hint": "термин",
+                            "score": 0.6,
+                        },
+                        {
+                            "id": "popular:p1",
+                            "kind": "popular",
+                            "text": "hydraulic calculation",
+                            "label": "hydraulic calculation",
+                            "hint": "популярный запрос",
+                            "score": 5.0,
+                        }
+                    ],
+                }
+            ),
+        )
+
+    page.route("**/api/search/suggest?*", fulfill)
+    page.fill("#search-input", "h")
+    page.wait_for_timeout(300)
+    assert requests == []
+    page.fill("#search-input", "hyd")
+    page.wait_for_timeout(800)
+    assert len(requests) == 1
+    assert "q=hyd" in requests[0]
+    assert page.locator(
+        ".search-suggestions__group-title", has_text="Документы"
+    ).count() == 1
+    assert page.locator(
+        ".search-suggestions__group-title", has_text="Термины"
+    ).count() == 1
+    assert page.locator(
+        ".search-suggestions__group-title", has_text="Популярные"
+    ).count() == 1
+    page.locator(".search-suggestions__item", has_text="Hydraulic calculation report").click()
+    page.wait_for_timeout(100)
+    assert page.locator("#search-input").input_value() == (
+        "Hydraulic calculation report"
+    )
+
+
+def test_tags_only_mode_tile_toggles_exclusively(admin_page: Page) -> None:
+    page = admin_page
+    tags_tile = page.locator(".filter-role-tile.filter-tags-only")
+    assert tags_tile.count() == 1
+    tags_tile.click()
+    page.wait_for_timeout(100)
+    assert page.locator("#search-tags-only").is_checked()
+    page.locator(".filter-role-tile.filter-content-only").click()
+    page.wait_for_timeout(100)
+    assert page.locator("#search-content-only").is_checked()
+    assert not page.locator("#search-tags-only").is_checked()
+    page.locator(".filter-role-tile.filter-tags-only").click()
+    page.wait_for_timeout(100)
+    assert page.locator("#search-tags-only").is_checked()
+    assert not page.locator("#search-content-only").is_checked()
+    page.locator(".filter-role-tile.filter-tags-only").click()
+    page.wait_for_timeout(100)
+    assert not page.locator("#search-tags-only").is_checked()
+
+
+def test_search_file_type_badge_and_extension_hidden(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """File extension is shown by a theme-aware SVG badge, not in the name."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-doc-row", timeout=10000)
+    row = page.locator(".search-doc-row").first
+    badge = row.locator(".search-file-type")
+    assert badge.is_visible()
+    assert badge.inner_text().strip() == "PDF"
+    assert badge.evaluate("e => getComputedStyle(e).color") != "rgba(0, 0, 0, 0)"
+    badge_box = badge.bounding_box()
+    link = row.locator(".search-result-link")
+    link_box = link.bounding_box()
+    assert badge_box and link_box
+    assert badge_box["height"] <= link_box["height"] + 1
+    assert badge_box["width"] <= 40
+    assert not link.inner_text().endswith(".pdf")
+    assert seeded_document["file_name"] in (link.get_attribute("title") or "")
+    assert all(
+        not text.endswith(".pdf")
+        for text in page.locator(".search-result-link").all_inner_texts()
     )

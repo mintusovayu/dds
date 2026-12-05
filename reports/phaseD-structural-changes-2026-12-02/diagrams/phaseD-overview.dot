@@ -1,0 +1,16 @@
+digraph OVERVIEW {
+  graph [rankdir=TB, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.35];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  search [label="Search\nbounded candidate", fillcolor="#1f3a2d", color="#56d364"];
+  tag [label="Tags\ntag_evidence prefix", fillcolor="#1f3a2d", color="#56d364"];
+  rebuild [label="Tag rebuild\niter_rows streaming", fillcolor="#1f3a2d", color="#56d364"];
+  startup [label="Startup\npresence probes", fillcolor="#1f3a2d", color="#56d364"];
+  delete [label="Delete\ntag cleanup", fillcolor="#1f3a2d", color="#56d364"];
+  db [label="SQLite / FTS5", shape=cylinder, fillcolor="#203040"];
+  tests [label="Phase D guards\nquery plans · budgets · coverage", fillcolor="#3d2b1f", color="#e3b341"];
+  search -> db; tag -> db; rebuild -> db; startup -> db; delete -> db;
+  db -> tests [style=dashed];
+  deferred [shape=note, label="Остаётся:\nD-01 doc-level FTS\nD-04 contentless normalized\nbranch coverage 75%", fillcolor="#3d1f1f", color="#f85149", fontcolor="#f85149"];
+  db -> deferred [style=dashed, color="#f85149", arrowhead=none];
+}

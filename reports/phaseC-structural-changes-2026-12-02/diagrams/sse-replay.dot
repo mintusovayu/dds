@@ -1,0 +1,20 @@
+digraph SSE {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.4, ranksep=0.65];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+  store [label="scan_events SQLite\nretention 7d", shape=cylinder, fillcolor="#203040"];
+  relay [label="ScanEventRelay\nbatch 100", fillcolor="#203040"];
+  bus [label="sse_event_bus", fillcolor="#3a2b4a"];
+  sse [label="GET /api/scan/progress\nqueue 100\nheartbeat 15s", fillcolor="#1f3a2d", color="#56d364"];
+  client [label="browser\nEventSource", fillcolor="#243b53"];
+  reconnect [label="manual reconnect\nURL ?lastEventId=N", fillcolor="#1f3a2d", color="#56d364"];
+  replay [label="server replay\n500 × up to 5000", fillcolor="#1f3a2d", color="#56d364"];
+  gap [label="replay >5000\n→ gap", fillcolor="#3d2b1f", color="#e3b341"];
+  store -> relay -> bus -> sse -> client;
+  client -> reconnect -> sse;
+  sse -> replay [label="lastEventId"];
+  store -> replay [label="fetch_after"];
+  replay -> gap;
+  note [shape=note, label="До Phase C:\nmanual reconnect = NEW EventSource\nбез Last-Event-ID; replay 1×200", fillcolor="#3d1f1f", color="#f85149", fontcolor="#f85149"];
+  sse -> note [style=dashed, arrowhead=none];
+}

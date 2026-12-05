@@ -1,0 +1,154 @@
+/*
+ * DDS canonical design tokens.
+ * This is the single source of truth for geometry, typography, spacing,
+ * motion and non-theme colours. Themes supply colour values only.
+ */
+:root {
+    color-scheme: dark;
+
+    /* theme-neutral primitives */
+    --color-black: #000000;
+    --color-white: #ffffff;
+
+    /* type */
+    --font-size-2xs: 11px;
+    --font-size-xs: 12px;
+    --font-size-sm: 13px;
+    --font-size-md: 15px;
+    --font-size-lg: 18px;
+    --font-size-xl: 22px;
+    --font-size-heading: 28px;
+    --font-size-display: 42px;
+    --font-size-hero: clamp(28px, 3.3vw, 42px);
+    --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "Cascadia Code", "Fira Code", "JetBrains Mono",
+        "Consolas", "Courier New", monospace;
+    --line-height: 1.45;
+    --line-height-tight: 1.15;
+    --line-height-ui: 1.45;
+    --line-height-prose: 1.6;
+
+    /* spacing */
+    --space-0: 0;
+    --space-hairline: 1px;
+    --space-0-5: 2px;
+    --space-1: 4px;
+    --space-1-5: 6px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 32px;
+    --space-7: 40px;
+    --space-8: 48px;
+
+    /* radii */
+    --radius-none: 0;
+    --radius-sm: 4px;
+    --radius: 6px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --radius-pill: 999px;
+
+    /* controls */
+    --control-sm: 28px;
+    --control-md: 32px;
+    --control-lg: 40px;
+    --control-touch: 44px;
+
+    /* layout and icons */
+    --activitybar-width: 48px;
+    --sidebar-width: 170px;
+    --statusbar-height: 24px;
+    --tabbar-height: 36px;
+    --icon-stroke-width: 1.75;
+    --icon-size: 24px;
+    --icon-size-sm: 18px;
+    --icon-size-xs: 14px;
+    --activity-indicator-offset: 2px;
+    --search-tree-indent: 34px;
+    --search-expand-icon-size: 21px;
+    --search-pages-cell-min-width: 100px;
+    --airplane-size: 64px;
+    --airplane-duration: 4s;
+    --page-render-skeleton-min-height: 500px;
+
+    /* surfaces and borders (aliases; themes provide the colour values) */
+    --surface-canvas: var(--bg-editor);
+    --surface-panel: var(--bg-sidebar);
+    --surface-raised: var(--bg-sidebar);
+    --surface-input: var(--bg-input);
+    --border-soft: var(--border-subtle);
+    --border-strong: var(--border-color);
+    --text-primary: var(--fg-primary);
+    --text-secondary: var(--fg-secondary);
+    --text-muted: var(--fg-muted);
+    --text-disabled: color-mix(in srgb, var(--fg-muted) 62%, transparent);
+    --accent: var(--fg-accent);
+    --accent-soft: var(--bg-selected);
+    --focus-ring: 0 0 0 2px var(--border-focus);
+
+    /* shadows: colours are tokens; geometry is centralized */
+    --shadow-color: color-mix(in srgb, var(--color-black) 28%, transparent);
+    --shadow-color-soft: color-mix(in srgb, var(--color-black) 18%, transparent);
+    --shadow-low: 0 1px 4px var(--shadow-color-soft);
+    --shadow-raised: 0 8px 24px var(--shadow-color);
+    --shadow-popover: 0 12px 32px var(--shadow-color);
+    --shadow-modal: 0 24px 80px color-mix(in srgb, var(--color-black) 55%, transparent);
+    --shadow-sidebar: 8px 0 28px color-mix(in srgb, var(--color-black) 45%, transparent);
+    --shadow-inset: inset 0 1px 0 color-mix(in srgb, var(--color-white) 6%, transparent);
+    --shadow-inset-subtle: inset 0 -1px 0 var(--border-subtle);
+    --shadow-inset-accent: inset 2px 0 0 var(--fg-accent);
+    --shadow-inset-focus: inset 2px 0 0 var(--border-focus);
+    --shadow-inset-focus-ring: inset 0 0 0 1px var(--border-focus);
+    --shadow-accent-glow: 0 0 8px color-mix(in srgb, var(--fg-accent) 55%, transparent);
+    --shadow-accent-ring-soft: 0 0 0 1px color-mix(in srgb, var(--fg-accent) 22%, transparent);
+    --shadow-accent-ring: 0 0 0 1px var(--fg-accent);
+    --shadow-input-focus:
+        0 0 0 1px color-mix(in srgb, var(--border-focus) 35%, transparent),
+        0 0 18px color-mix(in srgb, var(--border-focus) 10%, transparent);
+    --shadow-success-glow: 0 0 8px color-mix(in srgb, var(--fg-success) 65%, transparent);
+    --shadow-button: 0 3px 12px color-mix(in srgb, var(--bg-button) 30%, transparent);
+    --shadow-login-orbit:
+        0 0 0 60px color-mix(in srgb, var(--fg-accent) 5%, transparent),
+        0 0 0 120px color-mix(in srgb, var(--fg-accent) 3%, transparent);
+    --shadow-brand: 0 6px 18px color-mix(in srgb, var(--fg-accent) 22%, transparent);
+    --shadow-orb:
+        0 8px 28px var(--shadow-color),
+        0 0 0 1px color-mix(in srgb, var(--fg-accent) 12%, transparent);
+    --shadow-orb-ring:
+        0 0 0 1px color-mix(in srgb, var(--fg-accent) 12%, transparent),
+        0 0 14px color-mix(in srgb, var(--fg-accent) 20%, transparent);
+    --shadow-chip: 0 2px 10px color-mix(in srgb, var(--fg-accent) 18%, transparent);
+    --shadow-inset-focus-soft: 0 0 0 1px color-mix(in srgb, var(--border-focus) 35%, transparent);
+    --shadow: var(--shadow-raised);
+    --shadow-sm: var(--shadow-low);
+
+    /* overlays and masks */
+    --overlay-soft: color-mix(in srgb, var(--color-black) 45%, transparent);
+    --overlay: color-mix(in srgb, var(--color-black) 50%, transparent);
+    --overlay-strong: color-mix(in srgb, var(--color-black) 62%, transparent);
+    --mask-fade-strong: color-mix(in srgb, var(--color-black) 70%, transparent);
+    --mask-fade-medium: color-mix(in srgb, var(--color-black) 60%, transparent);
+    --scrollbar-thumb: color-mix(in srgb, var(--fg-muted) 40%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--fg-muted) 70%, transparent);
+
+    /* status / highlight */
+    --highlight-soft: color-mix(in srgb, var(--color-white) 10%, transparent);
+    --highlight-strong: color-mix(in srgb, var(--color-white) 15%, transparent);
+    --page-render-highlight-bg: color-mix(in srgb, var(--fg-accent) 35%, transparent);
+    --page-render-highlight-border: var(--fg-accent);
+
+    /* motion */
+    --motion-fast: 120ms;
+    --motion-base: 180ms;
+    --motion-slow: 240ms;
+    --ease-standard: ease;
+    --ease-emphasized: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+    /* legacy aliases used by existing components */
+    --font-size: var(--font-size-md);
+    --font-size-xs-legacy: var(--font-size-xs);
+    --radius-card: var(--radius-lg);
+}

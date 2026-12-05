@@ -74,7 +74,7 @@ from __future__ import annotations
 
 import threading
 
-from ..domain.interfaces import IDocumentRepository
+from ..domain.repositories import IDocumentRepository
 
 # ----------------------------------------------------------------------
 # Кэш документов

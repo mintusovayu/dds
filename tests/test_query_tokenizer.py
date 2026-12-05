@@ -580,3 +580,20 @@ def test_word_with_all_special_characters() -> None:
 def test_query_with_leading_and_trailing_spaces() -> None:
     """Ведущие и хвостовые пробелы не влияют на разбор."""
     assert tokenize_search_query("  гидрошпонка  ") == [WordToken(text="гидрошпонка")]
+
+
+def test_tag_internal_parentheses_preserved() -> None:
+    """Скобки внутри тега не разбивают его на группировку."""
+    assert tokenize_search_query("EC-201(1)-458-1-ЭМ.ОЛ19") == [
+        WordToken(text="EC-201(1)-458-1-ЭМ.ОЛ19")
+    ]
+
+
+def test_tag_with_ampersand_is_word() -> None:
+    """Тег с ``&`` остаётся одним словом."""
+    assert tokenize_search_query("D2&8MENT") == [WordToken(text="D2&8MENT")]
+
+
+def test_uppercase_tag_parentheses_preserved() -> None:
+    """Заглавный тег со скобками не считается группировкой."""
+    assert tokenize_search_query("РЗА(Т)") == [WordToken(text="РЗА(Т)")]

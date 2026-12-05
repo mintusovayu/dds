@@ -58,10 +58,16 @@ read-only параметры (со значениями по умолчанию 
 
 from __future__ import annotations
 
+import math
+
 from ..domain import config as core_config
 from ..domain.models import PageHighlight, WordEntry, WordIndex
 from ..domain.text_normalization import normalize_text
-from .coordinate_diagnostics import diagnose_word_index, transform_bbox
+from .coordinate_diagnostics import (
+    diagnose_word_index,
+    transform_bbox,
+    transform_bbox_for_rotation,
+)
 
 
 class HighlightsService:
@@ -196,9 +202,12 @@ class HighlightsService:
         |    | не положительны — возврат ``([], False, "none")``  |
         |    | (защита от деления на ноль при повреждённом PDF).  |
         +----+----------------------------------------------------+
-        | 2  | Определение флага ``flip`` и уровня ``confidence``:|
+        | 2  | Если ``rotation`` ∈ {90,180,270} — применяется     |
+        |    | rotation-mapping; ``confidence="rotation"``.       |
+        |    | Иначе — определение ``flip`` и ``confidence``:     |
         |    | a. Если ``apply_transform is None`` и диагностика  |
-        |    |    включена — вызов ``diagnose_word_index``.       |
+        |    |    включена — вызов ``diagnose_word_index``;       |
+        |    |    авто-трансформация только при ``"high"``.       |
         |    | b. Если ``apply_transform is None`` и диагностика  |
         |    |    отключена — ``(False, "none")``.                |
         |    | c. Если ``apply_transform`` задан явно —           |
@@ -212,8 +221,8 @@ class HighlightsService:
         |    | e. Группировка записей по ``k = len(words)``.      |
         |    | f. Объединение bbox каждой группы в один           |
         |    |       охватывающий прямоугольник.                  |
-        |    | g. Если ``flip`` истинно — трансформация bbox      |
-        |    |       через ``transform_bbox``.                    |
+        |    | g. Rotation-mapping для 90/180/270; иначе при     |
+        |    |    ``flip`` — ``transform_bbox``.                 |
         |    | h. Нормализация координат делением на              |
         |    |       ``page_width`` / ``page_height``.            |
         +----+----------------------------------------------------+
@@ -264,19 +273,30 @@ class HighlightsService:
             - ``confidence`` — уровень уверенности диагностики:
 
               - ``"high"`` — сработали оба признака аномалии.
-              - ``"medium"`` — сработал ровно один признак.
-              - ``"none"`` — аномалия не обнаружена, либо
-                диагностика не выполнена (пустая страница,
-                ``rotation != 0``, диагностика отключена).
+              - ``"medium"`` — сработал ровно один признак;
+                координаты не трансформируются автоматически.
+              - ``"none"`` — аномалия не обнаружена или
+                диагностика отключена.
               - ``"manual"`` — флаг задан явно через
                 ``apply_transform``.
+              - ``"rotation"`` — координаты пересчитаны для
+                страницы с rotation 90/180/270.
         """
         # Guard: защита от деления на ноль при повреждённом PDF.
         if index.page_width <= 0 or index.page_height <= 0:
             return [], False, "none"
 
+        # Rotation 90/180/270: PyMuPDF отдаёт слова в неразвёрнутой
+        # системе, поэтому пересчёт обязателен. Ручной False оставляем
+        # как аварийный обход для диагностики.
+        rotation = int(index.rotation) % 360
+        rotation_applied = rotation in (90, 180, 270) and apply_transform is not False
+
         # Определение флага трансформации и уровня уверенности.
-        if apply_transform is None:
+        if rotation_applied:
+            flip = True
+            confidence = "manual" if apply_transform is True else "rotation"
+        elif apply_transform is None:
             if self._diagnostics_enabled:
                 flip, confidence = diagnose_word_index(
                     index,
@@ -284,6 +304,10 @@ class HighlightsService:
                     text_dominance_threshold=self._dominance_threshold,
                     aspect_t=self._aspect_t,
                 )
+                # medium = один признак; на реальной выборке это давало
+                # ложные сдвиги. Авто-коррекция только при high.
+                if confidence != "high":
+                    flip = False
             else:
                 flip, confidence = False, "none"
         else:
@@ -325,18 +349,35 @@ class HighlightsService:
                 y1 = max(e.y1 for e in group)
 
                 # Трансформация координат при необходимости.
-                if flip:
+                if rotation_applied:
+                    x0, y0, x1, y1 = transform_bbox_for_rotation(
+                        (x0, y0, x1, y1),
+                        index.page_width,
+                        index.page_height,
+                        rotation,
+                    )
+                elif flip:
                     x0, y0, x1, y1 = transform_bbox(
                         (x0, y0, x1, y1),
                         index.page_height,
                     )
 
+                nx = x0 / index.page_width
+                ny = y0 / index.page_height
+                nw = (x1 - x0) / index.page_width
+                nh = (y1 - y0) / index.page_height
+                if not all(math.isfinite(v) for v in (nx, ny, nw, nh)):
+                    continue
+                if nx < 0 or ny < 0 or nx + nw > 1.000001 or ny + nh > 1.000001:
+                    continue
+                if nw <= 0 or nh <= 0:
+                    continue
                 highlights.append(
                     PageHighlight(
-                        x=x0 / index.page_width,
-                        y=y0 / index.page_height,
-                        w=(x1 - x0) / index.page_width,
-                        h=(y1 - y0) / index.page_height,
+                        x=nx,
+                        y=ny,
+                        w=nw,
+                        h=nh,
                         term=term_stripped,
                     )
                 )
@@ -398,9 +439,27 @@ class HighlightsService:
         if not words:
             return []
 
-        # Одиночное слово — прямое обращение к словарю.
+        # Одиночное слово — точное совпадение, затем fallback по
+        # префиксу для FTS-запросов вида ``кабел*``. FTS отдаёт в
+        # сниппете префикс (``кабел``), а WordIndex хранит полные
+        # токены (``кабели``/``кабельный``).
         if len(words) == 1:
-            return list(index.by_normalized.get(words[0], []))
+            term = words[0]
+            exact = index.by_normalized.get(term)
+            if exact:
+                return list(exact)
+            prefix_matches: list[WordEntry] = []
+            seen: set[int] = set()
+            for key, entries in index.by_normalized.items():
+                if not key.startswith(term):
+                    continue
+                for entry in entries:
+                    marker = id(entry)
+                    if marker in seen:
+                        continue
+                    seen.add(marker)
+                    prefix_matches.append(entry)
+            return prefix_matches
 
         window_size = len(words)
         matches: list[list[WordEntry]] = []

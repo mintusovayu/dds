@@ -77,19 +77,32 @@ write-соединении).
 
 from __future__ import annotations
 
+import sqlite3
+
 from ..domain import config
 from ..domain.index_plan import DocumentIndexPlan
+from ..domain.index_writer import IndexWriteError
 from ..domain.interfaces import IDatabase
+from ..domain.text_normalization import normalize_text
 
 # ----------------------------------------------------------------------
 # Шаблоны SQL-запросов
 # ----------------------------------------------------------------------
 
-_SQL_DELETE_FTS = "DELETE FROM text_index_fts WHERE doc_id = ?"
-"""Удаление всех страниц документа из FTS-индекса.
+_SQL_DELETE_PAGE_FTS = (
+    "DELETE FROM text_index_fts WHERE rowid IN "
+    "(SELECT rowid FROM page_text WHERE doc_id = ?)"
+)
+"""Удаление страниц документа из contentless page FTS."""
 
-Используется перед вставкой новых страниц для чистого upsert.
-"""
+_SQL_DELETE_DOC_FTS = (
+    "DELETE FROM document_search_fts WHERE rowid IN "
+    "(SELECT rowid FROM documents WHERE doc_id = ?)"
+)
+"""Удаление doc-level FTS-строки документа."""
+
+_SQL_DELETE_PAGE_TEXT = "DELETE FROM page_text WHERE doc_id = ?"
+"""Удаление read-model текста страниц (ADR-010)."""
 
 _SQL_DELETE_DOCUMENT = "DELETE FROM documents WHERE doc_id = ?"
 """Удаление записи документа из таблицы ``documents``.
@@ -112,16 +125,27 @@ _SQL_INSERT_DOCUMENT = (
 хеширования (см. ``dds_core/application/scan_pipeline.py``).
 """
 
-_SQL_INSERT_PAGE = (
-    "INSERT INTO text_index_fts "
-    "(doc_id, page_number, text_content, normalized_text) "
-    "VALUES (?, ?, ?, ?)"
+_SQL_INSERT_PAGE_TEXT = (
+    "INSERT OR REPLACE INTO page_text "
+    "(doc_id, page_number, text_content) VALUES (?, ?, ?)"
 )
-"""Вставка страницы документа в полнотекстовый индекс.
+"""Вставка страницы в read-model ``page_text`` (ADR-010)."""
 
-``text_content`` — оригинальный текст, ``normalized_text`` —
-нормализованная версия (получена в ``build_index_plan``).
+_SQL_INSERT_PAGE_FTS = (
+    "INSERT INTO text_index_fts(rowid, normalized_text) "
+    "VALUES (last_insert_rowid(), ?)"
+)
+"""Вставка нормализованной формы в contentless page FTS.
+
+Строка ``page_text`` уже вставлена, поэтому ``last_insert_rowid()``
+указывает на её rowid. Текст в FTS не хранится.
 """
+
+_SQL_INSERT_DOC_FTS = (
+    "INSERT INTO document_search_fts(rowid, normalized_text) "
+    "SELECT rowid, ? FROM documents WHERE doc_id = ?"
+)
+"""Вставка doc-level FTS-строки с rowid документа."""
 
 
 # ----------------------------------------------------------------------
@@ -185,11 +209,13 @@ class SqliteIndexWriter:
 
         Raises:
             RuntimeError: Если адаптер БД закрыт.
-            sqlite3.Error: Любая ошибка записи. Транзакция
-                откатывается.
+            IndexWriteError: Доменная ошибка записи. Транзакция откатывается.
         """
         queries = self._plan_to_queries(plan)
-        self._db.execute_write_many(queries)
+        try:
+            self._db.execute_write_many(queries)
+        except (sqlite3.Error, RuntimeError) as exc:
+            raise IndexWriteError("write_plan", exc) from exc
 
     def write_plans_batch(
         self,
@@ -229,16 +255,19 @@ class SqliteIndexWriter:
 
         Raises:
             RuntimeError: Если адаптер БД закрыт.
-            sqlite3.Error: При фатальной ошибке транзакции.
+            IndexWriteError: При фатальной ошибке транзакции.
         """
         if not plans:
             return 0, 0
 
-        document_batches = [self._plan_to_queries(plan) for plan in plans]
-        return self._db.execute_write_batched_documents(
-            document_batches,
-            commit_interval=commit_interval,
-        )
+        try:
+            document_batches = [self._plan_to_queries(plan) for plan in plans]
+            return self._db.execute_write_batched_documents(
+                document_batches,
+                commit_interval=commit_interval,
+            )
+        except (sqlite3.Error, RuntimeError) as exc:
+            raise IndexWriteError("write_plans_batch", exc) from exc
 
     def remove_document(self, doc_id: str) -> None:
         """Удаляет документ из индекса.
@@ -267,13 +296,34 @@ class SqliteIndexWriter:
 
         Raises:
             RuntimeError: Если адаптер БД закрыт.
-            sqlite3.Error: Любая ошибка записи.
+            IndexWriteError: Любая ошибка записи.
         """
         queries = [
-            (_SQL_DELETE_FTS, (doc_id,)),
+            (
+                "DELETE FROM document_relations WHERE source_doc_id = ? OR target_doc_id = ?",
+                (doc_id, doc_id),
+            ),
+            ("DELETE FROM document_family_members WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM tqr_resolutions WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM document_native_files WHERE doc_id = ?", (doc_id,)),
+            (
+                "DELETE FROM identifier_fts WHERE rowid IN "
+                "(SELECT identifier_id FROM document_identifiers WHERE doc_id = ?)",
+                (doc_id,),
+            ),
+            ("DELETE FROM document_identifiers WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM tag_evidence WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM tag_relation WHERE doc_id = ?", (doc_id,)),
+            ("DELETE FROM tag_doc_state WHERE doc_id = ?", (doc_id,)),
+            (_SQL_DELETE_PAGE_FTS, (doc_id,)),
+            (_SQL_DELETE_PAGE_TEXT, (doc_id,)),
+            (_SQL_DELETE_DOC_FTS, (doc_id,)),
             (_SQL_DELETE_DOCUMENT, (doc_id,)),
         ]
-        self._db.execute_write_many(queries)
+        try:
+            self._db.execute_write_many(queries)
+        except (sqlite3.Error, RuntimeError) as exc:
+            raise IndexWriteError("remove_document", exc) from exc
 
     # ------------------------------------------------------------------
     # Вспомогательные методы
@@ -293,13 +343,17 @@ class SqliteIndexWriter:
         | 1 | ``DELETE FROM text_index_fts WHERE doc_id = ?``     |
         |   | — удаление старых страниц.                          |
         +---+-----------------------------------------------------+
-        | 2 | ``DELETE FROM documents WHERE doc_id = ?``          |
+        | 2 | ``DELETE FROM page_text WHERE doc_id = ?``          |
+        |   | — удаление старого read-model (ADR-010).            |
+        +---+-----------------------------------------------------+
+        | 3 | ``DELETE FROM documents WHERE doc_id = ?``          |
         |   | — удаление старых метаданных.                       |
         +---+-----------------------------------------------------+
-        | 3 | ``INSERT OR REPLACE INTO documents (...)``          |
+        | 4 | ``INSERT OR REPLACE INTO documents (...)``          |
         |   | — вставка новых метаданных.                         |
         +---+-----------------------------------------------------+
-        | 4 | ``INSERT INTO text_index_fts (...)`` — для каждой   |
+        | 5 | ``INSERT INTO text_index_fts`` и                    |
+        |   | ``INSERT OR REPLACE INTO page_text`` — для каждой   |
         |   | страницы плана.                                     |
         +---+-----------------------------------------------------+
 
@@ -312,8 +366,17 @@ class SqliteIndexWriter:
         Returns:
             Список кортежей ``(SQL-запрос, параметры)``.
         """
+        doc_body = " ".join(
+            [
+                normalize_text(plan.file_path),
+                *(page.normalized_text for page in plan.pages),
+            ]
+        ).strip()
+
         queries: list[tuple[str, tuple]] = [
-            (_SQL_DELETE_FTS, (plan.doc_id,)),
+            (_SQL_DELETE_PAGE_FTS, (plan.doc_id,)),
+            (_SQL_DELETE_PAGE_TEXT, (plan.doc_id,)),
+            (_SQL_DELETE_DOC_FTS, (plan.doc_id,)),
             (_SQL_DELETE_DOCUMENT, (plan.doc_id,)),
             (
                 _SQL_INSERT_DOCUMENT,
@@ -329,19 +392,18 @@ class SqliteIndexWriter:
                     plan.last_modified,  # cached_mtime
                 ),
             ),
+            (_SQL_INSERT_DOC_FTS, (doc_body, plan.doc_id)),
         ]
 
         for page in plan.pages:
+            # page_text хранит оригинал; FTS — только индекс нормализованной
+            # формы. last_insert_rowid() связывает их по rowid.
             queries.append(
                 (
-                    _SQL_INSERT_PAGE,
-                    (
-                        plan.doc_id,
-                        page.page_number,
-                        page.text,
-                        page.normalized_text,
-                    ),
+                    _SQL_INSERT_PAGE_TEXT,
+                    (plan.doc_id, page.page_number, page.text),
                 )
             )
+            queries.append((_SQL_INSERT_PAGE_FTS, (page.normalized_text,)))
 
         return queries

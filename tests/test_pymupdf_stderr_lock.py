@@ -301,3 +301,25 @@ def test_capture_stderr_is_serialized() -> None:
         f"_capture_stderr, наблюдено {tracker.max_observed}. "
         f"Блокировка _stderr_lock не сериализует вызовы."
     )
+
+
+def test_capture_stderr_large_output_does_not_deadlock() -> None:
+    """Большой поток stderr не блокирует вызов (регресс pipe deadlock)."""
+
+    def noisy() -> int:
+        os.write(2, b"x" * 200_000)
+        return 42
+
+    result, output = _capture_stderr(noisy)
+
+    assert result == 42
+    assert len(output) == 65536
+
+
+def test_capture_stderr_does_not_leak_previous_output() -> None:
+    """Переиспользуемый файл не отдаёт вывод предыдущего вызова."""
+
+    _capture_stderr(lambda: os.write(2, b"first"))
+    _, second = _capture_stderr(lambda: 1)
+
+    assert second == ""

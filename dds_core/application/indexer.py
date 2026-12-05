@@ -106,9 +106,10 @@ Protocol и всех потребителей — отложено на буду
 from __future__ import annotations
 
 from ..domain import config
+from ..domain.documents import ITextExtractor
 from ..domain.index_plan import DocumentIndexPlan
 from ..domain.index_writer import IIndexWriter
-from ..domain.interfaces import IDocumentRepository, ITextExtractor
+from ..domain.repositories import IDocumentRepository
 from .index_plan_builder import build_index_plan
 
 # ----------------------------------------------------------------------
@@ -351,6 +352,65 @@ class TextIndexer:
             doc_id: Идентификатор документа для удаления.
         """
         self._index_writer.remove_document(doc_id)
+
+    def remove_missing_documents(
+        self,
+        present_paths: set[str],
+        max_missing_ratio: float | None = None,
+    ) -> tuple[int, int]:
+        """Удаляет документы, чьи файлы исчезли из каталога РД.
+
+        Операции:
+
+        +---+-----------------------------------------------------+
+        | № | Описание                                            |
+        +===+=====================================================+
+        | 1 | Загрузка всех документов через read-side репозиторий.|
+        +---+-----------------------------------------------------+
+        | 2 | Поиск путей, отсутствующих в ``present_paths``.     |
+        +---+-----------------------------------------------------+
+        | 3 | Защита: пустой скан или слишком большая доля       |
+        |   | исчезнувших файлов → ничего не удалять.            |
+        +---+-----------------------------------------------------+
+        | 4 | Для каждого исчезнувшего документа — атомарное      |
+        |   | удаление через ``remove_document``.                 |
+        +---+-----------------------------------------------------+
+
+        Args:
+            present_paths: Относительные пути файлов текущего скана.
+            max_missing_ratio: Допустимая доля исчезнувших документов;
+                ``None`` — ``config.SCAN_REMOVE_MISSING_MAX_RATIO``.
+
+        Returns:
+            ``(removed, skipped)``: число удалённых и пропущенных
+            кандидатов (при срабатывании защиты).
+        """
+        existing = self._document_repository.load_all()
+        if not existing:
+            return 0, 0
+
+        missing = [
+            (file_path, metadata.doc_id)
+            for file_path, metadata in existing.items()
+            if file_path not in present_paths
+        ]
+        if not missing:
+            return 0, 0
+        if not present_paths:
+            return 0, len(missing)
+
+        ratio = (
+            config.SCAN_REMOVE_MISSING_MAX_RATIO if max_missing_ratio is None else max_missing_ratio
+        )
+        max_allowed = max(1, int(len(existing) * ratio))
+        if len(missing) > max_allowed:
+            return 0, len(missing)
+
+        removed = 0
+        for _, doc_id in missing:
+            self.remove_document(doc_id)
+            removed += 1
+        return removed, 0
 
     def get_document_by_hash(self, file_hash: str) -> str | None:
         """Ищет документ по хешу файла.

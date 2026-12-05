@@ -1,0 +1,29 @@
+digraph MULTI {
+  graph [rankdir=LR, bgcolor="#0d1117", fontname="DejaVu Sans", fontcolor="#e6edf3", nodesep=0.35, ranksep=0.55];
+  node [shape=box, style="rounded,filled", fontname="DejaVu Sans", fontsize=9, color="#4c6577", fillcolor="#1b2733", fontcolor="#e6edf3"];
+  edge [fontname="DejaVu Sans", fontsize=8, color="#6f8fa6", fontcolor="#c9d1d9"];
+
+  subgraph cluster_before {
+    label="ДО: N web, нет consumer"; fontcolor="#f85149"; color="#f85149"; style="rounded,dashed";
+    w1 [label="web worker 1", fillcolor="#3d1f1f", color="#f85149"];
+    w2 [label="web worker 2", fillcolor="#3d1f1f", color="#f85149"];
+    q0 [label="queue\nникто не читает", fillcolor="#3d1f1f", color="#f85149"];
+    w1 -> q0 [label="start"];
+    w2 -> q0 [label="start"];
+  }
+
+  subgraph cluster_after {
+    label="ПОСЛЕ: один web + scan queue"; fontcolor="#56d364"; color="#56d364"; style="rounded";
+    web [label="один web-worker", fillcolor="#1f3a2d", color="#56d364"];
+    q [label="scan command queue\npending → claimed → done", fillcolor="#1f3a2d", color="#56d364"];
+    sw [label="один scan-worker\nconsumer", fillcolor="#1f3a2d", color="#56d364"];
+    db [label="SQLite", shape=cylinder, fillcolor="#203040"];
+    web -> q [label="enqueue"];
+    q -> sw [label="claim"];
+    sw -> db [label="scan writes"];
+    web -> db [label="search/card"];
+  }
+
+  reject [shape=note, label="--workers > 1 → parser.error\nDDS_ALLOW_MULTI_WORKER больше\nне включается автоматически", fillcolor="#1f3a2d", color="#56d364", fontcolor="#56d364"];
+  web -> reject [style=dashed, arrowhead=none];
+}
