@@ -97,6 +97,10 @@ class IDwgTextIndexRepository(Protocol):
 
     def search(self, query: str, limit: int = 20) -> list[dict]: ...
 
+    def search_documents(
+        self, query: str, limit: int = 20, offset: int = 0
+    ) -> tuple[list[dict], int]: ...
+
 
 @runtime_checkable
 class IPdfTextSource(Protocol):

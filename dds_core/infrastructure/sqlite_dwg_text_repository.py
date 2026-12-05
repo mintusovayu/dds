@@ -125,13 +125,18 @@ class SqliteDwgTextRepository:
             )
         self._db.execute_write_many(queries)
 
+    def _match(self, query: str) -> str:
+        tokens = sorted(text_tokens(query))
+        if not tokens:
+            return ""
+        return " OR ".join(f'"{token}"' for token in tokens)
+
     def search(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         if not self._db.table_exists("dwg_text_fts"):
             return []
-        tokens = sorted(text_tokens(query))
-        if not tokens:
+        match = self._match(query)
+        if not match:
             return []
-        match = " OR ".join(f'"{token}"' for token in tokens)
         rows = self._db.execute(
             """
             SELECT u.doc_id, u.handle, u.source_type, u.layout, u.clean_text,
@@ -157,3 +162,92 @@ class SqliteDwgTextRepository:
             }
             for row in rows
         ]
+
+    def search_documents(
+        self,
+        query: str,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Return one grouped page of documents plus the exact document total.
+
+        FTS5 forbids ``bm25()`` in aggregate context, but its hidden ``rank``
+        column can be aggregated.  The first query groups by document and
+        applies the document-level offset; the second query fetches every hit
+        for only those documents.
+        """
+        if limit <= 0 or offset < 0:
+            raise ValueError("invalid search window")
+        if not self._db.table_exists("dwg_text_fts"):
+            return [], 0
+        match = self._match(query)
+        if not match:
+            return [], 0
+        grouped = self._db.execute(
+            """
+            SELECT doc_id, MIN(rank) AS best_rank, COUNT(*) AS hit_count
+            FROM dwg_text_fts
+            WHERE dwg_text_fts MATCH ?
+            GROUP BY doc_id
+            ORDER BY best_rank, doc_id
+            LIMIT ? OFFSET ?
+            """,
+            (match, limit, offset),
+        )
+        total = int(
+            self._db.execute(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT doc_id FROM dwg_text_fts
+                    WHERE dwg_text_fts MATCH ?
+                    GROUP BY doc_id
+                )
+                """,
+                (match,),
+            )[0][0]
+        )
+        if not grouped:
+            return [], total
+        doc_ids = [str(row[0]) for row in grouped]
+        placeholders = ", ".join("?" for _ in doc_ids)
+        details = self._db.execute(
+            f"""
+            SELECT u.doc_id, u.handle, u.source_type, u.layout, u.clean_text,
+                   snippet(dwg_text_fts, 0, ?, ?, '…', 24) AS snippet,
+                   bm25(dwg_text_fts) AS rank
+            FROM dwg_text_fts
+            JOIN dwg_text_units u ON u.id = dwg_text_fts.rowid
+            WHERE dwg_text_fts MATCH ?
+              AND u.doc_id IN ({placeholders})
+            ORDER BY rank, u.id
+            """,
+            (
+                config.SNIPPET_HIGHLIGHT_START,
+                config.SNIPPET_HIGHLIGHT_END,
+                match,
+                *doc_ids,
+            ),
+        )
+        hits_by_doc: dict[str, list[dict[str, Any]]] = {doc_id: [] for doc_id in doc_ids}
+        for row in details:
+            doc_id = str(row[0])
+            hits_by_doc.setdefault(doc_id, []).append(
+                {
+                    "doc_id": doc_id,
+                    "handle": row[1],
+                    "source_type": row[2],
+                    "layout": row[3],
+                    "clean_text": row[4],
+                    "snippet": row[5],
+                    "rank": float(row[6]),
+                }
+            )
+        documents = [
+            {
+                "doc_id": str(row[0]),
+                "rank": float(row[1]),
+                "hits": hits_by_doc.get(str(row[0]), []),
+            }
+            for row in grouped
+        ]
+        return documents, total

@@ -7343,7 +7343,11 @@
                 if (result.doc_id !== docId) continue;
                 (result.pages || []).forEach(function (page) {
                     if (page.terms && page.terms.length > 0) {
-                        termsByPage[page.page_number] = page.terms;
+                        var known = termsByPage[page.page_number] || [];
+                        page.terms.forEach(function (term) {
+                            if (known.indexOf(term) === -1) known.push(term);
+                        });
+                        termsByPage[page.page_number] = known;
                     }
                 });
                 break;
@@ -7567,8 +7571,13 @@
                 var pageRow = pageFragment.querySelector(".search-page-row");
                 pageRow.dataset.pageNumber = String(page.page_number);
                 var pageNum = pageFragment.querySelector(".search-page-number");
-                pageNum.textContent = "Стр. " + (page.page_number + 1) +
-                    (page.source === "dwg" ? " · DWG" : "");
+                if (page.source === "dwg") {
+                    pageNum.textContent = "DWG" +
+                        (page.layout ? " · " + page.layout : "") +
+                        (page.handle ? " · " + page.handle : "");
+                } else {
+                    pageNum.textContent = "Стр. " + (page.page_number + 1);
+                }
                 var pageSnippet = pageFragment.querySelector(".snippet");
                 if (!entry.isQueryEmpty) {
                     pageSnippet.innerHTML = this.escapeAndHighlight(

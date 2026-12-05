@@ -153,3 +153,31 @@ def test_document_delete_removes_fts_orphans(tmp_path: Path) -> None:
         assert adapter.execute("SELECT COUNT(*) FROM dwg_text_fts")[0][0] == 0
     finally:
         adapter.close()
+
+
+def test_search_documents_applies_document_offset_and_total(tmp_path: Path) -> None:
+    adapter = _adapter(tmp_path)
+    try:
+        repository = SqliteDwgTextRepository(adapter)
+        for index, text in ((1, "насос первый"), (2, "насос второй"), (3, "насос третий")):
+            doc_id = f"doc-{index}"
+            adapter.execute_write(
+                "INSERT INTO documents(doc_id,file_path,file_hash,file_size,page_count,"
+                "indexed_at,last_modified) VALUES (?,?,?,?,?,datetime('now'),datetime('now'))",
+                (doc_id, f"{doc_id}.pdf", str(index) * 64, 10, 1),
+            )
+            artifact = make_artifact(text=text)
+            correlation = correlate_text_units(
+                artifact.file.path, artifact.text_units, (text,)
+            )
+            repository.replace_document(doc_id, artifact, correlation)
+        first, total = repository.search_documents("насос", limit=2, offset=0)
+        assert total == 3
+        assert len(first) == 2
+        assert all(item["hits"] for item in first)
+        second, second_total = repository.search_documents("насос", limit=2, offset=2)
+        assert second_total == 3
+        assert len(second) == 1
+        assert repository.search_documents("", limit=2) == ([], 0)
+    finally:
+        adapter.close()

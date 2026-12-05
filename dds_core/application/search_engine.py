@@ -312,7 +312,11 @@ class SearchEngine:
         if service is None or not query or not self._filters_empty(filters):
             return results, total
         try:
-            dwg_results = service.search(query, limit, offset)
+            combined = getattr(service, "search_with_count", None)
+            if callable(combined):
+                dwg_results, _dwg_total = combined(query, limit, offset)
+            else:
+                dwg_results = service.search(query, limit, offset)
         except Exception:
             # Viewer/text index must never break the primary PDF search.
             return results, total
