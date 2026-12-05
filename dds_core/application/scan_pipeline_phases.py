@@ -43,9 +43,9 @@ async def hash_worker_pool(pipeline: Any, scan_id: int) -> None:
             завершаются по отмене).
         """
         hash_started = time.monotonic()
-        async with asyncio.TaskGroup() as tg:
-            for _ in range(pipeline._max_hash_workers):
-                tg.create_task(pipeline._hash_worker(scan_id))
+        await asyncio.gather(
+            *(pipeline._hash_worker(scan_id) for _ in range(pipeline._max_hash_workers))
+        )
 
         hash_progress = pipeline._tracker.get_progress()
         pipeline._accounting.stage_durations_ms["hashing"] = (time.monotonic() - hash_started) * 1000
@@ -205,9 +205,9 @@ async def extract_worker_pool(pipeline: Any, scan_id: int) -> None:
         +---+-----------------------------------------------------+
         """
         extract_started = time.monotonic()
-        async with asyncio.TaskGroup() as tg:
-            for _ in range(pipeline._max_extract_workers):
-                tg.create_task(pipeline._extract_worker(scan_id))
+        await asyncio.gather(
+            *(pipeline._extract_worker(scan_id) for _ in range(pipeline._max_extract_workers))
+        )
 
         extract_progress = pipeline._tracker.get_progress()
         pipeline._accounting.stage_durations_ms["extracting"] = (

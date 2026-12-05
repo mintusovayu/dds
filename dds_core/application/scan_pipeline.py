@@ -728,6 +728,11 @@ class ScanPipeline:
                 tg.create_task(self._extract_worker_pool(scan_id))
         except asyncio.CancelledError:
             self._tracker.set_status(ScanStatus.INTERRUPTED)
+            # External task.cancel() does not set the cooperative flag.
+            # Setting it lets queue producers/consumers leave their
+            # wait loops instead of keeping TaskGroup cleanup blocked.
+            if self._cancel_event is not None:
+                self._cancel_event.set()
             raise  # Обязательно пробрасываем для корректной
             # обработки в ScanOrchestrator.run_primary_scan
         except ExceptionGroup:

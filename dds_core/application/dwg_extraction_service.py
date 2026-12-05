@@ -71,7 +71,11 @@ class DwgExtractionService:
         extraction replaces it.
         """
         source = Path(path)
-        if not source.is_file():
+        try:
+            is_file = source.is_file()
+        except OSError as exc:
+            raise DwgExtractionError(f"cannot stat DWG: {path}") from exc
+        if not is_file:
             raise DwgExtractionError(f"DWG not found: {path}")
         try:
             size = source.stat().st_size
