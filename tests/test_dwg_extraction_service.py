@@ -181,13 +181,15 @@ def test_stat_and_hash_oserrors_are_domain_errors(tmp_path: Path, monkeypatch) -
 
     original_stat = PathType.stat
 
-    def broken_stat(self):
+    def broken_stat(self, *_args, **_kwargs):
         raise OSError("stat")
 
-    monkeypatch.setattr(PathType, "stat", broken_stat)
-    with pytest.raises(DwgExtractionError, match="stat"):
-        service.extract(str(source))
-    monkeypatch.setattr(PathType, "stat", original_stat)
+    try:
+        monkeypatch.setattr(PathType, "stat", broken_stat)
+        with pytest.raises(DwgExtractionError, match="stat"):
+            service.extract(str(source))
+    finally:
+        monkeypatch.setattr(PathType, "stat", original_stat)
 
     class BrokenHasher(FakeHasher):
         def compute_hash(self, file_path: str) -> str:
