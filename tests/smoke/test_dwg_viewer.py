@@ -599,3 +599,46 @@ def test_dwg_calibration_sets_coefficient(admin_page: Page) -> None:
     reset.click()
     assert reset.is_disabled()
     assert "×1" in admin_page.locator(".dwg-viewer__tool-hint").inner_text()
+
+
+def test_dwg_viewer_requests_tiles_for_truncated_scene(admin_page: Page) -> None:
+    """A truncated initial scene must be completed through the tile API."""
+    meta = {
+        "doc_id": "dwg-tiles",
+        "file_sha256": "c" * 64,
+        "acad_version": "AC1032",
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": _scene()["layers"],
+        "extents": [0, 0, 0, 100, 100, 0],
+        "stats": {"entities": 2},
+    }
+    initial = _scene()
+    initial["truncated"] = True
+    tile_requests: list[str] = []
+
+    def tile(route) -> None:
+        tile_requests.append(route.request.url)
+        payload = _scene()
+        payload["entities"] = [payload["entities"][0]]
+        payload["truncated"] = False
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(payload))
+
+    admin_page.route(
+        "**/api/documents/dwg-tiles/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-tiles/dwg/scene?layout=Model*",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(initial)
+        ),
+    )
+    admin_page.route("**/api/documents/dwg-tiles/dwg/tiles/**", tile)
+    admin_page.evaluate("window.DwgViewer.open('dwg-tiles', 'drawing.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.wait_for_timeout(1200)
+    assert tile_requests, "truncated scene must request at least one tile"
+    assert all("/dwg/tiles/" in url and "layout=Model" in url for url in tile_requests)
+    admin_page.evaluate("window.DwgViewer.close()")
