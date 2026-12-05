@@ -131,8 +131,8 @@ jobs:
           coverage json -o coverage.json
           coverage report --fail-under=80
           python tools/check_coverage_gate.py --json coverage.json --line 80 --branch 68
-      - name: Frontend SSE contract (Node)
-        run: node --test tests/js
+      - name: Frontend tests (Node)
+        run: node --test tests/js/*.test.mjs
       - name: Frontend bundle build and freshness
         run: |
           python tools/build_frontend_bundle.py
