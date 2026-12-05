@@ -34,6 +34,7 @@ CORE_FILES = (
     "dwg_render.js",
     "dwg_layers.js",
     "dwg_ruler.js",
+    "dwg_tile_plan.js",
     "dwg_viewer.js",
     "document_card.js",
     "scan_monitor.js",
