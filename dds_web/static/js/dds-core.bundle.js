@@ -11054,6 +11054,8 @@
         truncated: false,
         visibleTimer: null,
         entityMap: null,
+        tileCache: null,
+        tileCacheLimit: 64,
         sortedEntities: null,
         sceneToken: 0,
         resizeObserver: null,
@@ -11104,6 +11106,7 @@
         STATE.scene = null;
         STATE.meta = null;
         STATE.entityMap = null;
+        STATE.tileCache = null;
         STATE.sortedEntities = null;
         STATE.layers = null;
         STATE.selected = null;
@@ -11662,53 +11665,119 @@
         return [minX, minY, maxX, maxY];
     }
 
+    function _mergeScenes(scenes, token, requestedLayout) {
+        if (token !== STATE.sceneToken || requestedLayout !== STATE.layout) return;
+        var base = STATE.scene || scenes[0];
+        if (!base) return;
+        if (!(STATE.entityMap instanceof Map)) STATE.entityMap = new Map();
+        var truncated = false;
+        var extents = null;
+        scenes.forEach(function (scene) {
+            if (scene.truncated) truncated = true;
+            if (!extents && _plausibleExtents(scene.extents)) extents = scene.extents;
+            (scene.entities || []).forEach(function (entity) {
+                var key = _entityKey(entity);
+                STATE.entityMap.delete(key);
+                STATE.entityMap.set(key, entity);
+            });
+        });
+        if (STATE.entityMap.size > 250000) {
+            var excess = STATE.entityMap.size - 250000;
+            var iterator = STATE.entityMap.keys();
+            for (var evict = 0; evict < excess; evict++) {
+                STATE.entityMap.delete(iterator.next().value);
+            }
+        }
+        var values = Array.from(STATE.entityMap.values());
+        base.entities = values;
+        base.extents = base.extents || extents;
+        STATE.scene = base;
+        STATE.sceneRevision += 1;
+        STATE.staticKey = "";
+        STATE.truncated = truncated;
+        STATE.sortedEntities = values.slice().sort(function (a, b) {
+            return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
+        });
+        _draw();
+        _select(STATE.selected);
+    }
+
+    function _tilePlan(bbox) {
+        var extents = STATE.scene && STATE.scene.extents;
+        if (!_plausibleExtents(extents)) return null;
+        var minX = extents[0], minY = extents[1], maxX = extents[3], maxY = extents[4];
+        var extW = maxX - minX, extH = maxY - minY;
+        if (!(extW > 0) || !(extH > 0)) return null;
+        var viewW = Math.max(1e-12, bbox[2] - bbox[0]);
+        var viewH = Math.max(1e-12, bbox[3] - bbox[1]);
+        var ratio = Math.max(extW / viewW, extH / viewH);
+        var z = Math.max(0, Math.min(8, Math.ceil(Math.log(Math.max(2, ratio * 2)) / Math.LN2)));
+        var tiles = [];
+        while (z >= 0) {
+            var count = 1 << z;
+            var x0 = Math.max(0, Math.min(count - 1, Math.floor((bbox[0] - minX) / extW * count)));
+            var x1 = Math.max(0, Math.min(count - 1, Math.floor((bbox[2] - minX) / extW * count)));
+            var y0 = Math.max(0, Math.min(count - 1, Math.floor((bbox[1] - minY) / extH * count)));
+            var y1 = Math.max(0, Math.min(count - 1, Math.floor((bbox[3] - minY) / extH * count)));
+            if (x1 < x0) { var tx = x0; x0 = x1; x1 = tx; }
+            if (y1 < y0) { var ty = y0; y0 = y1; y1 = ty; }
+            var total = (x1 - x0 + 1) * (y1 - y0 + 1);
+            if (total <= 6 || z === 0) {
+                for (var x = x0; x <= x1; x += 1) {
+                    for (var y = y0; y <= y1; y += 1) tiles.push({ z: z, x: x, y: y });
+                }
+                return tiles;
+            }
+            z -= 1;
+        }
+        return null;
+    }
+
+    function _loadTile(tile, layout, signal) {
+        if (!(STATE.tileCache instanceof Map)) STATE.tileCache = new Map();
+        var key = STATE.docId + "|" + layout + "|" + tile.z + "/" + tile.x + "/" + tile.y;
+        var cached = STATE.tileCache.get(key);
+        if (cached) return Promise.resolve(cached);
+        var query = "tiles/" + tile.z + "/" + tile.x + "/" + tile.y +
+            "?layout=" + encodeURIComponent(layout) + "&limit=12000";
+        return _fetchJson(_api(STATE.docId, query), signal).then(function (scene) {
+            STATE.tileCache.set(key, scene);
+            while (STATE.tileCache.size > STATE.tileCacheLimit) {
+                STATE.tileCache.delete(STATE.tileCache.keys().next().value);
+            }
+            return scene;
+        });
+    }
+
     function _loadVisible() {
         if (!STATE.docId || !STATE.layout || !STATE.overlay) return;
         var token = STATE.sceneToken;
         var requestedLayout = STATE.layout;
         var bbox = _visibleBbox();
         if (!bbox) return;
-        // Load a padded window. Merging responses instead of replacing the
-        // scene keeps previously drawn entities visible while panning.
         var padX = (bbox[2] - bbox[0]) * 0.12;
         var padY = (bbox[3] - bbox[1]) * 0.12;
         bbox = [bbox[0] - padX, bbox[1] - padY, bbox[2] + padX, bbox[3] + padY];
         if (STATE.sceneController) STATE.sceneController.abort();
         STATE.sceneController = new AbortController();
-        var query = "scene?layout=" + encodeURIComponent(STATE.layout) +
-            "&min_x=" + bbox[0] + "&min_y=" + bbox[1] +
-            "&max_x=" + bbox[2] + "&max_y=" + bbox[3] +
-            "&limit=20000";
-        _fetchJson(_api(STATE.docId, query), STATE.sceneController.signal).then(function (scene) {
-            if (token !== STATE.sceneToken || requestedLayout !== STATE.layout) return;
-            var merged = STATE.scene || scene;
-            if (!(STATE.entityMap instanceof Map)) STATE.entityMap = new Map();
-            (scene.entities || []).forEach(function (entity) {
-                var key = _entityKey(entity);
-                STATE.entityMap.delete(key);
-                STATE.entityMap.set(key, entity);
+        var signal = STATE.sceneController.signal;
+        var plan = _tilePlan(bbox);
+        if (!plan) {
+            var query = "scene?layout=" + encodeURIComponent(STATE.layout) +
+                "&min_x=" + bbox[0] + "&min_y=" + bbox[1] +
+                "&max_x=" + bbox[2] + "&max_y=" + bbox[3] +
+                "&limit=20000";
+            _fetchJson(_api(STATE.docId, query), signal).then(function (scene) {
+                _mergeScenes([scene], token, requestedLayout);
+            }).catch(function (error) {
+                if (error.name !== "AbortError") _showError(error.message);
             });
-            // Evict least-recently-touched entities, not simply the oldest
-            // insertion slice.
-            if (STATE.entityMap.size > 250000) {
-                var excess = STATE.entityMap.size - 250000;
-                var iterator = STATE.entityMap.keys();
-                for (var evict = 0; evict < excess; evict++) {
-                    STATE.entityMap.delete(iterator.next().value);
-                }
-            }
-            var values = Array.from(STATE.entityMap.values());
-            merged.entities = values;
-            merged.extents = merged.extents || scene.extents;
-            STATE.scene = merged;
-            STATE.sceneRevision += 1;
-            STATE.staticKey = "";
-            STATE.truncated = !!scene.truncated;
-            STATE.sortedEntities = values.slice().sort(function (a, b) {
-                return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
-            });
-            _draw();
-            _select(STATE.selected);
+            return;
+        }
+        Promise.all(plan.map(function (tile) {
+            return _loadTile(tile, STATE.layout, signal);
+        })).then(function (scenes) {
+            _mergeScenes(scenes, token, requestedLayout);
         }).catch(function (error) {
             if (error.name !== "AbortError") _showError(error.message);
         });
