@@ -648,7 +648,7 @@
         var query = "scene?layout=" + encodeURIComponent(STATE.layout) +
             "&min_x=" + bbox[0] + "&min_y=" + bbox[1] +
             "&max_x=" + bbox[2] + "&max_y=" + bbox[3] +
-            "&limit=50000";
+            "&limit=20000";
         _fetchJson(_api(STATE.docId, query), STATE.sceneController.signal).then(function (scene) {
             if (token !== STATE.sceneToken || requestedLayout !== STATE.layout) return;
             var merged = STATE.scene || scene;
@@ -750,7 +750,7 @@
         if (STATE.sceneController) STATE.sceneController.abort();
         STATE.entityMap = null;
         STATE.sortedEntities = null;
-        var query = "scene?layout=" + encodeURIComponent(layout) + "&limit=50000";
+        var query = "scene?layout=" + encodeURIComponent(layout) + "&limit=15000";
         var metaExtents = STATE.meta && STATE.meta.extents;
         if (metaExtents && metaExtents.length === 6 && STATE.canvas) {
             var span = Math.max(

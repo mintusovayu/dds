@@ -3,6 +3,26 @@ use acadrust::EntityType;
 
 use super::{bbox, point2, SceneFillPattern, SceneGeometry, SceneGradient, ScenePatternLine};
 
+fn normalize_arc_angles(start: f64, end: f64, counter_clockwise: bool) -> Option<(f64, f64)> {
+    if !start.is_finite() || !end.is_finite() {
+        return None;
+    }
+    let mut start = start.rem_euclid(std::f64::consts::TAU);
+    let mut end = end.rem_euclid(std::f64::consts::TAU);
+    if counter_clockwise {
+        if end <= start {
+            end += std::f64::consts::TAU;
+        }
+    } else if start <= end {
+        start += std::f64::consts::TAU;
+    }
+    let span = end - start;
+    if !span.is_finite() || span < -1e-12 || span > std::f64::consts::TAU + 1e-6 {
+        return None;
+    }
+    Some((start, end))
+}
+
 fn append_sampled(target: &mut Vec<[f64; 2]>, source: impl IntoIterator<Item = [f64; 2]>) {
     for point in source {
         if target.last() != Some(&point) {
@@ -12,17 +32,13 @@ fn append_sampled(target: &mut Vec<[f64; 2]>, source: impl IntoIterator<Item = [
 }
 
 fn append_circular_arc(target: &mut Vec<[f64; 2]>, arc: &CircularArcEdge) {
-    let mut start = arc.start_angle;
-    let mut end = arc.end_angle;
-    if arc.counter_clockwise {
-        while end < start {
-            end += std::f64::consts::TAU;
-        }
-    } else {
-        while start < end {
-            start += std::f64::consts::TAU;
-        }
-    }
+    let Some((start, end)) = normalize_arc_angles(
+        arc.start_angle,
+        arc.end_angle,
+        arc.counter_clockwise,
+    ) else {
+        return;
+    };
     let steps = 32;
     let points = (0..=steps).map(|step| {
         let t = start + (end - start) * (step as f64 / steps as f64);
@@ -35,17 +51,13 @@ fn append_circular_arc(target: &mut Vec<[f64; 2]>, arc: &CircularArcEdge) {
 }
 
 fn append_elliptic_arc(target: &mut Vec<[f64; 2]>, arc: &EllipticArcEdge) {
-    let mut start = arc.start_angle;
-    let mut end = arc.end_angle;
-    if arc.counter_clockwise {
-        while end < start {
-            end += std::f64::consts::TAU;
-        }
-    } else {
-        while start < end {
-            start += std::f64::consts::TAU;
-        }
-    }
+    let Some((start, end)) = normalize_arc_angles(
+        arc.start_angle,
+        arc.end_angle,
+        arc.counter_clockwise,
+    ) else {
+        return;
+    };
     let major = arc.major_axis_endpoint;
     let minor = [
         -major.y * arc.minor_axis_ratio,
@@ -228,7 +240,10 @@ pub(super) fn de_boor_point(
     u: f64,
 ) -> Option<[f64; 2]> {
     let count = control.len();
-    if count < 2 || degree == 0 || knots.len() < count + degree + 1 {
+    if count < 2 || degree == 0 || degree >= count || knots.len() < count + degree + 1 {
+        return None;
+    }
+    if !u.is_finite() || knots.iter().any(|value| !value.is_finite()) {
         return None;
     }
     let last = count - 1;
@@ -490,11 +505,12 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 -major.y * ellipse.minor_axis_ratio,
                 major.x * ellipse.minor_axis_ratio,
             ];
-            let start = ellipse.start_parameter;
-            let mut end = ellipse.end_parameter;
-            while end < start {
-                end += std::f64::consts::TAU;
-            }
+            let (start, end) = normalize_arc_angles(
+                ellipse.start_parameter,
+                ellipse.end_parameter,
+                true,
+            )
+            .unwrap_or((0.0, std::f64::consts::TAU));
             let steps = 64;
             let points = (0..=steps).map(|step| {
                 let t = start + (end - start) * (step as f64 / steps as f64);
@@ -505,13 +521,14 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 ]
             });
             let mut points = points.collect::<Vec<_>>();
-            if end - start >= std::f64::consts::TAU - 1e-6 && points.len() > 2 {
+            let full = end - start >= std::f64::consts::TAU - 1e-6;
+            if full && points.len() > 2 {
                 points.pop();
             }
             SceneGeometry {
                 kind: "polyline".into(),
                 points: Some(points),
-                closed: Some(end - start >= std::f64::consts::TAU - 1e-6),
+                closed: Some(full),
                 center: None,
                 radius: None,
                 start_angle: None,
@@ -786,5 +803,21 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             height: None,
             rotation: None,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_arc_angles;
+
+    #[test]
+    fn arc_angles_are_normalized_and_guarded() {
+        let (start, end) = normalize_arc_angles(10.0, 1.0, true).unwrap();
+        assert!(end > start);
+        assert!(end - start <= std::f64::consts::TAU + 1e-6);
+        let (start, end) = normalize_arc_angles(f64::NAN, 1.0, true).unwrap_or((0.0, 0.0));
+        assert_eq!((start, end), (0.0, 0.0));
+        let (start, end) = normalize_arc_angles(0.0, 0.0, true).unwrap();
+        assert!((end - start - std::f64::consts::TAU).abs() < 1e-9);
     }
 }

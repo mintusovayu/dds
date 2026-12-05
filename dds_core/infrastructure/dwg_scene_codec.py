@@ -312,14 +312,16 @@ def scene_from_payload(payload: Any) -> DwgSceneArtifact:
         raise DwgSceneContractError("scene root must be an object")
     try:
         raw_version = _require(payload, "scene_format_version", int)
-        if raw_version not in {1, 2, DWG_SCENE_FORMAT_VERSION}:
-            raise DwgSceneContractError("unsupported scene format")
-        strict = raw_version == DWG_SCENE_FORMAT_VERSION
-        if strict:
-            _unknown(payload, _ROOT_KEYS, "scene")
-            raw_extractor = _require(payload, "extractor_version", int)
-            if raw_extractor != DWG_SCENE_EXTRACTOR_VERSION:
-                raise DwgSceneContractError("unsupported scene extractor")
+        if raw_version != DWG_SCENE_FORMAT_VERSION:
+            raise DwgSceneContractError(
+                f"unsupported scene format: {raw_version}; "
+                f"expected {DWG_SCENE_FORMAT_VERSION}; legacy payloads require explicit migration"
+            )
+        strict = True
+        _unknown(payload, _ROOT_KEYS, "scene")
+        raw_extractor = _require(payload, "extractor_version", int)
+        if raw_extractor != DWG_SCENE_EXTRACTOR_VERSION:
+            raise DwgSceneContractError("unsupported scene extractor")
         stats_payload = payload.get("stats") or {}
         if not isinstance(stats_payload, dict):
             raise DwgSceneContractError("stats must be an object")

@@ -12,6 +12,7 @@ from dds_core.application.dwg_scene_service import DwgSceneError, DwgSceneServic
 from dds_core.domain.dwg import DwgLimits
 from dds_core.domain.dwg_scene import (
     DwgSceneArtifact,
+    DwgSceneContractError,
     DwgSceneEntity,
     DwgSceneGeometry,
     DwgSceneLayer,
@@ -405,13 +406,14 @@ def test_scene_v2_optional_fields_roundtrip() -> None:
     scene = _scene()
     font = DwgSceneFont(style="ISO3098", family="ISO 3098", file="iso3098.shx", kind="shx")
     payload = scene.to_payload()
-    payload["scene_format_version"] = 2
     payload["entities"].append(
         {
             "handle": "2",
             "kind": "MTEXT",
             "layer": "0",
             "color": "#fff",
+            "draw_order": 1,
+            "visible": True,
             "space": "paper",
             "layout": "Model",
             "block_path": [],
@@ -432,18 +434,12 @@ def test_scene_v2_optional_fields_roundtrip() -> None:
     assert restored.clip == DwgSceneClip(points=((0.0, 0.0), (10.0, 0.0), (10.0, 10.0)))
 
 
-def test_scene_v1_payload_migrates_to_v2() -> None:
+@pytest.mark.parametrize("version", [1, 2])
+def test_legacy_scene_payload_is_rejected(version: int) -> None:
     payload = _scene().to_payload()
-    payload["scene_format_version"] = 1
-    payload["extractor_version"] = 18
-    payload.pop("paper_unit_mm", None)
-    payload.pop("drawing_units", None)
-    for entity in payload["entities"]:
-        for key in ("aci", "font", "hatch_loops", "text_paths"):
-            entity.pop(key, None)
-    restored = scene_from_payload(payload)
-    assert restored.scene_format_version == 3
-    assert restored.extractor_version == 41
+    payload["scene_format_version"] = version
+    with pytest.raises(DwgSceneContractError, match="explicit migration"):
+        scene_from_payload(payload)
 
 
 def test_scene_cache_invalidates_pre_v2_files(tmp_path: Path) -> None:
