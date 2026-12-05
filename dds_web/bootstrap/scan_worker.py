@@ -81,7 +81,7 @@ async def run_scan_worker(config_path: str) -> None:
     if callable(setter):
         setter(secondary_lease)
     worker_name = f"{socket.gethostname()}:{os.getpid()}"
-    print(f"INFO:     scan worker {worker_name} запущен")
+    print(f"INFO:     scan worker {worker_name} запущен", flush=True)
 
     async def _run_start(command_id: int) -> None:
         try:

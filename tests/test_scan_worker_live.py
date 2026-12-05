@@ -16,6 +16,16 @@ from dds_core.infrastructure.sqlite_scan_state_repository import (
 )
 
 
+def _wait_for_file(path: Path, timeout: float = 20.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists():
+            time.sleep(1.0)
+            return
+        time.sleep(0.2)
+    raise AssertionError(f"file did not appear: {path}")
+
+
 def test_scan_worker_runs_start_command(tmp_path: Path, monkeypatch) -> None:
     db_path = tmp_path / "dds.db"
     rd_dir = tmp_path / "rd"
@@ -169,8 +179,7 @@ def test_scan_worker_handles_sigterm_while_idle(tmp_path: Path, monkeypatch) -> 
         text=True,
     )
     try:
-        time.sleep(1.0)
-        assert process.poll() is None
+        _wait_for_file(Path(f"{db_path}.scan_commands.sqlite"))
         process.terminate()
         code = process.wait(timeout=15)
         assert code == 0
