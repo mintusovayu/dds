@@ -139,7 +139,7 @@ jobs:
           python tools/build_frontend_bundle.py --check
 
   smoke-dwg:
-    name: DWG smoke (Playwright)
+    name: Smoke (Playwright, all)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -159,7 +159,7 @@ jobs:
           pip install -r requirements-dev.txt
       - name: Install Chromium
         run: python -m playwright install --with-deps chromium
-      - name: DWG smoke
+      - name: Smoke (all)
         env:
           DDS_SMOKE_HEADLESS: '1'
-        run: pytest tests/smoke/test_dwg_viewer.py -q --strict-markers --tb=short
+        run: pytest tests/smoke/ -q --strict-markers --tb=short
