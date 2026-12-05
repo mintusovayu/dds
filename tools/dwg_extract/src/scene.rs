@@ -363,10 +363,7 @@ fn collect(
     if depth > MAX_DEPTH {
         return;
     }
-    if matches!(
-        entity,
-        EntityType::MLine(_) | EntityType::MultiLeader(_)
-    ) {
+    if matches!(entity, EntityType::MLine(_) | EntityType::MultiLeader(_)) {
         let parts = entity.explode();
         if !parts.is_empty() {
             for child in &parts {

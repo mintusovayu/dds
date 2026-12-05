@@ -387,7 +387,11 @@ fn collect_entity(
             let parent = parent_handle
                 .clone()
                 .unwrap_or_else(|| format!("{:?}", leader.common.handle));
-            for (index, child) in EntityType::MultiLeader(leader.clone()).explode().iter().enumerate() {
+            for (index, child) in EntityType::MultiLeader(leader.clone())
+                .explode()
+                .iter()
+                .enumerate()
+            {
                 collect_entity(
                     doc,
                     child,

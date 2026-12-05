@@ -32,11 +32,9 @@ fn append_sampled(target: &mut Vec<[f64; 2]>, source: impl IntoIterator<Item = [
 }
 
 fn append_circular_arc(target: &mut Vec<[f64; 2]>, arc: &CircularArcEdge) {
-    let Some((start, end)) = normalize_arc_angles(
-        arc.start_angle,
-        arc.end_angle,
-        arc.counter_clockwise,
-    ) else {
+    let Some((start, end)) =
+        normalize_arc_angles(arc.start_angle, arc.end_angle, arc.counter_clockwise)
+    else {
         return;
     };
     let steps = 32;
@@ -51,11 +49,9 @@ fn append_circular_arc(target: &mut Vec<[f64; 2]>, arc: &CircularArcEdge) {
 }
 
 fn append_elliptic_arc(target: &mut Vec<[f64; 2]>, arc: &EllipticArcEdge) {
-    let Some((start, end)) = normalize_arc_angles(
-        arc.start_angle,
-        arc.end_angle,
-        arc.counter_clockwise,
-    ) else {
+    let Some((start, end)) =
+        normalize_arc_angles(arc.start_angle, arc.end_angle, arc.counter_clockwise)
+    else {
         return;
     };
     let major = arc.major_axis_endpoint;
@@ -505,12 +501,9 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 -major.y * ellipse.minor_axis_ratio,
                 major.x * ellipse.minor_axis_ratio,
             ];
-            let (start, end) = normalize_arc_angles(
-                ellipse.start_parameter,
-                ellipse.end_parameter,
-                true,
-            )
-            .unwrap_or((0.0, std::f64::consts::TAU));
+            let (start, end) =
+                normalize_arc_angles(ellipse.start_parameter, ellipse.end_parameter, true)
+                    .unwrap_or((0.0, std::f64::consts::TAU));
             let steps = 64;
             let points = (0..=steps).map(|step| {
                 let t = start + (end - start) * (step as f64 / steps as f64);
