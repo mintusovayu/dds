@@ -8,10 +8,22 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
+_EXCEPTIONS_PATH = ROOT / "docs" / "markdown-link-exceptions.txt"
+
+
+def _load_exceptions() -> set[Path]:
+    if not _EXCEPTIONS_PATH.is_file():
+        return set()
+    return {
+        (ROOT / line.strip()).resolve()
+        for line in _EXCEPTIONS_PATH.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
 
 
 def check(paths: list[Path]) -> list[tuple[Path, str, Path]]:
     broken: list[tuple[Path, str, Path]] = []
+    exceptions = _load_exceptions()
     for path in paths:
         if not path.is_file():
             continue
@@ -26,7 +38,7 @@ def check(paths: list[Path]) -> list[tuple[Path, str, Path]]:
             if not target:
                 continue
             resolved = (path.parent / target).resolve()
-            if not resolved.exists():
+            if not resolved.exists() and resolved not in exceptions:
                 broken.append((path, raw, resolved))
     return broken
 
