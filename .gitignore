@@ -143,3 +143,8 @@ coverage*.json
 .audit-config.json
 
 /.local-corpus/
+/.toolchains/
+/.rustup/
+/.cargo-home/
+/.cargo-target/
+/.zig-cache/

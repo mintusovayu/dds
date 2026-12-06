@@ -106,7 +106,7 @@ param(
     [string]$MetricsRoot = 'C:\DDS-Test',
     [int]$Port = 0,
     [string]$DocId = '',
-    [string]$ExpectedSidecarSha256 = 'd333b30954e1d9fbbb9be6b2db1af78dcc83e4473eb67422ce0bc47be33d7e53',
+    [string]$ExpectedSidecarSha256 = 'd8e41d3a0e13591d26e473ff5a7fae61bac8b8c468ea1e6e3f760a2a0cb1d537',
     [string]$ExpectedReleaseSha256 = '',
     [switch]$SkipDeploy,
     [switch]$FullAudit,

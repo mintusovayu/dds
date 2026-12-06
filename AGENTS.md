@@ -128,3 +128,17 @@ Python >= 3.12 (в текущем venv — 3.14). Flat-layout: пакеты ле
 - Полное сканирование РД — тяжёлая операция (внешний NTFS); не запускать без явной просьбы.
 - Не трогать: `dds.log`, `__pycache__/`, `.venv/`, `config.json` (секреты в `auth`).
 - `docs/architecture-decisions/*.md` — журнал решений, а не заметки: правки осознанно.
+
+## Build/test toolchains are persistent
+
+DDS cross-builds the Windows DWG sidecar **on this workstation**.
+
+- Keep the Rust toolchain, `x86_64-pc-windows-gnu` std, Zig, w64devkit
+  mingw libraries, Cargo registry and build cache:
+  `.rustup/`, `.cargo-home/`, `.cargo-target/`, `.toolchains/`,
+  `.zig-cache/`.
+- Build with `./tools/dwg_extract/build-windows.sh`.
+- Never delete these directories or the Playwright browser cache
+  (`~/.cache/ms-playwright`) during cleanup. They are required for
+  cross-compilation and smoke tests, even though they are git-ignored.
+- The only exception is an explicit user request to remove a toolchain.
