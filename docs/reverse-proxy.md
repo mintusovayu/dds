@@ -73,7 +73,10 @@ server {
     location / {
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
-        proxy_set_header Host $host;
+        # Preserve the external Host (including a non-standard port) so
+        # the CSRF OriginGuard can compare it with the browser Origin.
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -91,6 +94,9 @@ server {
 ```
 
 `proxy_buffering off` is required for `/api/scan/progress` SSE.
+`Host`/`X-Forwarded-Host` must preserve the hostname (and non-standard
+port) the browser uses; otherwise same-origin POST forms can return
+`403 Cross-site request rejected`.
 `client_max_body_size` must not exceed the supervisor 100 MiB body
 cap.
 

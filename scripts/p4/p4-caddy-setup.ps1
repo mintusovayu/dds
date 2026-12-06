@@ -125,7 +125,8 @@ https://$DdsHost {
     }
     reverse_proxy 127.0.0.1:8000 {
         flush_interval -1
-        header_up Host {host}
+        header_up Host {http.request.host}
+        header_up X-Forwarded-Host {http.request.host}
         header_up X-Real-IP {remote_host}
         header_up X-Forwarded-Proto https
     }
