@@ -3651,6 +3651,12 @@ Name-only search in the filter sidebar
     cursor: pointer;
 }
 
+.doc-nav-btn[data-doc-page] {
+    font-size: var(--font-size-xl);
+    font-weight: 600;
+    line-height: 1;
+}
+
 .doc-nav-btn:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--fg-primary);

@@ -123,7 +123,9 @@ textarea.input {
     background: transparent;
     color: var(--fg-muted);
     font-family: var(--font-family);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-xl);
+    font-weight: 600;
+    line-height: 1;
     cursor: pointer;
 }
 
