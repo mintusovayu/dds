@@ -45,20 +45,13 @@
               'disabled title="Редактируемая копия не найдена" ' +
               'aria-label="Редактируемая копия не найдена">' +
               _downloadSvg("native") + "</button>";
-        var viewer = nativeName && /\.dwg$/i.test(nativeName)
-            ? '<button type="button" class="file-action file-action--viewer" ' +
-              'data-dwg-viewer-doc-id="' + escapeHtml(docId) + '" ' +
-              'data-dwg-viewer-name="' + escapeHtml(nativeName) + '" ' +
-              'title="Открыть DWG" aria-label="Открыть DWG">' +
-              'DWG</button>'
-            : "";
         var pdf =
             '<button type="button" class="file-action" ' +
             'data-download-kind="pdf" data-download-doc-id="' +
             escapeHtml(docId) + '" data-download-name="' +
             escapeHtml(pdfName) + '" title="Скачать PDF" ' +
             'aria-label="Скачать PDF">' + _downloadSvg("pdf") + "</button>";
-        return '<span class="file-actions">' + viewer + pdf + native + "</span>";
+        return '<span class="file-actions">' + pdf + native + "</span>";
     }
 
     function _downloadFile(docId, kind, fileName) {
@@ -83,7 +76,9 @@
             ) +
             '<a href="#" class="doc-card__link" data-card-doc-id="' +
             escapeHtml(docId) + '" data-card-file-name="' +
-            escapeHtml(fileName) + '">' +
+            escapeHtml(fileName) + '"' +
+            (native && native.native_file_path && /\.dwg$/i.test(native.native_file_name || native.native_file_path || "")
+                ? ' data-preview-mode="dwg"' : "") + '>' +
             escapeHtml(label || fileName) +
             "</a>"
         );
@@ -292,14 +287,9 @@
         });
         var html = '<div class="doc-card__set">' +
             '<div class="doc-card__set-summary">' +
-            '<span class="doc-card__set-title">Комплект документации ' +
+            '<span class="doc-card__set-title">' +
             escapeHtml(setData.set_key) + "</span>" +
             _setActionIcons() + "</div>";
-        html += '<div class="doc-card__set-toolbar">' +
-            '<input type="search" class="doc-card__set-filter" ' +
-            'placeholder="Фильтр по коду или типу…" ' +
-            'aria-label="Фильтр документов комплекта">' +
-            "</div>";
         var activeDocId = setData.active_doc_id || "";
         html += typeNames.map(function (type) {
             return _setGroupHtml(
@@ -309,8 +299,6 @@
         if (missing.length) {
             html += _setGroupHtml("Нет в каталоге", missing, false, activeDocId);
         }
-        // «Связанные теги» — последний элемент дерева комплекта.
-        html += _relatedTagsHtml(setData.related_tags || []);
         return html + "</div>";
     }
 
@@ -471,7 +459,11 @@
                 var target = link.getAttribute("data-card-doc-id");
                 var targetName = link.getAttribute("data-card-file-name") || target;
                 if (target && window.DDSApp && window.DDSApp.openDocumentTab) {
-                    window.DDSApp.openDocumentTab(target, targetName, 0, {});
+                    var options = {};
+                    if (link.getAttribute("data-preview-mode") === "dwg") {
+                        options.previewMode = "dwg";
+                    }
+                    window.DDSApp.openDocumentTab(target, targetName, 0, options);
                 }
             });
         });
@@ -481,11 +473,9 @@
             button.addEventListener("click", function (event) {
                 event.preventDefault();
                 event.stopPropagation();
-                if (window.DwgViewer) {
-                    window.DwgViewer.open(
-                        button.getAttribute("data-dwg-viewer-doc-id"),
-                        button.getAttribute("data-dwg-viewer-name") || "DWG"
-                    );
+                var targetId = button.getAttribute("data-dwg-viewer-doc-id");
+                if (window.DdsWorkspace) {
+                    window.DdsWorkspace.activateDwg(targetId);
                 }
             });
         });
@@ -519,24 +509,6 @@
                 );
             });
         });
-        var setFilter = root.querySelector(".doc-card__set-filter");
-        if (setFilter && setFilter.dataset.cardBound !== "true") {
-            setFilter.dataset.cardBound = "true";
-            setFilter.addEventListener("input", function () {
-                var query = String(setFilter.value || "").trim().toLowerCase();
-                root.querySelectorAll(".doc-card__set-item").forEach(function (item) {
-                    var code = String(item.getAttribute("data-set-code") || "").toLowerCase();
-                    item.hidden = query !== "" && code.indexOf(query) === -1;
-                });
-                root.querySelectorAll(".doc-card__set-group").forEach(function (group) {
-                    var visible = Array.prototype.some.call(
-                        group.querySelectorAll(".doc-card__set-item"),
-                        function (item) { return !item.hidden; }
-                    );
-                    group.hidden = !visible;
-                });
-            });
-        }
         root.querySelectorAll(".doc-card__resolution-toggle").forEach(function (button) {
             if (button.dataset.cardBound === "true") return;
             button.dataset.cardBound = "true";
@@ -584,46 +556,55 @@
         });
     }
 
-    function _renderSetPanel(docId, setData, familyKey) {
+    function _renderSetPanel(docId, setData, familyKey, data) {
         var panel = document.getElementById("doc-set-" + docId);
         var body = document.getElementById("doc-body-" + docId);
         if (!panel) return;
-        if (!setData || !setData.items || !setData.items.length) {
-            panel.hidden = false;
-            if (body) body.classList.remove("no-set");
-            panel.dataset.setKey = "";
-            panel.innerHTML = _renderMissingSet();
-            _bindCardInteractions(panel);
-            return;
+        var hasSet = setData && setData.items && setData.items.length;
+        var setHtml = hasSet ? _renderSet(setData, familyKey || "") : _renderMissingSet();
+        var tags = hasSet && setData.related_tags ? setData.related_tags : [];
+        var railState = window.DdsWorkspace && window.DdsWorkspace.getRailState
+            ? window.DdsWorkspace.getRailState(docId)
+            : null;
+        var hasDwg = Boolean(
+            data && data.dwg && data.dwg.available
+        );
+        var layers = railState ? railState.layers : [];
+        var layersStatus = railState ? railState.status
+            : (hasDwg ? "loading" : "unavailable");
+        if (window.DdsDocumentRail) {
+            window.DdsDocumentRail.render(panel, {
+                docId: docId,
+                setHtml: setHtml,
+                setKey: hasSet ? (setData.set_key || "") : "",
+                setCount: hasSet ? setData.items.length : undefined,
+                tags: tags,
+                layers: layers,
+                layerCount: layers.length,
+                layersStatus: layersStatus
+            });
+        } else {
+            panel.innerHTML = setHtml;
         }
         panel.hidden = false;
         if (body) body.classList.remove("no-set");
-        panel.dataset.setKey = setData.set_key || "";
-        panel.innerHTML = _renderSet(setData, familyKey || "");
         _bindCardInteractions(panel);
-        panel.querySelectorAll(".doc-card__related-tag").forEach(function (button) {
-            if (button.dataset.cardBound === "true") return;
-            button.dataset.cardBound = "true";
-            button.addEventListener("click", function (event) {
-                event.preventDefault();
-                event.stopPropagation();
-                if (window.TagCardModule && typeof window.TagCardModule.showModal === "function") {
-                    window.TagCardModule.showModal(button.dataset.relatedTag);
-                }
+        if (hasSet) {
+            panel.querySelectorAll(".doc-card__related-tag").forEach(function (button) {
+                if (button.dataset.cardBound === "true") return;
+                button.dataset.cardBound = "true";
+                button.addEventListener("click", function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (window.TagCardModule && typeof window.TagCardModule.showModal === "function") {
+                        window.TagCardModule.showModal(button.dataset.relatedTag);
+                    }
+                });
             });
-        });
-        _fitSetRevisionBadges(panel);
-        panel.querySelectorAll("details").forEach(function (details) {
-            if (details.dataset.fitBound === "true") return;
-            details.dataset.fitBound = "true";
-            details.addEventListener("toggle", function () {
-                _fitSetRevisionBadges(panel);
-            });
-        });
-        if (_setScrollMemory && _setScrollMemory.setKey === panel.dataset.setKey) {
-            panel.scrollTop = _setScrollMemory.top;
         }
+        _fitSetRevisionBadges(panel);
     }
+
 
     function _documentCode(data, fallbackName) {
         var family = data.family || {};
@@ -687,7 +668,8 @@
             _bindCardInteractions(el);
             _renderDocumentTitle(docId, data);
             _renderHeaderActions(docId, data);
-            _renderSetPanel(docId, data.document_set, family.family_key || "");
+            _renderSetPanel(docId, data.document_set, family.family_key || "", data);
+            _prefetchDwg(docId, data);
             return;
         }
         if (data.diagnostics && data.diagnostics.indexing) {
@@ -793,7 +775,19 @@
         _bindCardInteractions(el);
         _renderDocumentTitle(docId, data);
         _renderHeaderActions(docId, data);
-        _renderSetPanel(docId, data.document_set, family.family_key || "");
+        _renderSetPanel(docId, data.document_set, family.family_key || "", data);
+        _prefetchDwg(docId, data);
+    }
+
+    function _prefetchDwg(docId, data) {
+        var descriptor = data && data.dwg;
+        var doc = data && data.document ? data.document : {};
+        var native = String((descriptor && descriptor.native_file_name) ||
+            doc.native_file_name || doc.native_file_path ||
+            data.native_file_name || "").toLowerCase();
+        if (descriptor && descriptor.available === false) return;
+        if (!/\.dwg$/.test(native)) return;
+        if (window.DdsWorkspace) window.DdsWorkspace.ensurePrefetch(docId, { scene: false });
     }
 
     if (typeof window !== "undefined") {

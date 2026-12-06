@@ -28,9 +28,21 @@ from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter  # noqa: E402
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workdir", default="/tmp/dds-dr")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="allow deleting a non-empty workdir",
+    )
     args = parser.parse_args(argv)
-    work = Path(args.workdir)
-    shutil.rmtree(work, ignore_errors=True)
+    work = Path(args.workdir).resolve()
+    if work.exists() and any(work.iterdir()) and not args.force:
+        print(
+            f"ERROR: workdir is not empty: {work}; use --force to replace it",
+            file=sys.stderr,
+        )
+        return 2
+    if work.exists():
+        shutil.rmtree(work)
     work.mkdir(parents=True)
     db = work / "dds_base" / "dds.db"
     db.parent.mkdir()

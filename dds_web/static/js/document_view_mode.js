@@ -15,14 +15,15 @@
          * Возвращает дефолтный режим из ``localStorage``.
          *
          * Если значение отсутствует или невалидно — возвращает
-         * ``"render"``.
+         * ``"render"``. ``"dwg"`` сохраняется и читается так же, как
+         * остальные режимы; доступность DWG проверяет загрузчик.
          *
-         * @returns {string} — ``"render"`` или ``"text"``.
+         * @returns {string} — ``"render"``, ``"text"`` или ``"dwg"``.
          */
         getDefault: function () {
             try {
                 var v = window.localStorage.getItem(this._KEY);
-                return v === "text" ? "text" : "render";
+                return v === "text" || v === "dwg" ? v : "render";
             } catch (e) {
                 return "render";
             }
@@ -52,7 +53,7 @@
          */
         setMode: function (docId, mode, opts) {
             opts = opts || {};
-            if (mode !== "render" && mode !== "text") return;
+            if (mode !== "render" && mode !== "text" && mode !== "dwg") return;
             window.DDSApp.updateDocumentRecord(docId, { viewMode: mode });
             if (opts.persist !== false) {
                 try {
@@ -82,8 +83,9 @@
             var switchEl = document.createElement("div");
             switchEl.className = "page-view-switch";
             switchEl.innerHTML =
-                '<button type="button" data-view-mode="render">Рендер</button>' +
-                '<button type="button" data-view-mode="text">Текст</button>';
+                '<button type="button" data-view-mode="render" aria-pressed="true">Рендер</button>' +
+                '<button type="button" data-view-mode="text" aria-pressed="false">Текст</button>' +
+                '<button type="button" data-view-mode="dwg" aria-pressed="false" hidden title="Показать DWG">DWG</button>';
             panelElement.insertBefore(switchEl, panelElement.firstChild);
 
             self._setActive(switchEl, self.getMode(docId));
@@ -155,6 +157,7 @@
             for (var i = 0; i < buttons.length; i++) {
                 var b = buttons[i];
                 b.classList.toggle("active", b.dataset.viewMode === mode);
+                b.setAttribute("aria-pressed", b.dataset.viewMode === mode ? "true" : "false");
             }
         },
     };

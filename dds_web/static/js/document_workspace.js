@@ -1,0 +1,265 @@
+/**
+ * Document preview workspace: PDF/text/DWG mode routing, prefetch
+ * events and embedded DWG lifecycle.
+ */
+(function () {
+    "use strict";
+
+    var controllers = Object.create(null);
+    var railStates = Object.create(null);
+
+    function app() { return window.DDSApp || null; }
+
+    function record(docId) {
+        return app() && app().getDocumentRecord ? app().getDocumentRecord(docId) : null;
+    }
+
+    function panel(docId) {
+        return document.querySelector('[data-panel-id="doc-' + CSS.escape(docId) + '"]');
+    }
+
+    function container(docId) {
+        return document.getElementById("doc-dwg-" + docId);
+    }
+
+    function pageText(docId) {
+        return document.getElementById("doc-text-" + docId);
+    }
+
+    function modeButtons(docId) {
+        var root = panel(docId);
+        return root ? root.querySelectorAll("[data-view-mode]") : [];
+    }
+
+    function markMode(docId, mode) {
+        var rec = record(docId);
+        if (rec) rec.viewMode = mode;
+        var root = panel(docId);
+        if (root) root.classList.toggle("is-dwg-mode", mode === "dwg");
+        modeButtons(docId).forEach(function (button) {
+            button.classList.toggle("active", button.dataset.viewMode === mode);
+        });
+        if (app() && app().updateDocumentRecord) {
+            app().updateDocumentRecord(docId, { viewMode: mode });
+        }
+    }
+
+    function showPdf(docId) {
+        var text = pageText(docId);
+        var dwg = container(docId);
+        if (text) text.hidden = false;
+        if (dwg) dwg.hidden = true;
+        markMode(docId, (window.ViewModeManager && window.ViewModeManager.getMode(docId)) || "render");
+    }
+
+    function showDwg(docId) {
+        var text = pageText(docId);
+        var dwg = container(docId);
+        if (text) text.hidden = true;
+        if (dwg) dwg.hidden = false;
+        markMode(docId, "dwg");
+    }
+
+    function setDwgAvailable(docId, available) {
+        modeButtons(docId).forEach(function (button) {
+            if (button.dataset.viewMode !== "dwg") return;
+            button.hidden = !available;
+            button.disabled = !available;
+            button.title = available ? "Показать DWG" : "DWG недоступен";
+        });
+    }
+
+    function layersFromMeta(meta) {
+        return (meta.layers || []).map(function (layer) {
+            return {
+                name: layer.name,
+                color: layer.color,
+                count: layer.entity_count || 0,
+                visible: layer.visible !== false,
+                opacity: 1,
+                solo: false
+            };
+        });
+    }
+
+    function updateRail(docId, layers, status) {
+        // The card rail can be rendered after the first meta/scene events.
+        // Keep an authoritative snapshot so a late render cannot lose layers.
+        railStates[docId] = { layers: layers || [], status: status || "ready" };
+        if (window.DdsDocumentRail) {
+            window.DdsDocumentRail.updateLayers(docId, layers, status);
+        }
+    }
+
+    function getRailState(docId) {
+        return railStates[docId] || null;
+    }
+
+    function mountPreview(docId) {
+        var target = container(docId);
+        if (!target) return null;
+        var rec = record(docId);
+        var preview = window.DdsDwgPreview.mount(target, docId,
+            (rec && rec.fileName) || "DWG", {
+                onLayers: function (layers, info) {
+                    updateRail(docId, layers, "ready");
+                    if (info && info.layout) {
+                        var rec = record(docId);
+                        if (rec) rec.dwgLayout = info.layout;
+                    }
+                },
+                onMeta: function (meta) {
+                    setDwgAvailable(docId, true);
+                    updateRail(docId, layersFromMeta(meta), "ready");
+                },
+                onScene: function () { setDwgAvailable(docId, true); },
+                onFullscreen: function () { toggleFullscreen(docId); }
+            });
+        controllers[docId] = preview;
+        return preview;
+    }
+
+    function activateDwg(docId) {
+        if (!record(docId)) return false;
+        if (!container(docId)) return false;
+        showDwg(docId);
+        if (!controllers[docId]) mountPreview(docId);
+        var preview = controllers[docId];
+        if (preview) {
+            if (!preview.scene) preview.ensure();
+            window.requestAnimationFrame(function () {
+                if (preview.scene) preview.fit();
+            });
+        }
+        return true;
+    }
+
+    function actionPreview(docId) {
+        activateDwg(docId);
+        return controllers[docId] || null;
+    }
+
+    function onLayerVisible(detail) {
+        var preview = actionPreview(detail.docId);
+        if (!preview) return;
+        var apply = function () {
+            var layer = preview.layers[detail.name];
+            if (layer) preview.setLayerVisibility(detail.name, !layer.visible);
+        };
+        if (preview.layers[detail.name]) apply();
+        else preview.ensure().then(apply);
+    }
+
+    function onLayerSolo(detail) {
+        var preview = actionPreview(detail.docId);
+        if (!preview) return;
+        var apply = function () {
+            if (preview.layers[detail.name]) preview.soloLayer(detail.name);
+        };
+        if (preview.layers[detail.name]) apply();
+        else preview.ensure().then(apply);
+    }
+
+    function onLayerFocus(detail) {
+        actionPreview(detail.docId);
+    }
+
+    function allLayers(docId) {
+        var preview = actionPreview(docId);
+        if (!preview) return;
+        Object.keys(preview.layers).forEach(function (name) {
+            preview.layers[name].visible = true;
+        });
+        preview.solo = null;
+        preview.soloSnapshot = null;
+        preview.publishLayers();
+        preview.draw();
+    }
+
+    function resetLayers(docId) {
+        var preview = actionPreview(docId);
+        if (!preview || !preview.meta) return;
+        preview._resetLayers(preview.meta.layers || []);
+        preview.draw();
+    }
+
+    function toggleFullscreen(docId) {
+        if (!app()) return;
+        if (typeof app().enterFullscreen !== "function") return;
+        var isFull = document.body.classList.contains("doc-fullscreen-active");
+        if (isFull && app().exitFullscreen) app().exitFullscreen();
+        else app().enterFullscreen(docId);
+    }
+
+    function ensurePrefetch(docId, opts) {
+        if (!window.DdsDwgClient) return null;
+        return window.DdsDwgClient.prefetch(docId, opts).then(function (scenePayload) {
+            var meta = window.DdsDwgClient.getMeta(docId);
+            if (meta) {
+                setDwgAvailable(docId, true);
+                updateRail(docId, layersFromMeta(meta), "ready");
+            }
+            return scenePayload;
+        });
+    }
+
+    document.addEventListener("dds:dwg-meta", function (event) {
+        var detail = event.detail || {};
+        setDwgAvailable(detail.docId, true);
+        // Meta may arrive before or after the card rail. Always publish it;
+        // otherwise a late card render keeps the initial loading skeleton.
+        if (detail.meta) {
+            updateRail(detail.docId, layersFromMeta(detail.meta), "ready");
+        }
+    });
+    document.addEventListener("dds:dwg-status", function (event) {
+        var detail = event.detail || {};
+        if (detail.status === "unavailable") {
+            setDwgAvailable(detail.docId, false);
+            updateRail(detail.docId, [], "unavailable");
+        } else if (detail.status === "error") {
+            updateRail(detail.docId, [], "error");
+        } else if (detail.status === "loading") {
+            var current = railStates[detail.docId];
+            if (!current || current.status !== "ready") {
+                updateRail(detail.docId, [], "loading");
+            }
+        }
+    });
+    document.addEventListener("dds:dwg-layer-visible", function (event) {
+        onLayerVisible(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-layer-solo", function (event) {
+        onLayerSolo(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-layer-focus", function (event) {
+        onLayerFocus(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-all-layers", function (event) {
+        allLayers((event.detail || {}).docId);
+    });
+    document.addEventListener("dds:dwg-reset-layers", function (event) {
+        resetLayers((event.detail || {}).docId);
+    });
+    document.addEventListener("dds:dwg-open", function (event) {
+        activateDwg((event.detail || {}).docId);
+    });
+
+    window.DdsWorkspace = {
+        activateDwg: activateDwg,
+        showPdf: showPdf,
+        showDwg: showDwg,
+        setDwgAvailable: setDwgAvailable,
+        ensurePrefetch: ensurePrefetch,
+        toggleFullscreen: toggleFullscreen,
+        getRailState: getRailState,
+        updateRail: updateRail,
+        destroy: function (docId) {
+            if (window.DdsDwgPreview) window.DdsDwgPreview.destroy(docId);
+            if (window.DdsDocumentRail) window.DdsDocumentRail.clearState(docId);
+            delete controllers[docId];
+            delete railStates[docId];
+            window.DdsDwgClient && window.DdsDwgClient.cancel(docId);
+        },
+    };
+}());

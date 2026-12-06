@@ -240,6 +240,8 @@ class SearchEngine:
         self._search_cache_ttl = config.SEARCH_RESULT_CACHE_TTL_SECONDS
         self._search_build_locks: dict[tuple[str, int, int, str], threading.Lock] = {}
         self._search_build_locks_guard = threading.Lock()
+        self._exact_total_cache: dict[tuple[str, str], int] = {}
+        self._exact_total_lock = threading.Lock()
 
     def search(
         self,
@@ -340,6 +342,24 @@ class SearchEngine:
         ]
         by_id = {result.doc_id: result for result in merged}
         dwg_only = 0
+        exact_total: int | None = None
+        pdf_ids_method = getattr(self._backend, "document_ids_for_query", None)
+        dwg_ids_method = getattr(service, "document_ids", None)
+        if callable(pdf_ids_method) and callable(dwg_ids_method):
+            total_key = (query, repr(filters))
+            with self._exact_total_lock:
+                exact_total = self._exact_total_cache.get(total_key)
+            if exact_total is None:
+                try:
+                    exact_total = len(
+                        set(pdf_ids_method(query, filters)) | set(dwg_ids_method(query))
+                    )
+                    with self._exact_total_lock:
+                        self._exact_total_cache[total_key] = exact_total
+                        while len(self._exact_total_cache) > 256:
+                            self._exact_total_cache.pop(next(iter(self._exact_total_cache)))
+                except Exception:
+                    exact_total = None
         for result in dwg_results:
             current = by_id.get(result.doc_id)
             if current is None:
@@ -350,7 +370,7 @@ class SearchEngine:
             current.pages.extend(result.pages)
             current.pages_total += result.pages_total
             current.relevance_score = min(current.relevance_score, result.relevance_score)
-        return merged[:limit], total + dwg_only
+        return merged[:limit], exact_total if exact_total is not None else total + dwg_only
 
     def _search_with_count_cached(
         self,
@@ -410,6 +430,8 @@ class SearchEngine:
                 filters.file_name_pattern if filters else None,
                 filters.sort_by if filters else "relevance",
                 filters.latest_revisions_only if filters else False,
+                filters.tags_only if filters else False,
+                filters.tag_query if filters else "",
                 filters.doc_id if filters else None,
                 filters.page_limit if filters else 0,
                 filters.cursor if filters else None,
@@ -483,6 +505,8 @@ class SearchEngine:
         """Сбрасывает краткоживущий кэш результатов после изменения БД."""
         with self._search_cache_lock:
             self._search_cache.clear()
+        with self._exact_total_lock:
+            self._exact_total_cache.clear()
 
     @staticmethod
     def _filters_empty(filters: SearchFilters | None) -> bool:
@@ -500,6 +524,9 @@ class SearchEngine:
             or filters.latest_revisions_only
             or filters.tags_only
             or filters.tag_query
+            or filters.doc_id
+            or filters.page_limit
+            or filters.cursor
             or filters.sort_by != "relevance"
         )
 

@@ -6,6 +6,7 @@ import asyncio
 import time
 from pathlib import Path
 
+from dds_core.domain import config as core_config
 from fastapi import APIRouter, HTTPException, Request
 
 from ..auth import AdminSessionDep
@@ -19,7 +20,7 @@ router = APIRouter()
 @router.get("/healthz")
 async def healthz() -> dict[str, str]:
     """Лёгкий liveness-check для supervisor/probe."""
-    return {"status": "ok"}
+    return {"status": "ok", "version": core_config.APP_VERSION}
 
 
 @router.get("/readyz")
@@ -31,7 +32,7 @@ async def readyz(*, deps: SystemDepsDep) -> dict[str, object]:
     if service is None:
         if not Path(active).is_file():
             raise HTTPException(status_code=503, detail="БД недоступна.")
-        return {"status": "ready", "database": active}
+        return {"status": "ready"}
     loop = asyncio.get_running_loop()
     health = await loop.run_in_executor(
         deps.api_executor,
@@ -46,12 +47,9 @@ async def readyz(*, deps: SystemDepsDep) -> dict[str, object]:
             status_code=503,
             detail=f"БД не готова: {active_health.get('error') or 'файл не найден'}",
         )
-    return {
-        "status": "ready",
-        "database": active_health.get("path", active),
-        "schema_version": active_health.get("schema_version"),
-        "documents": active_health.get("documents"),
-    }
+    # Public readiness must not disclose deployment layout or corpus size.
+    # Path/schema/count remain available via the admin database health route.
+    return {"status": "ready"}
 
 
 @router.get("/system/connection")
@@ -119,6 +117,9 @@ async def system_metrics(
     event_bus_stats = None
     if deps.event_bus is not None and hasattr(deps.event_bus, "get_queue_stats"):
         event_bus_stats = deps.event_bus.get_queue_stats()
+    sse_bus_stats = None
+    if deps.sse_event_bus is not None and hasattr(deps.sse_event_bus, "get_queue_stats"):
+        sse_bus_stats = deps.sse_event_bus.get_queue_stats()
     pool_stats = None
     try:
         pool_stats = deps.scan_orchestrator.get_pool_stats()
@@ -155,6 +156,7 @@ async def system_metrics(
         scan_error_stats=error_stats,
         thresholds=thresholds,
         event_bus_stats=event_bus_stats,
+        sse_event_bus_stats=sse_bus_stats,
         pool_stats=pool_stats,
         query_latency=query_latency,
         tag_index_stats=tag_index_stats,

@@ -19,6 +19,9 @@ class FakeDocRepo:
 
 
 class FakeDwgRepo:
+    def document_ids(self, query):
+        return {"d1", "d2"}
+
     def search(self, query, limit=20):
         return [
             {
@@ -63,6 +66,9 @@ class FakeBackend:
     def search_with_count(self, query, filters, limit, offset):
         return [self.result], 1
 
+    def document_ids_for_query(self, query, filters=None):
+        return {"d1"}
+
     def get_capabilities(self):
         return {"basic_search", "count"}
 
@@ -92,3 +98,49 @@ def test_search_engine_skips_dwg_when_filters_are_present() -> None:
     )
     assert total == 1
     assert all(page.source == "pdf" for page in results[0].pages)
+
+
+def test_search_engine_uses_exact_union_total() -> None:
+    class Backend(FakeBackend):
+        def document_ids_for_query(self, query, filters=None):
+            return {"d1", "pdf-only"}
+
+    engine = SearchEngine(
+        Backend(),
+        FakeDocRepo(),
+        dwg_search_service=DwgTextSearchService(FakeDwgRepo(), FakeDocRepo()),
+    )
+    _results, total = engine.search_with_count("насос", limit=10)
+    assert total == 3
+
+
+
+def test_search_engine_skips_dwg_merge_for_doc_id_lazy_page() -> None:
+    engine = SearchEngine(
+        FakeBackend(),
+        FakeDocRepo(),
+        dwg_search_service=DwgTextSearchService(FakeDwgRepo(), FakeDocRepo()),
+    )
+    results, total = engine.search_with_count(
+        "насос", filters=SearchFilters(doc_id="d1", page_limit=1), limit=10
+    )
+    assert total == 1
+    assert [result.doc_id for result in results] == ["d1"]
+    assert all(page.source == "pdf" for page in results[0].pages)
+
+
+def test_tag_filters_are_part_of_search_cache_key() -> None:
+    class CountingBackend(FakeBackend):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def search_with_count(self, query, filters, limit, offset):
+            self.calls += 1
+            return super().search_with_count(query, filters, limit, offset)
+
+    backend = CountingBackend()
+    engine = SearchEngine(backend, FakeDocRepo())
+    engine.search_with_count("насос", filters=SearchFilters(tags_only=True, tag_query="A"))
+    engine.search_with_count("насос", filters=SearchFilters())
+    assert backend.calls == 2

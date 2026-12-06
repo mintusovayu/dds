@@ -124,7 +124,7 @@ cp config.json.example config.json
 
 | Параметр | Описание | Значение по умолчанию |
 |---|---|---|
-| `SCAN_COMMIT_INTERVAL` | Количество документов в одной транзакции при батчевой записи (с `SAVEPOINT`) | `500` |
+| `SCAN_COMMIT_INTERVAL` | Количество документов в одной транзакции при батчевой записи (с `SAVEPOINT`) | `100` |
 | `MAX_DOCUMENT_SIZE_MB` | Максимальный размер PDF для индексации | `500` |
 | `MAX_DOCUMENT_PAGES` | Максимальное количество страниц PDF | `10000` |
 | `DEFAULT_LOG_LEVEL` | Уровень логирования событий | `"INFO"` |
@@ -213,7 +213,7 @@ User=dds
 Group=dds
 WorkingDirectory=/opt/dds
 Environment="DDS_CONFIG=/opt/dds/config.json"
-ExecStart=/opt/dds/.venv/bin/python /opt/dds/run.py
+ExecStart=/opt/dds/.venv/bin/python /opt/dds/releases/current/run.py
 Restart=always
 RestartSec=10
 
@@ -381,6 +381,19 @@ sudo cp /var/lib/dds/dds_database.db /backup/dds_database_$(date +%Y%m%d).db
 # Запустить DDS
 sudo systemctl start dds
 ```
+
+При обновлении со старого layout выполните один раз:
+
+```bash
+/opt/dds/.venv/bin/python /opt/dds/releases/current/run.py \
+  --config /opt/dds/config.json --migrate-layout
+```
+
+### Off-host backup
+
+`deploy/systemd/dds-backup.service` читает `DDS_BACKUP_DIR` из
+`/etc/dds/backup.env`. Укажите там каталог на отдельном томе/хосте,
+иначе backup окажется на том же диске, что и БД.
 
 ### Горячее резервное копирование (без остановки)
 

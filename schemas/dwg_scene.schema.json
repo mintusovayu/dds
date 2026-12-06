@@ -150,6 +150,16 @@
         "layout": {
           "type": "string"
         },
+        "line_type": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SceneLineType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "lineweight": {
           "format": "double",
           "type": [
@@ -193,6 +203,16 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "underlay": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SceneUnderlay"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "viewport_id": {
@@ -252,6 +272,12 @@
     },
     "SceneFont": {
       "properties": {
+        "big_font": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "family": {
           "type": [
             "string",
@@ -331,6 +357,7 @@
           "enum": [
             "line",
             "polyline",
+            "point",
             "circle",
             "arc",
             "text",
@@ -481,6 +508,27 @@
       "type": "object",
       "additionalProperties": false
     },
+    "SceneLineType": {
+      "properties": {
+        "pattern": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scale": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "pattern",
+        "scale"
+      ],
+      "type": "object",
+      "additionalProperties": false
+    },
     "ScenePatternLine": {
       "properties": {
         "angle": {
@@ -578,6 +626,62 @@
       ],
       "type": "object",
       "additionalProperties": false
+    },
+    "SceneUnderlay": {
+      "properties": {
+        "clip": {
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "file_path": {
+          "type": "string"
+        },
+        "insertion": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "page_name": {
+          "type": "string"
+        },
+        "rotation": {
+          "format": "double",
+          "type": "number"
+        },
+        "x_scale": {
+          "format": "double",
+          "type": "number"
+        },
+        "y_scale": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "file_path",
+        "insertion",
+        "page_name",
+        "rotation",
+        "x_scale",
+        "y_scale"
+      ],
+      "type": "object",
+      "additionalProperties": false
     }
   },
   "properties": {
@@ -671,10 +775,11 @@
   ],
   "title": "SceneArtifact",
   "type": "object",
-  "x-dds-extractor-version": 41,
+  "x-dds-extractor-version": 42,
   "x-dds-geometry-kinds": [
     "line",
     "polyline",
+    "point",
     "circle",
     "arc",
     "text",

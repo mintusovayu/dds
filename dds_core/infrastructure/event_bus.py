@@ -66,6 +66,7 @@ await bus.stop()
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from ..domain.events import Event, EventStreamGap
 
@@ -152,6 +153,9 @@ class Subscription:
         Повторный вызов безопасен.
         """
         self._bus._unsubscribe(self)
+
+
+logger = logging.getLogger(__name__)
 
 
 class AsyncEventBus:
@@ -366,6 +370,15 @@ class AsyncEventBus:
         if sub in self._subscribers:
             self._subscribers.remove(sub)
 
+    def _on_delivery_done(self, task: asyncio.Task[None]) -> None:
+        """Surface an unexpected delivery-loop failure instead of silence."""
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            self._running = False
+            logger.exception("Event bus delivery loop stopped", exc_info=error)
+
     async def start(self) -> None:
         """
         Запускает шину в текущем event loop.
@@ -386,6 +399,7 @@ class AsyncEventBus:
         self._loop = asyncio.get_running_loop()
         self._running = True
         self._task = asyncio.create_task(self._run())
+        self._task.add_done_callback(self._on_delivery_done)
 
     async def stop(self) -> None:
         """
@@ -406,13 +420,31 @@ class AsyncEventBus:
         Ожидает завершения задачи доставки (отменяет её, если
         она ожидает события).
         """
+        # publish() schedules queue insertion via call_soon_threadsafe; yield
+        # once so events published immediately before stop() are visible.
+        await asyncio.sleep(0)
         self._running = False
         if self._task is not None:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
+            # Let the delivery loop drain already queued events (including
+            # terminal ApplicationStopped) before cancelling it. An idle bus
+            # has nothing to drain and is cancelled immediately.
+            if not self._queue.empty():
+                try:
+                    await asyncio.wait_for(asyncio.shield(self._task), timeout=2.0)
+                except TimeoutError:
+                    self._task.cancel()
+                    try:
+                        await self._task
+                    except asyncio.CancelledError:
+                        pass
+                except asyncio.CancelledError:
+                    pass
+            else:
+                self._task.cancel()
+                try:
+                    await self._task
+                except asyncio.CancelledError:
+                    pass
             self._task = None
 
     def get_queue_stats(self) -> dict[str, int]:
@@ -502,7 +534,9 @@ class AsyncEventBus:
             подписчикам продолжается нормально. Это обеспечивает
             изоляцию медленных потребителей от остальных.
         """
-        while self._running:
+        while self._running or not self._queue.empty():
+            if not self._running and self._queue.empty():
+                break
             event = await self._queue.get()
             for sub in self._subscribers:
                 if self._matches(sub, event):

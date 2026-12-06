@@ -167,6 +167,7 @@ Graceful shutdown (Фаза 4):
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -184,6 +185,7 @@ from .bootstrap.config_runtime import (
 from .bootstrap.shutdown import shutdown_runtime
 from .bootstrap.startup import startup_runtime
 from .http_observability import configure_http_app
+from .openapi_contract import install_openapi_contract
 from .pages import pages_router
 
 __all__ = [
@@ -319,5 +321,7 @@ def create_app_with_lifespan(config_path: str) -> FastAPI:
     )
 
     configure_http_app(app, api_router, pages_router)
+    install_openapi_contract(app)
+    app.state.shutdown_event = asyncio.Event()
 
     return app

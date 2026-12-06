@@ -139,3 +139,7 @@ coverage*.json
 /.dwg-research/
 /.dwg-samples/
 /tools/dwg_probe/target/
+
+.audit-config.json
+
+/.local-corpus/

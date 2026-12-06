@@ -7,6 +7,7 @@ pub(super) struct PaperViewport {
     pub(super) width: f64,
     pub(super) height: f64,
     pub(super) view_center: [f64; 2],
+    pub(super) view_target: [f64; 2],
     pub(super) view_height: f64,
     pub(super) twist: f64,
     pub(super) clip: Option<Vec<[f64; 2]>>,
@@ -45,16 +46,27 @@ impl PaperViewport {
             && self.center[1].is_finite()
             && self.view_center[0].is_finite()
             && self.view_center[1].is_finite()
+            && self.view_target[0].is_finite()
+            && self.view_target[1].is_finite()
     }
 
     pub(super) fn scale(&self) -> f64 {
         self.height / self.view_height
     }
 
+    fn model_center(&self) -> [f64; 2] {
+        // VIEWCTR is DCS-relative; VIEWTARGET is the WCS origin of that view.
+        [
+            self.view_center[0] + self.view_target[0],
+            self.view_center[1] + self.view_target[1],
+        ]
+    }
+
     pub(super) fn transform_point(&self, point: [f64; 2]) -> [f64; 2] {
         let s = self.scale();
-        let dx = (point[0] - self.view_center[0]) * s;
-        let dy = (point[1] - self.view_center[1]) * s;
+        let center = self.model_center();
+        let dx = (point[0] - center[0]) * s;
+        let dy = (point[1] - center[1]) * s;
         let (sin, cos) = self.twist.sin_cos();
         [
             self.center[0] + dx * cos - dy * sin,
@@ -192,6 +204,10 @@ impl PaperViewport {
                 }
             }
         }
+        let mut line_type = entity.line_type.clone();
+        if let Some(value) = &mut line_type {
+            value.scale *= self.scale().abs();
+        }
         let mut fill_pattern = entity.fill_pattern.clone();
         if let Some(pattern) = &mut fill_pattern {
             for line in &mut pattern.lines {
@@ -248,6 +264,7 @@ impl PaperViewport {
                 fill_pattern: fill_pattern.clone(),
                 fill_loops: fill_loops.clone(),
                 hatch_loops: fill_loops.clone(),
+                line_type: line_type.clone(),
                 viewport_id: Some(self.id),
                 model_units_per_paper: None,
                 clip: Some(SceneClip {
@@ -257,5 +274,38 @@ impl PaperViewport {
             });
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PaperViewport;
+
+    fn viewport(view_center: [f64; 2], view_target: [f64; 2]) -> PaperViewport {
+        PaperViewport {
+            id: 2,
+            center: [100.0, 200.0],
+            width: 100.0,
+            height: 50.0,
+            view_center,
+            view_target,
+            view_height: 500.0,
+            twist: 0.0,
+            clip: None,
+        }
+    }
+
+    #[test]
+    fn transform_uses_target_plus_dcs_center() {
+        let vp = viewport([-1000.0, -2000.0], [3000.0, 4000.0]);
+        assert_eq!(vp.model_center(), [2000.0, 2000.0]);
+        assert_eq!(vp.transform_point([2000.0, 2000.0]), [100.0, 200.0]);
+        assert_eq!(vp.transform_point([2100.0, 2100.0]), [110.0, 210.0]);
+    }
+
+    #[test]
+    fn zero_target_keeps_legacy_center() {
+        let vp = viewport([1000.0, 2000.0], [0.0, 0.0]);
+        assert_eq!(vp.model_center(), [1000.0, 2000.0]);
     }
 }

@@ -501,6 +501,11 @@
                     page: pageNumber,
                     options: newOptions,
                 };
+                if (newOptions && (newOptions.previewMode === "render" ||
+                    newOptions.previewMode === "text" ||
+                    newOptions.previewMode === "dwg")) {
+                    updates.viewMode = newOptions.previewMode;
+                }
 
                 // При отсутствии совпадений принудительно включаем
                 // режим «все страницы» — иначе фильтрованная
@@ -646,6 +651,7 @@
                 '      <div class="doc-page-area">' +
                 '        <div id="doc-text-' + docId + '" class="page-text">' +
                 "Загрузка…</div>" +
+                '        <div id="doc-dwg-' + docId + '" class="doc-dwg-surface" hidden></div>' +
                 '        <div class="doc-page-controls">' +
                 '          <button type="button" class="doc-page-btn doc-page-fullscreen-btn" ' +
                 '                  id="doc-page-fullscreen-' + docId + '" ' +
@@ -658,6 +664,7 @@
                 '            <button type="button" class="doc-page-btn doc-fullscreen-card" ' +
                 '                    id="doc-card-open-' + docId + '" ' +
                 '                    title="Открыть отдельной карточкой" ' +
+                '                    aria-pressed="false" ' +
                 '                    aria-label="Открыть отдельной карточкой">' +
                 '              <svg viewBox="0 0 24 24" class="doc-action-icon" aria-hidden="true">' +
                 '                <rect x="3" y="4" width="18" height="16" rx="2"></rect>' +
@@ -688,7 +695,8 @@
 
             // Создать per-tab renderer и view mode.
             var renderer = window.createPageRenderer(docId);
-            var viewMode = window.ViewModeManager.getDefault();
+            var viewMode = (options && options.previewMode) ||
+                window.ViewModeManager.getDefault();
 
             AppState.openDocuments.push({
                 docId: docId,
@@ -849,9 +857,13 @@
             document.body.classList.add("doc-fullscreen-active");
             this.switchTab("doc-" + docId);
             this._refitDocumentPage(docId);
+            document.dispatchEvent(new CustomEvent("dds:fullscreen-change", {
+                detail: { docId: docId, fullscreen: true }
+            }));
         },
 
         exitFullscreen: function () {
+            var fullscreenDocId = AppState.fullscreenDocId;
             var session = AppState.fullscreenSession;
             var keep = {};
             if (session) {
@@ -868,6 +880,9 @@
                 panel.classList.remove("is-fullscreen");
             }
             document.body.classList.remove("doc-fullscreen-active");
+            document.dispatchEvent(new CustomEvent("dds:fullscreen-change", {
+                detail: { docId: fullscreenDocId, fullscreen: false }
+            }));
             var currentDoc = AppState.activeTabId && AppState.activeTabId.indexOf("doc-") === 0
                 ? AppState.activeTabId.substring(4)
                 : null;
@@ -889,6 +904,14 @@
             if (currentDoc) {
                 this._refitDocumentPage(currentDoc);
             }
+            document.querySelectorAll(".doc-fullscreen-card.is-pinned").forEach(function (button) {
+                button.classList.remove("is-pinned");
+                button.setAttribute("aria-pressed", "false");
+                button.title = "Открыть отдельной карточкой";
+                button.innerHTML = '<svg viewBox="0 0 24 24" class="doc-action-icon" aria-hidden="true">' +
+                    '<rect x="3" y="4" width="18" height="16" rx="2"></rect>' +
+                    '<path d="M3 9h18M8 4v5"></path></svg>';
+            });
             var hint = document.querySelectorAll(".doc-fullscreen-hint");
             for (var i = 0; i < hint.length; i++) {
                 hint[i].hidden = true;
@@ -907,7 +930,10 @@
             var btn = document.getElementById("doc-card-open-" + docId);
             if (btn) {
                 btn.classList.add("is-pinned");
+                btn.setAttribute("aria-pressed", "true");
                 btn.title = "Карточка закреплена";
+                btn.innerHTML = '<svg viewBox="0 0 24 24" class="doc-action-icon" aria-hidden="true">' +
+                    '<path d="M12 17v5M7 3h10l-1 5 3 3v2H5v-2l3-3z"></path></svg>';
             }
             // Карточка уже загружается вкладкой; при необходимости
             // обновляем её и оставляем скрытой до выхода из fullscreen.
@@ -964,6 +990,9 @@
                 }
                 if (rec.renderer) {
                     rec.renderer.cleanup();
+                }
+                if (window.DdsWorkspace) {
+                    window.DdsWorkspace.destroy(docId);
                 }
                 for (var i = 0; i < AppState.openDocuments.length; i++) {
                     if (AppState.openDocuments[i].docId === docId) {
@@ -1055,6 +1084,14 @@
          */
         openDocumentTab: function (docId, fileName, pageNumber, options) {
             TabManager.openDocumentTab(docId, fileName, pageNumber, options);
+        },
+
+        enterFullscreen: function (docId) {
+            TabManager.enterFullscreen(docId);
+        },
+
+        exitFullscreen: function () {
+            TabManager.exitFullscreen();
         },
 
         /**

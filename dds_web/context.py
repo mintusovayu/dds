@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Protocol
 
+from dds_core.application.dwg_asset_service import DwgAssetService
 from dds_core.application.highlights_service import HighlightsService
 from dds_core.application.module_lifecycle import ModuleLifecycle
 from dds_core.application.reference_data_service import ReferenceDataService
@@ -20,7 +21,12 @@ from dds_core.application.search_suggestion_service import SearchSuggestionServi
 from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.application.word_index_cache import WordIndexCache
 from dds_core.domain.documents import ITextExtractor
-from dds_core.domain.dwg_scene import IDwgSceneService, IPlotStyleService
+from dds_core.domain.dwg_scene import (
+    IDwgMeshExtractor,
+    IDwgMetaExtractor,
+    IDwgSceneService,
+    IPlotStyleService,
+)
 from dds_core.domain.dwg_text import IDwgTextIndexingService
 from dds_core.domain.event_bus import IEventBus
 from dds_core.domain.maintenance import (
@@ -89,6 +95,10 @@ class APIContext:
         search_suggestion_service: SearchSuggestionService | None = None,
         tag_lookup_service: TagLookupService | None = None,
         dwg_scene_service: IDwgSceneService | None = None,
+        dwg_asset_service: DwgAssetService | None = None,
+        dwg_mesh_extractor: IDwgMeshExtractor | None = None,
+        dwg_meta_extractor: IDwgMetaExtractor | None = None,
+        dwg_semaphore: asyncio.Semaphore | None = None,
         plot_style_service: IPlotStyleService | None = None,
         dwg_text_indexing_service: IDwgTextIndexingService | None = None,
     ) -> None:
@@ -96,6 +106,10 @@ class APIContext:
         self.search_suggestion_service = search_suggestion_service
         self.tag_lookup_service = tag_lookup_service
         self.dwg_scene_service = dwg_scene_service
+        self.dwg_asset_service = dwg_asset_service
+        self.dwg_mesh_extractor = dwg_mesh_extractor
+        self.dwg_meta_extractor = dwg_meta_extractor
+        self.dwg_semaphore = dwg_semaphore
         self.plot_style_service = plot_style_service
         self.dwg_text_indexing_service = dwg_text_indexing_service
         self.scan_orchestrator = scan_orchestrator
@@ -229,6 +243,7 @@ class SystemDeps:
     scan_error_repository: IScanErrorRepository | None = None
     rb_doc_card_importer: RbDocCardImporterProtocol | None = None
     tag_lookup_service: TagLookupService | None = None
+    sse_event_bus: IEventBus | None = None
 
 
 @dataclass(frozen=True)
@@ -274,6 +289,10 @@ class DocumentDeps:
     render_semaphore: asyncio.Semaphore | None = None
     render_socket: str | None = None
     dwg_scene_service: IDwgSceneService | None = None
+    dwg_asset_service: DwgAssetService | None = None
+    dwg_mesh_extractor: IDwgMeshExtractor | None = None
+    dwg_meta_extractor: IDwgMetaExtractor | None = None
+    dwg_semaphore: asyncio.Semaphore | None = None
     plot_style_service: IPlotStyleService | None = None
     dwg_text_indexing_service: IDwgTextIndexingService | None = None
 
@@ -314,6 +333,10 @@ def get_document_deps(ctx: APIContext = Depends(get_context)) -> DocumentDeps:
         render_semaphore=ctx.render_semaphore,
         render_socket=ctx.render_socket,
         dwg_scene_service=ctx.dwg_scene_service,
+        dwg_asset_service=ctx.dwg_asset_service,
+        dwg_mesh_extractor=ctx.dwg_mesh_extractor,
+        dwg_meta_extractor=ctx.dwg_meta_extractor,
+        dwg_semaphore=ctx.dwg_semaphore,
         plot_style_service=ctx.plot_style_service,
         dwg_text_indexing_service=ctx.dwg_text_indexing_service,
     )

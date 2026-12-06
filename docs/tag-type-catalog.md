@@ -2,6 +2,12 @@
 
 Дата: 2026-12-02
 
+## Полный словарь оборудования
+
+Инструментальный каталог ниже дополнен словарём оборудования:
+[`reports/tag-dictionary-2026-12-03/README.md`](../reports/tag-dictionary-2026-12-03/README.md)
+и машиночитаемым [`docs/equipment-type-dictionary.json`](equipment-type-dictionary.json).
+
 ## Источники
 
 - `docs/` — нормативные документы DDS: полного словаря типов тегов

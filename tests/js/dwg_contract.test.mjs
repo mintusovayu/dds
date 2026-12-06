@@ -12,7 +12,11 @@ const CONTRACT = readFileSync(
 
 function boot() {
   const window = {};
-  const context = { window, console };
+  const context = {
+    window,
+    console,
+    atob: (value) => Buffer.from(value, "base64").toString("binary"),
+  };
   vm.runInNewContext(GENERATED, context, { filename: "dwg_scene_contract.generated.js" });
   vm.runInNewContext(CONTRACT, context, { filename: "dwg_scene_contract.js" });
   return window.DDSDwgSceneContract;
@@ -21,7 +25,7 @@ function boot() {
 function scene() {
   return {
     scene_format_version: 3,
-    extractor_version: 41,
+    extractor_version: 42,
     file_sha256: "a".repeat(64),
     acad_version: "AC1032",
     layouts: [{ name: "Model", kind: "model" }],
@@ -74,4 +78,48 @@ test("invalid clip and pattern lines fail", () => {
   const badPattern = scene();
   badPattern.entities[0].fill_pattern = { lines: [{ angle: 0, base: null, offset: [1, 1] }] };
   assert.equal(contract.sceneError(badPattern), "entities[0].entity.fill_pattern.lines[0]");
+});
+
+function pointBuffer(values) {
+  const buffer = Buffer.alloc(values.length * 8);
+  values.forEach((value, index) => buffer.writeDoubleLE(value, index * 8));
+  return buffer.toString("base64");
+}
+
+test("binary point and loop refs expand before contract validation", () => {
+  const contract = boot();
+  const payload = scene();
+  const entity = payload.entities[0];
+  entity.geometry = { kind: "polyline", points_ref: [0, 3] };
+  const values = [0, 0, 5, 10, 10, 0];
+  payload.point_buffer = pointBuffer(values);
+  payload.point_count = 3;
+  contract.assertScene(payload);
+  assert.equal(
+    JSON.stringify(entity.geometry.points),
+    JSON.stringify([[0, 0], [5, 10], [10, 0]]),
+  );
+
+  const loops = scene();
+  loops.entities[0].geometry = {
+    kind: "fill",
+    points: [[0, 0], [10, 0], [10, 10]],
+  };
+  loops.entities[0].fill_loops_ref = [[0, 3]];
+  loops.point_buffer = pointBuffer([0, 0, 10, 0, 10, 10]);
+  loops.point_count = 3;
+  contract.assertScene(loops);
+  assert.equal(
+    JSON.stringify(loops.entities[0].fill_loops),
+    JSON.stringify([[[0, 0], [10, 0], [10, 10]]]),
+  );
+});
+
+test("binary point refs with bad range fail", () => {
+  const contract = boot();
+  const payload = scene();
+  payload.entities[0].geometry = { kind: "line", points_ref: [0, 2] };
+  payload.point_buffer = pointBuffer([0, 0]);
+  payload.point_count = 1;
+  assert.throws(() => contract.assertScene(payload), /point_buffer|points_ref|point_count/);
 });

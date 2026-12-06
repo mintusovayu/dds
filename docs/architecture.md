@@ -1512,3 +1512,11 @@ middleware `auto_login_middleware` при успешном создании се
 ````
 
 ---
+
+
+## DWG viewer
+
+DWG rendering uses the read-only scene JSON contract from ADR-036 and
+the embedded `DdsDwgPreview` workspace. The legacy modal is retained only
+as a compatibility/test path. 3D backend endpoints remain reserved per
+architecture-rules §16.

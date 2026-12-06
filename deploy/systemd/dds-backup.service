@@ -7,4 +7,7 @@ Type=oneshot
 User=dds
 Group=dds
 WorkingDirectory=/opt/dds
+# /etc/dds/backup.env should set DDS_BACKUP_DIR to an off-host volume.
+EnvironmentFile=-/etc/dds/backup.env
+UMask=0077
 ExecStart=/opt/dds/.venv/bin/python /opt/dds/tools/dds_backup_job.py --config /opt/dds/config.json

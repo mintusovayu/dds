@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from dds_core.application.shx_text_service import ShxTextService
@@ -12,6 +13,7 @@ from dds_core.domain.dwg_scene import (
     DwgSceneGeometry,
     DwgSceneLayer,
     DwgSceneLayout,
+    DwgSceneTextLayout,
 )
 from dds_core.infrastructure.shx_font_reader import ShxFontReader
 
@@ -35,7 +37,7 @@ def _artifact(style: str = "ISO3098") -> DwgSceneArtifact:
     )
     return DwgSceneArtifact(
         scene_format_version=3,
-        extractor_version=41,
+        extractor_version=42,
         file_sha256="a" * 64,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Лист0", "paper"),),
@@ -75,3 +77,20 @@ def test_glyph_cache_is_reused() -> None:
     service(_artifact())
     service(_artifact())
     assert CountingReader.calls == 1
+
+
+def test_width_factor_and_oblique_are_applied() -> None:
+    service = ShxTextService(ShxFontReader(FONTS), {"ISO3098": "iso3098.shx"})
+    scene = _artifact()
+    text = scene.entities[0]
+    scene = DwgSceneArtifact(
+        **{
+            **scene.__dict__,
+            "entities": (
+                replace(text, text_layout=DwgSceneTextLayout(width_factor=2.0, oblique=0.2)),
+            ),
+        }
+    )
+    paths = service(scene).entities[0].text_paths
+    assert paths
+    assert max(point[0] for path in paths for point in path) > 25.0

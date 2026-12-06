@@ -7,11 +7,20 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from dds_web.routers.dwg import dwg_index_text, dwg_meta, dwg_scene, dwg_tile
+from dds_web.routers.dwg import (
+    dwg_bootstrap,
+    dwg_index_text,
+    dwg_mesh,
+    dwg_meta,
+    dwg_scene,
+    dwg_tile,
+)
 from fastapi import HTTPException
 
 
 class FakeService:
+    timeout_seconds = 5
+
     def __init__(self, scene) -> None:
         self.scene = scene
         self.calls = 0
@@ -20,6 +29,11 @@ class FakeService:
         self.calls += 1
         assert path.endswith("native.dwg")
         return self.scene
+
+    def extract_layout(self, path: str, layout: str):
+        self.calls += 1
+        filtered = self.scene.for_layout(layout)
+        return filtered
 
     def query(self, scene, layout, bbox, limit, min_span=0.0):
         return scene.for_layout(layout).filter_bbox(bbox, limit, min_span)
@@ -30,8 +44,41 @@ def _deps(tmp_path: Path, scene):
     native.write_bytes(b"x")
     repository = SimpleNamespace(for_doc=lambda _doc_id: ("doc", native.name))
     service = FakeService(scene)
+
+    class FakeMeta:
+        def extract(self, _path, *, limits):
+            del limits
+            return {
+                "meta_version": 1,
+                "file_sha256": scene.file_sha256,
+                "acad_version": scene.acad_version,
+                "layouts": [
+                    {"name": item.name, "kind": item.kind} for item in scene.layouts
+                ],
+                "layers": [
+                    {
+                        "name": item.name,
+                        "color": item.color,
+                        "visible": item.visible,
+                        "plottable": item.plottable,
+                        "entity_count": item.entity_count,
+                    }
+                    for item in scene.layers
+                ],
+                "extents": list(scene.extents) if scene.extents else None,
+                "layout_extents": {
+                    item.name: (list(scene.extents) if scene.extents else None)
+                    for item in scene.layouts
+                },
+                "paper_unit_mm": scene.paper_unit_mm,
+                "drawing_units": scene.drawing_units,
+                "plot_dpi": scene.plot_dpi,
+                "stats": dict(scene.stats),
+            }
+
     return SimpleNamespace(
         dwg_scene_service=service,
+        dwg_meta_extractor=FakeMeta(),
         native_file_repository=repository,
         rd_directory=str(tmp_path),
         scan_executor=None,
@@ -44,6 +91,7 @@ def test_meta_and_scene_route(scene_factory, tmp_path: Path) -> None:
     deps = _deps(tmp_path, scene)
     meta = asyncio.run(dwg_meta("doc", deps=deps))
     assert meta["layouts"][0]["name"] == "Model"
+    assert meta["layout_extents"]["Model"] == meta["extents"]
     payload = asyncio.run(
         dwg_scene("doc", "Model", None, None, None, None, 20_000, 0.0, deps=deps)
     )
@@ -54,9 +102,17 @@ def test_meta_and_scene_route(scene_factory, tmp_path: Path) -> None:
     assert exc.value.status_code == 404
 
 
+def test_bootstrap_route(scene_factory, tmp_path: Path) -> None:
+    deps = _deps(tmp_path, scene_factory())
+    payload = asyncio.run(dwg_bootstrap("doc", "Model", deps=deps))
+    assert payload["entities"]
+    assert payload["layouts"]
+
+
 def test_missing_service_is_503(tmp_path: Path) -> None:
     deps = _deps(tmp_path, None)
     deps.dwg_scene_service = None
+    deps.dwg_meta_extractor = None
     with pytest.raises(HTTPException) as exc:
         asyncio.run(dwg_meta("doc", deps=deps))
     assert exc.value.status_code == 503
@@ -92,3 +148,24 @@ def test_index_text_endpoint(tmp_path: Path) -> None:
     with pytest.raises(HTTPException) as exc:
         asyncio.run(dwg_index_text("doc", deps=deps))
     assert exc.value.status_code == 404
+
+
+def test_mesh_route_delegates(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, __import__("tests.test_dwg_scene", fromlist=["_scene"])._scene())
+    calls = {"count": 0}
+
+    def _extract(_path, *, limits, max_triangles=None):
+        del limits, max_triangles
+        calls["count"] += 1
+        return {
+            "mesh_version": 1,
+            "triangles": [],
+            "stats": {"triangles": 0},
+        }
+
+    deps.dwg_mesh_extractor = SimpleNamespace(extract=_extract)
+    payload = asyncio.run(dwg_mesh("doc", deps=deps))
+    assert payload["mesh_version"] == 1
+    again = asyncio.run(dwg_mesh("doc", deps=deps))
+    assert again is payload
+    assert calls["count"] == 1

@@ -15,6 +15,9 @@ SHUTDOWN_SCAN_TIMEOUT_SECONDS: float = core_config.OPERATION_TIMEOUTS["scan.canc
 async def shutdown_runtime(app: Any) -> None:
     """Останавливает задачи, модули, пулы, БД, logging и event bus."""
     print("\nINFO:     Завершение работы компонентов DDS...")
+    shutdown_event = getattr(app.state, "shutdown_event", None)
+    if shutdown_event is not None:
+        shutdown_event.set()
 
     ctx = app.state.api_context
     components = app.state.components

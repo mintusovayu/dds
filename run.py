@@ -34,6 +34,10 @@ from pathlib import Path
 
 from dds_web.bootstrap.config_contract import format_check, load_and_validate_config
 from dds_web.bootstrap.leader_lease import InstanceLock
+from dds_web.bootstrap.runtime_layout import (
+    migrate_legacy_layout,
+    runtime_layout_errors,
+)
 from dds_web.bootstrap.startup_status import write_startup_status
 
 
@@ -292,6 +296,11 @@ def main() -> None:
         help="Выполнить полный PRAGMA quick_check перед запуском (медленно).",
     )
     parser.add_argument(
+        "--migrate-layout",
+        action="store_true",
+        help="Переименовать legacy assets/tools в dds_assets/dds_tools.",
+    )
+    parser.add_argument(
         "--validate-config",
         action="store_true",
         help="Проверить config.json и завершиться без запуска сервера.",
@@ -324,6 +333,22 @@ def main() -> None:
     except (FileNotFoundError, ValueError) as exc:
         print(f"Ошибка: {exc}")
         sys.exit(1)
+    runtime_config = config_check.resolved.get("runtime", {})
+    strict_layout = (
+        os.environ.get("DDS_STRICT_LAYOUT") == "1"
+        or bool(isinstance(runtime_config, dict) and runtime_config.get("strict_layout"))
+    )
+    layout_root = Path(args.config).resolve().parent
+    if args.migrate_layout and not strict_layout:
+        for migration in migrate_legacy_layout(layout_root):
+            print(f"layout: migrated {migration}", flush=True)
+    layout_errors = runtime_layout_errors(layout_root)
+    if layout_errors:
+        for error in layout_errors:
+            print(f"layout: {error}", flush=True)
+        if strict_layout:
+            sys.exit(2)
+
     if args.validate_config:
         print(format_check(config_check))
         if config_check.ok:
@@ -435,6 +460,7 @@ def main() -> None:
         port=port,
         log_level="info",
         lifespan="on",  # Включает обработку lifespan
+        timeout_graceful_shutdown=10,
         workers=args.workers,
     )
     server = uvicorn.Server(server_config)

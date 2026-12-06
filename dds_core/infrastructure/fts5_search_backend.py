@@ -536,6 +536,30 @@ class FTS5SearchBackend:
         """
         return self._search_and_count(query, filters, limit, offset)
 
+    def document_ids_for_query(
+        self,
+        query: str,
+        filters: SearchFilters | None = None,
+    ) -> set[str]:
+        """Return all matching PDF document ids for an exact union total."""
+        query = query.strip() if query else ""
+        if not query:
+            return set()
+        match_expression = normalize_search_query(query)
+        params: list[object] = [match_expression]
+        filter_join_sql, where_body = self._build_filter_sql(filters, params)
+        filter_where_and = (" AND " + where_body) if where_body else ""
+        sql = (
+            "SELECT DISTINCT d.doc_id "
+            "FROM document_search_fts fts "
+            "JOIN documents d ON d.rowid = fts.rowid"
+            + filter_join_sql
+            + " WHERE document_search_fts MATCH ?"
+            + filter_where_and
+        )
+        rows = self._db.execute(sql, tuple(params))
+        return {str(row[0]) for row in rows}
+
     def count(
         self,
         query: str,

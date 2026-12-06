@@ -29,6 +29,14 @@ class CardDocument(BaseModel):
     indexed_at: str
 
 
+class CardDwg(BaseModel):
+    """Optional DWG capability descriptor for the document card."""
+
+    available: bool = False
+    native_file_name: str | None = None
+    native_file_path: str | None = None
+
+
 class CardSheet(BaseModel):
     native_file_path: str | None = None
     native_file_name: str | None = None
@@ -136,6 +144,7 @@ class DocumentCardResponse(BaseModel):
     diagnostics: CardDiagnostics
     resolutions: CardResolution | None = None
     document_set: CardSet | None = None
+    dwg: CardDwg | None = None
 
 
 class PageTextResponse(BaseModel):

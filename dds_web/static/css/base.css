@@ -2290,7 +2290,7 @@ textarea.input {
 }
 
 .doc-card {
-    margin: 12px 0;
+    margin: var(--space-3) 0;
     padding: 12px;
     border: 1px solid var(--border-color);
     border-radius: var(--radius);
@@ -2301,7 +2301,7 @@ textarea.input {
     color: var(--fg-primary);
 }
 
-.doc-card__section { margin-top: 10px; }
+.doc-card__section { margin-top: var(--space-3); }
 
 .doc-card__section h4 { margin: 0 0 4px; font-size: var(--font-size-sm); }
 
@@ -2594,7 +2594,7 @@ textarea.input {
 .doc-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
-    gap: var(--space-4);
+    gap: var(--space-3);
     align-items: start;
 }
 
@@ -2750,7 +2750,7 @@ textarea.input {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-3);
     align-items: stretch;
-    margin-top: 10px;
+    margin-top: var(--space-3);
 }
 
 .doc-card__relation-column {
@@ -2832,7 +2832,7 @@ textarea.input {
     grid-template-columns: minmax(0, 1.25fr) minmax(240px, 0.75fr);
     gap: var(--space-4);
     align-items: start;
-    margin-bottom: 10px;
+    margin-bottom: var(--space-3);
     min-width: 0;
 }
 
@@ -2959,7 +2959,7 @@ textarea.input {
 
 /* --- final layout overrides (restored after CSS cleanup) --- */
 .doc-body {
-    gap: var(--space-4);
+    gap: var(--space-3);
 }
 .doc-set-panel {
     margin-top: 1px;

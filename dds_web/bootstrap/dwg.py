@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from dds_core.application.dwg_asset_service import DwgAssetService
 from dds_core.application.dwg_extraction_service import DwgExtractionService
 from dds_core.application.dwg_scene_service import DwgSceneService
 from dds_core.application.dwg_scene_viewport_cache import DwgSceneViewportCache
@@ -27,6 +28,7 @@ from dds_core.domain.dwg import DWG_EXTRACTOR_VERSION as EXTRACTOR_VERSION
 from dds_core.domain.dwg import DwgLimits
 from dds_core.domain.dwg_scene import DWG_SCENE_FORMAT_VERSION
 from dds_core.infrastructure.acadctb import load as load_plot_style
+from dds_core.infrastructure.dwg_asset_renderer import PdfAssetRenderer
 from dds_core.infrastructure.file_dwg_artifact_cache import FileDwgArtifactCache
 from dds_core.infrastructure.file_dwg_scene_cache import FileDwgSceneCache
 from dds_core.infrastructure.file_hasher import FileHasher
@@ -36,6 +38,8 @@ from dds_core.infrastructure.sqlite_dwg_text_repository import SqliteDwgTextRepo
 from dds_core.infrastructure.sqlite_native_file_repository import SqliteNativeFileRepository
 from dds_core.infrastructure.sqlite_page_text_source import SqlitePageTextSource
 from dds_core.infrastructure.subprocess_dwg_extractor import SubprocessDwgExtractor
+from dds_core.infrastructure.subprocess_dwg_mesh_extractor import SubprocessDwgMeshExtractor
+from dds_core.infrastructure.subprocess_dwg_meta_extractor import SubprocessDwgMetaExtractor
 from dds_core.infrastructure.subprocess_dwg_scene_extractor import SubprocessDwgSceneExtractor
 
 _DEFAULT_TIMEOUT_SECONDS = 120
@@ -100,8 +104,11 @@ class DwgComponents:
     cache: FileDwgArtifactCache
     extraction_service: DwgExtractionService
     scene_extractor: SubprocessDwgSceneExtractor
+    mesh_extractor: SubprocessDwgMeshExtractor
+    meta_extractor: SubprocessDwgMetaExtractor
     scene_cache: FileDwgSceneCache
     scene_service: DwgSceneService
+    asset_service: DwgAssetService
     plot_style_service: PlotStyleService
     text_indexing_service: DwgTextIndexingService | None = None
 
@@ -145,10 +152,16 @@ def create_dwg_components(
         limits=runtime.limits,
     )
     scene_extractor = SubprocessDwgSceneExtractor(runtime.binary_path)
+    mesh_extractor = SubprocessDwgMeshExtractor(runtime.binary_path)
+    meta_extractor = SubprocessDwgMetaExtractor(runtime.binary_path)
     scene_cache = FileDwgSceneCache(
         runtime.cache_directory,
         variant=_scene_cache_variant(env),
     )
+    try:
+        scene_cache.prune(2048, max_bytes=512 * 1024 * 1024)
+    except OSError:
+        pass
     scene_service = DwgSceneService(
         extractor=scene_extractor,
         cache=scene_cache,
@@ -186,8 +199,11 @@ def create_dwg_components(
         cache=cache,
         extraction_service=service,
         scene_extractor=scene_extractor,
+        mesh_extractor=mesh_extractor,
+        meta_extractor=meta_extractor,
         scene_cache=scene_cache,
         scene_service=scene_service,
+        asset_service=DwgAssetService(PdfAssetRenderer()),
         plot_style_service=PlotStyleService(
             load_plot_style,
             env.get("DDS_PLOT_STYLE_FILE") or None,
@@ -216,10 +232,12 @@ def _hash_font_dir(directory: Path) -> list[tuple[str, str]]:
 
 def _scene_cache_variant(env: Mapping[str, str]) -> str:
     """Hash scene-affecting configuration and file contents into the cache key."""
-    font_dir = Path(env.get("DDS_SHX_FONT_DIR") or "assets/fonts/shx")
+    font_dir = Path(env.get("DDS_SHX_FONT_DIR") or "dds_assets/fonts/shx")
     plot_path = Path(env["DDS_PLOT_STYLE_FILE"]) if env.get("DDS_PLOT_STYLE_FILE") else None
     payload = {
         "format": DWG_SCENE_FORMAT_VERSION,
+        "max_entities": env.get("DDS_DWG_MAX_ENTITIES") or "",
+        "plot_dpi": env.get("DDS_DWG_PLOT_DPI") or "",
         "shx_dir": str(font_dir),
         "shx_map": env.get("DDS_SHX_FONT_MAP") or "",
         "fonts": _hash_font_dir(font_dir),
@@ -235,7 +253,7 @@ def _scene_cache_variant(env: Mapping[str, str]) -> str:
 
 def _build_shx_text_renderer(env: Mapping[str, str]) -> ShxTextService | None:
     """Build the optional SHX renderer for extractor text styles."""
-    font_dir = Path(env.get("DDS_SHX_FONT_DIR") or "assets/fonts/shx")
+    font_dir = Path(env.get("DDS_SHX_FONT_DIR") or "dds_assets/fonts/shx")
     available = ShxFontReader(font_dir).available()
     if not available:
         return None

@@ -154,3 +154,55 @@ pub(super) fn clip_loop_polygon(points: &[[f64; 2]], clip: &[[f64; 2]]) -> Vec<[
     }
     current
 }
+
+pub(super) fn clip_segment_rect(a: [f64; 2], b: [f64; 2], rect: [f64; 4]) -> Option<[[f64; 2]; 2]> {
+    let [left, bottom, right, top] = rect;
+    if left > right || bottom > top {
+        return None;
+    }
+    let dx = b[0] - a[0];
+    let dy = b[1] - a[1];
+    let mut t0 = 0.0f64;
+    let mut t1 = 1.0f64;
+    let checks = [
+        (-dx, a[0] - left),
+        (dx, right - a[0]),
+        (-dy, a[1] - bottom),
+        (dy, top - a[1]),
+    ];
+    for (p, q) in checks {
+        if p.abs() < 1e-15 {
+            if q < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let r = q / p;
+        if p < 0.0 {
+            t0 = t0.max(r);
+        } else {
+            t1 = t1.min(r);
+        }
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some([
+        [a[0] + dx * t0, a[1] + dy * t0],
+        [a[0] + dx * t1, a[1] + dy * t1],
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clip_segment_rect;
+
+    #[test]
+    fn clips_infinite_segment_to_rectangle() {
+        let segment = clip_segment_rect([-10.0, 5.0], [20.0, 5.0], [0.0, 0.0, 10.0, 10.0]);
+        assert_eq!(segment, Some([[0.0, 5.0], [10.0, 5.0]]));
+
+        let outside = clip_segment_rect([-10.0, 20.0], [20.0, 20.0], [0.0, 0.0, 10.0, 10.0]);
+        assert_eq!(outside, None);
+    }
+}

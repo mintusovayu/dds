@@ -71,4 +71,20 @@ def configure_dds_logging(log_file_path: str, level: int) -> logging.Logger:
     logger.addHandler(handler)
     logger.setLevel(level)
     logger.propagate = False
+
+    # Infrastructure/application loggers live outside the ``dds`` namespace.
+    # Attach the same file handler to the root with a namespace filter so
+    # dds_core/dds_web.bootstrap records reach the operational log too.
+    root = logging.getLogger()
+
+    class _DdsNamespaceFilter(logging.Filter):
+        def filter(self, record: logging.LogRecord) -> bool:
+            return record.name.startswith(("dds", "dds_core", "dds_web"))
+
+    for existing in list(root.handlers):
+        if getattr(existing, "_dds_file_handler", False):
+            root.removeHandler(existing)
+    handler.addFilter(_DdsNamespaceFilter())
+    root.addHandler(handler)
+    root.setLevel(min(root.level or level, level))
     return logger

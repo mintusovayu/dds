@@ -53,6 +53,8 @@ pub(super) fn collect_proxy(
             block_path: block_path.to_vec(),
             bbox,
             lineweight,
+            line_type: None,
+            underlay: None,
             fill_pattern: None,
             fill_gradient: None,
             fill_loops: None,

@@ -821,3 +821,17 @@ def test_search_result_carries_doc_title_and_object_code(
     text = backend.search("alpha", limit=10)
     assert text[0].doc_title == "Наименование по RB"
     assert text[0].building_object_code == "04a"
+
+
+def test_empty_query_pagination_uses_offset(
+    adapter: SQLiteAdapter,
+    backend: FTS5SearchBackend,
+) -> None:
+    """Пустая выдача выбирает документы через OFFSET, а не cursor."""
+    for index in range(6):
+        _add_document_with_pages(adapter, f"empty_{index}", ["alpha"])
+    first, total = backend.search_with_count("", SearchFilters(), limit=2, offset=0)
+    second, total2 = backend.search_with_count("", SearchFilters(), limit=2, offset=2)
+    assert total == total2 == 6
+    assert len(first) == len(second) == 2
+    assert {item.doc_id for item in first}.isdisjoint({item.doc_id for item in second})

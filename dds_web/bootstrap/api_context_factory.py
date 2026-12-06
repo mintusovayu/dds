@@ -111,6 +111,22 @@ def create_api_context(
             if components.dwg_components is not None
             else None
         ),
+        dwg_asset_service=(
+            components.dwg_components.asset_service
+            if components.dwg_components is not None
+            else None
+        ),
+        dwg_mesh_extractor=(
+            components.dwg_components.mesh_extractor
+            if components.dwg_components is not None
+            else None
+        ),
+        dwg_meta_extractor=(
+            components.dwg_components.meta_extractor
+            if components.dwg_components is not None
+            else None
+        ),
+        dwg_semaphore=asyncio.Semaphore(2),
         plot_style_service=(
             components.dwg_components.plot_style_service
             if components.dwg_components is not None

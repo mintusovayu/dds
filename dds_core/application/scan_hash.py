@@ -74,6 +74,10 @@ class FileHashService:
                 cached_doc_id,
             )
             if is_duplicate:
+                # A changed file can become a duplicate of another file.
+                # The old path must not keep its previous searchable row.
+                if cached_doc_id:
+                    self._indexer.remove_document(cached_doc_id)
                 return HashResult(
                     outcome=HashOutcome.DUPLICATE,
                     abs_file_path=file_path,

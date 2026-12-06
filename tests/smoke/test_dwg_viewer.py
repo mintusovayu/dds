@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import time
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import Page
 
@@ -10,7 +12,7 @@ from playwright.sync_api import Page
 def _scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 41,
+        "extractor_version": 42,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -131,7 +133,7 @@ def test_dwg_viewer_tool_palette_and_ruler(admin_page: Page) -> None:
 def _paper_scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 41,
+        "extractor_version": 42,
         "file_sha256": "b" * 64,
         "acad_version": "AC1032",
         "layouts": [
@@ -279,7 +281,7 @@ def _shx_scene() -> dict:
         font=DwgSceneFont(style="GOST type A"),
     )
     artifact = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=41, file_sha256="d" * 64,
+        scene_format_version=3, extractor_version=42, file_sha256="d" * 64,
         acad_version="AC1032", layouts=(DwgSceneLayout("Model", "model"),),
         layers=(DwgSceneLayer("0", "#ffffff", True, True, 1),),
         entities=(text,), extents=(0.0, 0.0, 0.0, 80.0, 30.0, 0.0), stats=(),
@@ -333,7 +335,7 @@ def _hatch_scene() -> dict:
         [[35, 35], [65, 35], [65, 65], [35, 65]],
     ]
     return {
-        "scene_format_version": 3, "extractor_version": 41,
+        "scene_format_version": 3, "extractor_version": 42,
         "file_sha256": "e" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -394,7 +396,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
     from PIL import Image, ImageChops
 
     scene = {
-        "scene_format_version": 3, "extractor_version": 41,
+        "scene_format_version": 3, "extractor_version": 42,
         "file_sha256": "f" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -449,7 +451,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
 
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 41,
+        "scene_format_version": 3, "extractor_version": 42,
         "file_sha256": "a" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -485,7 +487,7 @@ def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
 
 def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 41,
+        "scene_format_version": 3, "extractor_version": 42,
         "file_sha256": "b" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -524,7 +526,7 @@ def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
 
 def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 41,
+        "scene_format_version": 3, "extractor_version": 42,
         "file_sha256": "c" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -562,7 +564,7 @@ def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
 
 def test_dwg_calibration_sets_coefficient(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 41,
+        "scene_format_version": 3, "extractor_version": 42,
         "file_sha256": "d" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -642,3 +644,765 @@ def test_dwg_viewer_requests_tiles_for_truncated_scene(admin_page: Page) -> None
     assert tile_requests, "truncated scene must request at least one tile"
     assert all("/dwg/tiles/" in url and "layout=Model" in url for url in tile_requests)
     admin_page.evaluate("window.DwgViewer.close()")
+
+
+def test_paper_layout_uses_layout_extents_for_min_span(admin_page: Page) -> None:
+    scene = _paper_scene()
+    meta = {
+        "doc_id": "dwg-paper-span",
+        "file_sha256": scene["file_sha256"],
+        "acad_version": scene["acad_version"],
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": [-500000, -500000, 0, 500000, 500000, 0],
+        "layout_extents": {
+            "Model": [-500000, -500000, 0, 500000, 500000, 0],
+            "Лист0": [0, 0, 0, 100, 100, 0],
+        },
+        "stats": {},
+    }
+    seen: list[str] = []
+    admin_page.route(
+        "**/api/documents/dwg-paper-span/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+
+    def _scene(route) -> None:
+        seen.append(route.request.url)
+        route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        )
+
+    admin_page.route("**/api/documents/dwg-paper-span/dwg/scene?layout=*", _scene)
+    admin_page.evaluate("window.DwgViewer.open('dwg-paper-span', 'paper.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.wait_for_timeout(500)
+    assert seen
+    query = parse_qs(urlparse(seen[0]).query)
+    min_span = float(query.get("min_span", ["0"])[0])
+    assert min_span < 1.0, seen[0]
+
+
+def test_dwg_underlay_requests_pdf_page(admin_page: Page) -> None:
+    scene = _paper_scene()
+    scene["entities"].append(
+        {
+            "handle": "Handle(underlay-1)",
+            "kind": "UNDERLAY",
+            "layer": "0",
+            "color": "#ffffff",
+            "space": "paper",
+            "layout": "Лист0",
+            "block_path": [],
+            "bbox": [10, 10, 0, 90, 90, 0],
+            "underlay": {
+                "file_path": "underlay.pdf",
+                "page_name": "1",
+                "insertion": [10, 10],
+                "x_scale": 1,
+                "y_scale": 1,
+                "rotation": 0,
+                "clip": [[10, 10], [90, 10], [90, 90], [10, 90]],
+            },
+            "geometry": {
+                "kind": "text",
+                "text": "UNDERLAY underlay.pdf#1",
+                "anchor": [10, 10],
+                "height": 1,
+                "rotation": 0,
+            },
+        }
+    )
+    meta = {
+        "doc_id": "dwg-underlay",
+        "file_sha256": scene["file_sha256"],
+        "acad_version": scene["acad_version"],
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"], "Лист0": scene["extents"]},
+        "stats": {},
+    }
+    seen: list[str] = []
+    admin_page.route(
+        "**/api/documents/dwg-underlay/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-underlay/dwg/scene?layout=*",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        ),
+    )
+
+    def _image(route) -> None:
+        seen.append(route.request.url)
+        route.fulfill(
+            status=200,
+            content_type="image/png",
+            headers={
+                "X-DDS-Page-Width": "100",
+                "X-DDS-Page-Height": "50",
+            },
+            body=b"\x89PNG\r\n\x1a\n",
+        )
+
+    admin_page.route("**/api/documents/dwg-underlay/dwg/underlay/*", _image)
+    admin_page.evaluate("window.DwgViewer.open('dwg-underlay', 'underlay.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.wait_for_timeout(700)
+    assert seen
+    assert "underlay" in seen[0]
+
+
+def test_dwg_bootstrap_uses_single_layout_payload(admin_page: Page) -> None:
+    scene = _scene()
+    seen: list[str] = []
+
+    def _bootstrap(route) -> None:
+        seen.append(route.request.url)
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(scene),
+        )
+
+    admin_page.route("**/api/documents/dwg-bootstrap/dwg/bootstrap?layout=**", _bootstrap)
+    admin_page.evaluate("window.DwgViewer.open('dwg-bootstrap', 'bootstrap.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.wait_for_timeout(600)
+    assert seen
+    assert admin_page.locator(".dwg-viewer__canvas").count() == 1
+    assert admin_page.locator(".dwg-viewer__select").first.input_value() == "Model"
+
+
+def test_dwg_tile_binary_points_survive_zoom(admin_page: Page) -> None:
+    import base64
+    import struct
+
+    scene = _scene()
+    line = scene["entities"][0]
+    scene["entities"] = [line]
+    scene["stats"] = {"entities": 1}
+    meta = {
+        "doc_id": "dwg-binary-tile",
+        "file_sha256": scene["file_sha256"],
+        "acad_version": scene["acad_version"],
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "stats": scene["stats"],
+    }
+    tile_payload = json.loads(json.dumps(scene))
+    tile_entity = tile_payload["entities"][0]
+    tile_entity["geometry"] = {
+        "kind": "line",
+        "points_ref": [0, 2],
+    }
+    tile_payload["point_buffer"] = base64.b64encode(
+        struct.pack("<4d", 10.0, 10.0, 90.0, 90.0)
+    ).decode("ascii")
+    tile_payload["point_count"] = 2
+
+    admin_page.route(
+        "**/api/documents/dwg-binary-tile/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-binary-tile/dwg/scene?layout=Model*",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-binary-tile/dwg/tiles/**",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(tile_payload)
+        ),
+    )
+    admin_page.evaluate("window.DwgViewer.open('dwg-binary-tile', 'binary.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.wait_for_timeout(500)
+
+    box = admin_page.locator(".dwg-viewer__canvas").bounding_box()
+    assert box
+    admin_page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    admin_page.mouse.wheel(0, -120)
+    admin_page.wait_for_timeout(1200)
+    painted = admin_page.evaluate(
+        """() => {
+          const canvas = document.querySelector('.dwg-viewer__canvas');
+          const ctx = canvas.getContext('2d');
+          const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          let count = 0;
+          for (let index = 0; index < data.length; index += 4) {
+            if (data[index] > 30 || data[index + 1] > 30 || data[index + 2] > 30) count += 1;
+          }
+          return count;
+        }"""
+    )
+    assert painted > 50, painted
+    admin_page.evaluate("window.DwgViewer.close()")
+
+
+def _all_objects_scene() -> dict:
+    base = _scene()
+    base["entities"] = [
+        {
+            "handle": "line",
+            "kind": "LINE",
+            "layer": "0",
+            "color": "#ffffff",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [0, 0, 0, 100, 100, 0],
+            "geometry": {"kind": "line", "points": [[0, 0], [100, 100]]},
+        },
+        {
+            "handle": "poly",
+            "kind": "POLYLINE",
+            "layer": "0",
+            "color": "#ffffff",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [10, 20, 0, 90, 80, 0],
+            "geometry": {
+                "kind": "polyline",
+                "points": [[10, 20], [30, 80], [50, 30], [70, 80], [90, 20]],
+            },
+        },
+        {
+            "handle": "circle",
+            "kind": "CIRCLE",
+            "layer": "0",
+            "color": "#ffffff",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [10, 10, 0, 30, 30, 0],
+            "geometry": {"kind": "circle", "center": [20, 20], "radius": 10},
+        },
+        {
+            "handle": "arc",
+            "kind": "ARC",
+            "layer": "0",
+            "color": "#ffffff",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [70, 10, 0, 90, 30, 0],
+            "geometry": {
+                "kind": "arc",
+                "center": [80, 20],
+                "radius": 10,
+                "start_angle": 0,
+                "end_angle": 3.141592653589793,
+            },
+        },
+        {
+            "handle": "point",
+            "kind": "POINT",
+            "layer": "0",
+            "color": "#ffffff",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [49, 49, 0, 51, 51, 0],
+            "geometry": {"kind": "point", "points": [[50, 50]]},
+        },
+        {
+            "handle": "text",
+            "kind": "TEXT",
+            "layer": "0",
+            "color": "#ffffff",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [35, 35, 0, 65, 45, 0],
+            "geometry": {
+                "kind": "text",
+                "text": "ТЕКСТ",
+                "anchor": [35, 35],
+                "height": 5,
+                "rotation": 0,
+            },
+        },
+        {
+            "handle": "solid",
+            "kind": "SOLID",
+            "layer": "0",
+            "color": "#336699",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [5, 60, 0, 25, 80, 0],
+            "geometry": {
+                "kind": "fill",
+                "points": [[5, 60], [25, 60], [25, 80], [5, 80]],
+                "closed": True,
+            },
+            "fill_loops": [[[5, 60], [25, 60], [25, 80], [5, 80]]],
+        },
+        {
+            "handle": "hatch",
+            "kind": "HATCH",
+            "layer": "0",
+            "color": "#1e293b",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [60, 50, 0, 95, 90, 0],
+            "geometry": {
+                "kind": "fill",
+                "points": [[60, 50], [95, 50], [95, 90], [60, 90]],
+                "closed": True,
+            },
+            "fill_loops": [[[60, 50], [95, 50], [95, 90], [60, 90]]],
+            "hatch_loops": [[[60, 50], [95, 50], [95, 90], [60, 90]]],
+            "fill_pattern": {
+                "name": "ANSI31",
+                "color": "#1e293b",
+                "lines": [
+                    {"angle": 0.785398, "base": [0, 0], "offset": [0, 5], "dashes": []}
+                ],
+            },
+        },
+        {
+            "handle": "wipeout",
+            "kind": "WIPEOUT",
+            "layer": "0",
+            "color": "#ffffff",
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [30, 60, 0, 50, 75, 0],
+            "geometry": {
+                "kind": "wipeout",
+                "points": [[30, 60], [50, 60], [50, 75], [30, 75]],
+                "closed": True,
+            },
+            "fill_loops": [[[30, 60], [50, 60], [50, 75], [30, 75]]],
+        },
+    ]
+    base["stats"] = {"entities": len(base["entities"])}
+    base["layers"][0]["entity_count"] = len(base["entities"])
+    return base
+
+
+def test_dwg_zoom_keeps_all_supported_objects(admin_page: Page) -> None:
+    import base64
+    import struct
+
+    scene = _all_objects_scene()
+    meta = {
+        "doc_id": "dwg-all-objects",
+        "file_sha256": scene["file_sha256"],
+        "acad_version": scene["acad_version"],
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "stats": scene["stats"],
+    }
+    tile_payload = json.loads(json.dumps(scene))
+    tile_payload["truncated"] = False
+    point_values = [
+        0.0, 0.0, 100.0, 100.0,
+        10.0, 20.0, 30.0, 80.0, 50.0, 30.0, 70.0, 80.0, 90.0, 20.0,
+    ]
+    line = next(item for item in tile_payload["entities"] if item["handle"] == "line")
+    poly = next(item for item in tile_payload["entities"] if item["handle"] == "poly")
+    line["geometry"] = {"kind": "line", "points_ref": [0, 2]}
+    poly["geometry"] = {"kind": "polyline", "points_ref": [2, 5]}
+    tile_payload["point_buffer"] = base64.b64encode(
+        struct.pack("<14d", *point_values)
+    ).decode("ascii")
+    tile_payload["point_count"] = 7
+    tile_seen: list[str] = []
+
+    def tile(route) -> None:
+        tile_seen.append(route.request.url)
+        route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(tile_payload),
+        )
+
+    admin_page.route(
+        "**/api/documents/dwg-all-objects/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-all-objects/dwg/scene?layout=Model*",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        ),
+    )
+    admin_page.route("**/api/documents/dwg-all-objects/dwg/tiles/**", tile)
+
+    admin_page.evaluate(
+        """() => {
+          window.__ddsDrawAudit = { calls: {}, bad: [] };
+          const renderer = window.DDSDwgRender;
+          const original = renderer.drawEntity;
+          renderer.drawEntity = function (ctx, state, entity) {
+            const geometry = entity && entity.geometry;
+            const kind = geometry && geometry.kind;
+            window.__ddsDrawAudit.calls[kind] =
+              (window.__ddsDrawAudit.calls[kind] || 0) + 1;
+            if ((kind === "line" || kind === "polyline") &&
+                (!Array.isArray(geometry.points) || geometry.points.length < 2)) {
+              window.__ddsDrawAudit.bad.push(entity.handle + ":" + kind);
+            }
+            if ((kind === "fill" || kind === "wipeout") &&
+                (!Array.isArray(entity.fill_loops) || !entity.fill_loops.length)) {
+              window.__ddsDrawAudit.bad.push(entity.handle + ":" + kind + ":loops");
+            }
+            return original.apply(this, arguments);
+          };
+        }"""
+    )
+    admin_page.evaluate(
+        "window.DwgViewer.open('dwg-all-objects', 'all-objects.dwg')"
+    )
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.wait_for_timeout(800)
+
+    box = admin_page.locator(".dwg-viewer__canvas").bounding_box()
+    assert box
+    admin_page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    admin_page.mouse.wheel(0, -180)
+    admin_page.wait_for_timeout(1400)
+
+    audit = admin_page.evaluate("window.__ddsDrawAudit")
+    assert tile_seen, "zoom must load a tile"
+    assert audit["bad"] == [], audit["bad"]
+    calls = audit["calls"]
+    for kind in ("line", "polyline", "circle", "arc", "point", "text", "fill", "wipeout"):
+        assert calls.get(kind, 0) > 0, (kind, calls)
+    admin_page.evaluate("window.DwgViewer.close()")
+
+
+def _dwg_card(doc_id: str = "dwg-inline") -> dict:
+    return {
+        "document": {
+            "doc_id": doc_id,
+            "file_path": "TDM/1800-0000-270-DIA-013-2.pdf",
+            "native_file_path": "TDM/1800-0000-270-DIA-013-2_NATIVE.DWG",
+            "native_file_name": "1800-0000-270-DIA-013-2_NATIVE.DWG",
+            "native_extension": ".DWG",
+            "file_size": 1000,
+            "page_count": 1,
+        },
+        "role": "official",
+        "family": {"family_key": "DIA-013-2", "as": [], "fd": [], "tqr": []},
+        "related": {},
+        "diagnostics": {"status": "ok"},
+        "document_set": {
+            "set_key": "DIA-013",
+            "active_doc_id": doc_id,
+            "related_tags": ["DIA", "КЛАСТЕР №1"],
+            "items": [
+                {
+                    "family_key": "DIA-013-2",
+                    "type_code": "DIA",
+                    "current": True,
+                    "revisions": [{
+                        "doc_id": doc_id,
+                        "file_path": "TDM/1800-0000-270-DIA-013-2.pdf",
+                        "native_file_path": "TDM/1800-0000-270-DIA-013-2_NATIVE.DWG",
+                        "native_file_name": "1800-0000-270-DIA-013-2_NATIVE.DWG",
+                        "revision": 2,
+                    }],
+                },
+                {
+                    "family_key": "DIA-013-1",
+                    "type_code": "DIA",
+                    "revisions": [{
+                        "doc_id": "dwg-inline-1",
+                        "file_path": "TDM/1800-0000-270-DIA-013-1.pdf",
+                        "native_file_path": "TDM/1800-0000-270-DIA-013-1_NATIVE.DWG",
+                        "native_file_name": "1800-0000-270-DIA-013-1_NATIVE.DWG",
+                        "revision": 1,
+                    }],
+                },
+            ],
+        },
+    }
+
+
+def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
+    """DWG renders inline, layers live in rail, solo is reversible."""
+    doc_id = "dwg-inline"
+    scene = _scene()
+    meta = {
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 42,
+        "stats": {"entities": 2},
+    }
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        "**/api/documents/dwg-inline/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-inline/dwg/meta",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-inline/dwg/scene?layout=Model*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
+    )
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+    admin_page.wait_for_selector(".doc-rail")
+    admin_page.wait_for_selector("[data-rail-section='layers'].is-open")
+    admin_page.wait_for_selector("[data-layer='0']")
+    assert admin_page.locator(".dwg-viewer").count() == 0
+    assert admin_page.locator("[data-view-mode='dwg'].active").count() == 1
+    assert admin_page.locator('.dwg-embed__tools [title="3D shaded view"]').count() == 0
+    assert admin_page.locator('[data-reset-layers]').count() == 0
+    assert admin_page.locator('[data-all-layers]').inner_text().strip() == ""
+    assert admin_page.locator(".doc-rail__title").count() == 0
+    assert admin_page.locator(".doc-card__set-filter").count() == 0
+    assert admin_page.locator(".doc-card__set-title").inner_text() == "DIA-013"
+    assert "Комплект документации" not in admin_page.locator(
+        "#doc-set-dwg-inline"
+    ).inner_text()
+    layer_section = admin_page.locator("[data-rail-section='layers']")
+    assert layer_section.locator(".doc-rail__count").inner_text() == "1"
+    assert admin_page.locator(".dwg-embed__hint").count() == 0
+    font_metrics = admin_page.evaluate(
+        """() => {
+          const title = document.querySelector('.doc-card__set-title');
+          const group = document.querySelector('.doc-card__set-group-title');
+          const a = getComputedStyle(title);
+          const b = getComputedStyle(group);
+          return {titleSize: a.fontSize, groupSize: b.fontSize,
+                  titleWeight: a.fontWeight, groupWeight: b.fontWeight};
+        }"""
+    )
+    assert font_metrics["titleSize"] == font_metrics["groupSize"]
+    assert font_metrics["titleWeight"] == font_metrics["groupWeight"]
+
+    set_section = admin_page.locator("[data-rail-section='set']")
+    set_head = set_section.locator(".doc-rail__head")
+    set_lead = set_section.locator(".doc-rail__lead-icon")
+    set_open_transform = set_lead.evaluate("el => getComputedStyle(el).transform")
+    set_head.click()
+    admin_page.wait_for_timeout(250)
+    set_closed_transform = set_lead.evaluate("el => getComputedStyle(el).transform")
+    assert set_open_transform != set_closed_transform
+    set_head.click()
+    admin_page.wait_for_timeout(250)
+
+    section = admin_page.locator("[data-rail-section='layers']")
+    head = section.locator(".doc-rail__head")
+    sheet_mid = section.locator(".doc-rail__layers-sheet--mid")
+    layers_open_transform = sheet_mid.evaluate("el => getComputedStyle(el).transform")
+    head.click()
+    admin_page.wait_for_timeout(250)
+    assert section.locator(".doc-rail__body").is_visible() is False
+    layers_closed_transform = sheet_mid.evaluate("el => getComputedStyle(el).transform")
+    assert layers_open_transform != layers_closed_transform
+    head.click()
+    admin_page.wait_for_timeout(250)
+    assert section.locator(".doc-rail__body").is_visible() is True
+
+    solo = admin_page.locator("[data-layer='0'] [data-layer-solo]")
+    solo.click()
+    admin_page.wait_for_timeout(150)
+    assert solo.get_attribute("aria-pressed") == "true"
+    assert admin_page.locator("[data-layer='0'].is-solo").count() == 1
+    solo.click()
+    admin_page.wait_for_timeout(150)
+    assert solo.get_attribute("aria-pressed") == "false"
+    assert admin_page.locator("[data-layer='0'].is-solo").count() == 0
+
+    # A rail whose accordion content is taller than its visible area must
+    # expose a vertical scrollbar, not clip the accordion.
+    scroll_metrics = admin_page.evaluate(
+        """() => {
+          const panel = document.getElementById('doc-set-dwg-inline');
+          panel.style.height = '180px';
+          const filler = document.createElement('div');
+          filler.style.height = '1200px';
+          filler.dataset.scrollTest = '1';
+          panel.appendChild(filler);
+          return {
+            clientHeight: panel.clientHeight,
+            scrollHeight: panel.scrollHeight,
+            overflowY: getComputedStyle(panel).overflowY,
+          };
+        }"""
+    )
+    assert scroll_metrics["scrollHeight"] > scroll_metrics["clientHeight"]
+    assert scroll_metrics["overflowY"] == "auto"
+
+    frame_gaps = admin_page.evaluate(
+        """() => ({
+          body: getComputedStyle(document.querySelector('.doc-body')).gap,
+          relations: getComputedStyle(
+            document.querySelector('.doc-card__relations-grid')
+          ).gap,
+          cardTop: getComputedStyle(
+            document.querySelector('.doc-card')
+          ).marginTop,
+        })"""
+    )
+    assert frame_gaps == {
+        "body": "12px", "relations": "12px", "cardTop": "12px"
+    }, frame_gaps
+
+    # Fullscreen is the existing document fullscreen, not a browser modal.
+    full_button = admin_page.locator(".dwg-embed [data-tool='full']")
+    assert full_button.get_attribute("aria-pressed") == "false"
+    assert full_button.get_attribute("title") == "Полный экран"
+    full_button.click()
+    admin_page.wait_for_selector(".tab-panel.is-fullscreen")
+    admin_page.wait_for_timeout(100)
+    assert full_button.get_attribute("aria-pressed") == "true"
+    assert full_button.get_attribute("title") == "Выйти из полного экрана"
+    admin_page.keyboard.press("Escape")
+    admin_page.wait_for_timeout(150)
+    assert admin_page.locator(".tab-panel.is-fullscreen").count() == 0
+    assert full_button.get_attribute("aria-pressed") == "false"
+    assert full_button.get_attribute("title") == "Полный экран"
+    assert admin_page.locator(".dwg-embed [data-tool='pan']").count() == 0
+    assert admin_page.locator(".dwg-embed [data-tool='fit']").count() == 0
+    assert admin_page.locator(".dwg-embed [data-tool='layers']").count() == 0
+    admin_page.evaluate("window.DdsWorkspace.destroy('dwg-inline')")
+
+
+def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Page) -> None:
+    doc_id = "dwg-prefetch"
+    scene = _scene()
+    meta = {
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 42,
+        "stats": {"entities": 2},
+    }
+    card = _dwg_card(doc_id)
+    order: list[str] = []
+    admin_page.route(
+        "**/api/documents/dwg-prefetch/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-prefetch",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "doc_id": doc_id, "page_count": 1, "file_path": "TDM/test.pdf",
+        })),
+    )
+    def dwg_meta(route) -> None:
+        order.append("meta")
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(meta))
+    def dwg_scene(route) -> None:
+        order.append("scene")
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(scene))
+    admin_page.route("**/api/documents/dwg-prefetch/dwg/meta", dwg_meta)
+    admin_page.route("**/api/documents/dwg-prefetch/dwg/scene?layout=Model*", dwg_scene)
+    admin_page.route(
+        "**/api/documents/dwg-prefetch/pages/**",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"text": "page"})),
+    )
+
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
+    )
+    admin_page.wait_for_selector(f"#doc-set-{doc_id} .doc-rail")
+    admin_page.wait_for_selector("[data-rail-section='layers'].is-open", timeout=5000)
+    admin_page.wait_for_selector("[data-layer='0']", timeout=5000)
+    # Card rendering intentionally warms metadata only; the full scene is
+    # loaded when the user actually switches to DWG.
+    assert order == ["meta"]
+    assert admin_page.locator("[data-view-mode='dwg']").is_visible()
+
+    # Interacting with the layer panel enters DWG without a modal.
+    admin_page.locator("[data-layer='0'] [data-layer-visible]").click()
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+    assert admin_page.locator(".dwg-viewer").count() == 0
+
+    # The DWG chip also enters the inline mode.
+    admin_page.locator("[data-view-mode='render']").click()
+    admin_page.wait_for_timeout(200)
+    admin_page.locator("[data-view-mode='dwg']").click()
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+
+    # Clicking a DWG link in the set carries previewMode=dwg.
+    admin_page.evaluate(
+        """() => {
+          window.__opened = null;
+          const original = window.DDSApp.openDocumentTab;
+          window.DDSApp.openDocumentTab = function (id, name, page, options) {
+            window.__opened = {id: id, options: options || {}};
+          };
+          window.DDSApp.__restoreOpen = original;
+        }"""
+    )
+    link = admin_page.locator(".doc-rail [data-preview-mode='dwg']").first
+    assert link.count() == 1
+    link.click()
+    opened = admin_page.evaluate("window.__opened")
+    assert opened and opened["options"].get("previewMode") == "dwg"
+    admin_page.evaluate("window.DdsWorkspace.destroy('dwg-prefetch')")
+
+
+def test_rail_keeps_layers_when_card_arrives_after_preview(admin_page: Page) -> None:
+    """Regression: preview meta must not be lost while the card is loading."""
+    doc_id = "dwg-race"
+    scene = _scene()
+    meta = {
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 42,
+        "stats": {"entities": 2},
+    }
+    card = _dwg_card(doc_id)
+
+    def delayed_card(route) -> None:
+        time.sleep(0.45)
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(card))
+
+    admin_page.route("**/api/documents/dwg-race/card", delayed_card)
+    admin_page.route(
+        "**/api/documents/dwg-race/dwg/meta",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-race/dwg/scene?layout=Model*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
+    )
+    admin_page.wait_for_selector("[data-layer='0']", timeout=10000)
+    assert admin_page.locator(".doc-rail__layer").count() == 1
+    assert "Загружаем имена слоёв" not in admin_page.locator(
+        "[data-layers-body]"
+    ).inner_text()

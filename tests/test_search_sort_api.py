@@ -134,3 +134,37 @@ def test_tags_only_param_reaches_backend() -> None:
             assert engine.calls[0].tag_query == "1550"
     finally:
         deps.api_executor.shutdown(wait=True)
+
+
+def test_empty_query_does_not_emit_keyset_cursor() -> None:
+    class _ManyEngine:
+        def search_with_count(self, *, query, filters, limit, offset):
+            assert query == ""
+            return [
+                SearchResult(
+                    doc_id="d1",
+                    file_path="A.pdf",
+                    pages=[PageHit(page_number=0, snippet="alpha")],
+                    relevance_score=1.0,
+                )
+            ], 10
+
+    engine = _ManyEngine()
+    deps = SimpleNamespace(
+        search_engine=engine,
+        api_executor=ThreadPoolExecutor(max_workers=1),
+        document_relation_service=None,
+        native_file_repository=None,
+        event_bus=SimpleNamespace(publish=lambda _event: None),
+        enrichment_cache=None,
+    )
+    app = FastAPI()
+    app.include_router(api_router)
+    app.dependency_overrides[get_search_deps] = lambda: deps
+    try:
+        with TestClient(app) as client:
+            empty = client.get("/api/search", params={"q": "", "limit": 1})
+            assert empty.status_code == 200
+            assert empty.json()["next_cursor"] is None
+    finally:
+        deps.api_executor.shutdown(wait=True)

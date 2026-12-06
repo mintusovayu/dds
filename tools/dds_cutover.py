@@ -182,6 +182,15 @@ def command_execute(args: argparse.Namespace) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         if args.rollback_on_failure:
             try:
+                # The failed candidate may still be running. Rollback needs
+                # a free instance lock; stop it explicitly first.
+                if args.stop_command:
+                    _run_command(args.stop_command)
+                    deadline = time.monotonic() + args.stop_timeout
+                    while time.monotonic() < deadline:
+                        if _lock_available(check.get("db_path", "")):
+                            break
+                        time.sleep(0.5)
                 command_rollback(
                     argparse.Namespace(
                         root=args.root,

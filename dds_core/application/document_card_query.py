@@ -46,6 +46,19 @@ class DocumentCardQuery:
         item["native_file_name"] = path.replace("\\", "/").rsplit("/", 1)[-1]
         item["native_extension"] = str(native[2])
 
+    @staticmethod
+    def _dwg_descriptor(doc: dict[str, Any]) -> dict[str, Any]:
+        path = doc.get("native_file_path")
+        name = doc.get("native_file_name")
+        extension = str(doc.get("native_extension") or "").lower()
+        if path and (extension == ".dwg" or str(name or "").lower().endswith(".dwg")):
+            return {
+                "available": True,
+                "native_file_name": name,
+                "native_file_path": path,
+            }
+        return {"available": False}
+
     def get_card(self, doc_id: str) -> dict[str, Any] | None:
         doc = self._repository.document(doc_id)
         if doc is None:
@@ -70,6 +83,7 @@ class DocumentCardQuery:
                     "unresolved": [],
                 },
                 "diagnostics": {"status": "not_built", "indexing": indexing},
+                "dwg": self._dwg_descriptor(doc),
             }
         family_id, role, _official_rev, _c_kind, _c_num, _c_rev = member
         family_key = self._repository.family_key(str(family_id))
@@ -114,7 +128,7 @@ class DocumentCardQuery:
                 else (1, str(item.get("revision") or ""))
             )
         )
-        if role == "official" and family_key:
+        if family_key:
             document_set = self._build_document_set(family_key, doc_id)
             if document_set is not None:
                 tags_for_doc = getattr(self._repository, "tags_for_doc", None)
@@ -142,6 +156,8 @@ class DocumentCardQuery:
                     self._repository.native_for_docs([str(base[1])]).get(str(base[1])),
                 )
         self._apply_native_to_related(result)
+        result["dwg"] = self._dwg_descriptor(result.get("document") or {})
+
         return result
 
     @staticmethod

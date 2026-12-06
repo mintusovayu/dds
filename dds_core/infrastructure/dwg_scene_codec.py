@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import math
+import struct
 from typing import Any
 
 from ..domain.dwg_scene import (
@@ -18,8 +20,10 @@ from ..domain.dwg_scene import (
     DwgSceneGradient,
     DwgSceneLayer,
     DwgSceneLayout,
+    DwgSceneLineType,
     DwgScenePatternLine,
     DwgSceneTextLayout,
+    DwgSceneUnderlay,
 )
 
 
@@ -40,19 +44,21 @@ def _unknown(mapping: dict[str, Any], allowed: set[str], where: str) -> None:
 _ROOT_KEYS = {
     "scene_format_version", "extractor_version", "file_sha256", "acad_version",
     "layouts", "layers", "entities", "extents", "stats", "paper_unit_mm",
-    "drawing_units", "plot_dpi", "clip",
+    "drawing_units", "plot_dpi", "clip", "clips", "line_types",
+    "point_buffer", "point_count",
 }
 _LAYER_KEYS = {"name", "color", "visible", "plottable", "entity_count", "aci"}
 _LAYOUT_KEYS = {"name", "kind"}
 _ENTITY_KEYS = {
     "handle", "kind", "layer", "color", "draw_order", "viewport_id",
-    "model_units_per_paper", "clip", "visible", "aci", "font", "space",
-    "layout", "block_path", "bbox", "lineweight", "fill_pattern",
-    "fill_gradient", "fill_loops", "hatch_loops", "text_paths",
+    "model_units_per_paper", "clip", "clip_ref", "line_type_ref", "visible", "aci", "font", "space",
+    "layout", "block_path", "bbox", "lineweight", "line_type", "underlay", "fill_pattern",
+    "fill_gradient", "fill_loops", "fill_loops_ref", "hatch_loops", "hatch_loops_ref",
+    "text_paths", "text_paths_ref",
     "geometry", "text_layout",
 }
 _GEOMETRY_KEYS = {
-    "kind", "points", "closed", "center", "radius", "start_angle",
+    "kind", "points", "points_ref", "closed", "center", "radius", "start_angle",
     "end_angle", "text", "anchor", "height", "rotation",
 }
 
@@ -109,6 +115,7 @@ def _font(value: Any) -> DwgSceneFont | None:
         family=str(value["family"]) if value.get("family") else None,
         file=str(value["file"]) if value.get("file") else None,
         kind=str(value["kind"]) if value.get("kind") else None,
+        big_font=str(value["big_font"]) if value.get("big_font") else None,
     )
 
 
@@ -165,10 +172,27 @@ def _layer(item: Any, strict: bool) -> DwgSceneLayer:
     )
 
 
-def _geometry(payload: dict[str, Any], strict: bool = False) -> DwgSceneGeometry:
+def _geometry(
+    payload: dict[str, Any],
+    strict: bool = False,
+    point_buffer: list[tuple[float, float]] | None = None,
+) -> DwgSceneGeometry:
     if strict:
         _unknown(payload, _GEOMETRY_KEYS, "geometry")
     points_payload = payload.get("points") or []
+    reference = payload.get("points_ref")
+    if reference is not None:
+        if (
+            not isinstance(reference, (list, tuple))
+            or len(reference) != 2
+            or not all(isinstance(value, int) and not isinstance(value, bool) for value in reference)
+            or point_buffer is None
+        ):
+            raise DwgSceneContractError("geometry.points_ref must be [start,count]")
+        start, count = reference
+        if start < 0 or count < 0 or start + count > len(point_buffer):
+            raise DwgSceneContractError("geometry.points_ref out of range")
+        points_payload = [[x, y] for x, y in point_buffer[start : start + count]]
     if not isinstance(points_payload, list):
         raise DwgSceneContractError("geometry.points must be a list")
     points = tuple(_pair(point) for point in points_payload)
@@ -265,7 +289,93 @@ def _text_layout(value: Any) -> DwgSceneTextLayout | None:
     )
 
 
-def _entity(item: Any, strict: bool) -> DwgSceneEntity:
+def _line_type(value: Any) -> DwgSceneLineType | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise DwgSceneContractError("line_type must be an object")
+    pattern = value.get("pattern")
+    if not isinstance(pattern, (list, tuple)) or not pattern:
+        raise DwgSceneContractError("line_type.pattern must be a non-empty list")
+    values = []
+    for item in pattern:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            raise DwgSceneContractError("line_type.pattern must contain numbers")
+        number = float(item)
+        if not math.isfinite(number) or abs(number) > 1e9:
+            raise DwgSceneContractError("line_type.pattern value is invalid")
+        values.append(number)
+    scale = value.get("scale", 1.0)
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)):
+        raise DwgSceneContractError("line_type.scale must be a number")
+    scale = float(scale)
+    if not math.isfinite(scale) or scale <= 0:
+        raise DwgSceneContractError("line_type.scale must be positive")
+    return DwgSceneLineType(pattern=tuple(values), scale=scale)
+
+
+def _underlay(value: Any) -> DwgSceneUnderlay | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise DwgSceneContractError("underlay must be an object")
+    if not isinstance(value.get("file_path"), str) or not isinstance(value.get("page_name"), str):
+        raise DwgSceneContractError("underlay path/page must be strings")
+    insertion = _pair(value.get("insertion"))
+    def number(name: str, default: float = 1.0) -> float:
+        raw = value.get(name, default)
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            raise DwgSceneContractError(f"underlay.{name} must be a number")
+        result = float(raw)
+        if not math.isfinite(result):
+            raise DwgSceneContractError(f"underlay.{name} must be finite")
+        return result
+    raw_clip = value.get("clip")
+    clip_loops = _loops([raw_clip], 3) if raw_clip is not None else None
+    return DwgSceneUnderlay(
+        file_path=value["file_path"],
+        page_name=value["page_name"],
+        insertion=insertion,
+        x_scale=number("x_scale"),
+        y_scale=number("y_scale"),
+        rotation=number("rotation", 0.0),
+        clip=clip_loops[0] if clip_loops else None,
+    )
+
+
+def _ref_loops(
+    item: dict[str, Any],
+    field: str,
+    minimum: int,
+    point_buffer: list[tuple[float, float]] | None,
+) -> tuple[tuple[tuple[float, float], ...], ...] | None:
+    raw = item.get(field + "_ref")
+    if raw is None:
+        return _loops(item.get(field), minimum)
+    if not isinstance(raw, list) or point_buffer is None:
+        raise DwgSceneContractError(f"{field}_ref must be a list")
+    loops: list[tuple[tuple[float, float], ...]] = []
+    for reference in raw:
+        if (
+            not isinstance(reference, (list, tuple))
+            or len(reference) != 2
+            or not all(isinstance(value, int) and not isinstance(value, bool) for value in reference)
+        ):
+            raise DwgSceneContractError(f"{field}_ref must contain [start,count]")
+        start, count = reference
+        if count < minimum or start < 0 or start + count > len(point_buffer):
+            raise DwgSceneContractError(f"{field}_ref out of range")
+        loops.append(tuple(point_buffer[start : start + count]))
+    return tuple(loops)
+
+
+def _entity(
+    item: Any,
+    strict: bool,
+    clips: list[DwgSceneClip] | None = None,
+    line_types: list[DwgSceneLineType] | None = None,
+    point_buffer: list[tuple[float, float]] | None = None,
+) -> DwgSceneEntity:
     if not isinstance(item, dict):
         raise DwgSceneContractError("entity must be an object")
     if strict:
@@ -280,6 +390,30 @@ def _entity(item: Any, strict: bool) -> DwgSceneEntity:
     visible = _require(item, "visible", bool) if strict else item.get("visible", True)
     scale = item.get("model_units_per_paper")
     model_scale = float(scale) if isinstance(scale, (int, float)) and not isinstance(scale, bool) else None
+    line_type = _line_type(item.get("line_type"))
+    if line_type is None and item.get("line_type_ref") is not None:
+        reference = item.get("line_type_ref")
+        if (
+            not isinstance(reference, int)
+            or isinstance(reference, bool)
+            or line_types is None
+            or reference < 0
+            or reference >= len(line_types)
+        ):
+            raise DwgSceneContractError("line_type_ref must reference a scene line type")
+        line_type = line_types[reference]
+    clip = _clip(item.get("clip"))
+    if clip is None and item.get("clip_ref") is not None:
+        reference = item.get("clip_ref")
+        if (
+            not isinstance(reference, int)
+            or isinstance(reference, bool)
+            or clips is None
+            or reference < 0
+            or reference >= len(clips)
+        ):
+            raise DwgSceneContractError("clip_ref must reference a scene clip")
+        clip = clips[reference]
     return DwgSceneEntity(
         handle=_require(item, "handle", str),
         kind=_require(item, "kind", str),
@@ -288,7 +422,7 @@ def _entity(item: Any, strict: bool) -> DwgSceneEntity:
         draw_order=draw_order,
         viewport_id=_optional_int(item.get("viewport_id"), "viewport_id"),
         model_units_per_paper=model_scale,
-        clip=_clip(item.get("clip")),
+        clip=clip,
         visible=visible,
         aci=_optional_int(item.get("aci"), "aci"),
         font=_font(item.get("font")),
@@ -296,13 +430,15 @@ def _entity(item: Any, strict: bool) -> DwgSceneEntity:
         layout=_require(item, "layout", str),
         block_path=tuple(block_path),
         bbox=_bbox(item.get("bbox")),
-        geometry=_geometry(geometry, strict),
+        geometry=_geometry(geometry, strict, point_buffer),
         lineweight=float(item["lineweight"]) if isinstance(item.get("lineweight"), (int, float)) else None,
+        line_type=line_type,
+        underlay=_underlay(item.get("underlay")),
         fill_pattern=_pattern(item.get("fill_pattern")),
         fill_gradient=_gradient(item.get("fill_gradient")),
-        fill_loops=_loops(item.get("fill_loops"), 3),
-        hatch_loops=_loops(item.get("hatch_loops"), 3),
-        text_paths=_loops(item.get("text_paths"), 2),
+        fill_loops=_ref_loops(item, "fill_loops", 3, point_buffer),
+        hatch_loops=_ref_loops(item, "hatch_loops", 3, point_buffer),
+        text_paths=_ref_loops(item, "text_paths", 2, point_buffer),
         text_layout=_text_layout(item.get("text_layout")),
     )
 
@@ -322,6 +458,40 @@ def scene_from_payload(payload: Any) -> DwgSceneArtifact:
         raw_extractor = _require(payload, "extractor_version", int)
         if raw_extractor != DWG_SCENE_EXTRACTOR_VERSION:
             raise DwgSceneContractError("unsupported scene extractor")
+        raw_clips = payload.get("clips") or []
+        if not isinstance(raw_clips, list):
+            raise DwgSceneContractError("clips must be a list")
+        clips: list[DwgSceneClip] = []
+        for raw_clip in raw_clips:
+            clip = _clip({"points": raw_clip})
+            if clip is None:
+                raise DwgSceneContractError("clips entries must be polygons")
+            clips.append(clip)
+        point_buffer: list[tuple[float, float]] = []
+        raw_point_buffer = payload.get("point_buffer")
+        point_count = payload.get("point_count")
+        if raw_point_buffer is not None:
+            if not isinstance(raw_point_buffer, str):
+                raise DwgSceneContractError("point_buffer must be base64")
+            try:
+                raw = base64.b64decode(raw_point_buffer, validate=True)
+            except (ValueError, TypeError) as exc:
+                raise DwgSceneContractError("point_buffer is not valid base64") from exc
+            if len(raw) % 16:
+                raise DwgSceneContractError("point_buffer has invalid length")
+            values = struct.unpack(f"<{len(raw) // 8}d", raw)
+            point_buffer = [(values[index], values[index + 1]) for index in range(0, len(values), 2)]
+            if point_count is not None and point_count != len(point_buffer):
+                raise DwgSceneContractError("point_count does not match point_buffer")
+        raw_line_types = payload.get("line_types") or []
+        if not isinstance(raw_line_types, list):
+            raise DwgSceneContractError("line_types must be a list")
+        line_types: list[DwgSceneLineType] = []
+        for raw_line_type in raw_line_types:
+            line_type = _line_type(raw_line_type)
+            if line_type is None:
+                raise DwgSceneContractError("line_types entries must be objects")
+            line_types.append(line_type)
         stats_payload = payload.get("stats") or {}
         if not isinstance(stats_payload, dict):
             raise DwgSceneContractError("stats must be an object")
@@ -337,7 +507,10 @@ def scene_from_payload(payload: Any) -> DwgSceneArtifact:
             acad_version=_require(payload, "acad_version", str),
             layouts=tuple(_layout(item, strict) for item in _require(payload, "layouts", list)),
             layers=tuple(_layer(item, strict) for item in _require(payload, "layers", list)),
-            entities=tuple(_entity(item, strict) for item in _require(payload, "entities", list)),
+            entities=tuple(
+                _entity(item, strict, clips, line_types, point_buffer)
+                for item in _require(payload, "entities", list)
+            ),
             extents=_extents(payload.get("extents")),
             stats=tuple(stats),
             paper_unit_mm=float(payload.get("paper_unit_mm") or 1.0),

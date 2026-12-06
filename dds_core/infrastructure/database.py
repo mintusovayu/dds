@@ -1048,7 +1048,7 @@ class DatabaseSchemaStatus:
 # поисковом бэкенде (см. ``fts5_search_backend.py``) не требует
 # CTE с FTS5-функциями, поэтому требование SQLite ≥3.34 (для
 # предыдущей реализации через CTE) снято.
-_MIN_SQLITE_VERSION: tuple[int, int, int] = (3, 9, 0)
+_MIN_SQLITE_VERSION: tuple[int, int, int] = (3, 43, 0)
 
 
 # ----------------------------------------------------------------------

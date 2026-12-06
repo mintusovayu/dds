@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import time
 import uuid
 import zipfile
@@ -45,6 +46,10 @@ _EXCLUDED_SUFFIXES = {
     ".log",
     ".pyc",
     ".pyo",
+    ".xlsx",
+    ".xls",
+    ".pdf",
+    ".csv",
 }
 _EXCLUDED_NAMES = {
     "config.json",
@@ -118,6 +123,24 @@ def collect_release_files(source_root: str | Path) -> dict[str, dict[str, Any]]:
     return files
 
 
+def _git_metadata(root: Path) -> dict[str, object]:
+    """Record provenance without making the build depend on git."""
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        status = subprocess.run(
+            ["git", "-C", str(root), "status", "--porcelain"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        sha = head.stdout.strip() if head.returncode == 0 else ""
+        dirty = bool(status.stdout.strip()) if status.returncode == 0 else True
+        return {"git_sha": sha, "git_dirty": dirty}
+    except (OSError, subprocess.SubprocessError):
+        return {"git_sha": "", "git_dirty": True}
+
+
 def build_release(
     source_root: str | Path,
     output: str | Path,
@@ -133,6 +156,7 @@ def build_release(
         "format": 1,
         "version": version,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        **_git_metadata(root),
         "files": files,
     }
     manifest_bytes = json.dumps(

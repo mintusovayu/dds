@@ -97,7 +97,16 @@ class ShxTextService:
                 self._cache.move_to_end(key)
                 if len(self._cache) > self._max_cache:
                     self._cache.popitem(last=False)
-        return self._transform(cached, geometry.anchor, float(geometry.rotation or 0.0))
+        layout = entity.text_layout
+        width_factor = float(layout.width_factor) if layout and layout.width_factor else 1.0
+        oblique = float(layout.oblique) if layout and layout.oblique else 0.0
+        return self._transform(
+            cached,
+            geometry.anchor,
+            float(geometry.rotation or 0.0),
+            width_factor,
+            oblique,
+        )
 
     @staticmethod
     def _split(points: list[list[float]], height: float) -> list[list[tuple[float, float]]]:
@@ -126,15 +135,22 @@ class ShxTextService:
         paths: list[list[tuple[float, float]]],
         anchor: tuple[float, float],
         rotation: float,
+        width_factor: float = 1.0,
+        oblique: float = 0.0,
     ) -> list[list[tuple[float, float]]]:
         cosine = math.cos(rotation)
         sine = math.sin(rotation)
+        if not math.isfinite(width_factor) or width_factor == 0.0:
+            width_factor = 1.0
+        if not math.isfinite(oblique):
+            oblique = 0.0
+        shear = math.tan(max(-math.pi / 3, min(math.pi / 3, oblique)))
         ax, ay = anchor
         return [
             [
                 (
-                    ax + x * cosine - y * sine,
-                    ay + x * sine + y * cosine,
+                    ax + (x * width_factor + y * shear) * cosine - y * sine,
+                    ay + (x * width_factor + y * shear) * sine + y * cosine,
                 )
                 for x, y in path
             ]

@@ -59,6 +59,15 @@
             var controller = window.DDSApp.resetAbortController(docId);
             var signal = controller ? controller.signal : undefined;
 
+            // DWG mode is owned by the embedded workspace; do not fetch
+            // PDF metadata or text for it.
+            var requestedMode = window.ViewModeManager.getMode(docId);
+            if (requestedMode === "dwg" && window.DdsWorkspace) {
+                window.DdsWorkspace.activateDwg(docId);
+                return;
+            }
+            if (window.DdsWorkspace) window.DdsWorkspace.showPdf(docId);
+
             // Шаг 2: Обновление записи вкладки.
             window.DDSApp.updateDocumentRecord(docId, {
                 page: pageNumber,
@@ -84,6 +93,11 @@
                     if (doc === null) return;
                     if (signal && signal.aborted) return;
                     DocumentLoader._metadataCache.set(docId, doc);
+                    while (DocumentLoader._metadataCache.size > 200) {
+                        DocumentLoader._metadataCache.delete(
+                            DocumentLoader._metadataCache.keys().next().value
+                        );
+                    }
 
                     // Сохраняем pageCount для refreshNavigation.
                     window.DDSApp.updateDocumentRecord(docId, {
@@ -93,6 +107,10 @@
                     DocumentRenderer.renderMetadata(metaContainer, doc);
 
                     var viewMode = ViewModeManager.getMode(docId);
+                    if (viewMode === "dwg" && window.DdsWorkspace) {
+                        window.DdsWorkspace.activateDwg(docId);
+                        return;
+                    }
                     if (viewMode === "render") {
                         renderer.renderPage(pageNumber, options, signal);
                     } else {

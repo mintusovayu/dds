@@ -163,6 +163,19 @@ class SqliteDwgTextRepository:
             for row in rows
         ]
 
+    def search_document_ids(self, query: str) -> set[str]:
+        """Return all DWG document ids matching ``query``."""
+        if not self._db.table_exists("dwg_text_fts"):
+            return set()
+        match = self._match(query)
+        if not match:
+            return set()
+        rows = self._db.execute(
+            "SELECT DISTINCT doc_id FROM dwg_text_fts WHERE dwg_text_fts MATCH ?",
+            (match,),
+        )
+        return {str(row[0]) for row in rows}
+
     def search_documents(
         self,
         query: str,

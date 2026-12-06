@@ -13,6 +13,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
+pub mod mesh;
 pub mod scene;
 
 pub const EXTRACTOR_VERSION: u32 = 4;

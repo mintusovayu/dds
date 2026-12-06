@@ -1,0 +1,310 @@
+/* Embedded DWG workspace and document rail. */
+
+.doc-page-area {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.doc-dwg-surface {
+    display: flex;
+    min-height: 460px;
+    height: calc(100vh - 260px);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--bg-editor);
+}
+
+.doc-dwg-surface[hidden] { display: none; }
+
+.dwg-embed {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--bg-editor);
+}
+
+.dwg-embed__tools {
+    position: absolute;
+    z-index: 3;
+    top: 10px;
+    left: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--bg-sidebar) 92%, transparent);
+    box-shadow: var(--shadow-low);
+}
+
+.dwg-embed__tools button {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-primary);
+    cursor: pointer;
+}
+
+.dwg-embed__tools button:hover,
+.dwg-embed__tools button.is-active {
+    background: var(--bg-selected);
+    color: var(--fg-accent);
+}
+
+.dwg-embed__tools .icon { width: 17px; height: 17px; }
+.dwg-embed__sep { height: 1px; margin: 3px 4px; background: var(--border-color); }
+
+.dwg-embed__canvas-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.dwg-embed__canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+}
+
+.dwg-embed__canvas.is-panning { cursor: grabbing; }
+
+.dwg-embed__status {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: 6px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--bg-sidebar) 94%, transparent);
+    color: var(--fg-secondary);
+    font-size: var(--font-size-xs);
+}
+
+.dwg-embed__status[hidden] { display: none; }
+
+.dwg-embed__layout-select {
+    min-height: 32px;
+    padding: 4px 8px;
+}
+.dwg-embed__footer {
+    position: absolute;
+    right: 12px;
+    top: 10px;
+    display: flex;
+    gap: 10px;
+    padding: 4px 7px;
+    border: 1px solid color-mix(in srgb, var(--border-color) 70%, transparent);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
+    color: var(--fg-muted);
+    font: 10px var(--font-mono);
+    pointer-events: none;
+}
+
+.dwg-embed__layout { color: var(--fg-secondary); }
+.dwg-embed__hint { color: var(--fg-muted); }
+
+/* Right rail */
+.doc-set-panel {
+    padding: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.doc-rail {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.doc-rail__title {
+    padding: 10px 12px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--fg-primary);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+}
+
+.doc-rail__section { border-bottom: 1px solid var(--border-subtle); }
+.doc-rail__section:last-child { border-bottom: 0; }
+
+.doc-rail__head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 11px;
+    border: 0;
+    background: transparent;
+    color: var(--fg-secondary);
+    text-align: left;
+    cursor: pointer;
+}
+
+.doc-rail__head:hover { background: var(--bg-hover); color: var(--fg-primary); }
+.doc-rail__head .icon { color: var(--fg-muted); }
+.doc-rail__lead-icon {
+    transform-origin: 50% 50%;
+    transition: transform .18s ease;
+}
+.doc-rail__section.is-open .doc-rail__lead-icon:not(.doc-rail__lead-icon--layers):not(.doc-rail__lead-icon--set) {
+    transform: rotate(90deg);
+}
+.doc-rail__lead-icon--set { transform: rotate(-90deg); }
+.doc-rail__section.is-open .doc-rail__lead-icon--set { transform: none; }
+.doc-rail__lead-icon--layers { transition: none; }
+.doc-rail__layers-sheet {
+    transform-box: fill-box;
+    transform-origin: center;
+    transition: transform .18s ease;
+}
+.doc-rail__section.is-open .doc-rail__layers-sheet--mid { transform: translateY(1.5px); }
+.doc-rail__section.is-open .doc-rail__layers-sheet--bottom { transform: translateY(3px); }
+.doc-rail__count {
+    margin-left: auto;
+    padding: 0 5px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-pill);
+    color: var(--fg-muted);
+    font: 10px var(--font-mono);
+}
+.doc-rail__chev { margin-left: 2px; color: var(--fg-muted); transition: transform .15s; }
+.doc-rail__section.is-open .doc-rail__chev { transform: rotate(90deg); }
+.doc-rail__body { display: none; padding: 0 9px 10px; }
+.doc-rail__section.is-open .doc-rail__body { display: block; }
+
+.doc-rail__body .doc-card__set { margin: 0; padding: 0; border: 0; }
+.doc-rail__body .doc-card__set-summary { position: static; padding: 2px 0 6px; }
+.doc-card__set--missing .doc-card__set-summary { flex-wrap: wrap; }
+.doc-card__set-note {
+    flex: 1 0 100%;
+    white-space: normal;
+    color: var(--fg-muted);
+    font-size: var(--font-size-xs);
+    font-weight: 400;
+    line-height: 1.35;
+}
+.doc-rail__body .doc-card__set-title {
+    color: var(--fg-secondary);
+    font-size: inherit;
+    font-weight: 400;
+}
+.doc-rail__body .doc-card__set-toolbar { position: static; padding: 2px 0 6px; }
+.doc-rail__body .doc-card__set-group { margin: 2px 0 2px 2px; padding-left: 4px; }
+
+.doc-rail__tags { display: flex; flex-wrap: wrap; gap: 5px; padding: 3px 2px; }
+.doc-rail__tag {
+    padding: 2px 6px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--bg-selected) 30%, transparent);
+    color: var(--fg-link);
+    font: 10px var(--font-mono);
+    cursor: pointer;
+}
+.doc-rail__tag:hover { border-color: var(--fg-accent); color: var(--fg-primary); }
+
+.doc-rail__layer-tools { display: flex; align-items: center; gap: 5px; padding: 2px 1px 7px; }
+.doc-rail__layer-tools button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+}
+.doc-rail__layer-tools button:hover { border-color: var(--border-color); color: var(--fg-primary); }
+.doc-rail__layer-tools .doc-rail__all .icon { width: 14px; height: 14px; }
+.doc-rail__layer-tools .doc-rail__hint { margin-left: auto; }
+
+.doc-rail__layer {
+    display: grid;
+    grid-template-columns: 24px 22px 9px minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+    min-height: 27px;
+    padding: 3px 2px;
+    border-radius: var(--radius-sm);
+}
+.doc-rail__layer:hover { background: var(--bg-hover); }
+.doc-rail__layer.is-solo { background: color-mix(in srgb, var(--bg-selected) 45%, transparent); }
+.doc-rail__layer-eye, .doc-rail__layer-solo {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-muted);
+    cursor: pointer;
+}
+.doc-rail__layer-eye:hover, .doc-rail__layer-eye.is-on { color: var(--fg-accent); }
+.doc-rail__layer-solo:hover, .doc-rail__layer-solo.is-on {
+    color: var(--fg-accent);
+    background: var(--bg-selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg-accent) 40%, transparent);
+}
+.doc-rail__layer-color { width: 9px; height: 9px; border: 1px solid color-mix(in srgb, var(--border-color) 70%, transparent); border-radius: 2px; }
+.doc-rail__layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-secondary); font: 11px var(--font-mono); }
+.doc-rail__layer-count { color: var(--fg-muted); font: 10.5px var(--font-mono); }
+.doc-rail__hint { color: var(--fg-muted); font-size: 10px; line-height: 1.35; }
+.doc-rail__hint--error { color: var(--fg-error); }
+.doc-rail__layers-state { display: grid; gap: 7px; padding: 3px 2px; }
+.doc-rail__skeleton { display: block; width: 85%; height: 9px; border-radius: 3px; background: linear-gradient(90deg, var(--bg-input), var(--border-subtle), var(--bg-input)); background-size: 200% 100%; animation: dds-skel 1.5s infinite; }
+.doc-rail__skeleton--short { width: 55%; }
+@keyframes dds-skel { to { background-position: -200% 0; } }
+
+/* Fullscreen: canvas fills the tab, rail remains available. */
+.tab-panel.is-fullscreen .doc-dwg-surface {
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+}
+.tab-panel.is-fullscreen .doc-body { grid-template-columns: minmax(0, 1fr) 300px; }
+.tab-panel.is-fullscreen .doc-rail { height: 100%; }
+.tab-panel.is-fullscreen .doc-set-panel { width: 300px; }
+.tab-panel.is-fullscreen .doc-page-area { height: 100%; }
+.tab-panel.is-fullscreen.is-dwg-mode .doc-page-controls { display: none; }
+
+@media (max-width: 760px) {
+    .doc-dwg-surface { height: 65vh; min-height: 360px; }
+    .doc-rail__layer { grid-template-columns: 24px 22px 9px minmax(0,1fr) auto; }
+    .dwg-embed__hint { display: none; }
+}
+
+.tab-panel.is-dwg-mode .doc-page-controls,
+.tab-panel.is-dwg-mode .doc-nav-controls { display: none; }
+.tab-panel.is-dwg-mode .doc-page-area { flex: 1 1 auto; }
+
+
+.dwg-embed__layout-select {
+    max-width: 230px;
+    height: 22px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--fg-secondary);
+    font: 10px var(--font-mono);
+    pointer-events: auto;
+}

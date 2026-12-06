@@ -37,7 +37,9 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _check_release(path: Path, expected_sha: str) -> list[str]:
+def _check_release(
+    path: Path, expected_sha: str, expected_sidecar_sha: str = ""
+) -> list[str]:
     errors: list[str] = []
     if not path.is_file():
         return [f"release not found: {path}"]
@@ -46,8 +48,37 @@ def _check_release(path: Path, expected_sha: str) -> list[str]:
         errors.append(f"release sha mismatch: expected {expected_sha}, got {actual}")
     try:
         with zipfile.ZipFile(path) as archive:
-            if "release_manifest.json" not in archive.namelist():
+            names = set(archive.namelist())
+            if "release_manifest.json" not in names:
                 errors.append("release_manifest.json missing")
+                return errors
+            try:
+                manifest = json.loads(archive.read("release_manifest.json"))
+            except (ValueError, UnicodeDecodeError):
+                errors.append("release_manifest.json is invalid")
+                return errors
+            files = manifest.get("files") if isinstance(manifest, dict) else None
+            if not isinstance(files, dict):
+                errors.append("manifest has no files")
+                return errors
+            for name, item in files.items():
+                if not isinstance(name, str) or ".." in Path(name).parts:
+                    errors.append(f"unsafe manifest path: {name!r}")
+                    continue
+                if name not in names:
+                    errors.append(f"manifest file missing from archive: {name}")
+                    continue
+                digest = hashlib.sha256(archive.read(name)).hexdigest()
+                expected = str(item.get("sha256") if isinstance(item, dict) else "")
+                if digest != expected:
+                    errors.append(f"manifest sha mismatch: {name}")
+            sidecar = "tools/dwg_extract/bin/dds-dwg-extract.exe"
+            if sidecar not in names:
+                errors.append("Windows sidecar missing")
+            elif expected_sidecar_sha:
+                actual = hashlib.sha256(archive.read(sidecar)).hexdigest()
+                if actual != expected_sidecar_sha.lower():
+                    errors.append("sidecar sha mismatch")
     except zipfile.BadZipFile:
         errors.append("release is not a valid zip")
     return errors
@@ -113,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="DDS deployment gate")
     parser.add_argument("--release", required=True)
     parser.add_argument("--sha256", default="")
+    parser.add_argument("--expected-sidecar-sha256", default="")
     parser.add_argument("--db", required=True)
     parser.add_argument("--expected-schema", type=int, default=CURRENT_SCHEMA_VERSION)
     parser.add_argument("--backup-dir", default="")
@@ -127,7 +159,9 @@ def main(argv: list[str] | None = None) -> int:
     db = Path(args.db).resolve()
     backup_dir = Path(args.backup_dir).resolve() if args.backup_dir else db.parent / "backups"
 
-    errors = _check_release(release, args.sha256)
+    errors = _check_release(
+        release, args.sha256, args.expected_sidecar_sha256
+    )
     db_errors, db_info = _check_db(db, args.expected_schema, skip_quick_check=args.skip_quick_check)
     backup_errors, backup_info = _check_backup(db, backup_dir)
     errors.extend(db_errors)

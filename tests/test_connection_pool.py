@@ -25,6 +25,9 @@ def test_pool_times_out_when_exhausted() -> None:
         second = pool.acquire_read()
         assert second is not None
         pool.release_read(second)
+        stats = pool.stats()
+        assert stats["timeouts_total"] == 1
+        assert stats["acquired_total"] == 2
     finally:
         pool.close_all()
 

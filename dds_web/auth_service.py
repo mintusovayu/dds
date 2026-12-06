@@ -44,6 +44,10 @@ class AuthServiceProtocol(Protocol):
 
     def user_exists(self, username: str) -> bool: ...
 
+    def revoke_sessions_for_user(
+        self, username: str, except_token: str | None = None
+    ) -> int: ...
+
     def cleanup_expired_sessions(self) -> int: ...
 
 
@@ -672,6 +676,21 @@ class AuthService:
             token: Сессионный токен.
         """
         self._sessions.pop(token, None)
+
+    def revoke_sessions_for_user(
+        self,
+        username: str,
+        except_token: str | None = None,
+    ) -> int:
+        """Revoke all sessions of a user, optionally keeping one token."""
+        tokens = [
+            token
+            for token, session in list(self._sessions.items())
+            if session.username == username and token != except_token
+        ]
+        for token in tokens:
+            self._sessions.pop(token, None)
+        return len(tokens)
 
     def validate_session(self, token: str) -> Session | None:
         """Проверяет валидность сессии.

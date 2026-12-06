@@ -2058,14 +2058,15 @@
          * Возвращает дефолтный режим из ``localStorage``.
          *
          * Если значение отсутствует или невалидно — возвращает
-         * ``"render"``.
+         * ``"render"``. ``"dwg"`` сохраняется и читается так же, как
+         * остальные режимы; доступность DWG проверяет загрузчик.
          *
-         * @returns {string} — ``"render"`` или ``"text"``.
+         * @returns {string} — ``"render"``, ``"text"`` или ``"dwg"``.
          */
         getDefault: function () {
             try {
                 var v = window.localStorage.getItem(this._KEY);
-                return v === "text" ? "text" : "render";
+                return v === "text" || v === "dwg" ? v : "render";
             } catch (e) {
                 return "render";
             }
@@ -2095,7 +2096,7 @@
          */
         setMode: function (docId, mode, opts) {
             opts = opts || {};
-            if (mode !== "render" && mode !== "text") return;
+            if (mode !== "render" && mode !== "text" && mode !== "dwg") return;
             window.DDSApp.updateDocumentRecord(docId, { viewMode: mode });
             if (opts.persist !== false) {
                 try {
@@ -2125,8 +2126,9 @@
             var switchEl = document.createElement("div");
             switchEl.className = "page-view-switch";
             switchEl.innerHTML =
-                '<button type="button" data-view-mode="render">Рендер</button>' +
-                '<button type="button" data-view-mode="text">Текст</button>';
+                '<button type="button" data-view-mode="render" aria-pressed="true">Рендер</button>' +
+                '<button type="button" data-view-mode="text" aria-pressed="false">Текст</button>' +
+                '<button type="button" data-view-mode="dwg" aria-pressed="false" hidden title="Показать DWG">DWG</button>';
             panelElement.insertBefore(switchEl, panelElement.firstChild);
 
             self._setActive(switchEl, self.getMode(docId));
@@ -2198,6 +2200,7 @@
             for (var i = 0; i < buttons.length; i++) {
                 var b = buttons[i];
                 b.classList.toggle("active", b.dataset.viewMode === mode);
+                b.setAttribute("aria-pressed", b.dataset.viewMode === mode ? "true" : "false");
             }
         },
     };
@@ -2267,6 +2270,15 @@
             var controller = window.DDSApp.resetAbortController(docId);
             var signal = controller ? controller.signal : undefined;
 
+            // DWG mode is owned by the embedded workspace; do not fetch
+            // PDF metadata or text for it.
+            var requestedMode = window.ViewModeManager.getMode(docId);
+            if (requestedMode === "dwg" && window.DdsWorkspace) {
+                window.DdsWorkspace.activateDwg(docId);
+                return;
+            }
+            if (window.DdsWorkspace) window.DdsWorkspace.showPdf(docId);
+
             // Шаг 2: Обновление записи вкладки.
             window.DDSApp.updateDocumentRecord(docId, {
                 page: pageNumber,
@@ -2292,6 +2304,11 @@
                     if (doc === null) return;
                     if (signal && signal.aborted) return;
                     DocumentLoader._metadataCache.set(docId, doc);
+                    while (DocumentLoader._metadataCache.size > 200) {
+                        DocumentLoader._metadataCache.delete(
+                            DocumentLoader._metadataCache.keys().next().value
+                        );
+                    }
 
                     // Сохраняем pageCount для refreshNavigation.
                     window.DDSApp.updateDocumentRecord(docId, {
@@ -2301,6 +2318,10 @@
                     DocumentRenderer.renderMetadata(metaContainer, doc);
 
                     var viewMode = ViewModeManager.getMode(docId);
+                    if (viewMode === "dwg" && window.DdsWorkspace) {
+                        window.DdsWorkspace.activateDwg(docId);
+                        return;
+                    }
                     if (viewMode === "render") {
                         renderer.renderPage(pageNumber, options, signal);
                     } else {
@@ -10233,9 +10254,9 @@
     "use strict";
     window.DDS_DWG_SCENE_META = Object.freeze({
         formatVersion: 3,
-        extractorVersion: 41,
+        extractorVersion: 42,
         geometryKinds: Object.freeze({
-            line: true, polyline: true, circle: true, arc: true, text: true, fill: true, rect: true, wipeout: true, wipeout_inverted: true, image: true, unsupported: true
+            line: true, polyline: true, point: true, circle: true, arc: true, text: true, fill: true, rect: true, wipeout: true, wipeout_inverted: true, image: true, unsupported: true
         })
     });
 }());
@@ -10351,6 +10372,30 @@
                 }
             }
         }
+        if (entity.line_type) {
+            if (!Array.isArray(entity.line_type.pattern) || !entity.line_type.pattern.length ||
+                !entity.line_type.pattern.every(finite) ||
+                !finite(entity.line_type.scale) || entity.line_type.scale <= 0) {
+                return "entity.line_type";
+            }
+        }
+        if (entity.underlay) {
+            if (typeof entity.underlay.file_path !== "string" ||
+                typeof entity.underlay.page_name !== "string" ||
+                !Array.isArray(entity.underlay.insertion) ||
+                !finite(entity.underlay.insertion[0]) ||
+                !finite(entity.underlay.insertion[1]) ||
+                !finite(entity.underlay.x_scale) || entity.underlay.x_scale === 0 ||
+                !finite(entity.underlay.y_scale) || entity.underlay.y_scale === 0 ||
+                !finite(entity.underlay.rotation)) {
+                return "entity.underlay";
+            }
+            if (entity.underlay.clip && (!Array.isArray(entity.underlay.clip) ||
+                entity.underlay.clip.length < 3 ||
+                !entity.underlay.clip.every(function (point) {
+                    return Array.isArray(point) && finite(point[0]) && finite(point[1]);
+                }))) return "entity.underlay.clip";
+        }
         if (entity.clip) {
             if (!entity.clip || !Array.isArray(entity.clip.points) ||
                 entity.clip.points.length < 3 ||
@@ -10407,10 +10452,104 @@
         return null;
     }
 
+    function expandPointBuffer(scene) {
+        if (!scene || !scene.point_buffer || !scene.entities) return;
+        var binary;
+        try {
+            binary = atob(scene.point_buffer);
+        } catch (error) {
+            throw new Error("DWG scene contract: point_buffer");
+        }
+        var bytes = new Uint8Array(binary.length);
+        for (var index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+        if (bytes.length % 16) throw new Error("DWG scene contract: point_buffer length");
+        var view = new DataView(bytes.buffer);
+        var count = bytes.length / 16;
+        if (scene.point_count !== undefined && scene.point_count !== count) {
+            throw new Error("DWG scene contract: point_count");
+        }
+        for (var entityIndex = 0; entityIndex < scene.entities.length; entityIndex++) {
+            var entity = scene.entities[entityIndex];
+            var geometry = entity && entity.geometry;
+            if (!geometry || geometry.points_ref === undefined) continue;
+            var reference = geometry.points_ref;
+            if (!Array.isArray(reference) || reference.length !== 2 ||
+                !Number.isInteger(reference[0]) || !Number.isInteger(reference[1]) ||
+                reference[0] < 0 || reference[1] < 0 ||
+                reference[0] + reference[1] > count) {
+                throw new Error("DWG scene contract: geometry.points_ref");
+            }
+            var points = [];
+            for (var pointIndex = 0; pointIndex < reference[1]; pointIndex++) {
+                var offset = (reference[0] + pointIndex) * 16;
+                points.push([view.getFloat64(offset, true), view.getFloat64(offset + 8, true)]);
+            }
+            geometry.points = points;
+        }
+        ["fill_loops", "hatch_loops", "text_paths"].forEach(function (field) {
+            for (var itemIndex = 0; itemIndex < scene.entities.length; itemIndex++) {
+                var entity = scene.entities[itemIndex];
+                var refs = entity && entity[field + "_ref"];
+                if (!Array.isArray(refs)) continue;
+                entity[field] = refs.map(function (reference) {
+                    if (!Array.isArray(reference) || reference.length !== 2 ||
+                        !Number.isInteger(reference[0]) || !Number.isInteger(reference[1]) ||
+                        reference[0] < 0 || reference[1] < 0 ||
+                        reference[0] + reference[1] > count) {
+                        throw new Error("DWG scene contract: " + field + "_ref");
+                    }
+                    var loop = [];
+                    for (var pointIndex = 0; pointIndex < reference[1]; pointIndex++) {
+                        var offset = (reference[0] + pointIndex) * 16;
+                        loop.push([view.getFloat64(offset, true), view.getFloat64(offset + 8, true)]);
+                    }
+                    return loop;
+                });
+            }
+        });
+    }
+
+    function expandClips(scene) {
+        if (!scene || !Array.isArray(scene.clips) || !Array.isArray(scene.entities)) return;
+        if (scene.line_types !== undefined && !Array.isArray(scene.line_types)) {
+            throw new Error("DWG scene contract: line_types");
+        }
+        for (var i = 0; i < scene.clips.length; i++) {
+            var points = scene.clips[i];
+            if (!Array.isArray(points) || points.length < 3 ||
+                !points.every(function (point) {
+                    return Array.isArray(point) && finite(point[0]) && finite(point[1]);
+                })) {
+                throw new Error("DWG scene contract: clips[" + i + "]");
+            }
+        }
+        for (var j = 0; j < scene.entities.length; j++) {
+            var entity = scene.entities[j];
+            if (!entity) continue;
+            if (entity.clip_ref !== undefined && entity.clip_ref !== null) {
+                if (!Number.isInteger(entity.clip_ref) || entity.clip_ref < 0 ||
+                    entity.clip_ref >= scene.clips.length) {
+                    throw new Error("DWG scene contract: entities[" + j + "].clip_ref");
+                }
+                if (!entity.clip) entity.clip = { points: scene.clips[entity.clip_ref] };
+            }
+            if (entity.line_type_ref !== undefined && entity.line_type_ref !== null) {
+                if (!Array.isArray(scene.line_types) ||
+                    !Number.isInteger(entity.line_type_ref) || entity.line_type_ref < 0 ||
+                    entity.line_type_ref >= scene.line_types.length) {
+                    throw new Error("DWG scene contract: entities[" + j + "].line_type_ref");
+                }
+                if (!entity.line_type) entity.line_type = scene.line_types[entity.line_type_ref];
+            }
+        }
+    }
+
     /**
      * @param {Object} scene
      */
     function assertScene(scene) {
+        expandPointBuffer(scene);
+        expandClips(scene);
         var error = sceneError(scene);
         if (error) throw new Error("DWG scene contract: " + error);
     }
@@ -10420,6 +10559,8 @@
         extractorVersion: META.extractorVersion,
         geometryKinds: GEOMETRY_KINDS,
         sceneError: sceneError,
+        expandPointBuffer: expandPointBuffer,
+        expandClips: expandClips,
         assertScene: assertScene
     };
 }());
@@ -10477,7 +10618,7 @@
         return pattern;
     }
 
-    function drawHatchPattern(ctx, loops, pattern, color, bbox, viewScale, screen) {
+    function paintHatch(ctx, loops, pattern, color, bbox, viewScale, screen) {
         if (!pattern || !pattern.lines || !pattern.lines.length) return;
         color = pattern.color || color;
         if (!loops || !loops.length || !bbox || bbox.length < 4) return;
@@ -10534,7 +10675,85 @@
         ctx.restore();
     }
 
-    window.DDSDwgHatch = { draw: drawHatchPattern };
+    var CACHE = new Map();
+    var CACHE_ORDER = [];
+    var CACHE_PIXELS = 0;
+    var CACHE_MAX_PIXELS = 32 * 1024 * 1024;
+    var CACHE_MAX_ITEMS = 64;
+
+    function signature(loops, pattern, color, bbox, viewScale) {
+        var coords = 0;
+        for (var i = 0; i < loops.length; i++) {
+            coords = (coords * 31 + loops[i].length) | 0;
+            for (var j = 0; j < loops[i].length; j++) {
+                coords = (coords * 31 + Math.round(loops[i][j][0] * 1000)) | 0;
+                coords = (coords * 31 + Math.round(loops[i][j][1] * 1000)) | 0;
+            }
+        }
+        return [
+            String(pattern.name || ""), Number(pattern.scale || 1).toFixed(4),
+            Number(pattern.angle || 0).toFixed(4), JSON.stringify(pattern.lines || []),
+            color, coords, Number(viewScale).toFixed(4),
+            bbox.map(function (value) { return Number(value).toFixed(3); }).join(",")
+        ].join("|");
+    }
+
+    function remember(key, canvas, pixels) {
+        CACHE.set(key, { canvas: canvas, pixels: pixels });
+        CACHE_ORDER.push(key);
+        CACHE_PIXELS += pixels;
+        while (CACHE_ORDER.length > CACHE_MAX_ITEMS || CACHE_PIXELS > CACHE_MAX_PIXELS) {
+            var old = CACHE_ORDER.shift();
+            var entry = CACHE.get(old);
+            if (!entry) continue;
+            CACHE.delete(old);
+            CACHE_PIXELS -= entry.pixels;
+        }
+    }
+
+    function drawHatchPattern(ctx, loops, pattern, color, bbox, viewScale, screen) {
+        if (!pattern || !pattern.lines || !pattern.lines.length ||
+            !loops || !loops.length || !bbox || bbox.length < 4) {
+            return paintHatch(ctx, loops, pattern, color, bbox, viewScale, screen);
+        }
+        var minX = bbox[0], minY = bbox[1], maxX = bbox[3], maxY = bbox[4];
+        var width = Math.ceil((maxX - minX) * viewScale);
+        var height = Math.ceil((maxY - minY) * viewScale);
+        if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0 ||
+            width > 2048 || height > 2048 || width * height > 4 * 1024 * 1024) {
+            return paintHatch(ctx, loops, pattern, color, bbox, viewScale, screen);
+        }
+        if (typeof OffscreenCanvas === "undefined" && typeof document === "undefined") {
+            return paintHatch(ctx, loops, pattern, color, bbox, viewScale, screen);
+        }
+        var key = signature(loops, pattern, color, bbox, viewScale);
+        var cached = CACHE.get(key);
+        if (!cached) {
+            var canvas = typeof OffscreenCanvas !== "undefined"
+                ? new OffscreenCanvas(width, height)
+                : document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            var local = canvas.getContext("2d");
+            paintHatch(local, loops, pattern, color, bbox, viewScale, function (point) {
+                return [(point[0] - minX) * viewScale, (maxY - point[1]) * viewScale];
+            });
+            cached = { canvas: canvas, pixels: width * height };
+            remember(key, canvas, width * height);
+        }
+        var topLeft = screen([minX, maxY]);
+        var bottomRight = screen([maxX, minY]);
+        ctx.drawImage(cached.canvas, topLeft[0], topLeft[1],
+            bottomRight[0] - topLeft[0], bottomRight[1] - topLeft[1]);
+    }
+
+    function clearCache() {
+        CACHE.clear();
+        CACHE_ORDER.length = 0;
+        CACHE_PIXELS = 0;
+    }
+
+    window.DDSDwgHatch = { draw: drawHatchPattern, clear: clearCache };
 }());
 
 /* ---- dwg_render.js ---- */
@@ -10546,6 +10765,8 @@
     "use strict";
 
     function fontFamily(layout) {
+        var family = String((layout && layout.family) || "").trim();
+        if (family) return '"' + family.replace(/"/g, "") + '", Arial, sans-serif';
         var style = String((layout && layout.style) || "").toLowerCase();
         if (style.indexOf("times") !== -1 || style.indexOf("serif") !== -1) {
             return "\"Times New Roman\", \"Liberation Serif\", serif";
@@ -10653,7 +10874,7 @@
         ctx.restore();
     }
 
-    function drawGeometry(ctx, state, geom, color, textLayout, bbox, lineweight, fillPattern, fillGradient, fillLoops, textPaths, aci, toScreen, displayColor, hatchDraw) {
+    function drawGeometry(ctx, state, geom, color, textLayout, bbox, lineweight, fillPattern, fillGradient, fillLoops, textPaths, aci, toScreen, displayColor, hatchDraw, lineType) {
         var sourceWhite = /^#ffffff$/i.test(String(color || ""));
         color = displayColor(color, geom.kind === "fill", aci);
         if (sourceWhite && state.paperMode && (geom.kind === "fill" || geom.kind === "wipeout")) {
@@ -10734,6 +10955,14 @@
         } else if (geom.kind === "line" || geom.kind === "polyline") {
             var points = geom.points || [];
             if (points.length < 2) return;
+            ctx.save();
+            if (lineType && Array.isArray(lineType.pattern)) {
+                var dashScale = Number(lineType.scale) > 0 ? Number(lineType.scale) : 1;
+                var dash = lineType.pattern.map(function (value) {
+                    return Math.max(0.01, Math.abs(Number(value) || 0) * dashScale * state.view.scale);
+                });
+                ctx.setLineDash(dash);
+            }
             ctx.beginPath();
             var first = toScreen(points[0]);
             ctx.moveTo(first[0], first[1]);
@@ -10742,6 +10971,15 @@
                 ctx.lineTo(p[0], p[1]);
             }
             if (geom.closed) ctx.closePath();
+            ctx.stroke();
+            ctx.restore();
+        } else if (geom.kind === "point" && geom.points && geom.points.length >= 1) {
+            var point = toScreen(geom.points[0]);
+            ctx.beginPath();
+            ctx.moveTo(point[0] - 2, point[1]);
+            ctx.lineTo(point[0] + 2, point[1]);
+            ctx.moveTo(point[0], point[1] - 2);
+            ctx.lineTo(point[0], point[1] + 2);
             ctx.stroke();
         } else if (geom.kind === "circle" && geom.center) {
             var c = toScreen(geom.center);
@@ -10811,7 +11049,7 @@
             drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
                 lineweight === undefined ? entity.lineweight : lineweight,
                 entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
-                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);
             ctx.restore();
             return;
         }
@@ -10820,7 +11058,7 @@
             drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
                 lineweight === undefined ? entity.lineweight : lineweight,
                 entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
-                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);
             return;
         }
         var a = toScreen([clipRect[0], clipRect[1]]);
@@ -10832,7 +11070,7 @@
         drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
             lineweight === undefined ? entity.lineweight : lineweight,
             entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
-            entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+            entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);
         ctx.restore();
     }
 
@@ -10894,6 +11132,7 @@
             opts.state.layers[layer.name] = {
                 checked: checkbox.checked,
                 opacity: 1,
+                plottable: layer.plottable !== false,
                 checkbox: checkbox,
                 label: row
             };
@@ -11088,6 +11327,585 @@
     global.DDSDwgTilePlan = { plan: plan };
 }(window));
 
+/* ---- dwg_client.js ---- */
+(function () {
+    "use strict";
+var API = "/api/documents/";
+    var metaCache = new Map();
+    var sceneCache = new Map();
+    var inflight = new Map();
+    var prefetchState = Object.create(null);
+    var previews = Object.create(null);
+
+    function emit(name, detail) {
+        document.dispatchEvent(new CustomEvent(name, { detail: detail }));
+    }
+
+    function url(docId, suffix) {
+        return API + encodeURIComponent(docId) + "/dwg/" + suffix;
+    }
+
+    function jsonFetch(target, signal) {
+        return fetch(target, { signal: signal, credentials: "same-origin" })
+            .then(function (response) {
+                if (response.status === 404) {
+                    var unavailable = new Error("DWG unavailable");
+                    unavailable.code = "unavailable";
+                    throw unavailable;
+                }
+                if (!response.ok) throw new Error("DWG HTTP " + response.status);
+                return response.json();
+            });
+    }
+
+    function meta(docId, opts) {
+        opts = opts || {};
+        if (!opts.force && metaCache.has(docId)) {
+            return Promise.resolve(metaCache.get(docId));
+        }
+        var key = "meta:" + docId;
+        if (!opts.force && inflight.has(key)) return inflight.get(key);
+        var request = jsonFetch(url(docId, "meta"), opts.signal)
+            .then(function (payload) {
+                metaCache.set(docId, payload);
+                if (metaCache.size > 32) metaCache.delete(metaCache.keys().next().value);
+                return payload;
+            })
+            .finally(function () { inflight.delete(key); });
+        inflight.set(key, request);
+        return request;
+    }
+
+    function scene(docId, layout, opts) {
+        opts = opts || {};
+        var version = (metaCache.get(docId) || {}).extractor_version || "";
+        var key = "scene:" + docId + ":" + layout + ":" + version;
+        if (!opts.force && sceneCache.has(key)) {
+            return Promise.resolve(sceneCache.get(key));
+        }
+        if (!opts.force && inflight.has(key)) return inflight.get(key);
+        var target = url(docId, "scene?layout=" + encodeURIComponent(layout));
+        var request = jsonFetch(target, opts.signal)
+            .then(function (payload) {
+                sceneCache.set(key, payload);
+                if (sceneCache.size > 16) sceneCache.delete(sceneCache.keys().next().value);
+                return payload;
+            })
+            .finally(function () { inflight.delete(key); });
+        inflight.set(key, request);
+        return request;
+    }
+
+    function defaultLayout(payload) {
+        var layouts = (payload && payload.layouts) || [];
+        var paper = layouts.filter(function (layout) { return layout.kind === "paper"; })[0];
+        return (paper || layouts[0] || { name: "Model" }).name;
+    }
+
+    function prefetch(docId, opts) {
+        opts = opts || {};
+        if (!docId) return Promise.resolve(null);
+        if (prefetchState[docId] && prefetchState[docId].promise) {
+            return prefetchState[docId].promise;
+        }
+        var keys = Object.keys(prefetchState);
+        if (keys.length >= 50 && !prefetchState[docId]) {
+            delete prefetchState[keys[0]];
+        }
+        var controller = typeof AbortController === "function" ? new AbortController() : null;
+        var state = { status: "loading", promise: null, abort: controller };
+        prefetchState[docId] = state;
+        emit("dds:dwg-status", { docId: docId, status: "loading" });
+        opts = Object.assign({}, opts, { signal: controller ? controller.signal : opts.signal });
+        var promise = meta(docId, opts).then(function (payload) {
+            state.status = "meta-ready";
+            emit("dds:dwg-meta", { docId: docId, meta: payload });
+            var layout = opts.layout || defaultLayout(payload);
+            var runScene = function () {
+                if (state.status === "cancelled") return null;
+                state.status = "scene-loading";
+                emit("dds:dwg-status", { docId: docId, status: "scene-loading" });
+                return scene(docId, layout, { signal: controller ? controller.signal : undefined })
+                    .then(function (scenePayload) {
+                    state.status = "ready";
+                    emit("dds:dwg-scene", {
+                        docId: docId,
+                        layout: layout,
+                        scene: scenePayload
+                    });
+                    emit("dds:dwg-status", { docId: docId, status: "ready" });
+                    return scenePayload;
+                });
+            };
+            if (opts.scene === false || navigator.connection &&
+                navigator.connection.saveData) {
+                return null;
+            }
+            if (window.requestIdleCallback) {
+                return new Promise(function (resolve) {
+                    window.requestIdleCallback(function () { resolve(runScene()); },
+                        { timeout: 1500 });
+                });
+            }
+            return new Promise(function (resolve) {
+                window.setTimeout(function () { resolve(runScene()); }, 250);
+            });
+        }).catch(function (error) {
+            if (error && error.name === "AbortError") {
+                state.status = "cancelled";
+                return null;
+            }
+            state.status = "error";
+            state.error = error;
+            delete prefetchState[docId];
+            emit("dds:dwg-status", {
+                docId: docId,
+                status: error.code === "unavailable" ? "unavailable" : "error",
+                error: error.message || String(error)
+            });
+            return null;
+        });
+        state.promise = promise;
+        return promise;
+    }
+
+    function cancel(docId) {
+        var state = prefetchState[docId];
+        if (state) {
+            state.status = "cancelled";
+            if (state.abort) state.abort.abort();
+        }
+        delete prefetchState[docId];
+    }
+
+    function status(docId) {
+        return prefetchState[docId] ? prefetchState[docId].status : "idle";
+    }
+
+    window.DdsDwgClient = {
+        meta: meta,
+        scene: scene,
+        prefetch: prefetch,
+        cancel: cancel,
+        status: status,
+        defaultLayout: defaultLayout,
+        getMeta: function (docId) { return metaCache.get(docId) || null; },
+        getScene: function (docId, layout) {
+            var meta = metaCache.get(docId) || {};
+            return sceneCache.get("scene:" + docId + ":" + layout + ":" +
+                (meta.extractor_version || "")) || null;
+        },
+        clear: function () { metaCache.clear(); sceneCache.clear(); },
+    };
+}());
+
+/* ---- dwg_preview.js ---- */
+/**
+ * Embedded DWG preview: lazy client, prefetch, canvas controller.
+ *
+ * Keeps the document tab shell free of the legacy DWG modal. The
+ * controller renders into a container inside the document page area and
+ * publishes layer changes to the document rail.
+ */
+(function () {
+    "use strict";
+    var Client = window.DdsDwgClient;
+    var meta = Client.meta;
+    var scene = Client.scene;
+    var defaultLayout = Client.defaultLayout;
+    var previews = Object.create(null);
+    function defaultInk() {
+        try {
+            var value = getComputedStyle(document.documentElement)
+                .getPropertyValue("--fg-secondary").trim();
+            return value || "#d8dee9";
+        } catch (e) {
+            return "#d8dee9";
+        }
+    }
+
+    function escapeHtml(value) {
+        return String(value === null || value === undefined ? "" : value)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function icon(name) {
+        var paths = {
+            plus: '<path d="M12 4v16M4 12h16"/>',
+            minus: '<path d="M4 12h16"/>',
+            full: '<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/>',
+            fullExit: '<path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"/>',
+        };
+        return '<svg viewBox="0 0 24 24" class="icon" aria-hidden="true">' +
+            (paths[name] || "") + "</svg>";
+    }
+
+    function Preview(container, docId, fileName, opts) {
+        this.container = container;
+        this.docId = docId;
+        this.fileName = fileName || "DWG";
+        this.opts = opts || {};
+        this.meta = null;
+        this.scene = null;
+        this.layout = "";
+        this.status = "idle";
+        this.layers = Object.create(null);
+        this.solo = null;
+        this.soloSnapshot = null;
+        this.view = { scale: 1, ox: 0, oy: 0 };
+        this.userAdjusted = false;
+        this.destroyed = false;
+        this._build();
+    }
+
+    Preview.prototype._build = function () {
+        var self = this;
+        this.root = document.createElement("div");
+        this.root.className = "dwg-embed";
+        this.root.innerHTML =
+            '<div class="dwg-embed__tools">' +
+            '<button type="button" data-tool="zoomin" title="Приблизить" aria-label="Приблизить">' + icon("plus") + "</button>" +
+            '<button type="button" data-tool="zoomout" title="Отдалить" aria-label="Отдалить">' + icon("minus") + "</button>" +
+            '<button type="button" data-tool="full" title="Полный экран" aria-label="Полный экран" aria-pressed="false">' + icon("full") + "</button>" +
+            "</div>" +
+            '<div class="dwg-embed__canvas-wrap"><canvas class="dwg-embed__canvas" tabindex="0" ' +
+            'role="img" aria-label="Просмотр DWG. Стрелки — панорама, плюс и минус — масштаб."></canvas>' +
+            '<div class="dwg-embed__status" role="status"></div></div>' +
+            '<div class="dwg-embed__footer"><select class="dwg-embed__layout-select" aria-label="Лист DWG"></select></div>';
+        this.container.innerHTML = "";
+        this.container.appendChild(this.root);
+        this.canvas = this.root.querySelector(".dwg-embed__canvas");
+        this.statusEl = this.root.querySelector(".dwg-embed__status");
+        this.footer = this.root.querySelector(".dwg-embed__layout-select");
+        this.footer.addEventListener("change", function () { self.setLayout(self.footer.value); });
+        this.ctx = this.canvas.getContext("2d");
+        this.canvas.addEventListener("wheel", function (event) {
+            event.preventDefault();
+            var rect = self.canvas.getBoundingClientRect();
+            self.zoom(event.deltaY > 0 ? 0.9 : 1.1,
+                event.clientX - rect.left, event.clientY - rect.top);
+        }, { passive: false });
+        var drag = null;
+        this.canvas.addEventListener("pointerdown", function (event) {
+            drag = { x: event.clientX, y: event.clientY, ox: self.view.ox, oy: self.view.oy };
+            self.canvas.setPointerCapture(event.pointerId);
+            self.canvas.classList.add("is-panning");
+        });
+        this.canvas.addEventListener("pointermove", function (event) {
+            if (!drag) return;
+            self.view.ox = drag.ox + event.clientX - drag.x;
+            self.view.oy = drag.oy + event.clientY - drag.y;
+            self.userAdjusted = true;
+            self.draw();
+        });
+        this.canvas.addEventListener("pointerup", function () { drag = null; self.canvas.classList.remove("is-panning"); });
+        this.canvas.addEventListener("pointercancel", function () { drag = null; self.canvas.classList.remove("is-panning"); });
+        this.canvas.addEventListener("keydown", function (event) {
+            var step = 30;
+            if (event.key === "+" || event.key === "=") self.zoom(1.2);
+            else if (event.key === "-" || event.key === "_") self.zoom(1 / 1.2);
+            else if (event.key === "ArrowLeft") { self.view.ox -= step; self.userAdjusted = true; self.draw(); }
+            else if (event.key === "ArrowRight") { self.view.ox += step; self.userAdjusted = true; self.draw(); }
+            else if (event.key === "ArrowUp") { self.view.oy -= step; self.userAdjusted = true; self.draw(); }
+            else if (event.key === "ArrowDown") { self.view.oy += step; self.userAdjusted = true; self.draw(); }
+            else return;
+            event.preventDefault();
+        });
+        this.root.querySelectorAll("[data-tool]").forEach(function (button) {
+            button.addEventListener("click", function () {
+                var tool = button.dataset.tool;
+                if (tool === "zoomin") self.zoom(1.2);
+                else if (tool === "zoomout") self.zoom(1 / 1.2);
+                else if (tool === "full") self.opts.onFullscreen && self.opts.onFullscreen();
+            });
+        });
+        this.resizeObserver = new ResizeObserver(function () {
+            if (self.userAdjusted) self.draw();
+            else self.fit();
+        });
+        this.resizeObserver.observe(this.root);
+        this._fullscreenListener = function (event) {
+            var detail = event.detail || {};
+            if (detail.fullscreen !== false && detail.docId &&
+                    detail.docId !== self.docId) return;
+            self._updateFullButton();
+        };
+        document.addEventListener("dds:fullscreen-change", this._fullscreenListener);
+        this._updateFullButton();
+        this.ensure();
+    };
+
+    Preview.prototype._updateFullButton = function () {
+        var button = this.root && this.root.querySelector('[data-tool="full"]');
+        if (!button) return;
+        var full = document.body.classList.contains("doc-fullscreen-active");
+        button.innerHTML = icon(full ? "fullExit" : "full");
+        button.title = full ? "Выйти из полного экрана" : "Полный экран";
+        button.setAttribute("aria-label", button.title);
+        button.setAttribute("aria-pressed", full ? "true" : "false");
+    };
+
+    Preview.prototype.ensure = function () {
+        var self = this;
+        if (this.loading) return this.loading;
+        this.setStatus("Загрузка DWG…");
+        this.loading = meta(this.docId).then(function (payload) {
+            if (self.destroyed) return null;
+            self.meta = payload;
+            self.layout = self.opts.layout || defaultLayout(payload);
+            self._fillLayouts(payload.layouts || []);
+            self.footer.value = self.layout;
+            self._resetLayers(payload.layers || []);
+            self.opts.onMeta && self.opts.onMeta(payload);
+            return scene(self.docId, self.layout).then(function (payload) {
+                if (self.destroyed) return null;
+                self.scene = payload;
+                if (window.DDSDwgSceneContract) window.DDSDwgSceneContract.assertScene(payload);
+                self.fit();
+                self.setStatus("");
+                self.opts.onScene && self.opts.onScene(payload);
+                return payload;
+            });
+        }).catch(function (error) {
+            self.loading = null;
+            if (error && error.name === "AbortError") return null;
+            self.setStatus(error.code === "unavailable" ? "DWG для документа недоступен" : (error.message || "Ошибка DWG"));
+            return null;
+        });
+        return this.loading;
+    };
+
+    Preview.prototype._resetLayers = function (layers) {
+        var previous = this.layers;
+        this.layers = Object.create(null);
+        (layers || []).forEach(function (layer) {
+            var old = previous[layer.name];
+            this.layers[layer.name] = {
+                name: layer.name,
+                color: layer.color || defaultInk(),
+                count: layer.entity_count || 0,
+                plottable: layer.plottable !== false,
+                visible: old ? old.visible : layer.visible !== false,
+                opacity: old ? old.opacity : 1,
+            };
+        }, this);
+        this.publishLayers();
+    };
+
+    Preview.prototype.layersPayload = function () {
+        var self = this;
+        return Object.keys(this.layers).map(function (name) {
+            var layer = self.layers[name];
+            return {
+                name: name, color: layer.color, count: layer.count,
+                visible: layer.visible, opacity: layer.opacity,
+                solo: self.solo === name,
+            };
+        }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    };
+
+    Preview.prototype.publishLayers = function () {
+        this.opts.onLayers && this.opts.onLayers(this.layersPayload(), {
+            docId: this.docId, layout: this.layout, status: "ready",
+        });
+    };
+
+    Preview.prototype.setLayerVisibility = function (name, visible) {
+        if (!this.layers[name]) return;
+        if (this.solo && this.solo !== name) this.restoreSolo();
+        this.layers[name].visible = !!visible;
+        this.publishLayers();
+        this.draw();
+    };
+
+    Preview.prototype.soloLayer = function (name) {
+        if (!this.layers[name]) return;
+        if (this.solo === name) {
+            this.restoreSolo();
+            return;
+        }
+        if (!this.solo) {
+            this.soloSnapshot = {};
+            Object.keys(this.layers).forEach(function (key) {
+                this.soloSnapshot[key] = this.layers[key].visible;
+            }, this);
+        }
+        Object.keys(this.layers).forEach(function (key) {
+            this.layers[key].visible = key === name;
+        }, this);
+        this.solo = name;
+        this.publishLayers();
+        this.draw();
+    };
+
+    Preview.prototype.restoreSolo = function () {
+        if (!this.solo) return;
+        var snapshot = this.soloSnapshot || {};
+        Object.keys(this.layers).forEach(function (key) {
+            this.layers[key].visible = snapshot[key] !== false;
+        }, this);
+        this.solo = null;
+        this.soloSnapshot = null;
+        this.publishLayers();
+        this.draw();
+    };
+
+    Preview.prototype._fillLayouts = function (layouts) {
+        if (!this.footer) return;
+        this.footer.innerHTML = "";
+        (layouts || []).forEach(function (layout) {
+            var option = document.createElement("option");
+            option.value = layout.name;
+            option.textContent = layout.name;
+            this.footer.appendChild(option);
+        }, this);
+    };
+
+    Preview.prototype.setLayout = function (layout) {
+        if (!layout || layout === this.layout) return;
+        var self = this;
+        this.layout = layout;
+        var request = (this._layoutRequest || 0) + 1;
+        this._layoutRequest = request;
+        if (this.footer) this.footer.value = layout;
+        this.setStatus("Загрузка листа…");
+        scene(this.docId, layout).then(function (payload) {
+            if (self.destroyed || self._layoutRequest !== request) return;
+            self.scene = payload;
+            if (window.DDSDwgSceneContract) window.DDSDwgSceneContract.assertScene(payload);
+            self.fit();
+            self.setStatus("");
+            self.publishLayers();
+        }).catch(function (error) {
+            if (self.destroyed || self._layoutRequest !== request) return;
+            self.setStatus(error.message || "Ошибка листа");
+        });
+    };
+
+    Preview.prototype.setStatus = function (text) {
+        this.status = text;
+        if (this.statusEl) this.statusEl.textContent = text || "";
+        this.statusEl.hidden = !text;
+    };
+
+    Preview.prototype.fit = function () {
+        if (!this.scene || !this.canvas) return;
+        var ext = this.scene.extents;
+        if (this.meta && this.meta.layout_extents && this.meta.layout_extents[this.layout]) {
+            ext = this.meta.layout_extents[this.layout];
+        }
+        var width = this.canvas.clientWidth || 1;
+        var height = this.canvas.clientHeight || 1;
+        if (!ext || ext.length !== 6) {
+            this.view = { scale: 1, ox: width / 2, oy: height / 2 };
+            this.userAdjusted = false;
+            this.draw();
+            return;
+        }
+        var spanX = Math.max(1e-9, ext[3] - ext[0]);
+        var spanY = Math.max(1e-9, ext[4] - ext[1]);
+        var scale = Math.min(width / spanX, height / spanY) * 0.9;
+        this.view.scale = scale;
+        this.view.ox = width / 2 - ((ext[0] + ext[3]) / 2) * scale;
+        this.view.oy = height / 2 + ((ext[1] + ext[4]) / 2) * scale;
+        this.userAdjusted = false;
+        this.draw();
+    };
+
+    Preview.prototype.zoom = function (factor, x, y) {
+        var width = this.canvas.clientWidth;
+        var height = this.canvas.clientHeight;
+        x = x === undefined ? width / 2 : x;
+        y = y === undefined ? height / 2 : y;
+        this.view.ox = x - (x - this.view.ox) * factor;
+        this.view.oy = y - (y - this.view.oy) * factor;
+        this.view.scale = Math.max(1e-12, Math.min(1e9, this.view.scale * factor));
+        this.userAdjusted = true;
+        this.draw();
+    };
+
+    Preview.prototype._screen = function (point) {
+        return [point[0] * this.view.scale + this.view.ox,
+            -point[1] * this.view.scale + this.view.oy];
+    };
+
+    Preview.prototype.draw = function () {
+        if (!this.scene || !this.ctx) return;
+        var canvas = this.canvas;
+        var dpr = window.devicePixelRatio || 1;
+        var width = Math.max(1, canvas.clientWidth);
+        var height = Math.max(1, canvas.clientHeight);
+        if (canvas.width !== Math.round(width * dpr) ||
+            canvas.height !== Math.round(height * dpr)) {
+            canvas.width = Math.round(width * dpr);
+            canvas.height = Math.round(height * dpr);
+        }
+        var ctx = this.ctx;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+        var state = {
+            scene: this.scene,
+            view: this.view,
+            canvas: canvas,
+            paperMode: this.layout !== "Model",
+            layers: {},
+        };
+        var self = this;
+        Object.keys(this.layers).forEach(function (name) {
+            state.layers[name] = { checked: self.layers[name].visible, opacity: self.layers[name].opacity };
+        });
+        var screen = function (point) { return self._screen(point); };
+        var ink = defaultInk();
+        var color = function (value) { return value || ink; };
+        var aci = function () { return null; };
+        var plot = function (value) { return value; };
+        var clip = function () { return null; };
+        var hatch = window.DDSDwgHatch && window.DDSDwgHatch.draw;
+        (this.scene.entities || []).forEach(function (entity) {
+            var layer = self.layers[entity.layer];
+            if (entity.visible === false || (layer && !layer.visible)) return;
+            var fill = entity.color || (layer && layer.color) || ink;
+            window.DDSDwgRender.drawEntity(
+                ctx, state, entity, entity.lineweight, screen,
+                function () { return fill; }, aci, plot, clip, hatch
+            );
+        });
+    };
+
+    Preview.prototype.destroy = function () {
+        this.destroyed = true;
+        if (this.resizeObserver) this.resizeObserver.disconnect();
+        if (this._fullscreenListener) {
+            document.removeEventListener("dds:fullscreen-change", this._fullscreenListener);
+        }
+        if (this.loading && this.loading.abort) this.loading.abort();
+        this.container.innerHTML = "";
+        delete previews[this.docId];
+    };
+
+    function mount(container, docId, fileName, opts) {
+        if (!container) return null;
+        if (previews[docId]) previews[docId].destroy();
+        var preview = new Preview(container, docId, fileName, opts || {});
+        previews[docId] = preview;
+        return preview;
+    }
+
+    function get(docId) { return previews[docId] || null; }
+
+    function destroy(docId) {
+        if (previews[docId]) previews[docId].destroy();
+        Client.cancel(docId);
+    }
+
+    window.DdsDwgPreview = {
+        mount: mount,
+        get: get,
+        destroy: destroy,
+    };
+}());
+
 /* ---- dwg_viewer.js ---- */
 /**
  * Read-only DWG viewer (Phase C MVP).
@@ -11117,6 +11935,19 @@
         entityMap: null,
         tileCache: null,
         tileCacheLimit: 64,
+        tileCacheBytes: 0,
+        tileCacheByteLimit: 32 * 1024 * 1024,
+        underlayImages: null,
+        underlayOrder: null,
+        underlayBytes: 0,
+        underlayByteLimit: 32 * 1024 * 1024,
+        rasterImages: null,
+        rasterOrder: null,
+        rasterBytes: 0,
+        underlayController: null,
+        sceneWorker: null,
+        sceneWorkerSeq: 0,
+        sceneWorkerPending: null,
         sortedEntities: null,
         sceneToken: 0,
         resizeObserver: null,
@@ -11125,6 +11956,10 @@
         unsupported: 0,
         staticCanvas: null,
         staticKey: "",
+        staticView: null,
+        staticInteracting: false,
+        hitIndex: null,
+        perf: { staticMs: 0, staticCount: 0, drawMs: 0, drawCount: 0, lastEntities: 0 },
         sceneRevision: 0,
         layerRevision: 0,
         drag: null,
@@ -11143,6 +11978,14 @@
         keyHandler: null
     };
 
+    function _offscreen(width, height) {
+        if (window.OffscreenCanvas) return new OffscreenCanvas(width, height);
+        var canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        return canvas;
+    }
+
     function _el(tag, className, text) {
         var node = document.createElement(tag);
         if (className) node.className = className;
@@ -11151,9 +11994,16 @@
     }
 
     function _close() {
+        STATE.sceneToken += 1;
         _closeCalibrationDialog();
         if (STATE.controller) STATE.controller.abort();
         if (STATE.sceneController) STATE.sceneController.abort();
+        if (STATE.underlayController) STATE.underlayController.abort();
+        if (STATE.sceneWorker) {
+            STATE.sceneWorker.terminate();
+            STATE.sceneWorker = null;
+            STATE.sceneWorkerPending = null;
+        }
         if (STATE.visibleTimer) clearTimeout(STATE.visibleTimer);
         if (STATE.interactionTimer) clearTimeout(STATE.interactionTimer);
         if (STATE.resizeObserver) STATE.resizeObserver.disconnect();
@@ -11168,7 +12018,28 @@
         STATE.meta = null;
         STATE.entityMap = null;
         STATE.tileCache = null;
+        if (STATE.underlayImages) {
+            Object.keys(STATE.underlayImages).forEach(function (key) {
+                var image = STATE.underlayImages[key];
+                if (image && image.bitmap && image.bitmap.close) image.bitmap.close();
+            });
+        }
+        if (STATE.rasterImages) {
+            Object.keys(STATE.rasterImages).forEach(function (key) {
+                var image = STATE.rasterImages[key];
+                if (image && image.bitmap && image.bitmap.close) image.bitmap.close();
+            });
+        }
+        STATE.rasterImages = null;
+        STATE.rasterOrder = null;
+        STATE.rasterBytes = 0;
+        STATE.underlayImages = null;
+        STATE.underlayOrder = null;
+        STATE.underlayBytes = 0;
+        STATE.underlayController = null;
+        STATE.tileCacheBytes = 0;
         STATE.sortedEntities = null;
+        STATE.hitIndex = null;
         STATE.layers = null;
         STATE.selected = null;
         STATE.selectedList = [];
@@ -11179,6 +12050,58 @@
 
     function _api(docId, suffix) {
         return "/api/documents/" + encodeURIComponent(docId) + "/dwg/" + suffix;
+    }
+
+    function _sceneWorker() {
+        if (STATE.sceneWorker) return STATE.sceneWorker;
+        STATE.sceneWorker = new Worker("/static/js/dwg_scene_worker.js");
+        STATE.sceneWorkerPending = Object.create(null);
+        STATE.sceneWorker.onmessage = function (event) {
+            var message = event.data || {};
+            var pending = STATE.sceneWorkerPending[message.id];
+            if (!pending) return;
+            delete STATE.sceneWorkerPending[message.id];
+            if (message.error) pending.reject(new Error(message.error));
+            else pending.resolve(message.data);
+        };
+        STATE.sceneWorker.onerror = function () {
+            var pending = STATE.sceneWorkerPending || {};
+            Object.keys(pending).forEach(function (id) {
+                pending[id].reject(new Error("scene worker failed"));
+            });
+            STATE.sceneWorkerPending = Object.create(null);
+        };
+        return STATE.sceneWorker;
+    }
+
+    function _fetchSceneJson(url, signal) {
+        if (!window.Worker) return _fetchJson(url, signal);
+        var worker = _sceneWorker();
+        var id = ++STATE.sceneWorkerSeq;
+        return new Promise(function (resolve, reject) {
+            function finish(error, data) {
+                var pending = STATE.sceneWorkerPending[id];
+                if (!pending) return;
+                delete STATE.sceneWorkerPending[id];
+                if (signal) signal.removeEventListener("abort", onAbort);
+                if (error) reject(error); else resolve(data);
+            }
+            function onAbort() {
+                finish(new DOMException("Aborted", "AbortError"));
+            }
+            function cleanup() {
+                if (signal) signal.removeEventListener("abort", onAbort);
+            }
+            STATE.sceneWorkerPending[id] = {
+                resolve: function (data) { cleanup(); resolve(data); },
+                reject: function (error) { cleanup(); reject(error); }
+            };
+            if (signal) {
+                if (signal.aborted) { onAbort(); return; }
+                signal.addEventListener("abort", onAbort, { once: true });
+            }
+            worker.postMessage({ id: id, url: url });
+        });
     }
 
     function _fetchJson(url, signal) {
@@ -11264,7 +12187,10 @@
 
     function _visible(entity) {
         if (entity && entity.visible === false) return false;
-        return _layerState(entity).checked;
+        var layer = _layerState(entity);
+        if (!layer.checked) return false;
+        if (STATE.paperMode && layer.plottable === false) return false;
+        return true;
     }
 
     function _entityKey(entity) {
@@ -11372,6 +12298,7 @@
         STATE.interactionTimer = setTimeout(function () {
             STATE.interacting = false;
             STATE.interactionTimer = null;
+            if (STATE.staticInteracting) STATE.staticKey = "";
             _draw();
         }, 180);
     }
@@ -11388,8 +12315,45 @@
         });
     }
 
+    function _drawRasterImages(ctx) {
+        if (!STATE.rasterImages || !STATE.sortedEntities) return;
+        for (var index = 0; index < STATE.sortedEntities.length; index += 1) {
+            var entity = STATE.sortedEntities[index];
+            if (entity.kind !== "IMAGE" || !_visible(entity)) continue;
+            var image = STATE.rasterImages[entity.handle];
+            if (!image || !image.bitmap || !entity.geometry || !entity.geometry.points) continue;
+            var points = entity.geometry.points;
+            if (points.length < 4) continue;
+            var p0 = _screen(points[0]);
+            var p1 = _screen(points[1]);
+            var p3 = _screen(points[3]);
+            var width = image.bitmap.width;
+            var height = image.bitmap.height;
+            if (!width || !height) continue;
+            ctx.save();
+            ctx.beginPath();
+            points.forEach(function (point, pointIndex) {
+                var value = _screen(point);
+                if (pointIndex === 0) ctx.moveTo(value[0], value[1]);
+                else ctx.lineTo(value[0], value[1]);
+            });
+            ctx.closePath();
+            ctx.clip();
+            ctx.transform(
+                (p1[0] - p0[0]) / width, (p1[1] - p0[1]) / width,
+                (p3[0] - p0[0]) / height, (p3[1] - p0[1]) / height,
+                p0[0], p0[1]
+            );
+            ctx.drawImage(image.bitmap, 0, 0, width, height);
+            ctx.restore();
+        }
+    }
+
     function _renderStatic(width, height, dpr) {
-        if (!STATE.staticCanvas) STATE.staticCanvas = document.createElement("canvas");
+        var renderStarted = performance.now();
+        if (!STATE.staticCanvas) {
+            STATE.staticCanvas = _offscreen(Math.round(width * dpr), Math.round(height * dpr));
+        }
         var target = STATE.staticCanvas;
         if (target.width !== Math.round(width * dpr) ||
             target.height !== Math.round(height * dpr)) {
@@ -11402,7 +12366,9 @@
         if (STATE.paperMode) {
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, width, height);
+            _drawUnderlays(ctx);
         }
+        _drawRasterImages(ctx);
         var clip = STATE.paperMode && STATE.scene.clip && STATE.scene.clip.points;
         var clipped = false;
         if (STATE.paperMode && clip && clip.length >= 3) {
@@ -11446,10 +12412,21 @@
         });
         ctx.globalAlpha = 1;
         if (clipped) ctx.restore();
+        STATE.staticView = STATE.view ? {
+            scale: STATE.view.scale,
+            ox: STATE.view.ox,
+            oy: STATE.view.oy
+        } : null;
+        STATE.perf.staticMs = performance.now() - renderStarted;
+        STATE.staticInteracting = STATE.interacting;
+        STATE.perf.staticCount += 1;
+        STATE.perf.lastEntities = (STATE.scene && STATE.scene.entities || []).length;
+        window.DDSDwgPerf = STATE.perf;
     }
 
     function _drawNow() {
         if (!STATE.ctx || !STATE.canvas || !STATE.scene || !STATE.view) return;
+        var drawStarted = performance.now();
         var ctx = STATE.ctx;
         var dpr = window.devicePixelRatio || 1;
         var width = STATE.canvas.clientWidth;
@@ -11462,9 +12439,9 @@
         }
         STATE.paperMode = STATE.layout !== "Model";
         var key = [
-            width, height, dpr, STATE.view.scale, STATE.view.ox, STATE.view.oy,
+            width, height, dpr, STATE.view.scale,
             STATE.sceneRevision, STATE.layerRevision, STATE.paperMode,
-            STATE.interacting ? 1 : 0, STATE.plotStyle
+            STATE.plotStyle
         ].join("|");
         if (key !== STATE.staticKey) {
             _renderStatic(width, height, dpr);
@@ -11473,9 +12450,18 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
         if (STATE.staticCanvas) {
-            ctx.drawImage(STATE.staticCanvas, 0, 0, width, height);
+            var dx = 0;
+            var dy = 0;
+            if (STATE.staticView) {
+                dx = STATE.view.ox - STATE.staticView.ox;
+                dy = STATE.view.oy - STATE.staticView.oy;
+            }
+            ctx.drawImage(STATE.staticCanvas, dx, dy, width, height);
         }
         _drawRuler(ctx);
+        STATE.perf.drawMs = performance.now() - drawStarted;
+        STATE.perf.drawCount += 1;
+        window.DDSDwgPerf = STATE.perf;
         if (STATE.selected) {
             var bbox = STATE.selected.bbox;
             if (bbox) {
@@ -11656,11 +12642,63 @@
         _draw();
     }
 
+    function _buildHitIndex(entities) {
+        if (!entities || !entities.length) return null;
+        var extents = STATE.scene && STATE.scene.extents;
+        var minX, minY, maxX, maxY;
+        if (extents && extents.length === 6) {
+            minX = extents[0]; minY = extents[1]; maxX = extents[3]; maxY = extents[4];
+        } else {
+            minX = Infinity; minY = Infinity; maxX = -Infinity; maxY = -Infinity;
+            entities.forEach(function (entity) {
+                if (!entity.bbox || entity.bbox.length !== 6) return;
+                minX = Math.min(minX, entity.bbox[0]); minY = Math.min(minY, entity.bbox[1]);
+                maxX = Math.max(maxX, entity.bbox[3]); maxY = Math.max(maxY, entity.bbox[4]);
+            });
+        }
+        if (!isFinite(minX) || !isFinite(minY) || maxX <= minX || maxY <= minY) return null;
+        var cell = Math.max(Math.max(maxX - minX, maxY - minY) / 64, 1e-9);
+        var cells = new Map();
+        var fallback = [];
+        entities.forEach(function (entity) {
+            if (!entity.bbox || entity.bbox.length !== 6) {
+                fallback.push(entity);
+                return;
+            }
+            var x0 = Math.floor((entity.bbox[0] - minX) / cell);
+            var y0 = Math.floor((entity.bbox[1] - minY) / cell);
+            var x1 = Math.floor((entity.bbox[3] - minX) / cell);
+            var y1 = Math.floor((entity.bbox[4] - minY) / cell);
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) > 256) {
+                fallback.push(entity);
+                return;
+            }
+            for (var gx = x0; gx <= x1; gx++) {
+                for (var gy = y0; gy <= y1; gy++) {
+                    var key = gx + "|" + gy;
+                    var bucket = cells.get(key);
+                    if (!bucket) { bucket = []; cells.set(key, bucket); }
+                    bucket.push(entity);
+                }
+            }
+        });
+        return { minX: minX, minY: minY, cell: cell, cells: cells, fallback: fallback };
+    }
+
     function _findAt(x, y) {
         if (!STATE.scene || !STATE.scene.entities) return null;
         var best = null;
         var bestArea = Infinity;
-        STATE.scene.entities.forEach(function (entity) {
+        var candidates = STATE.scene.entities;
+        if (STATE.hitIndex && STATE.view) {
+            var wx = (x - STATE.view.ox) / STATE.view.scale;
+            var wy = (STATE.view.oy - y) / STATE.view.scale;
+            var gx = Math.floor((wx - STATE.hitIndex.minX) / STATE.hitIndex.cell);
+            var gy = Math.floor((wy - STATE.hitIndex.minY) / STATE.hitIndex.cell);
+            var bucket = STATE.hitIndex.cells.get(gx + "|" + gy);
+            candidates = (bucket || []).concat(STATE.hitIndex.fallback);
+        }
+        candidates.forEach(function (entity) {
             if (!_visible(entity) || !entity.bbox) return;
             var a = _screen([entity.bbox[0], entity.bbox[1]]);
             var b = _screen([entity.bbox[3], entity.bbox[4]]);
@@ -11734,6 +12772,9 @@
         var truncated = false;
         var extents = null;
         scenes.forEach(function (scene) {
+            if (window.DDSDwgSceneContract) {
+                window.DDSDwgSceneContract.assertScene(scene);
+            }
             if (scene.truncated) truncated = true;
             if (!extents && _plausibleExtents(scene.extents)) extents = scene.extents;
             (scene.entities || []).forEach(function (entity) {
@@ -11756,11 +12797,36 @@
         STATE.sceneRevision += 1;
         STATE.staticKey = "";
         STATE.truncated = truncated;
-        STATE.sortedEntities = values.slice().sort(function (a, b) {
+        var comparator = function (a, b) {
             return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
-        });
+        };
+        var incoming = values.slice().sort(comparator);
+        var previous = STATE.sortedEntities || [];
+        if (previous.length && previous.length > 1000) {
+            var incomingKeys = new Set(incoming.map(_entityKey));
+            var retained = previous.filter(function (entity) {
+                var key = _entityKey(entity);
+                return !incomingKeys.has(key) && STATE.entityMap.has(key);
+            });
+            var merged = [];
+            var left = 0, right = 0;
+            while (left < retained.length || right < incoming.length) {
+                if (right >= incoming.length ||
+                    (left < retained.length && comparator(retained[left], incoming[right]) <= 0)) {
+                    merged.push(retained[left++]);
+                } else {
+                    merged.push(incoming[right++]);
+                }
+            }
+            STATE.sortedEntities = merged;
+        } else {
+            STATE.sortedEntities = incoming;
+        }
+        if (STATE.selected) {
+            STATE.selected = STATE.entityMap.get(_entityKey(STATE.selected)) || null;
+        }
+        STATE.hitIndex = _buildHitIndex(STATE.sortedEntities);
         _draw();
-        _select(STATE.selected);
     }
 
     function _tilePlan(bbox) {
@@ -11769,17 +12835,34 @@
         return window.DDSDwgTilePlan.plan(extents, bbox, 6);
     }
 
+    function _sceneWeight(scene) {
+        if (!scene) return 0;
+        var count = Number(scene && scene.stats && scene.stats.entities);
+        if (!isFinite(count) || count <= 0) count = (scene.entities || []).length;
+        return Math.max(1024, count * 900);
+    }
+
     function _loadTile(tile, layout, signal) {
         if (!(STATE.tileCache instanceof Map)) STATE.tileCache = new Map();
         var key = STATE.docId + "|" + layout + "|" + tile.z + "/" + tile.x + "/" + tile.y;
         var cached = STATE.tileCache.get(key);
-        if (cached) return Promise.resolve(cached);
+        if (cached) {
+            STATE.tileCache.delete(key);
+            STATE.tileCache.set(key, cached);
+            return Promise.resolve(cached);
+        }
         var query = "tiles/" + tile.z + "/" + tile.x + "/" + tile.y +
             "?layout=" + encodeURIComponent(layout) + "&limit=12000";
-        return _fetchJson(_api(STATE.docId, query), signal).then(function (scene) {
+        return _fetchSceneJson(_api(STATE.docId, query), signal).then(function (scene) {
             STATE.tileCache.set(key, scene);
-            while (STATE.tileCache.size > STATE.tileCacheLimit) {
-                STATE.tileCache.delete(STATE.tileCache.keys().next().value);
+            STATE.tileCacheBytes += _sceneWeight(scene);
+            while (STATE.tileCache.size > STATE.tileCacheLimit ||
+                STATE.tileCacheBytes > STATE.tileCacheByteLimit) {
+                if (STATE.tileCache.size <= 1) break;
+                var oldest = STATE.tileCache.keys().next().value;
+                var oldScene = STATE.tileCache.get(oldest);
+                STATE.tileCache.delete(oldest);
+                STATE.tileCacheBytes -= _sceneWeight(oldScene);
             }
             return scene;
         });
@@ -11803,7 +12886,7 @@
                 "&min_x=" + bbox[0] + "&min_y=" + bbox[1] +
                 "&max_x=" + bbox[2] + "&max_y=" + bbox[3] +
                 "&limit=20000";
-            _fetchJson(_api(STATE.docId, query), signal).then(function (scene) {
+            _fetchSceneJson(_api(STATE.docId, query), signal).then(function (scene) {
                 _mergeScenes([scene], token, requestedLayout);
             }).catch(function (error) {
                 if (error.name !== "AbortError") _showError(error.message);
@@ -11825,11 +12908,148 @@
         STATE.visibleTimer = setTimeout(_loadVisible, 220);
     }
 
+    function _underlayUrl(entity) {
+        return _api(
+            STATE.docId,
+            "underlay/" + encodeURIComponent(entity.handle) +
+                "?layout=" + encodeURIComponent(entity.layout || STATE.layout || "Model")
+        );
+    }
+
+    function _loadUnderlays(scene) {
+        if (!STATE.docId || !scene.entities) return;
+        if (STATE.underlayController) STATE.underlayController.abort();
+        STATE.underlayController = new AbortController();
+        var underlaySignal = STATE.underlayController.signal;
+        if (!STATE.underlayImages) STATE.underlayImages = Object.create(null);
+        if (!STATE.underlayOrder) STATE.underlayOrder = [];
+        if (!STATE.rasterImages) STATE.rasterImages = Object.create(null);
+        if (!STATE.rasterOrder) STATE.rasterOrder = [];
+        scene.entities.forEach(function (entity) {
+            var underlay = entity && entity.underlay;
+            if (!underlay || STATE.underlayImages[entity.handle]) return;
+            STATE.underlayImages[entity.handle] = { loading: true };
+            fetch(_underlayUrl(entity), { credentials: "same-origin", signal: underlaySignal })
+                .then(function (response) {
+                    if (!response.ok) throw new Error("underlay " + response.status);
+                    var width = Number(response.headers.get("X-DDS-Page-Width"));
+                    var height = Number(response.headers.get("X-DDS-Page-Height"));
+                    return response.blob().then(function (blob) {
+                        if (!window.createImageBitmap) throw new Error("createImageBitmap unavailable");
+                        return createImageBitmap(blob).then(function (bitmap) {
+                            return { bitmap: bitmap, width: width, height: height };
+                        });
+                    });
+                })
+                .then(function (value) {
+                    if (!isFinite(value.width) || !isFinite(value.height) ||
+                        value.width <= 0 || value.height <= 0) {
+                        throw new Error("underlay page size");
+                    }
+                    STATE.underlayImages[entity.handle] = value;
+                    STATE.underlayOrder.push(entity.handle);
+                    STATE.underlayBytes += value.width * value.height * 4;
+                    while (STATE.underlayOrder.length > 32 ||
+                        STATE.underlayBytes > STATE.underlayByteLimit) {
+                        if (STATE.underlayOrder.length <= 1) break;
+                        var old = STATE.underlayOrder.shift();
+                        var oldImage = STATE.underlayImages[old];
+                        if (oldImage && oldImage.bitmap && oldImage.bitmap.close) oldImage.bitmap.close();
+                        if (oldImage) STATE.underlayBytes -= oldImage.width * oldImage.height * 4;
+                        delete STATE.underlayImages[old];
+                    }
+                    STATE.staticKey = "";
+                    _draw();
+                })
+                .catch(function (error) {
+                    if (error && error.name === "AbortError") return;
+                    STATE.underlayImages[entity.handle] = { failed: true };
+                });
+        });
+        scene.entities.forEach(function (entity) {
+            if (!entity || entity.kind !== "IMAGE" || !entity.geometry ||
+                typeof entity.geometry.text !== "string" || !entity.geometry.text) return;
+            if (STATE.rasterImages[entity.handle]) return;
+            STATE.rasterImages[entity.handle] = { loading: true };
+            var url = _api(STATE.docId, "image?path=" + encodeURIComponent(entity.geometry.text));
+            fetch(url, { credentials: "same-origin", signal: underlaySignal })
+                .then(function (response) {
+                    if (!response.ok) throw new Error("image " + response.status);
+                    return response.blob();
+                })
+                .then(function (blob) {
+                    if (!window.createImageBitmap) throw new Error("createImageBitmap unavailable");
+                    return createImageBitmap(blob);
+                })
+                .then(function (bitmap) {
+                    STATE.rasterImages[entity.handle] = { bitmap: bitmap };
+                    STATE.rasterOrder.push(entity.handle);
+                    STATE.rasterBytes += bitmap.width * bitmap.height * 4;
+                    while (STATE.rasterOrder.length > 32 ||
+                        STATE.rasterBytes > STATE.underlayByteLimit) {
+                        if (STATE.rasterOrder.length <= 1) break;
+                        var old = STATE.rasterOrder.shift();
+                        var oldImage = STATE.rasterImages[old];
+                        if (oldImage && oldImage.bitmap && oldImage.bitmap.close) oldImage.bitmap.close();
+                        if (oldImage && oldImage.bitmap) {
+                            STATE.rasterBytes -= oldImage.bitmap.width * oldImage.bitmap.height * 4;
+                        }
+                        delete STATE.rasterImages[old];
+                    }
+                    STATE.staticKey = "";
+                    _draw();
+                })
+                .catch(function (error) {
+                    if (error && error.name === "AbortError") return;
+                    STATE.rasterImages[entity.handle] = { failed: true };
+                });
+        });
+    }
+
+    function _drawUnderlays(ctx) {
+        if (!STATE.paperMode || !STATE.underlayImages || !STATE.sortedEntities) return;
+        STATE.sortedEntities.forEach(function (entity) {
+            var underlay = entity.underlay;
+            var image = STATE.underlayImages[entity.handle];
+            if (!underlay || !image || !image.bitmap) return;
+            if (!_visible(entity)) return;
+            var width = image.width * Math.abs(underlay.x_scale || 1);
+            var height = image.height * Math.abs(underlay.y_scale || 1);
+            if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) return;
+            var angle = Number(underlay.rotation) || 0;
+            var cos = Math.cos(angle), sin = Math.sin(angle);
+            var sx = STATE.view.scale, sy = STATE.view.scale;
+            var ix = underlay.insertion[0], iy = underlay.insertion[1];
+            ctx.save();
+            if (underlay.clip && underlay.clip.length >= 3) {
+                ctx.beginPath();
+                underlay.clip.forEach(function (point, index) {
+                    var p = _screen(point);
+                    if (index === 0) ctx.moveTo(p[0], p[1]);
+                    else ctx.lineTo(p[0], p[1]);
+                });
+                ctx.closePath();
+                ctx.clip();
+            }
+            ctx.transform(
+                cos * sx,
+                -sin * sy,
+                -sin * sx,
+                -cos * sy,
+                STATE.view.ox + ix * sx,
+                STATE.view.oy - iy * sy
+            );
+            ctx.drawImage(image.bitmap, 0, 0, width, height);
+            ctx.restore();
+        });
+    }
+
     function _setLayout(scene) {
         if (window.DDSDwgSceneContract) {
             window.DDSDwgSceneContract.assertScene(scene);
         }
         STATE.scene = scene;
+        _loadUnderlays(scene);
         STATE.sceneRevision += 1;
         STATE.staticKey = "";
         STATE.calibrationFactor = 1;
@@ -11872,6 +13092,7 @@
         (scene.entities || []).forEach(function (entity) {
             STATE.entityMap.set(_entityKey(entity), entity);
         });
+        STATE.hitIndex = _buildHitIndex(STATE.sortedEntities);
         STATE.truncated = !!scene.truncated;
         STATE.unsupported = Number(scene.stats && scene.stats.unsupported_entities) || 0;
         STATE.selected = null;
@@ -11885,20 +13106,32 @@
         if (STATE.sceneController) STATE.sceneController.abort();
         STATE.entityMap = null;
         STATE.sortedEntities = null;
-        var query = "scene?layout=" + encodeURIComponent(layout) + "&limit=15000";
-        var metaExtents = STATE.meta && STATE.meta.extents;
+        STATE.hitIndex = null;
+        var layoutExtents = STATE.meta && STATE.meta.layout_extents &&
+            STATE.meta.layout_extents[layout];
+        var metaExtents = layoutExtents || (layout === "Model" ? STATE.meta && STATE.meta.extents : null);
+        var suffix = "";
         if (metaExtents && metaExtents.length === 6 && STATE.canvas) {
             var span = Math.max(
                 Math.abs(metaExtents[3] - metaExtents[0]),
                 Math.abs(metaExtents[4] - metaExtents[1])
             ) / Math.max(1, STATE.canvas.clientWidth) * 0.5;
-            if (isFinite(span) && span > 0) query += "&min_span=" + span;
+            if (isFinite(span) && span > 0) suffix = "&min_span=" + span;
         }
-        var response = _fetchJson(_api(docId, query), signal);
-        return response.then(function (scene) {
+        function apply(scene) {
             if (token !== STATE.sceneToken) return;
             STATE.layout = layout;
             _setLayout(scene);
+        }
+        return _fetchSceneJson(
+            _api(docId, "bootstrap?layout=" + encodeURIComponent(layout)),
+            signal
+        ).then(apply).catch(function (error) {
+            if (error.name === "AbortError") throw error;
+            return _fetchSceneJson(
+                _api(docId, "scene?layout=" + encodeURIComponent(layout) + "&limit=15000" + suffix),
+                signal
+            ).then(apply);
         });
     }
 
@@ -12183,21 +13416,43 @@
         STATE.overlay.querySelector(".dwg-viewer__dialog").appendChild(error);
     }
 
-    function open(docId, fileName) {
-        _close();
-        var ui = _build(docId, fileName);
+    function _fillLayouts(ui, layouts) {
+        ui.layoutSelect.replaceChildren();
+        layouts.forEach(function (layout) {
+            var option = document.createElement("option");
+            option.value = layout.name;
+            option.textContent = layout.name + (layout.kind === "model" ? " (Model)" : "");
+            ui.layoutSelect.appendChild(option);
+        });
+    }
+
+    function _applyBootstrap(ui, scene) {
+        STATE.meta = {
+            layouts: scene.layouts || [],
+            layers: scene.layers || [],
+            extents: scene.extents,
+            layout_extents: {}
+        };
+        STATE.docId = STATE.docId || scene.doc_id;
+        _renderLayers(STATE.meta);
+        _fillLayouts(ui, STATE.meta.layouts);
+        var selected = (scene.entities && scene.entities[0] && scene.entities[0].layout) ||
+            (STATE.meta.layouts.some(function (item) { return item.name === "Model"; })
+                ? "Model"
+                : (STATE.meta.layouts[0] && STATE.meta.layouts[0].name));
+        if (!selected) throw new Error("В DWG нет layouts");
+        ui.layoutSelect.value = selected;
+        STATE.layout = selected;
+        _setLayout(scene);
+    }
+
+    function _openLegacy(docId, fileName, ui) {
         STATE.docId = docId;
         STATE.controller = new AbortController();
         _fetchJson(_api(docId, "meta"), STATE.controller.signal).then(function (meta) {
             STATE.meta = meta;
             _renderLayers(meta);
-            ui.layoutSelect.replaceChildren();
-            meta.layouts.forEach(function (layout) {
-                var option = document.createElement("option");
-                option.value = layout.name;
-                option.textContent = layout.name + (layout.kind === "model" ? " (Model)" : "");
-                ui.layoutSelect.appendChild(option);
-            });
+            _fillLayouts(ui, meta.layouts);
             var paper = meta.layouts.filter(function (item) {
                 return item.kind === "paper";
             })[0];
@@ -12208,12 +13463,274 @@
             ui.layoutSelect.value = initial;
             return _loadLayout(docId, initial, STATE.controller.signal);
         }).catch(function (error) {
-            _showError(error.message);
+            if (error && error.name !== "AbortError") _showError(error.message);
+        });
+    }
+
+    function open(docId, fileName) {
+        _close();
+        var ui = _build(docId, fileName);
+        STATE.docId = docId;
+        STATE.controller = new AbortController();
+        _fetchSceneJson(
+            _api(docId, "bootstrap?layout=auto"),
+            STATE.controller.signal
+        ).then(function (scene) {
+            if (STATE.docId !== docId) return;
+            _applyBootstrap(ui, scene);
+        }).catch(function (error) {
+            if (error.name === "AbortError") return;
+            _openLegacy(docId, fileName, ui);
         });
     }
 
     window.DwgViewer = { open: open, close: _close };
 })();
+
+/* ---- document_rail.js ---- */
+/**
+ * Document right rail: independent accordion sections for set, tags
+ * and DWG layers.
+ */
+(function () {
+    "use strict";
+
+    function escapeHtml(value) {
+        return String(value === null || value === undefined ? "" : value)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function icon(name, extraClass) {
+        var paths = {
+            set: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+            tag: '<path d="M4 5h10l6 7-6 7H4z"/><circle cx="8" cy="12" r="1"/>',
+            layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5M3 16l9 5 9-5"/>',
+            chevron: '<path d="M9 18l6-6-6-6"/>',
+            eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>',
+            eyeOff: '<path d="M3 3l18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.3 3.8M6.1 6.1C3.4 8 2 12 2 12s4 6 10 6c1.4 0 2.7-.3 3.9-.8"/>',
+            target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/>',
+        };
+        return '<svg viewBox="0 0 24 24" class="icon icon--sm' +
+            (extraClass ? " " + extraClass : "") + '" aria-hidden="true">' +
+            (paths[name] || "") + "</svg>";
+    }
+
+    function layersIcon() {
+        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
+            'doc-rail__lead-icon doc-rail__lead-icon--layers" aria-hidden="true">' +
+            '<path class="doc-rail__layers-sheet doc-rail__layers-sheet--top" ' +
+            'd="M12 3l9 5-9 5-9-5z"/>' +
+            '<path class="doc-rail__layers-sheet doc-rail__layers-sheet--mid" ' +
+            'd="M3 12l9 5 9-5"/>' +
+            '<path class="doc-rail__layers-sheet doc-rail__layers-sheet--bottom" ' +
+            'd="M3 16l9 5 9-5"/>' +
+            "</svg>";
+    }
+
+    function stateKey(docId, section) {
+        return "dds.doc.rail." + docId + "." + section;
+    }
+
+    function isOpen(docId, section, fallback) {
+        try {
+            var value = window.localStorage.getItem(stateKey(docId, section));
+            return value === null ? fallback : value === "1";
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    function remember(docId, section, open) {
+        try {
+            window.localStorage.setItem(stateKey(docId, section), open ? "1" : "0");
+        } catch (e) { /* ignore */ }
+    }
+
+    function sectionHeader(section, title, count, iconName, open) {
+        return '<button type="button" class="doc-rail__head" ' +
+            'aria-expanded="' + (open ? "true" : "false") + '">' +
+            (section === "layers"
+                ? layersIcon()
+                : icon(iconName, section === "set"
+                    ? "doc-rail__lead-icon doc-rail__lead-icon--set"
+                    : "doc-rail__lead-icon")) +
+            '<span>' + escapeHtml(title) + "</span>" +
+            (count !== null ? '<span class="doc-rail__count">' + count + "</span>" : "") +
+            '<span class="doc-rail__chev">' + icon("chevron") + "</span></button>";
+    }
+
+    function layerRow(layer) {
+        var active = layer.solo ? " is-solo" : "";
+        var visible = layer.visible !== false;
+        return '<div class="doc-rail__layer' + active + '" data-layer="' +
+            escapeHtml(layer.name) + '">' +
+            '<button type="button" class="doc-rail__layer-solo' + (layer.solo ? " is-on" : "") +
+            '" data-layer-solo="1" aria-pressed="' + (layer.solo ? "true" : "false") +
+            '" title="' + (layer.solo ? "Показать все слои" : "Только этот слой") + '">' +
+            icon(layer.solo ? "layers" : "target") + "</button>" +
+            '<button type="button" class="doc-rail__layer-eye' + (visible ? " is-on" : "") +
+            '" data-layer-visible="1" aria-pressed="' + (visible ? "true" : "false") +
+            '" title="' + (visible ? "Скрыть слой" : "Показать слой") + '">' +
+            icon(visible ? "eye" : "eyeOff") + "</button>" +
+            '<span class="doc-rail__layer-color" style="background:' +
+            escapeHtml(layer.color || "var(--fg-secondary)") + '"></span>' +
+            '<span class="doc-rail__layer-name">' + escapeHtml(layer.name) + "</span>" +
+            '<span class="doc-rail__layer-count">' + (layer.count || 0) + "</span></div>";
+    }
+
+    function layersBody(layers, status) {
+        if (status === "loading" || status === "idle") {
+            return '<div class="doc-rail__layers-state"><span class="doc-rail__skeleton"></span>' +
+                '<span class="doc-rail__skeleton doc-rail__skeleton--short"></span>' +
+                '<span class="doc-rail__hint">Загружаем имена слоёв…</span></div>';
+        }
+        if (status === "unavailable") {
+            return '<div class="doc-rail__hint">Для документа нет DWG.</div>';
+        }
+        if (status === "error") {
+            return '<div class="doc-rail__hint doc-rail__hint--error">Не удалось загрузить слои.</div>';
+        }
+        if (!layers || !layers.length) {
+            return '<div class="doc-rail__hint">Слои не найдены.</div>';
+        }
+        return '<div class="doc-rail__layer-tools">' +
+            '<button type="button" class="doc-rail__all" data-all-layers="1" ' +
+            'title="Показать все слои" aria-label="Показать все слои">' +
+            icon("eye") + '</button>' +
+            '<span class="doc-rail__hint">DWG</span></div>' +
+            layers.map(layerRow).join("");
+    }
+
+    function render(panel, opts) {
+        if (!panel) return;
+        var docId = opts.docId;
+        var setOpen = isOpen(docId, "set", true);
+        var tagsOpen = isOpen(docId, "tags", !!opts.tags && opts.tags.length > 0);
+        var layersOpen = isOpen(docId, "layers", opts.layersStatus !== "idle");
+        var tags = opts.tags || [];
+        var html = '<div class="doc-rail" data-doc-id="' + escapeHtml(docId) + '">' +
+            '<section class="doc-rail__section' + (setOpen ? " is-open" : "") +
+            '" data-rail-section="set">' +
+            sectionHeader("set", "Комплект документов",
+                opts.setCount === undefined ? null : opts.setCount, "set", setOpen) +
+            '<div class="doc-rail__body">' + (opts.setHtml || "") + "</div></section>" +
+            (tags.length ?
+                '<section class="doc-rail__section' + (tagsOpen ? " is-open" : "") +
+                '" data-rail-section="tags">' +
+                sectionHeader("tags", "Связанные теги", tags.length, "tag", tagsOpen) +
+                '<div class="doc-rail__body"><div class="doc-rail__tags">' +
+                tags.map(function (tag) {
+                    return '<button type="button" class="doc-rail__tag" data-related-tag="' +
+                        escapeHtml(tag) + '">' + escapeHtml(tag) + "</button>";
+                }).join("") + "</div></div></section>" : "") +
+            '<section class="doc-rail__section' + (layersOpen ? " is-open" : "") +
+            '" data-rail-section="layers">' +
+            sectionHeader("layers", "Слои",
+                opts.layerCount === undefined
+                    ? (opts.layers ? opts.layers.length : 0)
+                    : opts.layerCount, "layers", layersOpen) +
+            '<div class="doc-rail__body" data-layers-body="1">' +
+            layersBody(opts.layers || [], opts.layersStatus || "idle") +
+            "</div></section></div>";
+        panel.innerHTML = html;
+        panel.dataset.setKey = opts.setKey || "";
+        _bind(panel, docId);
+    }
+
+    function _bind(panel, docId) {
+        panel.querySelectorAll(".doc-rail__head").forEach(function (head) {
+            if (head.dataset.railBound === "true") return;
+            head.dataset.railBound = "true";
+            head.addEventListener("click", function () {
+                var section = head.closest("[data-rail-section]");
+                var open = !section.classList.contains("is-open");
+                section.classList.toggle("is-open", open);
+                head.setAttribute("aria-expanded", open ? "true" : "false");
+                remember(docId, section.dataset.railSection, open);
+            });
+        });
+        panel.querySelectorAll("[data-layer-visible]").forEach(function (button) {
+            button.addEventListener("click", function (event) {
+                event.stopPropagation();
+                var row = button.closest("[data-layer]");
+                document.dispatchEvent(new CustomEvent("dds:dwg-layer-visible", {
+                    detail: { docId: docId, name: row.dataset.layer }
+                }));
+            });
+        });
+        panel.querySelectorAll("[data-layer-solo]").forEach(function (button) {
+            button.addEventListener("click", function (event) {
+                event.stopPropagation();
+                var row = button.closest("[data-layer]");
+                document.dispatchEvent(new CustomEvent("dds:dwg-layer-solo", {
+                    detail: { docId: docId, name: row.dataset.layer }
+                }));
+            });
+        });
+        panel.querySelectorAll(".doc-rail__layer").forEach(function (row) {
+            row.addEventListener("pointerdown", function () {
+                document.dispatchEvent(new CustomEvent("dds:dwg-layer-focus", {
+                    detail: { docId: docId, name: row.dataset.layer }
+                }));
+            });
+        });
+        panel.querySelectorAll(".doc-rail__tag").forEach(function (button) {
+            if (button.dataset.railBound === "true") return;
+            button.dataset.railBound = "true";
+            button.addEventListener("click", function (event) {
+                event.stopPropagation();
+                if (window.TagCardModule && typeof window.TagCardModule.showModal === "function") {
+                    window.TagCardModule.showModal(button.dataset.relatedTag);
+                }
+            });
+        });
+        var all = panel.querySelector("[data-all-layers]");
+        if (all) all.addEventListener("click", function () {
+            document.dispatchEvent(new CustomEvent("dds:dwg-all-layers", {
+                detail: { docId: docId }
+            }));
+        });
+
+    }
+
+    function updateLayers(docId, layers, status) {
+        var panel = document.querySelector('.doc-rail[data-doc-id="' + CSS.escape(docId) + '"]');
+        if (!panel) return;
+        var body = panel.querySelector("[data-layers-body]");
+        if (!body) return;
+        var active = document.activeElement;
+        var activeRow = active && active.closest ? active.closest("[data-layer]") : null;
+        var activeLayer = activeRow ? activeRow.dataset.layer : "";
+        var activeAction = activeRow && active.closest
+            ? active.getAttribute("data-layer-visible") !== null
+                ? "visible" : (active.getAttribute("data-layer-solo") !== null ? "solo" : "")
+            : "";
+        body.innerHTML = layersBody(layers || [], status || "ready");
+        if (activeLayer && activeAction) {
+            var restored = body.querySelector(
+                '[data-layer="' + CSS.escape(activeLayer) + '"] [data-layer-' + activeAction + ']'
+            );
+            if (restored && restored.focus) restored.focus();
+        }
+        var section = panel.querySelector('[data-rail-section="layers"]');
+        var count = panel.querySelector('[data-rail-section="layers"] .doc-rail__count');
+        if (count) count.textContent = layers ? layers.length : "0";
+        _bind(panel, docId);
+    }
+
+    function clearState(docId) {
+        ["set", "tags", "layers"].forEach(function (section) {
+            try { window.localStorage.removeItem(stateKey(docId, section)); } catch (e) { /* ignore */ }
+        });
+    }
+
+    window.DdsDocumentRail = {
+        render: render,
+        updateLayers: updateLayers,
+        clearState: clearState
+    };
+}());
 
 /* ---- document_card.js ---- */
 /**
@@ -12263,20 +13780,13 @@
               'disabled title="Редактируемая копия не найдена" ' +
               'aria-label="Редактируемая копия не найдена">' +
               _downloadSvg("native") + "</button>";
-        var viewer = nativeName && /\.dwg$/i.test(nativeName)
-            ? '<button type="button" class="file-action file-action--viewer" ' +
-              'data-dwg-viewer-doc-id="' + escapeHtml(docId) + '" ' +
-              'data-dwg-viewer-name="' + escapeHtml(nativeName) + '" ' +
-              'title="Открыть DWG" aria-label="Открыть DWG">' +
-              'DWG</button>'
-            : "";
         var pdf =
             '<button type="button" class="file-action" ' +
             'data-download-kind="pdf" data-download-doc-id="' +
             escapeHtml(docId) + '" data-download-name="' +
             escapeHtml(pdfName) + '" title="Скачать PDF" ' +
             'aria-label="Скачать PDF">' + _downloadSvg("pdf") + "</button>";
-        return '<span class="file-actions">' + viewer + pdf + native + "</span>";
+        return '<span class="file-actions">' + pdf + native + "</span>";
     }
 
     function _downloadFile(docId, kind, fileName) {
@@ -12301,7 +13811,9 @@
             ) +
             '<a href="#" class="doc-card__link" data-card-doc-id="' +
             escapeHtml(docId) + '" data-card-file-name="' +
-            escapeHtml(fileName) + '">' +
+            escapeHtml(fileName) + '"' +
+            (native && native.native_file_path && /\.dwg$/i.test(native.native_file_name || native.native_file_path || "")
+                ? ' data-preview-mode="dwg"' : "") + '>' +
             escapeHtml(label || fileName) +
             "</a>"
         );
@@ -12510,14 +14022,9 @@
         });
         var html = '<div class="doc-card__set">' +
             '<div class="doc-card__set-summary">' +
-            '<span class="doc-card__set-title">Комплект документации ' +
+            '<span class="doc-card__set-title">' +
             escapeHtml(setData.set_key) + "</span>" +
             _setActionIcons() + "</div>";
-        html += '<div class="doc-card__set-toolbar">' +
-            '<input type="search" class="doc-card__set-filter" ' +
-            'placeholder="Фильтр по коду или типу…" ' +
-            'aria-label="Фильтр документов комплекта">' +
-            "</div>";
         var activeDocId = setData.active_doc_id || "";
         html += typeNames.map(function (type) {
             return _setGroupHtml(
@@ -12527,8 +14034,6 @@
         if (missing.length) {
             html += _setGroupHtml("Нет в каталоге", missing, false, activeDocId);
         }
-        // «Связанные теги» — последний элемент дерева комплекта.
-        html += _relatedTagsHtml(setData.related_tags || []);
         return html + "</div>";
     }
 
@@ -12689,7 +14194,11 @@
                 var target = link.getAttribute("data-card-doc-id");
                 var targetName = link.getAttribute("data-card-file-name") || target;
                 if (target && window.DDSApp && window.DDSApp.openDocumentTab) {
-                    window.DDSApp.openDocumentTab(target, targetName, 0, {});
+                    var options = {};
+                    if (link.getAttribute("data-preview-mode") === "dwg") {
+                        options.previewMode = "dwg";
+                    }
+                    window.DDSApp.openDocumentTab(target, targetName, 0, options);
                 }
             });
         });
@@ -12699,11 +14208,9 @@
             button.addEventListener("click", function (event) {
                 event.preventDefault();
                 event.stopPropagation();
-                if (window.DwgViewer) {
-                    window.DwgViewer.open(
-                        button.getAttribute("data-dwg-viewer-doc-id"),
-                        button.getAttribute("data-dwg-viewer-name") || "DWG"
-                    );
+                var targetId = button.getAttribute("data-dwg-viewer-doc-id");
+                if (window.DdsWorkspace) {
+                    window.DdsWorkspace.activateDwg(targetId);
                 }
             });
         });
@@ -12737,24 +14244,6 @@
                 );
             });
         });
-        var setFilter = root.querySelector(".doc-card__set-filter");
-        if (setFilter && setFilter.dataset.cardBound !== "true") {
-            setFilter.dataset.cardBound = "true";
-            setFilter.addEventListener("input", function () {
-                var query = String(setFilter.value || "").trim().toLowerCase();
-                root.querySelectorAll(".doc-card__set-item").forEach(function (item) {
-                    var code = String(item.getAttribute("data-set-code") || "").toLowerCase();
-                    item.hidden = query !== "" && code.indexOf(query) === -1;
-                });
-                root.querySelectorAll(".doc-card__set-group").forEach(function (group) {
-                    var visible = Array.prototype.some.call(
-                        group.querySelectorAll(".doc-card__set-item"),
-                        function (item) { return !item.hidden; }
-                    );
-                    group.hidden = !visible;
-                });
-            });
-        }
         root.querySelectorAll(".doc-card__resolution-toggle").forEach(function (button) {
             if (button.dataset.cardBound === "true") return;
             button.dataset.cardBound = "true";
@@ -12802,46 +14291,55 @@
         });
     }
 
-    function _renderSetPanel(docId, setData, familyKey) {
+    function _renderSetPanel(docId, setData, familyKey, data) {
         var panel = document.getElementById("doc-set-" + docId);
         var body = document.getElementById("doc-body-" + docId);
         if (!panel) return;
-        if (!setData || !setData.items || !setData.items.length) {
-            panel.hidden = false;
-            if (body) body.classList.remove("no-set");
-            panel.dataset.setKey = "";
-            panel.innerHTML = _renderMissingSet();
-            _bindCardInteractions(panel);
-            return;
+        var hasSet = setData && setData.items && setData.items.length;
+        var setHtml = hasSet ? _renderSet(setData, familyKey || "") : _renderMissingSet();
+        var tags = hasSet && setData.related_tags ? setData.related_tags : [];
+        var railState = window.DdsWorkspace && window.DdsWorkspace.getRailState
+            ? window.DdsWorkspace.getRailState(docId)
+            : null;
+        var hasDwg = Boolean(
+            data && data.dwg && data.dwg.available
+        );
+        var layers = railState ? railState.layers : [];
+        var layersStatus = railState ? railState.status
+            : (hasDwg ? "loading" : "unavailable");
+        if (window.DdsDocumentRail) {
+            window.DdsDocumentRail.render(panel, {
+                docId: docId,
+                setHtml: setHtml,
+                setKey: hasSet ? (setData.set_key || "") : "",
+                setCount: hasSet ? setData.items.length : undefined,
+                tags: tags,
+                layers: layers,
+                layerCount: layers.length,
+                layersStatus: layersStatus
+            });
+        } else {
+            panel.innerHTML = setHtml;
         }
         panel.hidden = false;
         if (body) body.classList.remove("no-set");
-        panel.dataset.setKey = setData.set_key || "";
-        panel.innerHTML = _renderSet(setData, familyKey || "");
         _bindCardInteractions(panel);
-        panel.querySelectorAll(".doc-card__related-tag").forEach(function (button) {
-            if (button.dataset.cardBound === "true") return;
-            button.dataset.cardBound = "true";
-            button.addEventListener("click", function (event) {
-                event.preventDefault();
-                event.stopPropagation();
-                if (window.TagCardModule && typeof window.TagCardModule.showModal === "function") {
-                    window.TagCardModule.showModal(button.dataset.relatedTag);
-                }
+        if (hasSet) {
+            panel.querySelectorAll(".doc-card__related-tag").forEach(function (button) {
+                if (button.dataset.cardBound === "true") return;
+                button.dataset.cardBound = "true";
+                button.addEventListener("click", function (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (window.TagCardModule && typeof window.TagCardModule.showModal === "function") {
+                        window.TagCardModule.showModal(button.dataset.relatedTag);
+                    }
+                });
             });
-        });
-        _fitSetRevisionBadges(panel);
-        panel.querySelectorAll("details").forEach(function (details) {
-            if (details.dataset.fitBound === "true") return;
-            details.dataset.fitBound = "true";
-            details.addEventListener("toggle", function () {
-                _fitSetRevisionBadges(panel);
-            });
-        });
-        if (_setScrollMemory && _setScrollMemory.setKey === panel.dataset.setKey) {
-            panel.scrollTop = _setScrollMemory.top;
         }
+        _fitSetRevisionBadges(panel);
     }
+
 
     function _documentCode(data, fallbackName) {
         var family = data.family || {};
@@ -12905,7 +14403,8 @@
             _bindCardInteractions(el);
             _renderDocumentTitle(docId, data);
             _renderHeaderActions(docId, data);
-            _renderSetPanel(docId, data.document_set, family.family_key || "");
+            _renderSetPanel(docId, data.document_set, family.family_key || "", data);
+            _prefetchDwg(docId, data);
             return;
         }
         if (data.diagnostics && data.diagnostics.indexing) {
@@ -13011,7 +14510,19 @@
         _bindCardInteractions(el);
         _renderDocumentTitle(docId, data);
         _renderHeaderActions(docId, data);
-        _renderSetPanel(docId, data.document_set, family.family_key || "");
+        _renderSetPanel(docId, data.document_set, family.family_key || "", data);
+        _prefetchDwg(docId, data);
+    }
+
+    function _prefetchDwg(docId, data) {
+        var descriptor = data && data.dwg;
+        var doc = data && data.document ? data.document : {};
+        var native = String((descriptor && descriptor.native_file_name) ||
+            doc.native_file_name || doc.native_file_path ||
+            data.native_file_name || "").toLowerCase();
+        if (descriptor && descriptor.available === false) return;
+        if (!/\.dwg$/.test(native)) return;
+        if (window.DdsWorkspace) window.DdsWorkspace.ensurePrefetch(docId, { scene: false });
     }
 
     if (typeof window !== "undefined") {
@@ -13059,6 +14570,273 @@
         baseName: _docBaseName
     };
 })();
+
+/* ---- document_workspace.js ---- */
+/**
+ * Document preview workspace: PDF/text/DWG mode routing, prefetch
+ * events and embedded DWG lifecycle.
+ */
+(function () {
+    "use strict";
+
+    var controllers = Object.create(null);
+    var railStates = Object.create(null);
+
+    function app() { return window.DDSApp || null; }
+
+    function record(docId) {
+        return app() && app().getDocumentRecord ? app().getDocumentRecord(docId) : null;
+    }
+
+    function panel(docId) {
+        return document.querySelector('[data-panel-id="doc-' + CSS.escape(docId) + '"]');
+    }
+
+    function container(docId) {
+        return document.getElementById("doc-dwg-" + docId);
+    }
+
+    function pageText(docId) {
+        return document.getElementById("doc-text-" + docId);
+    }
+
+    function modeButtons(docId) {
+        var root = panel(docId);
+        return root ? root.querySelectorAll("[data-view-mode]") : [];
+    }
+
+    function markMode(docId, mode) {
+        var rec = record(docId);
+        if (rec) rec.viewMode = mode;
+        var root = panel(docId);
+        if (root) root.classList.toggle("is-dwg-mode", mode === "dwg");
+        modeButtons(docId).forEach(function (button) {
+            button.classList.toggle("active", button.dataset.viewMode === mode);
+        });
+        if (app() && app().updateDocumentRecord) {
+            app().updateDocumentRecord(docId, { viewMode: mode });
+        }
+    }
+
+    function showPdf(docId) {
+        var text = pageText(docId);
+        var dwg = container(docId);
+        if (text) text.hidden = false;
+        if (dwg) dwg.hidden = true;
+        markMode(docId, (window.ViewModeManager && window.ViewModeManager.getMode(docId)) || "render");
+    }
+
+    function showDwg(docId) {
+        var text = pageText(docId);
+        var dwg = container(docId);
+        if (text) text.hidden = true;
+        if (dwg) dwg.hidden = false;
+        markMode(docId, "dwg");
+    }
+
+    function setDwgAvailable(docId, available) {
+        modeButtons(docId).forEach(function (button) {
+            if (button.dataset.viewMode !== "dwg") return;
+            button.hidden = !available;
+            button.disabled = !available;
+            button.title = available ? "Показать DWG" : "DWG недоступен";
+        });
+    }
+
+    function layersFromMeta(meta) {
+        return (meta.layers || []).map(function (layer) {
+            return {
+                name: layer.name,
+                color: layer.color,
+                count: layer.entity_count || 0,
+                visible: layer.visible !== false,
+                opacity: 1,
+                solo: false
+            };
+        });
+    }
+
+    function updateRail(docId, layers, status) {
+        // The card rail can be rendered after the first meta/scene events.
+        // Keep an authoritative snapshot so a late render cannot lose layers.
+        railStates[docId] = { layers: layers || [], status: status || "ready" };
+        if (window.DdsDocumentRail) {
+            window.DdsDocumentRail.updateLayers(docId, layers, status);
+        }
+    }
+
+    function getRailState(docId) {
+        return railStates[docId] || null;
+    }
+
+    function mountPreview(docId) {
+        var target = container(docId);
+        if (!target) return null;
+        var rec = record(docId);
+        var preview = window.DdsDwgPreview.mount(target, docId,
+            (rec && rec.fileName) || "DWG", {
+                onLayers: function (layers, info) {
+                    updateRail(docId, layers, "ready");
+                    if (info && info.layout) {
+                        var rec = record(docId);
+                        if (rec) rec.dwgLayout = info.layout;
+                    }
+                },
+                onMeta: function (meta) {
+                    setDwgAvailable(docId, true);
+                    updateRail(docId, layersFromMeta(meta), "ready");
+                },
+                onScene: function () { setDwgAvailable(docId, true); },
+                onFullscreen: function () { toggleFullscreen(docId); }
+            });
+        controllers[docId] = preview;
+        return preview;
+    }
+
+    function activateDwg(docId) {
+        if (!record(docId)) return false;
+        if (!container(docId)) return false;
+        showDwg(docId);
+        if (!controllers[docId]) mountPreview(docId);
+        var preview = controllers[docId];
+        if (preview) {
+            if (!preview.scene) preview.ensure();
+            window.requestAnimationFrame(function () {
+                if (preview.scene) preview.fit();
+            });
+        }
+        return true;
+    }
+
+    function actionPreview(docId) {
+        activateDwg(docId);
+        return controllers[docId] || null;
+    }
+
+    function onLayerVisible(detail) {
+        var preview = actionPreview(detail.docId);
+        if (!preview) return;
+        var apply = function () {
+            var layer = preview.layers[detail.name];
+            if (layer) preview.setLayerVisibility(detail.name, !layer.visible);
+        };
+        if (preview.layers[detail.name]) apply();
+        else preview.ensure().then(apply);
+    }
+
+    function onLayerSolo(detail) {
+        var preview = actionPreview(detail.docId);
+        if (!preview) return;
+        var apply = function () {
+            if (preview.layers[detail.name]) preview.soloLayer(detail.name);
+        };
+        if (preview.layers[detail.name]) apply();
+        else preview.ensure().then(apply);
+    }
+
+    function onLayerFocus(detail) {
+        actionPreview(detail.docId);
+    }
+
+    function allLayers(docId) {
+        var preview = actionPreview(docId);
+        if (!preview) return;
+        Object.keys(preview.layers).forEach(function (name) {
+            preview.layers[name].visible = true;
+        });
+        preview.solo = null;
+        preview.soloSnapshot = null;
+        preview.publishLayers();
+        preview.draw();
+    }
+
+    function resetLayers(docId) {
+        var preview = actionPreview(docId);
+        if (!preview || !preview.meta) return;
+        preview._resetLayers(preview.meta.layers || []);
+        preview.draw();
+    }
+
+    function toggleFullscreen(docId) {
+        if (!app()) return;
+        if (typeof app().enterFullscreen !== "function") return;
+        var isFull = document.body.classList.contains("doc-fullscreen-active");
+        if (isFull && app().exitFullscreen) app().exitFullscreen();
+        else app().enterFullscreen(docId);
+    }
+
+    function ensurePrefetch(docId, opts) {
+        if (!window.DdsDwgClient) return null;
+        return window.DdsDwgClient.prefetch(docId, opts).then(function (scenePayload) {
+            var meta = window.DdsDwgClient.getMeta(docId);
+            if (meta) {
+                setDwgAvailable(docId, true);
+                updateRail(docId, layersFromMeta(meta), "ready");
+            }
+            return scenePayload;
+        });
+    }
+
+    document.addEventListener("dds:dwg-meta", function (event) {
+        var detail = event.detail || {};
+        setDwgAvailable(detail.docId, true);
+        // Meta may arrive before or after the card rail. Always publish it;
+        // otherwise a late card render keeps the initial loading skeleton.
+        if (detail.meta) {
+            updateRail(detail.docId, layersFromMeta(detail.meta), "ready");
+        }
+    });
+    document.addEventListener("dds:dwg-status", function (event) {
+        var detail = event.detail || {};
+        if (detail.status === "unavailable") {
+            setDwgAvailable(detail.docId, false);
+            updateRail(detail.docId, [], "unavailable");
+        } else if (detail.status === "error") {
+            updateRail(detail.docId, [], "error");
+        } else if (detail.status === "loading") {
+            var current = railStates[detail.docId];
+            if (!current || current.status !== "ready") {
+                updateRail(detail.docId, [], "loading");
+            }
+        }
+    });
+    document.addEventListener("dds:dwg-layer-visible", function (event) {
+        onLayerVisible(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-layer-solo", function (event) {
+        onLayerSolo(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-layer-focus", function (event) {
+        onLayerFocus(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-all-layers", function (event) {
+        allLayers((event.detail || {}).docId);
+    });
+    document.addEventListener("dds:dwg-reset-layers", function (event) {
+        resetLayers((event.detail || {}).docId);
+    });
+    document.addEventListener("dds:dwg-open", function (event) {
+        activateDwg((event.detail || {}).docId);
+    });
+
+    window.DdsWorkspace = {
+        activateDwg: activateDwg,
+        showPdf: showPdf,
+        showDwg: showDwg,
+        setDwgAvailable: setDwgAvailable,
+        ensurePrefetch: ensurePrefetch,
+        toggleFullscreen: toggleFullscreen,
+        getRailState: getRailState,
+        updateRail: updateRail,
+        destroy: function (docId) {
+            if (window.DdsDwgPreview) window.DdsDwgPreview.destroy(docId);
+            if (window.DdsDocumentRail) window.DdsDocumentRail.clearState(docId);
+            delete controllers[docId];
+            delete railStates[docId];
+            window.DdsDwgClient && window.DdsDwgClient.cancel(docId);
+        },
+    };
+}());
 
 /* ---- scan_monitor.js ---- */
 /**

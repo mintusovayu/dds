@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 import weakref
@@ -58,7 +59,7 @@ class DwgSceneMetrics:
 
 class DwgSceneService:
     _MAX_ARTIFACTS = 8
-    _MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
+    _MAX_ARTIFACT_BYTES = 2 * 1024 * 1024 * 1024
 
     def __init__(
         self,
@@ -83,14 +84,117 @@ class DwgSceneService:
         self._artifact_bytes = 0
         self._sha_cache: OrderedDict[tuple[str, int, int], str] = OrderedDict()
         self._indexes: OrderedDict[tuple[str, str], DwgSceneSpatialIndex] = OrderedDict()
+        self._layouts: OrderedDict[tuple[str, str], DwgSceneArtifact] = OrderedDict()
+        self._layout_scenes: OrderedDict[tuple[str, str], DwgSceneArtifact] = OrderedDict()
+        self._layout_weights: dict[tuple[str, str], int] = {}
+        self._layout_bytes = 0
         self._guard = threading.Lock()
         self._locks: weakref.WeakValueDictionary[str, threading.Lock] = (
             weakref.WeakValueDictionary()
         )
 
+    def extract_layout(self, path: str, layout: str) -> DwgSceneArtifact:
+        """Extract only one layout from the sidecar, cached by SHA+layout."""
+        from pathlib import Path
+
+        source = Path(path)
+        if not source.is_file():
+            raise DwgSceneNotFoundError(f"DWG file not found: {source}")
+        try:
+            stat = source.stat()
+        except OSError as exc:
+            raise DwgSceneError("cannot stat DWG") from exc
+        if stat.st_size > self._limits.max_file_bytes:
+            raise DwgSceneTooLargeError("DWG exceeds viewer size limit")
+        digest = self._digest_for(source, stat)
+        key = (digest, layout)
+        with self._guard:
+            cached = self._layout_scenes.get(key)
+            if cached is not None:
+                self._layout_scenes.move_to_end(key)
+                return cached
+            lock = self._locks.get(f"{digest}:{layout}")
+            if lock is None:
+                lock = threading.Lock()
+                self._locks[f"{digest}:{layout}"] = lock
+        with lock:
+            with self._guard:
+                cached = self._layout_scenes.get(key)
+                if cached is not None:
+                    return cached
+            get_layout = getattr(self._cache, "get_layout", None)
+            if callable(get_layout):
+                disk_cached = get_layout(digest, layout)
+                if disk_cached is not None:
+                    with self._guard:
+                        self._layout_scenes[key] = disk_cached
+                        self._layout_weights[key] = self._artifact_weight(disk_cached)
+                        self._layout_bytes += self._layout_weights[key]
+                    return disk_cached
+            try:
+                artifact = self._extractor.extract(
+                    str(source), limits=self._limits, layout=layout
+                )
+            except DwgExtractorError as exc:
+                if "timed out" in str(exc).lower():
+                    raise DwgSceneTimeoutError("DWG scene extraction timed out") from exc
+                raise DwgSceneError("DWG scene extraction failed") from exc
+            if artifact.file_sha256 != digest:
+                raise DwgSceneError("scene SHA does not match source")
+            artifact = self._enrich(artifact)
+            put_layout = getattr(self._cache, "put_layout", None)
+            if callable(put_layout):
+                try:
+                    put_layout(artifact, layout)
+                except OSError:
+                    pass
+            weight = self._artifact_weight(artifact)
+            with self._guard:
+                old = self._layout_scenes.pop(key, None)
+                if old is not None:
+                    self._layout_bytes -= self._layout_weights.pop(key, 0)
+                self._layout_scenes[key] = artifact
+                self._layout_weights[key] = weight
+                self._layout_bytes += weight
+                self._layout_scenes.move_to_end(key)
+                while (
+                    len(self._layout_scenes) > 8
+                    or (
+                        self._artifact_bytes + self._layout_bytes
+                        > self._MAX_ARTIFACT_BYTES
+                        and len(self._layout_scenes) > 1
+                    )
+                ):
+                    removed, _ = self._layout_scenes.popitem(last=False)
+                    self._layout_bytes -= self._layout_weights.pop(removed, 0)
+            return artifact
+
+    @property
+    def limits(self) -> DwgLimits:
+        return self._limits
+
     @property
     def timeout_seconds(self) -> int:
         return self._limits.timeout_seconds
+
+    def layout_artifact(self, artifact: DwgSceneArtifact, layout: str) -> DwgSceneArtifact:
+        """Return a cached per-layout projection of ``artifact``."""
+        key = (artifact.file_sha256, layout)
+        with self._guard:
+            cached = self._layouts.get(key)
+            if cached is not None:
+                self._layouts.move_to_end(key)
+                return cached
+        value = artifact.for_layout(layout)
+        with self._guard:
+            existing = self._layouts.get(key)
+            if existing is not None:
+                return existing
+            self._layouts[key] = value
+            self._layouts.move_to_end(key)
+            if len(self._layouts) > 32:
+                self._layouts.popitem(last=False)
+            return value
 
     def query(
         self,
@@ -116,7 +220,7 @@ class DwgSceneService:
                 self.metrics.incr("query_cache_hits")
                 return cached
         self.metrics.incr("query_cache_misses")
-        layout_artifact = artifact.for_layout(layout)
+        layout_artifact = self.layout_artifact(artifact, layout)
         candidates = None
         if bbox is not None:
             candidates = self._index_for(
@@ -143,7 +247,7 @@ class DwgSceneService:
             if index is not None:
                 self._indexes.move_to_end(key)
                 return index
-        candidate = DwgSceneSpatialIndex(layout_artifact or artifact.for_layout(layout))
+        candidate = DwgSceneSpatialIndex(layout_artifact or self.layout_artifact(artifact, layout))
         with self._guard:
             index = self._indexes.get(key)
             if index is None:
@@ -154,6 +258,21 @@ class DwgSceneService:
                 return candidate
             self._indexes.move_to_end(key)
             return index
+
+    def _digest_for(self, source: Path, stat: os.stat_result) -> str:
+        key = (str(source.resolve()), stat.st_size, stat.st_mtime_ns)
+        with self._guard:
+            cached = self._sha_cache.get(key)
+            if cached is not None:
+                self._sha_cache.move_to_end(key)
+                return cached
+        digest = self._hasher.compute_hash(str(source))
+        with self._guard:
+            self._sha_cache[key] = digest
+            self._sha_cache.move_to_end(key)
+            while len(self._sha_cache) > 256:
+                self._sha_cache.popitem(last=False)
+        return digest
 
     def extract(self, path: str) -> DwgSceneArtifact:
         source = Path(path)
@@ -166,17 +285,7 @@ class DwgSceneService:
         size = stat.st_size
         if size > self._limits.max_file_bytes:
             raise DwgSceneTooLargeError("DWG exceeds viewer size limit")
-        sha_key = (str(source.resolve()), size, stat.st_mtime_ns)
-        with self._guard:
-            digest = self._sha_cache.get(sha_key)
-            if digest is not None:
-                self._sha_cache.move_to_end(sha_key)
-        if digest is None:
-            digest = self._hasher.compute_hash(str(source))
-            with self._guard:
-                self._sha_cache[sha_key] = digest
-                if len(self._sha_cache) > 256:
-                    self._sha_cache.popitem(last=False)
+        digest = self._digest_for(source, stat)
         with self._guard:
             lock = self._locks.get(digest)
             if lock is None:
@@ -220,6 +329,14 @@ class DwgSceneService:
 
     def _remember(self, artifact: DwgSceneArtifact) -> None:
         weight = self._artifact_weight(artifact)
+        if weight > self._MAX_ARTIFACT_BYTES:
+            self.metrics.incr("artifact_memory_rejected")
+            with self._guard:
+                self._artifacts.pop(artifact.file_sha256, None)
+                self._artifact_bytes -= self._artifact_weights.pop(
+                    artifact.file_sha256, 0
+                )
+            return
         with self._guard:
             old = self._artifacts.pop(artifact.file_sha256, None)
             if old is not None:
@@ -234,6 +351,13 @@ class DwgSceneService:
                 or (self._artifact_bytes > self._MAX_ARTIFACT_BYTES and len(self._artifacts) > 1)
             ):
                 removed, _ = self._artifacts.popitem(last=False)
+                for key in [key for key in self._layouts if key[0] == removed]:
+                    self._layouts.pop(key, None)
+                for key in [key for key in self._indexes if key[0] == removed]:
+                    self._indexes.pop(key, None)
+                for key in [key for key in self._layout_scenes if key[0] == removed]:
+                    self._layout_scenes.pop(key, None)
+                    self._layout_bytes -= self._layout_weights.pop(key, 0)
                 self._artifact_bytes -= self._artifact_weights.pop(removed, 0)
 
     def _enrich(self, artifact: DwgSceneArtifact) -> DwgSceneArtifact:

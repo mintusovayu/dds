@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import socket
 import uuid
@@ -46,6 +47,12 @@ async def run_scan_worker(config_path: str) -> None:
         config.setdefault("dds", {})["db_path"] = effective_db_path
     for warning in apply_runtime_overrides(config):
         print(f"WARNING:  {warning}")
+    from dds_web.bootstrap.config_runtime import configure_dds_logging
+    log_file = os.environ.get("DDS_LOG_FILE") or os.path.join(
+        os.path.dirname(str(config.get("dds", {}).get("db_path") or "dds_database.db")),
+        "dds-scan-worker.log",
+    )
+    configure_dds_logging(log_file, logging.INFO)
     db_path = str(config.get("dds", {}).get("db_path") or "dds_database.db")
     rd_directory = str(config.get("dds", {}).get("rd_directory") or "")
     if not rd_directory:

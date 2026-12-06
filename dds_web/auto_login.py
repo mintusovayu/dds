@@ -79,6 +79,7 @@ from .auth import (
     AUTO_LOGIN_OPT_OUT_COOKIE_NAME,
     SESSION_COOKIE_NAME,
     AuthService,
+    extract_all_tokens,
 )
 from .security import client_ip, should_use_secure_cookie
 
@@ -92,7 +93,9 @@ logger = logging.getLogger("dds.auto_login")
 приложения при настройке уровней логирования.
 """
 
-_SKIP_PATHS: frozenset[str] = frozenset({"/login", "/logout", "/favicon.ico"})
+_SKIP_PATHS: frozenset[str] = frozenset({
+    "/login", "/logout", "/favicon.ico", "/api/healthz", "/api/readyz"
+})
 """Пути, для которых автологин не применяется.
 
 - ``/login`` — публичная страница входа; автологин там избыточен.
@@ -508,10 +511,10 @@ async def auto_login_middleware(
     if request.cookies.get(AUTO_LOGIN_OPT_OUT_COOKIE_NAME):
         return await call_next(request)
 
-    # Шаг 5: существующая валидная сессия.
+    # Шаг 5: существующая валидная сессия (cookie or Bearer).
     auth: AuthService = request.app.state.auth_service
-    cookie = request.cookies.get(SESSION_COOKIE_NAME)
-    if cookie and auth.validate_session(cookie) is not None:
+    if any(auth.validate_session(token) is not None
+           for token in extract_all_tokens(request)):
         return await call_next(request)
 
     # Шаг 6: canonical IP (X-DDS-Client-IP от supervisor/X-Real-IP от trusted proxy).

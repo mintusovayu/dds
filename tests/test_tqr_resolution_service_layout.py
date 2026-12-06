@@ -133,3 +133,47 @@ def test_card_mode_does_not_read_pdf_layout() -> None:
     )
     result = service.ensure_tqr_resolution("doc", allow_layout=False)
     assert result["source"] in {"page_text", "none"}
+
+
+def test_partial_registry_row_does_not_erase_extracted_fields() -> None:
+    class _PartialRegistryRepo(_Repo):
+        def load_registry(self):
+            return {"1800-1430-214-TQR-011-C": {
+                "customer_resolution": "",
+                "as_resolution": "Ответ из реестра",
+            }}
+
+        def page_texts(self, doc_id):
+            return (
+                [
+                    "Customer Resolution/ Решение Заказчика\n"
+                    "Согласовано из текста.\n"
+                    "AS Resolution/ Решение АН\n"
+                    "Ответ из текста."
+                ],
+                [0],
+            )
+
+    repo = _PartialRegistryRepo()
+    service = TqrResolutionService(repo)
+    result = service.ensure_tqr_resolution("doc", allow_layout=False)
+    assert "Согласовано из текста" in result["customer_resolution"]
+    assert result["as_resolution"] == "Ответ из реестра"
+
+
+def test_as_only_cached_resolution_is_not_recomputed() -> None:
+    repo = _Repo({
+        "customer_resolution": "",
+        "as_resolution": "Ответ АН",
+        "source": "registry",
+        "extracted_at": "",
+        "confidence": 1.0,
+        "pages": [0],
+    })
+    service = TqrResolutionService(repo)
+    service._pdf_layout = lambda _path: (_ for _ in ()).throw(  # type: ignore[method-assign]
+        AssertionError("layout must not run for a valid AS-only row")
+    )
+    result = service.ensure_tqr_resolution("doc")
+    assert result["as_resolution"] == "Ответ АН"
+    assert result["source"] == "registry"

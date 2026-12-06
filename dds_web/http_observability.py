@@ -10,6 +10,7 @@ from urllib.parse import quote
 from dds_core.domain.database import DatabasePoolTimeoutError
 from dds_core.domain.events import RequestCompleted, RequestStarted
 from dds_web.auth import LoginRequiredException
+from dds_web.origin_guard import OriginGuardMiddleware
 from dds_web.security import SecurityHeadersMiddleware, is_safe_redirect_path
 from fastapi import Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -143,6 +144,7 @@ def configure_http_app(app: Any, api_router: Any, pages_router: Any) -> None:
     app.add_middleware(SelectiveGZipMiddleware)
     app.add_middleware(StaticCacheMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(OriginGuardMiddleware)
     app.add_exception_handler(
         LoginRequiredException,
         login_required_handler,

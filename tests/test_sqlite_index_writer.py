@@ -618,28 +618,29 @@ def test_plan_to_queries_structure(
     )
 
     queries = writer._plan_to_queries(plan)
-    assert len(queries) == 6 + 2 * 3
+    assert len(queries) == 9 + 2 * 3
 
     sql_1, params_1 = queries[0]
     assert "DELETE FROM text_index_fts" in sql_1
     assert params_1 == ("doc_struct",)
     assert "DELETE FROM page_text" in queries[1][0]
     assert "DELETE FROM document_search_fts" in queries[2][0]
-    assert "DELETE FROM documents" in queries[3][0]
-    sql_5, params_5 = queries[4]
+    assert all("DELETE FROM tag_" in queries[i][0] for i in (3, 4, 5))
+    assert "DELETE FROM documents" in queries[6][0]
+    sql_5, params_5 = queries[7]
     assert "INSERT OR REPLACE INTO documents" in sql_5
     assert params_5[0] == "doc_struct"
     assert params_5[1] == "doc_struct.pdf"
     assert params_5[2] == "hash_struct"
     assert params_5[7] == params_5[3]
     assert params_5[8] == params_5[6]
-    assert "INSERT INTO document_search_fts" in queries[5][0]
+    assert "INSERT INTO document_search_fts" in queries[8][0]
 
     for i, expected_page_number in enumerate((0, 1, 2)):
-        sql_page, params_page = queries[6 + i * 2]
+        sql_page, params_page = queries[9 + i * 2]
         assert "INSERT OR REPLACE INTO page_text" in sql_page
         assert params_page == ("doc_struct", expected_page_number, f"p{expected_page_number}")
-        sql_fts, params_fts = queries[7 + i * 2]
+        sql_fts, params_fts = queries[10 + i * 2]
         assert "INSERT INTO text_index_fts" in sql_fts
         assert params_fts == (f"p{expected_page_number}",)
 

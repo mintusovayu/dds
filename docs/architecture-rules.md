@@ -307,3 +307,35 @@ python tools/verify_docs_consistency.py
 - Deployment/systemd используют `/opt/dds`; startup status writable.
 - Неиспользуемые auth aliases удалены.
 - Event bus metrics содержит `subscriber_gap_total`.
+
+---
+
+## 16. DWG 3D backend: reserved, do not remove
+
+3D DWG backend is reserved functionality for future work. It MUST NOT
+be removed, renamed, or disabled merely because the current UI hides
+the 3D tab.
+
+Protected surfaces:
+
+- `GET /api/documents/{doc_id}/dwg/mesh`;
+- Rust mesh extraction/build code;
+- subprocess/container mesh plumbing;
+- mesh fixtures and tests;
+- mesh artifact fields and formats.
+
+UI changes may hide/disable the 3D entry point, but must not break the
+mesh API. Any removal requires a separate explicit decision and an ADR.
+
+
+---
+
+## 17. Stateful icon controls
+
+An icon-only control that toggles a stable UI state MUST show a distinct
+glyph for each state and expose `aria-pressed` or `aria-expanded`.
+This includes fullscreen, layer visibility, layer isolation, accordion
+expansion, theme and density switches.
+
+A static glyph on a stateful control is a defect. State must also update
+when the mode changes programmatically (Escape, tab close, mode switch).

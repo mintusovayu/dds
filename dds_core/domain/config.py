@@ -52,7 +52,7 @@ from .native_formats import NATIVE_FILE_EXTENSIONS as _NATIVE_FILE_EXTENSIONS
 # 0. Версия приложения
 # ======================================================================
 
-APP_VERSION: str = "1.2.0"
+APP_VERSION: str = "1.2.46"
 
 # Политика audit-карты DWG → PDF. legacy сохраняет текущий native-UI;
 # shadow заполняет audit без смены UI; v1 выбирает native через v1.
@@ -220,7 +220,7 @@ NATIVE_FILE_EXTENSIONS: tuple[str, ...] = _NATIVE_FILE_EXTENSIONS
 Используются только для ассоциации с PDF; сами файлы не индексируются.
 """
 
-SCAN_COMMIT_INTERVAL: int = 500
+SCAN_COMMIT_INTERVAL: int = 100
 SCAN_BATCH_SIZE: int = 100
 SCAN_HEARTBEAT_INTERVAL_SECONDS: int = 15
 SCAN_STALE_HEARTBEAT_SECONDS: int = 120

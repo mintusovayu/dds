@@ -81,15 +81,20 @@ class TqrResolutionService:
         if force:
             self._repository.invalidate(doc_id)
         existing = self._repository.load_resolution(doc_id)
-        if (
-            existing
-            and existing["customer_resolution"]
-            and not self._has_encoding_artifacts(str(existing["customer_resolution"]))
-            and not self._resolution_extractor.looks_like_form_only(
-                str(existing["customer_resolution"])
+        if existing:
+            existing_customer = str(existing.get("customer_resolution") or "")
+            existing_as = str(existing.get("as_resolution") or "")
+            customer_usable = (
+                not existing_customer
+                or (
+                    not self._has_encoding_artifacts(existing_customer)
+                    and not self._resolution_extractor.looks_like_form_only(
+                        existing_customer
+                    )
+                )
             )
-        ):
-            return existing
+            if (existing_customer or existing_as) and customer_usable:
+                return existing
         doc = self._repository.document(doc_id)
         if doc is None:
             return {
@@ -148,8 +153,11 @@ class TqrResolutionService:
                 source = "pdf"
                 confidence = float(extracted["confidence"] or 0.0)
         if registry_customer or registry_as:
-            customer = registry_customer
-            as_resolution = registry_as
+            # Registry rows can be partial (AS-only or customer-only).
+            # Merge field-by-field; an empty registry field must not erase
+            # a resolution already extracted from page text/layout.
+            customer = registry_customer or customer
+            as_resolution = registry_as or as_resolution
             source = "registry"
             confidence = 1.0
         extracted_at = datetime.now(UTC).isoformat()

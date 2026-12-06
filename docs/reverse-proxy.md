@@ -9,6 +9,9 @@ browser --HTTPS--> nginx/IIS (443) --HTTP loopback--> DDS supervisor (127.0.0.1:
 The supervisor remains the only process that owns the public port;
 the application worker listens on a private internal port.
 
+Target-specific runbook and ready PowerShell scripts:
+[`reports/p4-network-2026-12-03/README.md`](../reports/p4-network-2026-12-03/README.md).
+
 ## 1. Bind supervisor to loopback
 
 In `config.json`:

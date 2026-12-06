@@ -108,6 +108,30 @@
                 }
             }
         }
+        if (entity.line_type) {
+            if (!Array.isArray(entity.line_type.pattern) || !entity.line_type.pattern.length ||
+                !entity.line_type.pattern.every(finite) ||
+                !finite(entity.line_type.scale) || entity.line_type.scale <= 0) {
+                return "entity.line_type";
+            }
+        }
+        if (entity.underlay) {
+            if (typeof entity.underlay.file_path !== "string" ||
+                typeof entity.underlay.page_name !== "string" ||
+                !Array.isArray(entity.underlay.insertion) ||
+                !finite(entity.underlay.insertion[0]) ||
+                !finite(entity.underlay.insertion[1]) ||
+                !finite(entity.underlay.x_scale) || entity.underlay.x_scale === 0 ||
+                !finite(entity.underlay.y_scale) || entity.underlay.y_scale === 0 ||
+                !finite(entity.underlay.rotation)) {
+                return "entity.underlay";
+            }
+            if (entity.underlay.clip && (!Array.isArray(entity.underlay.clip) ||
+                entity.underlay.clip.length < 3 ||
+                !entity.underlay.clip.every(function (point) {
+                    return Array.isArray(point) && finite(point[0]) && finite(point[1]);
+                }))) return "entity.underlay.clip";
+        }
         if (entity.clip) {
             if (!entity.clip || !Array.isArray(entity.clip.points) ||
                 entity.clip.points.length < 3 ||
@@ -164,10 +188,104 @@
         return null;
     }
 
+    function expandPointBuffer(scene) {
+        if (!scene || !scene.point_buffer || !scene.entities) return;
+        var binary;
+        try {
+            binary = atob(scene.point_buffer);
+        } catch (error) {
+            throw new Error("DWG scene contract: point_buffer");
+        }
+        var bytes = new Uint8Array(binary.length);
+        for (var index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+        if (bytes.length % 16) throw new Error("DWG scene contract: point_buffer length");
+        var view = new DataView(bytes.buffer);
+        var count = bytes.length / 16;
+        if (scene.point_count !== undefined && scene.point_count !== count) {
+            throw new Error("DWG scene contract: point_count");
+        }
+        for (var entityIndex = 0; entityIndex < scene.entities.length; entityIndex++) {
+            var entity = scene.entities[entityIndex];
+            var geometry = entity && entity.geometry;
+            if (!geometry || geometry.points_ref === undefined) continue;
+            var reference = geometry.points_ref;
+            if (!Array.isArray(reference) || reference.length !== 2 ||
+                !Number.isInteger(reference[0]) || !Number.isInteger(reference[1]) ||
+                reference[0] < 0 || reference[1] < 0 ||
+                reference[0] + reference[1] > count) {
+                throw new Error("DWG scene contract: geometry.points_ref");
+            }
+            var points = [];
+            for (var pointIndex = 0; pointIndex < reference[1]; pointIndex++) {
+                var offset = (reference[0] + pointIndex) * 16;
+                points.push([view.getFloat64(offset, true), view.getFloat64(offset + 8, true)]);
+            }
+            geometry.points = points;
+        }
+        ["fill_loops", "hatch_loops", "text_paths"].forEach(function (field) {
+            for (var itemIndex = 0; itemIndex < scene.entities.length; itemIndex++) {
+                var entity = scene.entities[itemIndex];
+                var refs = entity && entity[field + "_ref"];
+                if (!Array.isArray(refs)) continue;
+                entity[field] = refs.map(function (reference) {
+                    if (!Array.isArray(reference) || reference.length !== 2 ||
+                        !Number.isInteger(reference[0]) || !Number.isInteger(reference[1]) ||
+                        reference[0] < 0 || reference[1] < 0 ||
+                        reference[0] + reference[1] > count) {
+                        throw new Error("DWG scene contract: " + field + "_ref");
+                    }
+                    var loop = [];
+                    for (var pointIndex = 0; pointIndex < reference[1]; pointIndex++) {
+                        var offset = (reference[0] + pointIndex) * 16;
+                        loop.push([view.getFloat64(offset, true), view.getFloat64(offset + 8, true)]);
+                    }
+                    return loop;
+                });
+            }
+        });
+    }
+
+    function expandClips(scene) {
+        if (!scene || !Array.isArray(scene.clips) || !Array.isArray(scene.entities)) return;
+        if (scene.line_types !== undefined && !Array.isArray(scene.line_types)) {
+            throw new Error("DWG scene contract: line_types");
+        }
+        for (var i = 0; i < scene.clips.length; i++) {
+            var points = scene.clips[i];
+            if (!Array.isArray(points) || points.length < 3 ||
+                !points.every(function (point) {
+                    return Array.isArray(point) && finite(point[0]) && finite(point[1]);
+                })) {
+                throw new Error("DWG scene contract: clips[" + i + "]");
+            }
+        }
+        for (var j = 0; j < scene.entities.length; j++) {
+            var entity = scene.entities[j];
+            if (!entity) continue;
+            if (entity.clip_ref !== undefined && entity.clip_ref !== null) {
+                if (!Number.isInteger(entity.clip_ref) || entity.clip_ref < 0 ||
+                    entity.clip_ref >= scene.clips.length) {
+                    throw new Error("DWG scene contract: entities[" + j + "].clip_ref");
+                }
+                if (!entity.clip) entity.clip = { points: scene.clips[entity.clip_ref] };
+            }
+            if (entity.line_type_ref !== undefined && entity.line_type_ref !== null) {
+                if (!Array.isArray(scene.line_types) ||
+                    !Number.isInteger(entity.line_type_ref) || entity.line_type_ref < 0 ||
+                    entity.line_type_ref >= scene.line_types.length) {
+                    throw new Error("DWG scene contract: entities[" + j + "].line_type_ref");
+                }
+                if (!entity.line_type) entity.line_type = scene.line_types[entity.line_type_ref];
+            }
+        }
+    }
+
     /**
      * @param {Object} scene
      */
     function assertScene(scene) {
+        expandPointBuffer(scene);
+        expandClips(scene);
         var error = sceneError(scene);
         if (error) throw new Error("DWG scene contract: " + error);
     }
@@ -177,6 +295,8 @@
         extractorVersion: META.extractorVersion,
         geometryKinds: GEOMETRY_KINDS,
         sceneError: sceneError,
+        expandPointBuffer: expandPointBuffer,
+        expandClips: expandClips,
         assertScene: assertScene
     };
 }());

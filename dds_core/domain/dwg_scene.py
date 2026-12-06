@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import heapq
 import math
 import re
+from array import array as double_array
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from .dwg import DwgLimits
 from .dwg_scene_contract_generated import (
@@ -57,7 +60,7 @@ class DwgSceneContractError(ValueError):
     """Scene payload violates the versioned viewer contract."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgSceneGeometry:
     kind: str
     points: tuple[tuple[float, float], ...] = ()
@@ -72,7 +75,7 @@ class DwgSceneGeometry:
     rotation: float | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgSceneLayer:
     name: str
     color: str
@@ -82,21 +85,22 @@ class DwgSceneLayer:
     aci: int | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgSceneLayout:
     name: str
     kind: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgSceneFont:
     style: str = ""
     family: str | None = None
     file: str | None = None
     kind: str | None = None
+    big_font: str | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgSceneClip:
     points: tuple[tuple[float, float], ...]
     def __post_init__(self) -> None:
@@ -104,7 +108,7 @@ class DwgSceneClip:
             raise DwgSceneContractError("clip must have at least three finite points")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgScenePatternLine:
     angle: float
     base: tuple[float, float]
@@ -116,7 +120,7 @@ class DwgScenePatternLine:
             raise DwgSceneContractError("pattern line must be finite")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgSceneFillPattern:
     name: str
     scale: float = 1.0
@@ -128,7 +132,7 @@ class DwgSceneFillPattern:
             raise DwgSceneContractError("pattern scale/angle must be finite and positive")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgSceneGradient:
     name: str
     angle: float
@@ -144,7 +148,24 @@ class DwgSceneGradient:
                 raise DwgSceneContractError("invalid gradient color")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
+class DwgSceneLineType:
+    pattern: tuple[float, ...]
+    scale: float = 1.0
+
+
+@dataclass(frozen=True, slots=True)
+class DwgSceneUnderlay:
+    file_path: str
+    page_name: str
+    insertion: tuple[float, float]
+    x_scale: float = 1.0
+    y_scale: float = 1.0
+    rotation: float = 0.0
+    clip: tuple[tuple[float, float], ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class DwgSceneTextLayout:
     halign: str = "left"
     valign: str = "baseline"
@@ -157,7 +178,7 @@ class DwgSceneTextLayout:
     generation: int = 0
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DwgSceneEntity:
     handle: str
     kind: str
@@ -176,6 +197,8 @@ class DwgSceneEntity:
     aci: int | None = None
     font: DwgSceneFont | None = None
     lineweight: float | None = None
+    line_type: DwgSceneLineType | None = None
+    underlay: DwgSceneUnderlay | None = None
     fill_pattern: DwgSceneFillPattern | None = None
     fill_gradient: DwgSceneGradient | None = None
     fill_loops: tuple[tuple[tuple[float, float], ...], ...] | None = None
@@ -320,19 +343,58 @@ class DwgSceneArtifact:
 
     def to_payload(self) -> dict:
         """Serializable wire form; keeps HTTP layer free of infrastructure."""
+
+        def coord(value: float) -> float:
+            if not math.isfinite(value) or value == 0:
+                return value
+            if abs(value) < 1e-6 or abs(value) >= 1e9:
+                return value
+            return round(value, 6)
+
+        def point(value: tuple[float, ...]) -> list[float]:
+            return [coord(value[0]), coord(value[1])]
+
+        def points(value: tuple[tuple[float, float], ...]) -> list[list[float]]:
+            return [point(item) for item in value]
+
         def geometry(item: DwgSceneGeometry) -> dict:
             value: dict = {"kind": item.kind}
             if item.points:
-                value["points"] = [list(point) for point in item.points]
+                value["points"] = points(item.points)
             if item.closed is not None:
                 value["closed"] = item.closed
             for key in ("center", "radius", "start_angle", "end_angle", "text", "anchor", "height", "rotation"):
                 raw = getattr(item, key)
                 if raw is not None:
-                    value[key] = list(raw) if isinstance(raw, tuple) else raw
+                    value[key] = point(raw) if key in ("center", "anchor") else raw
             return value
 
-        return {
+        clip_table: list[list[list[float]]] = []
+        clip_by_key: dict[tuple[tuple[float, float], ...], int] = {}
+        line_type_table: list[dict[str, Any]] = []
+        line_type_by_key: dict[tuple[tuple[float, ...], float], int] = {}
+
+        def clip_ref(clip: DwgSceneClip) -> int:
+            key = tuple(clip.points)
+            existing = clip_by_key.get(key)
+            if existing is not None:
+                return existing
+            index = len(clip_table)
+            clip_by_key[key] = index
+            clip_table.append(points(clip.points))
+            return index
+
+        def line_type_ref(value: DwgSceneLineType) -> int:
+            key = (tuple(value.pattern), value.scale)
+            existing = line_type_by_key.get(key)
+            if existing is not None:
+                return existing
+            index = len(line_type_table)
+            line_type_by_key[key] = index
+            line_type_table.append({"pattern": list(value.pattern), "scale": value.scale})
+            return index
+
+        payload: dict[str, Any] = {
             "scene_format_version": self.scene_format_version,
             "extractor_version": self.extractor_version,
             "file_sha256": self.file_sha256,
@@ -362,11 +424,7 @@ class DwgSceneArtifact:
                         if item.model_units_per_paper is not None
                         else {}
                     ),
-                    **(
-                        {"clip": {"points": [list(point) for point in item.clip.points]}}
-                        if item.clip is not None
-                        else {}
-                    ),
+                    **({"clip_ref": clip_ref(item.clip)} if item.clip is not None else {}),
                     "visible": item.visible,
                     **({"aci": item.aci} if item.aci is not None else {}),
                     **(
@@ -376,6 +434,7 @@ class DwgSceneArtifact:
                                 **({"family": item.font.family} if item.font.family else {}),
                                 **({"file": item.font.file} if item.font.file else {}),
                                 **({"kind": item.font.kind} if item.font.kind else {}),
+                                **({"big_font": item.font.big_font} if item.font.big_font else {}),
                             }
                         }
                         if item.font
@@ -384,29 +443,85 @@ class DwgSceneArtifact:
                     "space": item.space,
                     "layout": item.layout,
                     "block_path": list(item.block_path),
-                    "bbox": list(item.bbox) if item.bbox is not None else None,
+                    "bbox": [coord(value) for value in item.bbox] if item.bbox is not None else None,
                     "geometry": geometry(item.geometry),
                     **({"lineweight": item.lineweight} if item.lineweight is not None else {}),
+                    **(
+                        {"line_type_ref": line_type_ref(item.line_type)}
+                        if item.line_type
+                        else {}
+                    ),
+                    **(
+                        {
+                            "underlay": {
+                                "file_path": item.underlay.file_path,
+                                "page_name": item.underlay.page_name,
+                                "insertion": point(item.underlay.insertion),
+                                "x_scale": item.underlay.x_scale,
+                                "y_scale": item.underlay.y_scale,
+                                "rotation": item.underlay.rotation,
+                                **(
+                                    {"clip": points(item.underlay.clip)}
+                                    if item.underlay.clip
+                                    else {}
+                                ),
+                            }
+                        }
+                        if item.underlay
+                        else {}
+                    ),
                     **({"fill_pattern": _pattern_payload(item.fill_pattern)} if item.fill_pattern else {}),
                     **({"fill_gradient": _gradient_payload(item.fill_gradient)} if item.fill_gradient else {}),
-                    **({"fill_loops": [list(loop) for loop in item.fill_loops]} if item.fill_loops else {}),
-                    **({"hatch_loops": [list(loop) for loop in item.hatch_loops]} if item.hatch_loops else {}),
-                    **({"text_paths": [list(path) for path in item.text_paths]} if item.text_paths else {}),
+                    **({"fill_loops": [points(loop) for loop in item.fill_loops]} if item.fill_loops else {}),
+                    **({"hatch_loops": [points(loop) for loop in item.hatch_loops]} if item.hatch_loops else {}),
+                    **({"text_paths": [points(path) for path in item.text_paths]} if item.text_paths else {}),
                     **({"text_layout": _text_layout_payload(item.text_layout)} if item.text_layout else {}),
                 }
                 for item in self.entities
             ],
-            "extents": list(self.extents) if self.extents is not None else None,
+            "extents": [coord(value) for value in self.extents] if self.extents is not None else None,
             "paper_unit_mm": self.paper_unit_mm,
             "drawing_units": self.drawing_units,
             "plot_dpi": self.plot_dpi,
             **(
-                {"clip": {"points": [list(point) for point in self.clip.points]}}
+                {"clip": {"points": points(self.clip.points)}}
                 if self.clip is not None
                 else {}
             ),
             "stats": dict(self.stats),
         }
+        if clip_table:
+            payload["clips"] = clip_table
+        if line_type_table:
+            payload["line_types"] = line_type_table
+        point_values = double_array("d")
+        for entity in payload["entities"]:
+            geometry_value = entity.get("geometry") or {}
+            raw_points = geometry_value.get("points")
+            if raw_points:
+                start = len(point_values) // 2
+                for x_value, y_value in raw_points:
+                    point_values.append(float(x_value))
+                    point_values.append(float(y_value))
+                geometry_value["points_ref"] = [start, len(raw_points)]
+                del geometry_value["points"]
+            for field in ("fill_loops", "hatch_loops", "text_paths"):
+                loops = entity.get(field)
+                if not loops:
+                    continue
+                refs = []
+                for loop in loops:
+                    start = len(point_values) // 2
+                    for x_value, y_value in loop:
+                        point_values.append(float(x_value))
+                        point_values.append(float(y_value))
+                    refs.append([start, len(loop)])
+                entity[field + "_ref"] = refs
+                del entity[field]
+        if point_values:
+            payload["point_buffer"] = base64.b64encode(point_values.tobytes()).decode("ascii")
+            payload["point_count"] = len(point_values) // 2
+        return payload
 
     def filter_bbox(
         self,
@@ -458,15 +573,15 @@ class DwgSceneArtifact:
                     >= min_span
                 )
             ]
-        selected.sort(
-            key=lambda entity: (
+        def selection_key(entity: DwgSceneEntity) -> tuple[int, float, str]:
+            return (
                 0 if entity.geometry.kind == "text" else 1,
                 -_bbox_area(entity.bbox),
                 entity.handle,
             )
-        )
+
         truncated = len(selected) > limit
-        selected = selected[:limit]
+        selected = heapq.nsmallest(limit, selected, key=selection_key)
         filtered_stats = dict(self.stats)
         filtered_stats["returned"] = len(selected)
         filtered_stats["truncated"] = int(truncated)
@@ -610,6 +725,8 @@ class ISceneEnricher(Protocol):
 class IDwgSceneService(Protocol):
     def extract(self, path: str) -> DwgSceneArtifact: ...
 
+    def extract_layout(self, path: str, layout: str) -> DwgSceneArtifact: ...
+
     @property
     def timeout_seconds(self) -> int: ...
 
@@ -636,7 +753,27 @@ class IDwgSceneExtractor(Protocol):
     @property
     def extractor_version(self) -> int: ...
 
-    def extract(self, path: str, *, limits: DwgLimits) -> DwgSceneArtifact: ...
+    def extract(
+        self, path: str, *, limits: DwgLimits, layout: str | None = None
+    ) -> DwgSceneArtifact: ...
+
+
+@runtime_checkable
+class IDwgMetaExtractor(Protocol):
+    def extract(self, path: str, *, limits: DwgLimits) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class IDwgMeshExtractor(Protocol):
+    """Read-only shaded mesh sidecar contract."""
+
+    def extract(
+        self,
+        path: str,
+        *,
+        limits: DwgLimits,
+        max_triangles: int | None = None,
+    ) -> dict[str, Any]: ...
 
 
 @runtime_checkable
@@ -647,3 +784,7 @@ class IDwgSceneCache(Protocol):
     def get(self, file_sha256: str) -> DwgSceneArtifact | None: ...
 
     def put(self, artifact: DwgSceneArtifact) -> None: ...
+
+    def get_layout(self, file_sha256: str, layout: str) -> DwgSceneArtifact | None: ...
+
+    def put_layout(self, artifact: DwgSceneArtifact, layout: str) -> None: ...

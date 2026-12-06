@@ -459,6 +459,10 @@ def get_current_user(
     return session
 
 
+SessionDep = Annotated[Session, Depends(get_current_user)]
+"""Dependency: текущая аутентифицированная сессия API."""
+
+
 def require_admin(
     *,
     session: Annotated[Session, Depends(get_current_user)],

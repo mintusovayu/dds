@@ -152,6 +152,7 @@ class _Handler(BaseHTTPRequestHandler):
             "design.css",
             "components.css",
             "dwg_viewer.css",
+            "dwg_workspace.css",
             "responsive.css",
         } and not (name.startswith("theme-") and name.endswith(".css")):
             self._send_json(404, {"detail": "asset not found"})

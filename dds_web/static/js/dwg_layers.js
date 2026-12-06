@@ -52,6 +52,7 @@
             opts.state.layers[layer.name] = {
                 checked: checkbox.checked,
                 opacity: 1,
+                plottable: layer.plottable !== false,
                 checkbox: checkbox,
                 label: row
             };

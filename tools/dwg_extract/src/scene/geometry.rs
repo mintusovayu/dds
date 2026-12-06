@@ -71,6 +71,50 @@ fn append_elliptic_arc(target: &mut Vec<[f64; 2]>, arc: &EllipticArcEdge) {
     append_sampled(target, points);
 }
 
+pub(super) fn append_bulges(
+    target: &mut Vec<[f64; 2]>,
+    vertices: &[[f64; 2]],
+    bulges: &[f64],
+    closed: bool,
+) {
+    if vertices.len() < 2 {
+        return;
+    }
+    let last = if closed {
+        vertices.len()
+    } else {
+        vertices.len() - 1
+    };
+    for index in 0..last {
+        let p0 = vertices[index];
+        let p1 = vertices[(index + 1) % vertices.len()];
+        let dx = p1[0] - p0[0];
+        let dy = p1[1] - p0[1];
+        let chord = dx.hypot(dy);
+        let bulge = bulges.get(index).copied().unwrap_or(0.0);
+        if chord < 1e-12 || !bulge.is_finite() || bulge.abs() < 1e-12 {
+            append_sampled(target, [p0, p1]);
+            continue;
+        }
+        let normal = [-dy / chord, dx / chord];
+        let sagitta = bulge * chord * 0.5;
+        let control = [
+            (p0[0] + p1[0]) * 0.5 + normal[0] * sagitta * 2.0,
+            (p0[1] + p1[1]) * 0.5 + normal[1] * sagitta * 2.0,
+        ];
+        let steps = 20;
+        let points = (0..=steps).map(|step| {
+            let t = step as f64 / steps as f64;
+            let one_minus = 1.0 - t;
+            [
+                one_minus * one_minus * p0[0] + 2.0 * one_minus * t * control[0] + t * t * p1[0],
+                one_minus * one_minus * p0[1] + 2.0 * one_minus * t * control[1] + t * t * p1[1],
+            ]
+        });
+        append_sampled(target, points);
+    }
+}
+
 pub(super) fn append_bulge_polyline(target: &mut Vec<[f64; 2]>, polyline: &PolylineEdge) {
     if polyline.vertices.len() < 2 {
         return;
@@ -141,7 +185,10 @@ fn append_spline_edge(target: &mut Vec<[f64; 2]>, edge: &SplineEdge) {
     );
 }
 
-pub(super) fn fill_loops(entity: &EntityType) -> Option<Vec<Vec<[f64; 2]>>> {
+pub(super) fn fill_loops(
+    doc: &acadrust::CadDocument,
+    entity: &EntityType,
+) -> Option<Vec<Vec<[f64; 2]>>> {
     let EntityType::Hatch(hatch) = entity else {
         return None;
     };
@@ -167,6 +214,56 @@ pub(super) fn fill_loops(entity: &EntityType) -> Option<Vec<Vec<[f64; 2]>>> {
                 }
                 acadrust::entities::hatch::BoundaryEdge::Spline(spline) => {
                     append_spline_edge(&mut points, spline);
+                }
+            }
+        }
+        if points.len() < 3 {
+            for handle in &path.boundary_handles {
+                let Some(referenced) = doc.get_entity(*handle) else {
+                    continue;
+                };
+                match referenced {
+                    EntityType::Line(line) => points.push([line.start.x, line.start.y]),
+                    EntityType::LwPolyline(polyline) => points.extend(
+                        polyline
+                            .vertices
+                            .iter()
+                            .map(|vertex| [vertex.location.x, vertex.location.y]),
+                    ),
+                    EntityType::Polyline2D(polyline) => points.extend(
+                        polyline
+                            .vertices
+                            .iter()
+                            .map(|vertex| [vertex.location.x, vertex.location.y]),
+                    ),
+                    EntityType::Polyline(polyline) => points.extend(
+                        polyline
+                            .vertices
+                            .iter()
+                            .map(|vertex| [vertex.location.x, vertex.location.y]),
+                    ),
+                    EntityType::Circle(circle) => {
+                        for index in 0..64 {
+                            let angle = index as f64 * std::f64::consts::TAU / 64.0;
+                            points.push([
+                                circle.center.x + circle.radius * angle.cos(),
+                                circle.center.y + circle.radius * angle.sin(),
+                            ]);
+                        }
+                    }
+                    EntityType::Arc(arc) => {
+                        let (start, end) =
+                            normalize_arc_angles(arc.start_angle, arc.end_angle, false)
+                                .unwrap_or((0.0, std::f64::consts::TAU));
+                        for index in 0..=32 {
+                            let angle = start + (end - start) * index as f64 / 32.0;
+                            points.push([
+                                arc.center.x + arc.radius * angle.cos(),
+                                arc.center.y + arc.radius * angle.sin(),
+                            ]);
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -340,6 +437,19 @@ fn spline_points(spline: &acadrust::entities::spline::Spline) -> Vec<[f64; 2]> {
 
 pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
     match entity {
+        EntityType::Point(point) => SceneGeometry {
+            kind: "point".into(),
+            points: Some(vec![[point.location.x, point.location.y]]),
+            closed: None,
+            center: None,
+            radius: None,
+            start_angle: None,
+            end_angle: None,
+            text: None,
+            anchor: None,
+            height: None,
+            rotation: None,
+        },
         EntityType::Line(line) => SceneGeometry {
             kind: "line".into(),
             points: Some(vec![point2(&line.start), point2(&line.end)]),
@@ -353,42 +463,52 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             height: None,
             rotation: None,
         },
-        EntityType::LwPolyline(line) => SceneGeometry {
-            kind: "polyline".into(),
-            points: Some(
-                line.vertices
-                    .iter()
-                    .map(|v| [v.location.x, v.location.y])
-                    .collect(),
-            ),
-            closed: Some(line.is_closed),
-            center: None,
-            radius: None,
-            start_angle: None,
-            end_angle: None,
-            text: None,
-            anchor: None,
-            height: None,
-            rotation: None,
-        },
-        EntityType::Polyline2D(line) => SceneGeometry {
-            kind: "polyline".into(),
-            points: Some(
-                line.vertices
-                    .iter()
-                    .map(|v| [v.location.x, v.location.y])
-                    .collect(),
-            ),
-            closed: Some(line.is_closed()),
-            center: None,
-            radius: None,
-            start_angle: None,
-            end_angle: None,
-            text: None,
-            anchor: None,
-            height: None,
-            rotation: None,
-        },
+        EntityType::LwPolyline(line) => {
+            let mut points = Vec::new();
+            let vertices: Vec<[f64; 2]> = line
+                .vertices
+                .iter()
+                .map(|vertex| [vertex.location.x, vertex.location.y])
+                .collect();
+            let bulges: Vec<f64> = line.vertices.iter().map(|vertex| vertex.bulge).collect();
+            append_bulges(&mut points, &vertices, &bulges, line.is_closed);
+            SceneGeometry {
+                kind: "polyline".into(),
+                points: Some(points),
+                closed: Some(line.is_closed),
+                center: None,
+                radius: None,
+                start_angle: None,
+                end_angle: None,
+                text: None,
+                anchor: None,
+                height: None,
+                rotation: None,
+            }
+        }
+        EntityType::Polyline2D(line) => {
+            let mut points = Vec::new();
+            let vertices: Vec<[f64; 2]> = line
+                .vertices
+                .iter()
+                .map(|vertex| [vertex.location.x, vertex.location.y])
+                .collect();
+            let bulges: Vec<f64> = line.vertices.iter().map(|vertex| vertex.bulge).collect();
+            append_bulges(&mut points, &vertices, &bulges, line.is_closed());
+            SceneGeometry {
+                kind: "polyline".into(),
+                points: Some(points),
+                closed: Some(line.is_closed()),
+                center: None,
+                radius: None,
+                start_angle: None,
+                end_angle: None,
+                text: None,
+                anchor: None,
+                height: None,
+                rotation: None,
+            }
+        }
         EntityType::Polyline(line) => SceneGeometry {
             kind: "polyline".into(),
             points: Some(
@@ -398,6 +518,90 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                     .collect(),
             ),
             closed: Some(line.is_closed()),
+            center: None,
+            radius: None,
+            start_angle: None,
+            end_angle: None,
+            text: None,
+            anchor: None,
+            height: None,
+            rotation: None,
+        },
+        EntityType::Shape(shape) => {
+            let label = if shape.shape_name.is_empty() {
+                format!("SHAPE #{}", shape.shape_number)
+            } else {
+                shape.shape_name.clone()
+            };
+            SceneGeometry {
+                kind: "text".into(),
+                points: None,
+                closed: None,
+                center: None,
+                radius: None,
+                start_angle: None,
+                end_angle: None,
+                text: Some(label),
+                anchor: Some([shape.insertion_point.x, shape.insertion_point.y]),
+                height: Some(if shape.size.is_finite() && shape.size > 0.0 {
+                    shape.size
+                } else {
+                    1.0
+                }),
+                rotation: Some(shape.rotation),
+            }
+        }
+        EntityType::Tolerance(tolerance) => SceneGeometry {
+            kind: "text".into(),
+            points: None,
+            closed: None,
+            center: None,
+            radius: None,
+            start_angle: None,
+            end_angle: None,
+            text: Some(tolerance.text.clone()),
+            anchor: Some([tolerance.insertion_point.x, tolerance.insertion_point.y]),
+            height: Some(
+                if tolerance.text_height.is_finite() && tolerance.text_height > 0.0 {
+                    tolerance.text_height
+                } else {
+                    1.0
+                },
+            ),
+            rotation: Some(tolerance.direction.y.atan2(tolerance.direction.x)),
+        },
+        EntityType::Ray(ray) => SceneGeometry {
+            kind: "line".into(),
+            points: Some(vec![
+                [ray.base_point.x, ray.base_point.y],
+                [
+                    ray.base_point.x + ray.direction.x,
+                    ray.base_point.y + ray.direction.y,
+                ],
+            ]),
+            closed: None,
+            center: None,
+            radius: None,
+            start_angle: None,
+            end_angle: None,
+            text: None,
+            anchor: None,
+            height: None,
+            rotation: None,
+        },
+        EntityType::XLine(xline) => SceneGeometry {
+            kind: "line".into(),
+            points: Some(vec![
+                [
+                    xline.base_point.x - xline.direction.x,
+                    xline.base_point.y - xline.direction.y,
+                ],
+                [
+                    xline.base_point.x + xline.direction.x,
+                    xline.base_point.y + xline.direction.y,
+                ],
+            ]),
+            closed: None,
             center: None,
             radius: None,
             start_angle: None,
@@ -428,6 +632,44 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             radius: Some(arc.radius),
             start_angle: Some(arc.start_angle),
             end_angle: Some(arc.end_angle),
+            text: None,
+            anchor: None,
+            height: None,
+            rotation: None,
+        },
+        EntityType::AttributeDefinition(attribute) => SceneGeometry {
+            kind: "text".into(),
+            points: None,
+            closed: None,
+            center: None,
+            radius: None,
+            start_angle: None,
+            end_angle: None,
+            text: Some(attribute.default_value.clone()),
+            anchor: Some(point2(&if attribute.alignment_point.x != 0.0
+                || attribute.alignment_point.y != 0.0
+            {
+                attribute.alignment_point
+            } else {
+                attribute.insertion_point
+            })),
+            height: Some(attribute.height),
+            rotation: Some(attribute.rotation),
+        },
+        EntityType::Polyline3D(polyline) => SceneGeometry {
+            kind: "polyline".into(),
+            points: Some(
+                polyline
+                    .vertices
+                    .iter()
+                    .map(|vertex| [vertex.position.x, vertex.position.y])
+                    .collect(),
+            ),
+            closed: Some(polyline.is_closed()),
+            center: None,
+            radius: None,
+            start_angle: None,
+            end_angle: None,
             text: None,
             anchor: None,
             height: None,
@@ -801,7 +1043,10 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_arc_angles;
+    use super::{geometry, normalize_arc_angles};
+    use acadrust::entities::{EntityType, LwPolyline, Ray, Shape, Tolerance, XLine};
+    use acadrust::types::Vector2;
+    use acadrust::types::Vector3;
 
     #[test]
     fn arc_angles_are_normalized_and_guarded() {
@@ -812,5 +1057,55 @@ mod tests {
         assert_eq!((start, end), (0.0, 0.0));
         let (start, end) = normalize_arc_angles(0.0, 0.0, true).unwrap();
         assert!((end - start - std::f64::consts::TAU).abs() < 1e-9);
+    }
+
+    #[test]
+    fn lwpolyline_bulge_is_sampled() {
+        let mut line = LwPolyline::new();
+        line.add_vertex(acadrust::entities::LwVertex::with_bulge(
+            Vector2::new(0.0, 0.0),
+            1.0,
+        ));
+        line.add_vertex(acadrust::entities::LwVertex::with_bulge(
+            Vector2::new(10.0, 0.0),
+            0.0,
+        ));
+        let geometry = geometry(&EntityType::LwPolyline(line));
+        assert_eq!(geometry.kind, "polyline");
+        assert!(geometry.points.as_ref().unwrap().len() > 2);
+    }
+
+    #[test]
+    fn fallback_geometry_for_ray_xline_shape_tolerance() {
+        let ray = geometry(&EntityType::Ray(Ray::new(
+            Vector3::new(1.0, 2.0, 0.0),
+            Vector3::UNIT_X,
+        )));
+        assert_eq!(ray.kind, "line");
+        assert_eq!(ray.points.unwrap()[0], [1.0, 2.0]);
+
+        let xline = geometry(&EntityType::XLine(XLine::new(
+            Vector3::new(1.0, 2.0, 0.0),
+            Vector3::UNIT_Y,
+        )));
+        assert_eq!(xline.kind, "line");
+        assert_eq!(xline.points.unwrap().len(), 2);
+
+        let shape = geometry(&EntityType::Shape(Shape::with_name(
+            Vector3::new(4.0, 5.0, 0.0),
+            "ARROW",
+            2.0,
+        )));
+        assert_eq!(shape.kind, "text");
+        assert_eq!(shape.text.as_deref(), Some("ARROW"));
+        assert_eq!(shape.anchor, Some([4.0, 5.0]));
+
+        let tolerance = geometry(&EntityType::Tolerance(Tolerance::with_text(
+            Vector3::new(7.0, 8.0, 0.0),
+            "%%v0.5",
+        )));
+        assert_eq!(tolerance.kind, "text");
+        assert_eq!(tolerance.text.as_deref(), Some("%%v0.5"));
+        assert_eq!(tolerance.anchor, Some([7.0, 8.0]));
     }
 }

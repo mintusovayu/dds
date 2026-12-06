@@ -50,7 +50,7 @@
         return pattern;
     }
 
-    function drawHatchPattern(ctx, loops, pattern, color, bbox, viewScale, screen) {
+    function paintHatch(ctx, loops, pattern, color, bbox, viewScale, screen) {
         if (!pattern || !pattern.lines || !pattern.lines.length) return;
         color = pattern.color || color;
         if (!loops || !loops.length || !bbox || bbox.length < 4) return;
@@ -107,5 +107,83 @@
         ctx.restore();
     }
 
-    window.DDSDwgHatch = { draw: drawHatchPattern };
+    var CACHE = new Map();
+    var CACHE_ORDER = [];
+    var CACHE_PIXELS = 0;
+    var CACHE_MAX_PIXELS = 32 * 1024 * 1024;
+    var CACHE_MAX_ITEMS = 64;
+
+    function signature(loops, pattern, color, bbox, viewScale) {
+        var coords = 0;
+        for (var i = 0; i < loops.length; i++) {
+            coords = (coords * 31 + loops[i].length) | 0;
+            for (var j = 0; j < loops[i].length; j++) {
+                coords = (coords * 31 + Math.round(loops[i][j][0] * 1000)) | 0;
+                coords = (coords * 31 + Math.round(loops[i][j][1] * 1000)) | 0;
+            }
+        }
+        return [
+            String(pattern.name || ""), Number(pattern.scale || 1).toFixed(4),
+            Number(pattern.angle || 0).toFixed(4), JSON.stringify(pattern.lines || []),
+            color, coords, Number(viewScale).toFixed(4),
+            bbox.map(function (value) { return Number(value).toFixed(3); }).join(",")
+        ].join("|");
+    }
+
+    function remember(key, canvas, pixels) {
+        CACHE.set(key, { canvas: canvas, pixels: pixels });
+        CACHE_ORDER.push(key);
+        CACHE_PIXELS += pixels;
+        while (CACHE_ORDER.length > CACHE_MAX_ITEMS || CACHE_PIXELS > CACHE_MAX_PIXELS) {
+            var old = CACHE_ORDER.shift();
+            var entry = CACHE.get(old);
+            if (!entry) continue;
+            CACHE.delete(old);
+            CACHE_PIXELS -= entry.pixels;
+        }
+    }
+
+    function drawHatchPattern(ctx, loops, pattern, color, bbox, viewScale, screen) {
+        if (!pattern || !pattern.lines || !pattern.lines.length ||
+            !loops || !loops.length || !bbox || bbox.length < 4) {
+            return paintHatch(ctx, loops, pattern, color, bbox, viewScale, screen);
+        }
+        var minX = bbox[0], minY = bbox[1], maxX = bbox[3], maxY = bbox[4];
+        var width = Math.ceil((maxX - minX) * viewScale);
+        var height = Math.ceil((maxY - minY) * viewScale);
+        if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0 ||
+            width > 2048 || height > 2048 || width * height > 4 * 1024 * 1024) {
+            return paintHatch(ctx, loops, pattern, color, bbox, viewScale, screen);
+        }
+        if (typeof OffscreenCanvas === "undefined" && typeof document === "undefined") {
+            return paintHatch(ctx, loops, pattern, color, bbox, viewScale, screen);
+        }
+        var key = signature(loops, pattern, color, bbox, viewScale);
+        var cached = CACHE.get(key);
+        if (!cached) {
+            var canvas = typeof OffscreenCanvas !== "undefined"
+                ? new OffscreenCanvas(width, height)
+                : document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            var local = canvas.getContext("2d");
+            paintHatch(local, loops, pattern, color, bbox, viewScale, function (point) {
+                return [(point[0] - minX) * viewScale, (maxY - point[1]) * viewScale];
+            });
+            cached = { canvas: canvas, pixels: width * height };
+            remember(key, canvas, width * height);
+        }
+        var topLeft = screen([minX, maxY]);
+        var bottomRight = screen([maxX, minY]);
+        ctx.drawImage(cached.canvas, topLeft[0], topLeft[1],
+            bottomRight[0] - topLeft[0], bottomRight[1] - topLeft[1]);
+    }
+
+    function clearCache() {
+        CACHE.clear();
+        CACHE_ORDER.length = 0;
+        CACHE_PIXELS = 0;
+    }
+
+    window.DDSDwgHatch = { draw: drawHatchPattern, clear: clearCache };
 }());

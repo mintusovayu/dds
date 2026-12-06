@@ -29,13 +29,13 @@ Split-макет: слева бренд и краткий контекст пр�
             <p>Полнотекстовый поиск, комплекты, теги и связи в одной
                 рабочей среде. Без ручного перебора папок.</p>
             <div class="login-stats">
-                <div class="login-stat"><b>154 060</b><span>документов</span></div>
-                <div class="login-stat"><b>2,3 млн</b><span>страниц</span></div>
                 <div class="login-stat"><b>FTS5</b><span>полнотекстовый индекс</span></div>
+                <div class="login-stat"><b>SQLite</b><span>локальное хранилище</span></div>
+                <div class="login-stat"><b>schema {{ schema_version or '—' }}</b><span>структура БД</span></div>
             </div>
         </div>
 
-        <div class="login-visual-foot">DDS · локальный контур · schema 29</div>
+        <div class="login-visual-foot">DDS {{ app_version }} · локальный контур · schema {{ schema_version or '—' }}</div>
     </section>
 
     <section class="login-form-panel">
@@ -84,7 +84,11 @@ Split-макет: слева бренд и краткий контекст пр�
                     <path d="M12 3l8 4v6c0 5-3.5 7.5-8 8-4.5-.5-8-3-8-8V7z"></path>
                     <path d="m9 12 2 2 4-4"></path>
                 </svg>
-                Соединение защищено · локальная сеть
+                {% if secure_transport %}
+                Соединение защищено · TLS
+                {% else %}
+                Локальный контур · рекомендуется HTTPS
+                {% endif %}
             </div>
         </div>
     </section>

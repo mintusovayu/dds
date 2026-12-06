@@ -167,33 +167,61 @@ class SqliteDocumentCardRepository:
         return {str(row[0]): tuple(row) for row in rows}
 
     def search_flags(self, doc_ids: list[str]) -> dict[str, tuple[bool, bool, bool]]:
-        """Возвращает флаги (TQR, AS, FD) для результатов поиска."""
+        """Возвращает флаги (TQR, AS, FD) для результатов поиска.
+
+        Флаги вычисляются тремя множествами вместо коррелированных
+        подзапросов на каждый документ: это даёт фиксированное число
+        индексных запросов на всю страницу результатов.
+        """
         if not doc_ids:
             return {}
-        placeholders = ", ".join("?" for _ in doc_ids)
-        rows = self._db.execute(
-            "SELECT d.doc_id, "
-            "CASE WHEN EXISTS ("
-            " SELECT 1 FROM document_relations r "
-            " LEFT JOIN document_family_members tm "
-            " ON tm.family_id = r.target_family_id "
-            " WHERE r.relation_type='tqr_affects' "
-            " AND (r.target_doc_id = d.doc_id OR tm.doc_id = d.doc_id)"
-            ") THEN 1 ELSE 0 END, "
-            "CASE WHEN EXISTS ("
-            " SELECT 1 FROM document_family_members m1 "
-            " JOIN document_family_members m2 "
-            " ON m1.family_id = m2.family_id "
-            " WHERE m1.doc_id = d.doc_id AND m2.role='as'"
-            ") THEN 1 ELSE 0 END, "
-            "CASE WHEN EXISTS ("
-            " SELECT 1 FROM document_family_members m "
-            " WHERE m.doc_id = d.doc_id AND m.role='fd'"
-            ") THEN 1 ELSE 0 END "
-            f"FROM documents d WHERE d.doc_id IN ({placeholders})",
-            tuple(doc_ids),
+        unique_ids = list(dict.fromkeys(str(doc_id) for doc_id in doc_ids))
+        placeholders = ", ".join("?" for _ in unique_ids)
+        family_rows = self._db.execute(
+            "SELECT doc_id, family_id, role FROM document_family_members "
+            f"WHERE doc_id IN ({placeholders})",
+            tuple(unique_ids),
         )
-        return {str(row[0]): (bool(row[1]), bool(row[2]), bool(row[3])) for row in rows}
+        as_families = {
+            str(row[1]) for row in family_rows if row[2] == "as" and row[1]
+        }
+        fd_docs = {str(row[0]) for row in family_rows if row[2] == "fd"}
+        tqr_docs = {
+            str(row[0])
+            for row in self._db.execute(
+                "SELECT DISTINCT target_doc_id FROM document_relations "
+                "WHERE relation_type='tqr_affects' "
+                f"AND target_doc_id IN ({placeholders})",
+                tuple(unique_ids),
+            )
+            if row[0]
+        }
+        tqr_family_docs = {
+            str(row[0])
+            for row in self._db.execute(
+                "SELECT DISTINCT m.doc_id FROM document_relations r "
+                "JOIN document_family_members m "
+                "ON m.family_id = r.target_family_id "
+                "WHERE r.relation_type='tqr_affects' "
+                f"AND m.doc_id IN ({placeholders})",
+                tuple(unique_ids),
+            )
+            if row[0]
+        }
+        as_docs = {
+            str(row[0])
+            for row in family_rows
+            if row[1] and str(row[1]) in as_families
+        }
+        tqr_all = tqr_docs | tqr_family_docs
+        return {
+            doc_id: (
+                doc_id in tqr_all,
+                doc_id in as_docs,
+                doc_id in fd_docs,
+            )
+            for doc_id in unique_ids
+        }
 
     def tqr_for_family(self, family_id: str) -> list[tuple]:
         return [

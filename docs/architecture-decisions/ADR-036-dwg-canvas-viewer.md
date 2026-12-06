@@ -85,3 +85,24 @@ extract/cache; нет GPU-зависимости; расширяемо tiles в 
 - `reports/dwg-viewer-text-plan-2026-12-03/VIEWER-PLAN.md`
 - `reports/dwg-viewer-text-plan-2026-12-03/PHASE-C-COMPLETE.md`
 - ADR-034, ADR-035
+
+---
+
+## Amendment 2026-12-07: embedded workspace
+
+Решение 2026-12-03 описывало modal `DwgViewer`. Фактическая архитектура
+изменилась без изменения базового принципа Canvas2D/scene JSON:
+
+- основной UI — embedded `DdsDwgPreview` внутри document tab;
+- правая панель `DdsDocumentRail` содержит комплект, теги и слои;
+- card API отдаёт `dwg` descriptor;
+- используются `/dwg/bootstrap` и `/dwg/tiles` в дополнение к
+  `meta`/`scene`;
+- legacy `DwgViewer` остаётся только как compatibility/test path и не
+  вызывается из карточки;
+- 3D mesh backend сохраняется по `architecture-rules.md` §16, хотя
+  3D-вкладка скрыта;
+- stateful icon controls подчиняются §17.
+
+Это amendment, а не отмена ADR-036: scene JSON + Canvas2D остаются
+контрактом просмотра.

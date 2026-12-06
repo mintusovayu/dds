@@ -624,12 +624,14 @@ async def scan_progress_sse(
 
             if scan_task is not None and scan_task.done():
                 return
-            if scan_task is None and not (
-                deps.scan_queue_enabled and progress.status.value == "running"
-            ):
-                return
+            # Keep idle streams open with heartbeats: otherwise EventSource
+            # treats the clean EOF as an error and reconnects up to 5 times.
 
+            app_state = getattr(getattr(request, "app", None), "state", None)
+            shutdown_event = getattr(app_state, "shutdown_event", None)
             while True:
+                if shutdown_event is not None and shutdown_event.is_set():
+                    break
                 if await request.is_disconnected():
                     break
                 try:

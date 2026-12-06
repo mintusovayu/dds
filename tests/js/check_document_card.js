@@ -40,6 +40,12 @@ global.window = {
     addEventListener() {}
 };
 
+const railSource = fs.readFileSync(
+    path.join(__dirname, "..", "..", "dds_web", "static", "js", "document_rail.js"),
+    "utf8"
+);
+vm.runInThisContext(railSource, {filename: "document_rail.js"});
+
 const source = fs.readFileSync(
     path.join(__dirname, "..", "..", "dds_web", "static", "js", "document_card.js"),
     "utf8"
@@ -92,7 +98,8 @@ assert.doesNotMatch(setHtml, /data-download-doc-id="new"/);
 assert.match(setHtml, /data-card-doc-id="new"/);
 assert.match(setHtml, /Связанные теги/);
 assert.match(setHtml, /data-related-tag="1550-XV-0008"/);
-assert.ok(setHtml.lastIndexOf("Связанные теги") > setHtml.lastIndexOf("doc-card__set-group"));
+assert.match(setHtml, /data-rail-section="set"/);
+assert.match(setHtml, /data-rail-section="layers"/);
 
 Card.render("doc2", {
     document: Object.assign({}, document, {doc_id: "doc2"}),

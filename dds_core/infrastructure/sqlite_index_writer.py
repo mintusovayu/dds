@@ -377,6 +377,9 @@ class SqliteIndexWriter:
             (_SQL_DELETE_PAGE_FTS, (plan.doc_id,)),
             (_SQL_DELETE_PAGE_TEXT, (plan.doc_id,)),
             (_SQL_DELETE_DOC_FTS, (plan.doc_id,)),
+            ("DELETE FROM tag_evidence WHERE doc_id = ?", (plan.doc_id,)),
+            ("DELETE FROM tag_relation WHERE doc_id = ?", (plan.doc_id,)),
+            ("DELETE FROM tag_doc_state WHERE doc_id = ?", (plan.doc_id,)),
             (_SQL_DELETE_DOCUMENT, (plan.doc_id,)),
             (
                 _SQL_INSERT_DOCUMENT,

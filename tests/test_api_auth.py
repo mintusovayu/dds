@@ -124,3 +124,29 @@ def test_sensitive_api_routes_require_admin_dependency() -> None:
             missing.append(path)
     assert seen == sensitive
     assert not missing, f"admin dependency missing: {missing}"
+
+
+def test_readyz_public_response_has_no_deployment_details(tmp_path) -> None:
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from dds_web.routers.system import readyz
+
+    db = tmp_path / "dds.db"
+    db.write_bytes(b"")
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        payload = asyncio.run(
+            readyz(
+                deps=SimpleNamespace(
+                    database_maintenance_service=None,
+                    active_db_path=str(db),
+                    original_db_path=str(db),
+                    api_executor=executor,
+                )
+            )
+        )
+    finally:
+        executor.shutdown(wait=True)
+    assert payload == {"status": "ready"}

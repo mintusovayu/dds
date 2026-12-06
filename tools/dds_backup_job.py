@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -15,11 +16,19 @@ from dds_core.infrastructure.database_backup import create_compressed_backup  # 
 from dds_web.bootstrap.config_contract import load_and_validate_config  # noqa: E402
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="DDS scheduled backup")
     parser.add_argument("--config", default=str(ROOT / "config.json"))
-    parser.add_argument("--backup-dir", default="")
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--backup-dir",
+        default=os.environ.get("DDS_BACKUP_DIR", ""),
+        help="off-host backup directory; DDS_BACKUP_DIR is the safe default",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     try:
         check = load_and_validate_config(
             args.config,

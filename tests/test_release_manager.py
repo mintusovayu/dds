@@ -185,3 +185,21 @@ def test_update_requires_stopped_instance(tmp_path: Path) -> None:
             )
     finally:
         lock.release()
+
+
+def test_build_release_excludes_hidden_runtime_directories(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "run.py").write_text("print('ok')\n", encoding="utf-8")
+    hidden = source / ".local-design"
+    hidden.mkdir()
+    (hidden / "database.db").write_bytes(b"secret")
+    migration = source / ".migration-v30"
+    migration.mkdir()
+    (migration / "copy.db").write_bytes(b"secret")
+    result = build_release(source, tmp_path / "dist", "1.0.0")
+    with zipfile.ZipFile(result["archive"]) as archive:
+        names = set(archive.namelist())
+    assert "run.py" in names
+    assert not any(name.startswith(".local-design/") for name in names)
+    assert not any(name.startswith(".migration-v30/") for name in names)

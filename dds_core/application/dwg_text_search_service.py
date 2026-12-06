@@ -44,6 +44,15 @@ class DwgTextSearchService:
         results = [self._result(document, query) for document in documents]
         return [result for result in results if result is not None], total
 
+    def document_ids(self, query: str) -> set[str]:
+        """Return all DWG document ids for an exact merged total."""
+        method = getattr(self._repository, "search_document_ids", None)
+        if not callable(method):
+            method = getattr(self._repository, "document_ids", None)
+        if not callable(method):
+            return set()
+        return {str(doc_id) for doc_id in method(query)}
+
     def _result(self, document: dict, query: str) -> SearchResult | None:
         doc_id = str(document["doc_id"])
         document_meta = self._document_repository.get_by_id(doc_id)

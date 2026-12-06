@@ -481,7 +481,13 @@ class SQLiteAdapter:
 
         with self._write_lock:
             current_query = ""
+            owns_transaction = not self._write_connection.in_transaction
             try:
+                # Explicit BEGIN is required: sqlite3's implicit
+                # transaction only starts on DML, so a migration consisting
+                # only of DDL could otherwise commit before schema_version.
+                if owns_transaction:
+                    self._write_connection.execute("BEGIN IMMEDIATE")
                 iterator = iter(queries)
                 for query, group in itertools.groupby(iterator, key=lambda item: item[0]):
                     current_query = query
@@ -490,9 +496,11 @@ class SQLiteAdapter:
                         self._write_connection.executemany(query, batch_params)
                     else:
                         self._write_connection.execute(query, batch_params[0])
-                self._write_connection.commit()
+                if owns_transaction:
+                    self._write_connection.commit()
             except Exception as e:
-                self._write_connection.rollback()
+                if owns_transaction:
+                    self._write_connection.rollback()
                 if isinstance(e, sqlite3.Error):
                     self._publish_db_error(current_query, type(e).__name__, str(e))
                 raise

@@ -6,6 +6,8 @@
     "use strict";
 
     function fontFamily(layout) {
+        var family = String((layout && layout.family) || "").trim();
+        if (family) return '"' + family.replace(/"/g, "") + '", Arial, sans-serif';
         var style = String((layout && layout.style) || "").toLowerCase();
         if (style.indexOf("times") !== -1 || style.indexOf("serif") !== -1) {
             return "\"Times New Roman\", \"Liberation Serif\", serif";
@@ -113,7 +115,7 @@
         ctx.restore();
     }
 
-    function drawGeometry(ctx, state, geom, color, textLayout, bbox, lineweight, fillPattern, fillGradient, fillLoops, textPaths, aci, toScreen, displayColor, hatchDraw) {
+    function drawGeometry(ctx, state, geom, color, textLayout, bbox, lineweight, fillPattern, fillGradient, fillLoops, textPaths, aci, toScreen, displayColor, hatchDraw, lineType) {
         var sourceWhite = /^#ffffff$/i.test(String(color || ""));
         color = displayColor(color, geom.kind === "fill", aci);
         if (sourceWhite && state.paperMode && (geom.kind === "fill" || geom.kind === "wipeout")) {
@@ -194,6 +196,14 @@
         } else if (geom.kind === "line" || geom.kind === "polyline") {
             var points = geom.points || [];
             if (points.length < 2) return;
+            ctx.save();
+            if (lineType && Array.isArray(lineType.pattern)) {
+                var dashScale = Number(lineType.scale) > 0 ? Number(lineType.scale) : 1;
+                var dash = lineType.pattern.map(function (value) {
+                    return Math.max(0.01, Math.abs(Number(value) || 0) * dashScale * state.view.scale);
+                });
+                ctx.setLineDash(dash);
+            }
             ctx.beginPath();
             var first = toScreen(points[0]);
             ctx.moveTo(first[0], first[1]);
@@ -202,6 +212,15 @@
                 ctx.lineTo(p[0], p[1]);
             }
             if (geom.closed) ctx.closePath();
+            ctx.stroke();
+            ctx.restore();
+        } else if (geom.kind === "point" && geom.points && geom.points.length >= 1) {
+            var point = toScreen(geom.points[0]);
+            ctx.beginPath();
+            ctx.moveTo(point[0] - 2, point[1]);
+            ctx.lineTo(point[0] + 2, point[1]);
+            ctx.moveTo(point[0], point[1] - 2);
+            ctx.lineTo(point[0], point[1] + 2);
             ctx.stroke();
         } else if (geom.kind === "circle" && geom.center) {
             var c = toScreen(geom.center);
@@ -271,7 +290,7 @@
             drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
                 lineweight === undefined ? entity.lineweight : lineweight,
                 entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
-                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);
             ctx.restore();
             return;
         }
@@ -280,7 +299,7 @@
             drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
                 lineweight === undefined ? entity.lineweight : lineweight,
                 entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
-                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+                entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);
             return;
         }
         var a = toScreen([clipRect[0], clipRect[1]]);
@@ -292,7 +311,7 @@
         drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
             lineweight === undefined ? entity.lineweight : lineweight,
             entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
-            entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw);
+            entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);
         ctx.restore();
     }
 

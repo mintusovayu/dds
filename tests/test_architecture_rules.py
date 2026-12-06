@@ -55,9 +55,13 @@ def test_routers_do_not_import_infrastructure() -> None:
             if isinstance(node, ast.ImportFrom) and node.module:
                 if node.module.startswith("dds_core.infrastructure"):
                     violations.append(f"{path.name}: {node.module}")
+                if node.module.split(".", 1)[0] in {"fitz", "PIL", "sqlite3"}:
+                    violations.append(f"{path.name}: {node.module}")
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name.startswith("dds_core.infrastructure"):
+                        violations.append(f"{path.name}: {alias.name}")
+                    if alias.name.split(".", 1)[0] in {"fitz", "PIL", "sqlite3"}:
                         violations.append(f"{path.name}: {alias.name}")
     assert not violations, f"routers импортируют infrastructure: {violations}"
 

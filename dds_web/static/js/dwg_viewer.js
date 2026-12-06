@@ -26,6 +26,19 @@
         entityMap: null,
         tileCache: null,
         tileCacheLimit: 64,
+        tileCacheBytes: 0,
+        tileCacheByteLimit: 32 * 1024 * 1024,
+        underlayImages: null,
+        underlayOrder: null,
+        underlayBytes: 0,
+        underlayByteLimit: 32 * 1024 * 1024,
+        rasterImages: null,
+        rasterOrder: null,
+        rasterBytes: 0,
+        underlayController: null,
+        sceneWorker: null,
+        sceneWorkerSeq: 0,
+        sceneWorkerPending: null,
         sortedEntities: null,
         sceneToken: 0,
         resizeObserver: null,
@@ -34,6 +47,10 @@
         unsupported: 0,
         staticCanvas: null,
         staticKey: "",
+        staticView: null,
+        staticInteracting: false,
+        hitIndex: null,
+        perf: { staticMs: 0, staticCount: 0, drawMs: 0, drawCount: 0, lastEntities: 0 },
         sceneRevision: 0,
         layerRevision: 0,
         drag: null,
@@ -52,6 +69,14 @@
         keyHandler: null
     };
 
+    function _offscreen(width, height) {
+        if (window.OffscreenCanvas) return new OffscreenCanvas(width, height);
+        var canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        return canvas;
+    }
+
     function _el(tag, className, text) {
         var node = document.createElement(tag);
         if (className) node.className = className;
@@ -60,9 +85,16 @@
     }
 
     function _close() {
+        STATE.sceneToken += 1;
         _closeCalibrationDialog();
         if (STATE.controller) STATE.controller.abort();
         if (STATE.sceneController) STATE.sceneController.abort();
+        if (STATE.underlayController) STATE.underlayController.abort();
+        if (STATE.sceneWorker) {
+            STATE.sceneWorker.terminate();
+            STATE.sceneWorker = null;
+            STATE.sceneWorkerPending = null;
+        }
         if (STATE.visibleTimer) clearTimeout(STATE.visibleTimer);
         if (STATE.interactionTimer) clearTimeout(STATE.interactionTimer);
         if (STATE.resizeObserver) STATE.resizeObserver.disconnect();
@@ -77,7 +109,28 @@
         STATE.meta = null;
         STATE.entityMap = null;
         STATE.tileCache = null;
+        if (STATE.underlayImages) {
+            Object.keys(STATE.underlayImages).forEach(function (key) {
+                var image = STATE.underlayImages[key];
+                if (image && image.bitmap && image.bitmap.close) image.bitmap.close();
+            });
+        }
+        if (STATE.rasterImages) {
+            Object.keys(STATE.rasterImages).forEach(function (key) {
+                var image = STATE.rasterImages[key];
+                if (image && image.bitmap && image.bitmap.close) image.bitmap.close();
+            });
+        }
+        STATE.rasterImages = null;
+        STATE.rasterOrder = null;
+        STATE.rasterBytes = 0;
+        STATE.underlayImages = null;
+        STATE.underlayOrder = null;
+        STATE.underlayBytes = 0;
+        STATE.underlayController = null;
+        STATE.tileCacheBytes = 0;
         STATE.sortedEntities = null;
+        STATE.hitIndex = null;
         STATE.layers = null;
         STATE.selected = null;
         STATE.selectedList = [];
@@ -88,6 +141,58 @@
 
     function _api(docId, suffix) {
         return "/api/documents/" + encodeURIComponent(docId) + "/dwg/" + suffix;
+    }
+
+    function _sceneWorker() {
+        if (STATE.sceneWorker) return STATE.sceneWorker;
+        STATE.sceneWorker = new Worker("/static/js/dwg_scene_worker.js");
+        STATE.sceneWorkerPending = Object.create(null);
+        STATE.sceneWorker.onmessage = function (event) {
+            var message = event.data || {};
+            var pending = STATE.sceneWorkerPending[message.id];
+            if (!pending) return;
+            delete STATE.sceneWorkerPending[message.id];
+            if (message.error) pending.reject(new Error(message.error));
+            else pending.resolve(message.data);
+        };
+        STATE.sceneWorker.onerror = function () {
+            var pending = STATE.sceneWorkerPending || {};
+            Object.keys(pending).forEach(function (id) {
+                pending[id].reject(new Error("scene worker failed"));
+            });
+            STATE.sceneWorkerPending = Object.create(null);
+        };
+        return STATE.sceneWorker;
+    }
+
+    function _fetchSceneJson(url, signal) {
+        if (!window.Worker) return _fetchJson(url, signal);
+        var worker = _sceneWorker();
+        var id = ++STATE.sceneWorkerSeq;
+        return new Promise(function (resolve, reject) {
+            function finish(error, data) {
+                var pending = STATE.sceneWorkerPending[id];
+                if (!pending) return;
+                delete STATE.sceneWorkerPending[id];
+                if (signal) signal.removeEventListener("abort", onAbort);
+                if (error) reject(error); else resolve(data);
+            }
+            function onAbort() {
+                finish(new DOMException("Aborted", "AbortError"));
+            }
+            function cleanup() {
+                if (signal) signal.removeEventListener("abort", onAbort);
+            }
+            STATE.sceneWorkerPending[id] = {
+                resolve: function (data) { cleanup(); resolve(data); },
+                reject: function (error) { cleanup(); reject(error); }
+            };
+            if (signal) {
+                if (signal.aborted) { onAbort(); return; }
+                signal.addEventListener("abort", onAbort, { once: true });
+            }
+            worker.postMessage({ id: id, url: url });
+        });
     }
 
     function _fetchJson(url, signal) {
@@ -173,7 +278,10 @@
 
     function _visible(entity) {
         if (entity && entity.visible === false) return false;
-        return _layerState(entity).checked;
+        var layer = _layerState(entity);
+        if (!layer.checked) return false;
+        if (STATE.paperMode && layer.plottable === false) return false;
+        return true;
     }
 
     function _entityKey(entity) {
@@ -281,6 +389,7 @@
         STATE.interactionTimer = setTimeout(function () {
             STATE.interacting = false;
             STATE.interactionTimer = null;
+            if (STATE.staticInteracting) STATE.staticKey = "";
             _draw();
         }, 180);
     }
@@ -297,8 +406,45 @@
         });
     }
 
+    function _drawRasterImages(ctx) {
+        if (!STATE.rasterImages || !STATE.sortedEntities) return;
+        for (var index = 0; index < STATE.sortedEntities.length; index += 1) {
+            var entity = STATE.sortedEntities[index];
+            if (entity.kind !== "IMAGE" || !_visible(entity)) continue;
+            var image = STATE.rasterImages[entity.handle];
+            if (!image || !image.bitmap || !entity.geometry || !entity.geometry.points) continue;
+            var points = entity.geometry.points;
+            if (points.length < 4) continue;
+            var p0 = _screen(points[0]);
+            var p1 = _screen(points[1]);
+            var p3 = _screen(points[3]);
+            var width = image.bitmap.width;
+            var height = image.bitmap.height;
+            if (!width || !height) continue;
+            ctx.save();
+            ctx.beginPath();
+            points.forEach(function (point, pointIndex) {
+                var value = _screen(point);
+                if (pointIndex === 0) ctx.moveTo(value[0], value[1]);
+                else ctx.lineTo(value[0], value[1]);
+            });
+            ctx.closePath();
+            ctx.clip();
+            ctx.transform(
+                (p1[0] - p0[0]) / width, (p1[1] - p0[1]) / width,
+                (p3[0] - p0[0]) / height, (p3[1] - p0[1]) / height,
+                p0[0], p0[1]
+            );
+            ctx.drawImage(image.bitmap, 0, 0, width, height);
+            ctx.restore();
+        }
+    }
+
     function _renderStatic(width, height, dpr) {
-        if (!STATE.staticCanvas) STATE.staticCanvas = document.createElement("canvas");
+        var renderStarted = performance.now();
+        if (!STATE.staticCanvas) {
+            STATE.staticCanvas = _offscreen(Math.round(width * dpr), Math.round(height * dpr));
+        }
         var target = STATE.staticCanvas;
         if (target.width !== Math.round(width * dpr) ||
             target.height !== Math.round(height * dpr)) {
@@ -311,7 +457,9 @@
         if (STATE.paperMode) {
             ctx.fillStyle = "#ffffff";
             ctx.fillRect(0, 0, width, height);
+            _drawUnderlays(ctx);
         }
+        _drawRasterImages(ctx);
         var clip = STATE.paperMode && STATE.scene.clip && STATE.scene.clip.points;
         var clipped = false;
         if (STATE.paperMode && clip && clip.length >= 3) {
@@ -355,10 +503,21 @@
         });
         ctx.globalAlpha = 1;
         if (clipped) ctx.restore();
+        STATE.staticView = STATE.view ? {
+            scale: STATE.view.scale,
+            ox: STATE.view.ox,
+            oy: STATE.view.oy
+        } : null;
+        STATE.perf.staticMs = performance.now() - renderStarted;
+        STATE.staticInteracting = STATE.interacting;
+        STATE.perf.staticCount += 1;
+        STATE.perf.lastEntities = (STATE.scene && STATE.scene.entities || []).length;
+        window.DDSDwgPerf = STATE.perf;
     }
 
     function _drawNow() {
         if (!STATE.ctx || !STATE.canvas || !STATE.scene || !STATE.view) return;
+        var drawStarted = performance.now();
         var ctx = STATE.ctx;
         var dpr = window.devicePixelRatio || 1;
         var width = STATE.canvas.clientWidth;
@@ -371,9 +530,9 @@
         }
         STATE.paperMode = STATE.layout !== "Model";
         var key = [
-            width, height, dpr, STATE.view.scale, STATE.view.ox, STATE.view.oy,
+            width, height, dpr, STATE.view.scale,
             STATE.sceneRevision, STATE.layerRevision, STATE.paperMode,
-            STATE.interacting ? 1 : 0, STATE.plotStyle
+            STATE.plotStyle
         ].join("|");
         if (key !== STATE.staticKey) {
             _renderStatic(width, height, dpr);
@@ -382,9 +541,18 @@
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
         if (STATE.staticCanvas) {
-            ctx.drawImage(STATE.staticCanvas, 0, 0, width, height);
+            var dx = 0;
+            var dy = 0;
+            if (STATE.staticView) {
+                dx = STATE.view.ox - STATE.staticView.ox;
+                dy = STATE.view.oy - STATE.staticView.oy;
+            }
+            ctx.drawImage(STATE.staticCanvas, dx, dy, width, height);
         }
         _drawRuler(ctx);
+        STATE.perf.drawMs = performance.now() - drawStarted;
+        STATE.perf.drawCount += 1;
+        window.DDSDwgPerf = STATE.perf;
         if (STATE.selected) {
             var bbox = STATE.selected.bbox;
             if (bbox) {
@@ -565,11 +733,63 @@
         _draw();
     }
 
+    function _buildHitIndex(entities) {
+        if (!entities || !entities.length) return null;
+        var extents = STATE.scene && STATE.scene.extents;
+        var minX, minY, maxX, maxY;
+        if (extents && extents.length === 6) {
+            minX = extents[0]; minY = extents[1]; maxX = extents[3]; maxY = extents[4];
+        } else {
+            minX = Infinity; minY = Infinity; maxX = -Infinity; maxY = -Infinity;
+            entities.forEach(function (entity) {
+                if (!entity.bbox || entity.bbox.length !== 6) return;
+                minX = Math.min(minX, entity.bbox[0]); minY = Math.min(minY, entity.bbox[1]);
+                maxX = Math.max(maxX, entity.bbox[3]); maxY = Math.max(maxY, entity.bbox[4]);
+            });
+        }
+        if (!isFinite(minX) || !isFinite(minY) || maxX <= minX || maxY <= minY) return null;
+        var cell = Math.max(Math.max(maxX - minX, maxY - minY) / 64, 1e-9);
+        var cells = new Map();
+        var fallback = [];
+        entities.forEach(function (entity) {
+            if (!entity.bbox || entity.bbox.length !== 6) {
+                fallback.push(entity);
+                return;
+            }
+            var x0 = Math.floor((entity.bbox[0] - minX) / cell);
+            var y0 = Math.floor((entity.bbox[1] - minY) / cell);
+            var x1 = Math.floor((entity.bbox[3] - minX) / cell);
+            var y1 = Math.floor((entity.bbox[4] - minY) / cell);
+            if ((x1 - x0 + 1) * (y1 - y0 + 1) > 256) {
+                fallback.push(entity);
+                return;
+            }
+            for (var gx = x0; gx <= x1; gx++) {
+                for (var gy = y0; gy <= y1; gy++) {
+                    var key = gx + "|" + gy;
+                    var bucket = cells.get(key);
+                    if (!bucket) { bucket = []; cells.set(key, bucket); }
+                    bucket.push(entity);
+                }
+            }
+        });
+        return { minX: minX, minY: minY, cell: cell, cells: cells, fallback: fallback };
+    }
+
     function _findAt(x, y) {
         if (!STATE.scene || !STATE.scene.entities) return null;
         var best = null;
         var bestArea = Infinity;
-        STATE.scene.entities.forEach(function (entity) {
+        var candidates = STATE.scene.entities;
+        if (STATE.hitIndex && STATE.view) {
+            var wx = (x - STATE.view.ox) / STATE.view.scale;
+            var wy = (STATE.view.oy - y) / STATE.view.scale;
+            var gx = Math.floor((wx - STATE.hitIndex.minX) / STATE.hitIndex.cell);
+            var gy = Math.floor((wy - STATE.hitIndex.minY) / STATE.hitIndex.cell);
+            var bucket = STATE.hitIndex.cells.get(gx + "|" + gy);
+            candidates = (bucket || []).concat(STATE.hitIndex.fallback);
+        }
+        candidates.forEach(function (entity) {
             if (!_visible(entity) || !entity.bbox) return;
             var a = _screen([entity.bbox[0], entity.bbox[1]]);
             var b = _screen([entity.bbox[3], entity.bbox[4]]);
@@ -643,6 +863,9 @@
         var truncated = false;
         var extents = null;
         scenes.forEach(function (scene) {
+            if (window.DDSDwgSceneContract) {
+                window.DDSDwgSceneContract.assertScene(scene);
+            }
             if (scene.truncated) truncated = true;
             if (!extents && _plausibleExtents(scene.extents)) extents = scene.extents;
             (scene.entities || []).forEach(function (entity) {
@@ -665,11 +888,36 @@
         STATE.sceneRevision += 1;
         STATE.staticKey = "";
         STATE.truncated = truncated;
-        STATE.sortedEntities = values.slice().sort(function (a, b) {
+        var comparator = function (a, b) {
             return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
-        });
+        };
+        var incoming = values.slice().sort(comparator);
+        var previous = STATE.sortedEntities || [];
+        if (previous.length && previous.length > 1000) {
+            var incomingKeys = new Set(incoming.map(_entityKey));
+            var retained = previous.filter(function (entity) {
+                var key = _entityKey(entity);
+                return !incomingKeys.has(key) && STATE.entityMap.has(key);
+            });
+            var merged = [];
+            var left = 0, right = 0;
+            while (left < retained.length || right < incoming.length) {
+                if (right >= incoming.length ||
+                    (left < retained.length && comparator(retained[left], incoming[right]) <= 0)) {
+                    merged.push(retained[left++]);
+                } else {
+                    merged.push(incoming[right++]);
+                }
+            }
+            STATE.sortedEntities = merged;
+        } else {
+            STATE.sortedEntities = incoming;
+        }
+        if (STATE.selected) {
+            STATE.selected = STATE.entityMap.get(_entityKey(STATE.selected)) || null;
+        }
+        STATE.hitIndex = _buildHitIndex(STATE.sortedEntities);
         _draw();
-        _select(STATE.selected);
     }
 
     function _tilePlan(bbox) {
@@ -678,17 +926,34 @@
         return window.DDSDwgTilePlan.plan(extents, bbox, 6);
     }
 
+    function _sceneWeight(scene) {
+        if (!scene) return 0;
+        var count = Number(scene && scene.stats && scene.stats.entities);
+        if (!isFinite(count) || count <= 0) count = (scene.entities || []).length;
+        return Math.max(1024, count * 900);
+    }
+
     function _loadTile(tile, layout, signal) {
         if (!(STATE.tileCache instanceof Map)) STATE.tileCache = new Map();
         var key = STATE.docId + "|" + layout + "|" + tile.z + "/" + tile.x + "/" + tile.y;
         var cached = STATE.tileCache.get(key);
-        if (cached) return Promise.resolve(cached);
+        if (cached) {
+            STATE.tileCache.delete(key);
+            STATE.tileCache.set(key, cached);
+            return Promise.resolve(cached);
+        }
         var query = "tiles/" + tile.z + "/" + tile.x + "/" + tile.y +
             "?layout=" + encodeURIComponent(layout) + "&limit=12000";
-        return _fetchJson(_api(STATE.docId, query), signal).then(function (scene) {
+        return _fetchSceneJson(_api(STATE.docId, query), signal).then(function (scene) {
             STATE.tileCache.set(key, scene);
-            while (STATE.tileCache.size > STATE.tileCacheLimit) {
-                STATE.tileCache.delete(STATE.tileCache.keys().next().value);
+            STATE.tileCacheBytes += _sceneWeight(scene);
+            while (STATE.tileCache.size > STATE.tileCacheLimit ||
+                STATE.tileCacheBytes > STATE.tileCacheByteLimit) {
+                if (STATE.tileCache.size <= 1) break;
+                var oldest = STATE.tileCache.keys().next().value;
+                var oldScene = STATE.tileCache.get(oldest);
+                STATE.tileCache.delete(oldest);
+                STATE.tileCacheBytes -= _sceneWeight(oldScene);
             }
             return scene;
         });
@@ -712,7 +977,7 @@
                 "&min_x=" + bbox[0] + "&min_y=" + bbox[1] +
                 "&max_x=" + bbox[2] + "&max_y=" + bbox[3] +
                 "&limit=20000";
-            _fetchJson(_api(STATE.docId, query), signal).then(function (scene) {
+            _fetchSceneJson(_api(STATE.docId, query), signal).then(function (scene) {
                 _mergeScenes([scene], token, requestedLayout);
             }).catch(function (error) {
                 if (error.name !== "AbortError") _showError(error.message);
@@ -734,11 +999,148 @@
         STATE.visibleTimer = setTimeout(_loadVisible, 220);
     }
 
+    function _underlayUrl(entity) {
+        return _api(
+            STATE.docId,
+            "underlay/" + encodeURIComponent(entity.handle) +
+                "?layout=" + encodeURIComponent(entity.layout || STATE.layout || "Model")
+        );
+    }
+
+    function _loadUnderlays(scene) {
+        if (!STATE.docId || !scene.entities) return;
+        if (STATE.underlayController) STATE.underlayController.abort();
+        STATE.underlayController = new AbortController();
+        var underlaySignal = STATE.underlayController.signal;
+        if (!STATE.underlayImages) STATE.underlayImages = Object.create(null);
+        if (!STATE.underlayOrder) STATE.underlayOrder = [];
+        if (!STATE.rasterImages) STATE.rasterImages = Object.create(null);
+        if (!STATE.rasterOrder) STATE.rasterOrder = [];
+        scene.entities.forEach(function (entity) {
+            var underlay = entity && entity.underlay;
+            if (!underlay || STATE.underlayImages[entity.handle]) return;
+            STATE.underlayImages[entity.handle] = { loading: true };
+            fetch(_underlayUrl(entity), { credentials: "same-origin", signal: underlaySignal })
+                .then(function (response) {
+                    if (!response.ok) throw new Error("underlay " + response.status);
+                    var width = Number(response.headers.get("X-DDS-Page-Width"));
+                    var height = Number(response.headers.get("X-DDS-Page-Height"));
+                    return response.blob().then(function (blob) {
+                        if (!window.createImageBitmap) throw new Error("createImageBitmap unavailable");
+                        return createImageBitmap(blob).then(function (bitmap) {
+                            return { bitmap: bitmap, width: width, height: height };
+                        });
+                    });
+                })
+                .then(function (value) {
+                    if (!isFinite(value.width) || !isFinite(value.height) ||
+                        value.width <= 0 || value.height <= 0) {
+                        throw new Error("underlay page size");
+                    }
+                    STATE.underlayImages[entity.handle] = value;
+                    STATE.underlayOrder.push(entity.handle);
+                    STATE.underlayBytes += value.width * value.height * 4;
+                    while (STATE.underlayOrder.length > 32 ||
+                        STATE.underlayBytes > STATE.underlayByteLimit) {
+                        if (STATE.underlayOrder.length <= 1) break;
+                        var old = STATE.underlayOrder.shift();
+                        var oldImage = STATE.underlayImages[old];
+                        if (oldImage && oldImage.bitmap && oldImage.bitmap.close) oldImage.bitmap.close();
+                        if (oldImage) STATE.underlayBytes -= oldImage.width * oldImage.height * 4;
+                        delete STATE.underlayImages[old];
+                    }
+                    STATE.staticKey = "";
+                    _draw();
+                })
+                .catch(function (error) {
+                    if (error && error.name === "AbortError") return;
+                    STATE.underlayImages[entity.handle] = { failed: true };
+                });
+        });
+        scene.entities.forEach(function (entity) {
+            if (!entity || entity.kind !== "IMAGE" || !entity.geometry ||
+                typeof entity.geometry.text !== "string" || !entity.geometry.text) return;
+            if (STATE.rasterImages[entity.handle]) return;
+            STATE.rasterImages[entity.handle] = { loading: true };
+            var url = _api(STATE.docId, "image?path=" + encodeURIComponent(entity.geometry.text));
+            fetch(url, { credentials: "same-origin", signal: underlaySignal })
+                .then(function (response) {
+                    if (!response.ok) throw new Error("image " + response.status);
+                    return response.blob();
+                })
+                .then(function (blob) {
+                    if (!window.createImageBitmap) throw new Error("createImageBitmap unavailable");
+                    return createImageBitmap(blob);
+                })
+                .then(function (bitmap) {
+                    STATE.rasterImages[entity.handle] = { bitmap: bitmap };
+                    STATE.rasterOrder.push(entity.handle);
+                    STATE.rasterBytes += bitmap.width * bitmap.height * 4;
+                    while (STATE.rasterOrder.length > 32 ||
+                        STATE.rasterBytes > STATE.underlayByteLimit) {
+                        if (STATE.rasterOrder.length <= 1) break;
+                        var old = STATE.rasterOrder.shift();
+                        var oldImage = STATE.rasterImages[old];
+                        if (oldImage && oldImage.bitmap && oldImage.bitmap.close) oldImage.bitmap.close();
+                        if (oldImage && oldImage.bitmap) {
+                            STATE.rasterBytes -= oldImage.bitmap.width * oldImage.bitmap.height * 4;
+                        }
+                        delete STATE.rasterImages[old];
+                    }
+                    STATE.staticKey = "";
+                    _draw();
+                })
+                .catch(function (error) {
+                    if (error && error.name === "AbortError") return;
+                    STATE.rasterImages[entity.handle] = { failed: true };
+                });
+        });
+    }
+
+    function _drawUnderlays(ctx) {
+        if (!STATE.paperMode || !STATE.underlayImages || !STATE.sortedEntities) return;
+        STATE.sortedEntities.forEach(function (entity) {
+            var underlay = entity.underlay;
+            var image = STATE.underlayImages[entity.handle];
+            if (!underlay || !image || !image.bitmap) return;
+            if (!_visible(entity)) return;
+            var width = image.width * Math.abs(underlay.x_scale || 1);
+            var height = image.height * Math.abs(underlay.y_scale || 1);
+            if (!isFinite(width) || !isFinite(height) || width <= 0 || height <= 0) return;
+            var angle = Number(underlay.rotation) || 0;
+            var cos = Math.cos(angle), sin = Math.sin(angle);
+            var sx = STATE.view.scale, sy = STATE.view.scale;
+            var ix = underlay.insertion[0], iy = underlay.insertion[1];
+            ctx.save();
+            if (underlay.clip && underlay.clip.length >= 3) {
+                ctx.beginPath();
+                underlay.clip.forEach(function (point, index) {
+                    var p = _screen(point);
+                    if (index === 0) ctx.moveTo(p[0], p[1]);
+                    else ctx.lineTo(p[0], p[1]);
+                });
+                ctx.closePath();
+                ctx.clip();
+            }
+            ctx.transform(
+                cos * sx,
+                -sin * sy,
+                -sin * sx,
+                -cos * sy,
+                STATE.view.ox + ix * sx,
+                STATE.view.oy - iy * sy
+            );
+            ctx.drawImage(image.bitmap, 0, 0, width, height);
+            ctx.restore();
+        });
+    }
+
     function _setLayout(scene) {
         if (window.DDSDwgSceneContract) {
             window.DDSDwgSceneContract.assertScene(scene);
         }
         STATE.scene = scene;
+        _loadUnderlays(scene);
         STATE.sceneRevision += 1;
         STATE.staticKey = "";
         STATE.calibrationFactor = 1;
@@ -781,6 +1183,7 @@
         (scene.entities || []).forEach(function (entity) {
             STATE.entityMap.set(_entityKey(entity), entity);
         });
+        STATE.hitIndex = _buildHitIndex(STATE.sortedEntities);
         STATE.truncated = !!scene.truncated;
         STATE.unsupported = Number(scene.stats && scene.stats.unsupported_entities) || 0;
         STATE.selected = null;
@@ -794,20 +1197,32 @@
         if (STATE.sceneController) STATE.sceneController.abort();
         STATE.entityMap = null;
         STATE.sortedEntities = null;
-        var query = "scene?layout=" + encodeURIComponent(layout) + "&limit=15000";
-        var metaExtents = STATE.meta && STATE.meta.extents;
+        STATE.hitIndex = null;
+        var layoutExtents = STATE.meta && STATE.meta.layout_extents &&
+            STATE.meta.layout_extents[layout];
+        var metaExtents = layoutExtents || (layout === "Model" ? STATE.meta && STATE.meta.extents : null);
+        var suffix = "";
         if (metaExtents && metaExtents.length === 6 && STATE.canvas) {
             var span = Math.max(
                 Math.abs(metaExtents[3] - metaExtents[0]),
                 Math.abs(metaExtents[4] - metaExtents[1])
             ) / Math.max(1, STATE.canvas.clientWidth) * 0.5;
-            if (isFinite(span) && span > 0) query += "&min_span=" + span;
+            if (isFinite(span) && span > 0) suffix = "&min_span=" + span;
         }
-        var response = _fetchJson(_api(docId, query), signal);
-        return response.then(function (scene) {
+        function apply(scene) {
             if (token !== STATE.sceneToken) return;
             STATE.layout = layout;
             _setLayout(scene);
+        }
+        return _fetchSceneJson(
+            _api(docId, "bootstrap?layout=" + encodeURIComponent(layout)),
+            signal
+        ).then(apply).catch(function (error) {
+            if (error.name === "AbortError") throw error;
+            return _fetchSceneJson(
+                _api(docId, "scene?layout=" + encodeURIComponent(layout) + "&limit=15000" + suffix),
+                signal
+            ).then(apply);
         });
     }
 
@@ -1092,21 +1507,43 @@
         STATE.overlay.querySelector(".dwg-viewer__dialog").appendChild(error);
     }
 
-    function open(docId, fileName) {
-        _close();
-        var ui = _build(docId, fileName);
+    function _fillLayouts(ui, layouts) {
+        ui.layoutSelect.replaceChildren();
+        layouts.forEach(function (layout) {
+            var option = document.createElement("option");
+            option.value = layout.name;
+            option.textContent = layout.name + (layout.kind === "model" ? " (Model)" : "");
+            ui.layoutSelect.appendChild(option);
+        });
+    }
+
+    function _applyBootstrap(ui, scene) {
+        STATE.meta = {
+            layouts: scene.layouts || [],
+            layers: scene.layers || [],
+            extents: scene.extents,
+            layout_extents: {}
+        };
+        STATE.docId = STATE.docId || scene.doc_id;
+        _renderLayers(STATE.meta);
+        _fillLayouts(ui, STATE.meta.layouts);
+        var selected = (scene.entities && scene.entities[0] && scene.entities[0].layout) ||
+            (STATE.meta.layouts.some(function (item) { return item.name === "Model"; })
+                ? "Model"
+                : (STATE.meta.layouts[0] && STATE.meta.layouts[0].name));
+        if (!selected) throw new Error("В DWG нет layouts");
+        ui.layoutSelect.value = selected;
+        STATE.layout = selected;
+        _setLayout(scene);
+    }
+
+    function _openLegacy(docId, fileName, ui) {
         STATE.docId = docId;
         STATE.controller = new AbortController();
         _fetchJson(_api(docId, "meta"), STATE.controller.signal).then(function (meta) {
             STATE.meta = meta;
             _renderLayers(meta);
-            ui.layoutSelect.replaceChildren();
-            meta.layouts.forEach(function (layout) {
-                var option = document.createElement("option");
-                option.value = layout.name;
-                option.textContent = layout.name + (layout.kind === "model" ? " (Model)" : "");
-                ui.layoutSelect.appendChild(option);
-            });
+            _fillLayouts(ui, meta.layouts);
             var paper = meta.layouts.filter(function (item) {
                 return item.kind === "paper";
             })[0];
@@ -1117,7 +1554,24 @@
             ui.layoutSelect.value = initial;
             return _loadLayout(docId, initial, STATE.controller.signal);
         }).catch(function (error) {
-            _showError(error.message);
+            if (error && error.name !== "AbortError") _showError(error.message);
+        });
+    }
+
+    function open(docId, fileName) {
+        _close();
+        var ui = _build(docId, fileName);
+        STATE.docId = docId;
+        STATE.controller = new AbortController();
+        _fetchSceneJson(
+            _api(docId, "bootstrap?layout=auto"),
+            STATE.controller.signal
+        ).then(function (scene) {
+            if (STATE.docId !== docId) return;
+            _applyBootstrap(ui, scene);
+        }).catch(function (error) {
+            if (error.name === "AbortError") return;
+            _openLegacy(docId, fileName, ui);
         });
     }
 

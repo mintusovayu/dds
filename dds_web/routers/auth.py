@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 
 from dds_core.application.timeout_guard import run_with_timeout
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
-from ..auth import AdminSessionDep, AuthDep
+from ..auth import AdminSessionDep, AuthDep, SessionDep, extract_token
 from ..context import AuthActionDepsDep, require_event_bus
 from ..schemas.auth import ChangePasswordRequest, ChangePasswordResponse, DebugEvent
+from ..security import client_ip
 
 router = APIRouter()
 
@@ -29,10 +30,20 @@ async def debug_filter_events(event: DebugEvent, session: AdminSessionDep) -> di
 @router.post("/auth/change-password", response_model=ChangePasswordResponse)
 async def change_password(
     request_body: ChangePasswordRequest,
+    request: Request,
     *,
+    session: SessionDep,
     auth: AuthDep,
     deps: AuthActionDepsDep,
 ) -> ChangePasswordResponse:
+    if request_body.username != session.username:
+        raise HTTPException(status_code=403, detail="Можно менять только свой пароль.")
+
+    limiter = getattr(request.app.state, "login_rate_limiter", None)
+    limiter_key = f"change-password:{client_ip(request)}:{session.username}"
+    if limiter is not None and not limiter.allowed(limiter_key):
+        raise HTTPException(status_code=429, detail="Слишком много попыток. Попробуйте позже.")
+
     event_bus = require_event_bus(deps)
     loop = asyncio.get_running_loop()
     try:
@@ -55,5 +66,14 @@ async def change_password(
             detail="Сервер перегружен. Попробуйте позже.",
         ) from None
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if limiter is not None:
+            limiter.record_failure(limiter_key)
+        message = str(exc)
+        if "не найден" in message or "текущий пароль" in message:
+            message = "Неверный логин или пароль."
+        raise HTTPException(status_code=400, detail=message) from exc
+    if limiter is not None:
+        limiter.reset(limiter_key)
+    token = extract_token(request)
+    auth.revoke_sessions_for_user(session.username, except_token=token)
     return ChangePasswordResponse(message="Пароль изменён.")
