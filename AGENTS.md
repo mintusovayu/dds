@@ -142,3 +142,82 @@ DDS cross-builds the Windows DWG sidecar **on this workstation**.
   (`~/.cache/ms-playwright`) during cleanup. They are required for
   cross-compilation and smoke tests, even though they are git-ignored.
 - The only exception is an explicit user request to remove a toolchain.
+
+## Windows DWG sidecar build parameters (normative)
+
+These settings are part of the project rule. The Windows sidecar is
+cross-built **on this workstation**; do not replace it with a build from
+another machine unless explicitly requested.
+
+```text
+Target triple:       x86_64-pc-windows-gnu
+Rust toolchain:      stable 1.97.1, target std installed in `.rustup/`
+Zig:                 0.15.2  (`.toolchains/zig-x86_64-linux-0.15.2`)
+MinGW import libs:   w64devkit 2.12 / GCC 16.2
+                     (`.toolchains/w64devkit/w64devkit/lib`)
+Cargo:               `.cargo-home/`, `Cargo.lock`, `--locked`
+Build cache:         `.cargo-target/`
+Zig cache:           `.zig-cache/`
+Linker:              `.toolchains/zigcc-windows.sh`
+dlltool/ar wrappers: `.toolchains/bin/x86_64-w64-mingw32-*`
+```
+
+Release profile in `tools/dwg_extract/Cargo.toml`:
+
+```toml
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# panic remains "unwind": parsing errors must not abort the process
+```
+
+Required environment (the build script sets all of it):
+
+```sh
+RUSTUP_HOME="$ROOT/.rustup"
+CARGO_HOME="$ROOT/.cargo-home"
+CARGO_TARGET_DIR="$ROOT/.cargo-target"
+PATH="$ROOT/.toolchains/bin:$PATH"
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$ROOT/.toolchains/zigcc-windows.sh"
+ZIG_GLOBAL_CACHE_DIR="$ROOT/.zig-cache"
+ZIG_LOCAL_CACHE_DIR="$ROOT/.zig-cache"
+```
+
+Build and install:
+
+```sh
+./tools/dwg_extract/build-windows.sh
+```
+
+The script must run exactly:
+
+```sh
+cargo build --locked \
+  --manifest-path tools/dwg_extract/Cargo.toml \
+  --release --target x86_64-pc-windows-gnu
+```
+
+then copy the result to `tools/dwg_extract/bin/dds-dwg-extract.exe` and
+print its SHA-256.
+
+Check after every rebuild:
+
+```sh
+file tools/dwg_extract/bin/dds-dwg-extract.exe
+objdump -p tools/dwg_extract/bin/dds-dwg-extract.exe | \
+  grep -E 'DllCharacteristics|DLL Name'
+sha256sum tools/dwg_extract/bin/dds-dwg-extract.exe
+```
+
+Requirements:
+- PE32+ x86-64 console, no `.debug_*`/symbol table;
+- `HIGH_ENTROPY_VA`, `DYNAMIC_BASE`, `NX_COMPAT` present;
+- Windows 10+ compatibility;
+- sidecar SHA in `tools/target_prepare_windows.ps1` updated after rebuild.
+
+Never delete `.rustup/`, `.cargo-home/`, `.cargo-target/`, `.toolchains/`,
+`.zig-cache/`, or `~/.cache/ms-playwright`. Changes to these parameters
+require updating this rule and `docs/dwg-sidecar-build.md` in the same
+change.

@@ -5,7 +5,7 @@
 | Component | Version / path |
 |---|---|
 | Host | Linux x86_64 |
-| Rust | toolchain under `.rustup/`, target `x86_64-pc-windows-gnu` |
+| Rust | stable 1.97.1 under `.rustup/`, target `x86_64-pc-windows-gnu` |
 | Cargo | `.cargo-home/`, `Cargo.lock` enforced with `--locked` |
 | Linker/dlltool | Zig 0.15.2 (`.toolchains/zig-x86_64-linux-0.15.2`) |
 | MinGW import libs | w64devkit 2.12 / GCC 16.2 (`.toolchains/w64devkit`) |
