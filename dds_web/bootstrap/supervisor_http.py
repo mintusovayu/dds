@@ -431,9 +431,18 @@ class _Handler(BaseHTTPRequestHandler):
             for key, value in self.headers.items()
             if key.lower() not in _HOP_BY_HOP
             and key.lower() != "host"
-            and key.lower() not in {"x-real-ip", "x-forwarded-for", "x-dds-client-ip"}
+            and key.lower()
+            not in {
+                "x-real-ip",
+                "x-forwarded-for",
+                "x-forwarded-host",
+                "x-dds-client-ip",
+            }
         }
+        original_host = self.headers.get("Host", "")
         headers["Host"] = f"127.0.0.1:{state.internal_port}"
+        if original_host:
+            headers["X-Forwarded-Host"] = original_host
         headers["X-DDS-Client-IP"] = canonical
         # /api/index/status?refresh=true сканирует 150k+ файлов.
         # Application-таймаут этой операции — 600 с, поэтому

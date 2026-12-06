@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
+
+logger = logging.getLogger(__name__)
 
 
 class OriginGuardMiddleware:
@@ -25,8 +28,11 @@ class OriginGuardMiddleware:
         raw = headers.get("origin") or headers.get("referer")
         if raw:
             source = urlsplit(raw)
-            expected = headers.get("host", "")
+            expected = headers.get("x-forwarded-host") or headers.get("host", "")
             if source.scheme not in {"http", "https"} or source.netloc != expected:
+                logger.warning(
+                    "origin guard rejected: origin=%r host=%r", raw, expected
+                )
                 body = b'{"detail":"Cross-site request rejected."}'
                 await send({
                     "type": "http.response.start",
