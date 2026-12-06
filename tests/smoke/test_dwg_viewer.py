@@ -1457,3 +1457,127 @@ def test_layer_order_stays_stable_after_visibility_toggle(admin_page: Page) -> N
     admin_page.wait_for_timeout(150)
     assert names() == before
     admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
+
+
+def test_layer_toggle_preserves_user_view(admin_page: Page) -> None:
+    """Layer visibility must not re-fit an already open DWG."""
+    doc_id = "dwg-view-preserve"
+    scene = _scene()
+    scene["layers"] = [
+        {"name": "Zeta", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2},
+        {"name": "Alpha", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1},
+        {"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2},
+    ]
+    meta = {
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 42,
+        "stats": {"entities": 2},
+    }
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/meta",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/scene?layout=Model*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
+    )
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+    admin_page.wait_for_selector("[data-layer='Alpha']")
+    admin_page.wait_for_function(
+        "id => { const p = window.DdsDwgPreview.get(id); return p && p.scene; }",
+        arg=doc_id,
+    )
+    before = admin_page.evaluate(
+        "id => { const p = window.DdsDwgPreview.get(id); p.zoom(1.7, 120, 90); "
+        "return {scale: p.view.scale, ox: p.view.ox, oy: p.view.oy}; }",
+        doc_id,
+    )
+    admin_page.locator("[data-layer='Alpha'] [data-layer-visible]").click()
+    admin_page.wait_for_timeout(200)
+    after = admin_page.evaluate(
+        "id => { const p = window.DdsDwgPreview.get(id); "
+        "return {scale: p.view.scale, ox: p.view.ox, oy: p.view.oy}; }",
+        doc_id,
+    )
+    assert after == before
+    admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
+
+
+def test_paper_preview_white_sheet_and_hidden_viewport(admin_page: Page) -> None:
+    """Paper mode gets a white sheet; VIEWPORT borders are not drawn."""
+    doc_id = "dwg-paper-inline"
+    scene = _paper_scene()
+    # Put the viewport border inside the paper frame; if it is drawn it
+    # produces a dark rectangle inside the white sheet.
+    viewport = scene["entities"][0]
+    viewport["bbox"] = [20, 20, 0, 80, 80, 0]
+    viewport["geometry"] = {
+        "kind": "rect",
+        "points": [[20, 20], [80, 80]],
+        "closed": True,
+    }
+    meta = {
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"], "Лист0": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 42,
+        "stats": {"entities": 4},
+    }
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/meta",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/scene?layout=**",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
+    )
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+    admin_page.wait_for_function(
+        """id => {
+          const p = window.DdsDwgPreview.get(id);
+          if (!p || !p.scene) return false;
+          if (p.layout !== 'Лист0') { p.setLayout('Лист0'); return false; }
+          return true;
+        }""",
+        arg=doc_id,
+    )
+    admin_page.wait_for_timeout(200)
+    sample = admin_page.evaluate(
+        """id => {
+          const p = window.DdsDwgPreview.get(id);
+          const point = p._screen([50, 20]);
+          const dpr = window.devicePixelRatio || 1;
+          const data = p.ctx.getImageData(
+            Math.round(point[0] * dpr), Math.round(point[1] * dpr), 1, 1
+          ).data;
+          return {pixel: Array.from(data), layout: p.layout};
+        }""",
+        doc_id,
+    )
+    assert sample["layout"] == "Лист0"
+    assert sample["pixel"][:3] == [255, 255, 255]
+    admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")

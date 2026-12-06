@@ -121,15 +121,23 @@
 
     function activateDwg(docId) {
         if (!record(docId)) return false;
-        if (!container(docId)) return false;
+        var target = container(docId);
+        if (!target) return false;
+        var root = panel(docId);
+        var wasActive = !target.hidden && !!root &&
+            root.classList.contains("is-dwg-mode");
         showDwg(docId);
         if (!controllers[docId]) mountPreview(docId);
         var preview = controllers[docId];
         if (preview) {
             if (!preview.scene) preview.ensure();
-            window.requestAnimationFrame(function () {
-                if (preview.scene) preview.fit();
-            });
+            // Layer/solo/focus events call activateDwg too. Only fit when
+            // actually entering DWG, not on every layer visibility change.
+            if (!wasActive) {
+                window.requestAnimationFrame(function () {
+                    if (preview.scene) preview.fit();
+                });
+            }
         }
         return true;
     }

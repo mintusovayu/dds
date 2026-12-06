@@ -337,6 +337,45 @@
             -point[1] * this.view.scale + this.view.oy];
     };
 
+    Preview.prototype.paperBounds = function () {
+        if (!this.scene) return null;
+        var ext = this.scene.extents;
+        if (this.meta && this.meta.layout_extents &&
+                this.meta.layout_extents[this.layout]) {
+            ext = this.meta.layout_extents[this.layout];
+        }
+        var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        var found = false;
+        (this.scene.entities || []).forEach(function (entity) {
+            if (entity.space !== "paper" || entity.kind === "VIEWPORT" ||
+                    entity.viewport_id !== undefined && entity.viewport_id !== null) {
+                return;
+            }
+            var bbox = entity.bbox;
+            if (!bbox || bbox.length !== 6 ||
+                    !isFinite(bbox[0]) || !isFinite(bbox[1]) ||
+                    !isFinite(bbox[3]) || !isFinite(bbox[4])) {
+                return;
+            }
+            minX = Math.min(minX, bbox[0]);
+            minY = Math.min(minY, bbox[1]);
+            maxX = Math.max(maxX, bbox[3]);
+            maxY = Math.max(maxY, bbox[4]);
+            found = true;
+        });
+        if (!found) return ext && ext.length === 6 ? ext : null;
+        // Only trust the paper-entity union when it covers a meaningful
+        // part of the layout; otherwise fall back to the layout extents.
+        if (ext && ext.length === 6) {
+            var spanX = Math.max(1e-9, ext[3] - ext[0]);
+            var spanY = Math.max(1e-9, ext[4] - ext[1]);
+            if (maxX - minX < spanX * 0.5 || maxY - minY < spanY * 0.5) {
+                return ext;
+            }
+        }
+        return [minX, minY, 0, maxX, maxY, 0];
+    };
+
     Preview.prototype.draw = function () {
         if (!this.scene || !this.ctx) return;
         var canvas = this.canvas;
@@ -351,11 +390,12 @@
         var ctx = this.ctx;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
+        var paperMode = this.layout !== "Model";
         var state = {
             scene: this.scene,
             view: this.view,
             canvas: canvas,
-            paperMode: this.layout !== "Model",
+            paperMode: paperMode,
             layers: {},
         };
         var self = this;
@@ -363,21 +403,49 @@
             state.layers[name] = { checked: self.layers[name].visible, opacity: self.layers[name].opacity };
         });
         var screen = function (point) { return self._screen(point); };
-        var ink = defaultInk();
-        var color = function (value) { return value || ink; };
+        var paperBounds = paperMode ? this.paperBounds() : null;
+        var ink = paperMode ? "#1f2937" : defaultInk();
+        var isWhite = function (value) {
+            return /^#(?:fff|ffffff)$/i.test(String(value || ""));
+        };
+        var color = function (value, isFill) {
+            if (!value) return ink;
+            return paperMode && !isFill && isWhite(value) ? "#1f2937" : value;
+        };
         var aci = function () { return null; };
         var plot = function (value) { return value; };
         var clip = function () { return null; };
         var hatch = window.DDSDwgHatch && window.DDSDwgHatch.draw;
+        if (paperMode) {
+            ctx.save();
+            if (paperBounds) {
+                var p0 = screen([paperBounds[0], paperBounds[1]]);
+                var p1 = screen([paperBounds[3], paperBounds[4]]);
+                var left = Math.min(p0[0], p1[0]);
+                var top = Math.min(p0[1], p1[1]);
+                var right = Math.max(p0[0], p1[0]);
+                var bottom = Math.max(p0[1], p1[1]);
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(left, top, right - left, bottom - top);
+                ctx.beginPath();
+                ctx.rect(left, top, right - left, bottom - top);
+                ctx.clip();
+            } else {
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(0, 0, width, height);
+            }
+        }
         (this.scene.entities || []).forEach(function (entity) {
+            if (paperMode && entity.kind === "VIEWPORT") return;
             var layer = self.layers[entity.layer];
             if (entity.visible === false || (layer && !layer.visible)) return;
             var fill = entity.color || (layer && layer.color) || ink;
             window.DDSDwgRender.drawEntity(
                 ctx, state, entity, entity.lineweight, screen,
-                function () { return fill; }, aci, plot, clip, hatch
+                color, aci, plot, clip, hatch
             );
         });
+        if (paperMode) ctx.restore();
     };
 
     Preview.prototype.destroy = function () {
