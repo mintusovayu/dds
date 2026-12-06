@@ -1406,3 +1406,54 @@ def test_rail_keeps_layers_when_card_arrives_after_preview(admin_page: Page) -> 
     assert "Загружаем имена слоёв" not in admin_page.locator(
         "[data-layers-body]"
     ).inner_text()
+
+
+def test_layer_order_stays_stable_after_visibility_toggle(admin_page: Page) -> None:
+    """Toggling a layer must not resort the rail alphabetically."""
+    doc_id = "dwg-layer-order"
+    scene = _scene()
+    scene["layers"] = [
+        {"name": "Zeta", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2},
+        {"name": "Alpha", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1},
+        {"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2},
+    ]
+    meta = {
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 42,
+        "stats": {"entities": 2},
+    }
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/meta",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/scene?layout=Model*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
+    )
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+    admin_page.wait_for_selector("[data-rail-section='layers'].is-open")
+    admin_page.wait_for_selector("[data-layer='Zeta']")
+
+    def names() -> list[str]:
+        return admin_page.locator(".doc-rail__layer .doc-rail__layer-name").all_inner_texts()
+
+    before = names()
+    assert before == ["Zeta", "Alpha", "0"]
+
+    admin_page.locator("[data-layer='Alpha'] [data-layer-visible]").click()
+    admin_page.wait_for_timeout(150)
+    assert names() == before
+    admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")

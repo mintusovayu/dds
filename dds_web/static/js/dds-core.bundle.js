@@ -11678,9 +11678,11 @@ var API = "/api/documents/";
 
     Preview.prototype._resetLayers = function (layers) {
         var previous = this.layers;
+        var order = [];
         this.layers = Object.create(null);
         (layers || []).forEach(function (layer) {
             var old = previous[layer.name];
+            order.push(layer.name);
             this.layers[layer.name] = {
                 name: layer.name,
                 color: layer.color || defaultInk(),
@@ -11690,19 +11692,26 @@ var API = "/api/documents/";
                 opacity: old ? old.opacity : 1,
             };
         }, this);
+        this.layerOrder = order;
         this.publishLayers();
     };
 
     Preview.prototype.layersPayload = function () {
         var self = this;
-        return Object.keys(this.layers).map(function (name) {
+        var order = this.layerOrder.slice();
+        Object.keys(this.layers).forEach(function (name) {
+            if (order.indexOf(name) === -1) order.push(name);
+        });
+        return order.filter(function (name) {
+            return !!self.layers[name];
+        }).map(function (name) {
             var layer = self.layers[name];
             return {
                 name: name, color: layer.color, count: layer.count,
                 visible: layer.visible, opacity: layer.opacity,
                 solo: self.solo === name,
             };
-        }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+        });
     };
 
     Preview.prototype.publishLayers = function () {
