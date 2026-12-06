@@ -14,6 +14,6 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$ROOT/.toolchains/zigcc-window
 export ZIG_GLOBAL_CACHE_DIR="$ROOT/.zig-cache"
 export ZIG_LOCAL_CACHE_DIR="$ROOT/.zig-cache"
 [ -x "$ZIG" ] || { echo "missing $ZIG; restore .toolchains" >&2; exit 1; }
-cargo build --manifest-path "$HERE/Cargo.toml" --release --target x86_64-pc-windows-gnu
+cargo build --locked --manifest-path "$HERE/Cargo.toml" --release --target x86_64-pc-windows-gnu
 cp "$CARGO_TARGET_DIR/x86_64-pc-windows-gnu/release/dds-dwg-extract.exe" "$HERE/bin/dds-dwg-extract.exe"
 sha256sum "$HERE/bin/dds-dwg-extract.exe"

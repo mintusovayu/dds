@@ -1520,3 +1520,8 @@ DWG rendering uses the read-only scene JSON contract from ADR-036 and
 the embedded `DdsDwgPreview` workspace. The legacy modal is retained only
 as a compatibility/test path. 3D backend endpoints remain reserved per
 architecture-rules §16.
+
+
+## DWG sidecar build
+
+Windows sidecar cross-build settings and checks: [dwg-sidecar-build.md](dwg-sidecar-build.md).
