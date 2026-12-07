@@ -221,3 +221,41 @@ Never delete `.rustup/`, `.cargo-home/`, `.cargo-target/`, `.toolchains/`,
 `.zig-cache/`, or `~/.cache/ms-playwright`. Changes to these parameters
 require updating this rule and `docs/dwg-sidecar-build.md` in the same
 change.
+
+## Versioning and release artifacts (normative)
+
+Every delivery change must be tied to a new program version. Do not build
+or hand over a release archive whose version is unchanged.
+
+1. Increment the version according to SemVer:
+   - **patch** — fixes, UI/CSS/text changes, tests and docs included in the
+     release;
+   - **minor** — new user-visible capability;
+   - **major** — breaking API/data/contract change.
+2. Update both files in the same change:
+   - `dds_core/domain/config.py` → `APP_VERSION`;
+   - `pyproject.toml` → `[project].version`.
+3. Run the consistency test:
+   ```sh
+   pytest tests/test_version_consistency.py -q
+   ```
+4. Build the release with the **same** version:
+   ```sh
+   python tools/dds_release.py build --root . --output dist
+   # CLI defaults to APP_VERSION; --version must match it
+   ```
+5. Verify the archive and update `tools/target_prepare_windows.ps1`
+   expected hashes:
+   ```sh
+   python tools/dds_release.py verify dist/dds-<version>.zip
+   ```
+6. Build the target bundle with the versioned name:
+   ```text
+   dist/dds-<version>-target-deploy.zip
+   ```
+   Inside it, `DEPLOY.md`, `SIDECAR-NOTE.md`, `RELEASE-SHA256.txt` and the
+   `-ReleaseZip` example must use the same version.
+
+A version bump is required for changes to runtime code, API/schemas,
+frontend bundles, DWG sidecar, deploy scripts, or documentation shipped
+inside the release. Do not reuse a previous archive name.

@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from dds_core.domain.config import APP_VERSION  # noqa: E402
 from dds_web.bootstrap.config_contract import load_and_validate_config  # noqa: E402
 from dds_web.bootstrap.leader_lease import InstanceLock  # noqa: E402
 from dds_web.bootstrap.release_manager import (  # noqa: E402
@@ -228,7 +229,11 @@ def main(argv: list[str] | None = None) -> int:
 
     build = sub.add_parser("build")
     build.add_argument("--root", default=str(ROOT))
-    build.add_argument("--version", required=True)
+    build.add_argument(
+        "--version",
+        default=APP_VERSION,
+        help="release version; defaults to dds_core.domain.config.APP_VERSION",
+    )
     build.add_argument("--output", default="dist")
     build.set_defaults(func=command_build)
 
