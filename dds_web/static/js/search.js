@@ -1509,7 +1509,7 @@
                     docId,
                     fileName,
                     pageNumber,
-                    { termsByPage: termsByPage }
+                    { termsByPage: termsByPage, previewMode: "render" }
                 );
             }
         },
@@ -1620,7 +1620,7 @@
                         }
                     }
 
-                    var options = { termsByPage: termsByPage };
+                    var options = { termsByPage: termsByPage, previewMode: "render" };
 
                     if (
                         typeof window.DDSApp !== "undefined" &&
