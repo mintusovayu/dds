@@ -1235,6 +1235,8 @@ def test_search_file_actions_and_click_opens_card(
         f"[data-panel-id='{panel_id}']",
         timeout=5000,
     )
+    meta = admin_page.locator(f"#doc-meta-{seeded_document['doc_id']}")
+    assert meta.locator(".doc-file-meta__row").count() == 2
 
 
 def test_filter_keyboard_navigation_and_unconfirmed_clear(admin_page: Page) -> None:

@@ -318,16 +318,21 @@
             var path = DocumentUtils.escapeHtml(doc.file_path || "");
             var html =
                 '<div class="doc-file-meta">' +
+                '<div class="doc-file-meta__row doc-file-meta__row--path">' +
                 '<span class="doc-file-meta__label">Путь:</span>' +
                 '<span class="doc-file-meta__value doc-file-meta__path-value" title="' +
-                path + '">' + path + "</span>" +
+                path + '">' + path + "</span></div>" +
+                '<div class="doc-file-meta__row doc-file-meta__row--facts">' +
+                '<span class="doc-file-meta__fact">' +
                 '<span class="doc-file-meta__label">Размер:</span>' +
-                '<span class="doc-file-meta__value">' + fileSize + "</span>" +
+                '<span class="doc-file-meta__value">' + fileSize + "</span></span>" +
+                '<span class="doc-file-meta__fact">' +
                 '<span class="doc-file-meta__label">Страниц:</span>' +
-                '<span class="doc-file-meta__value">' + (doc.page_count || 0) + "</span>" +
+                '<span class="doc-file-meta__value">' + (doc.page_count || 0) + "</span></span>" +
+                '<span class="doc-file-meta__fact">' +
                 '<span class="doc-file-meta__label">Дата изменения:</span>' +
                 '<span class="doc-file-meta__value">' +
-                DocumentUtils.escapeHtml(modified) + "</span>" +
+                DocumentUtils.escapeHtml(modified) + "</span></span></div>" +
                 "</div>";
 
             container.innerHTML = html;

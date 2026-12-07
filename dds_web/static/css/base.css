@@ -4958,3 +4958,38 @@ body.search-panel-active #saved-searches-inline {
 }
 
 .doc-card__related-tag:hover { border-color: var(--fg-accent); }
+
+
+/* Compact document metadata: one path row + one facts row. */
+.doc-file-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+}
+
+.doc-file-meta__row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.doc-file-meta__row--facts {
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}
+
+.doc-file-meta__fact {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.doc-file-meta__row--path .doc-file-meta__value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
