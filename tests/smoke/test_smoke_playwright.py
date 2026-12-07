@@ -2155,6 +2155,10 @@ def test_mobile_document_and_set_panel(
     page.locator(".doc-mobile-set-toggle").first.click()
     page.wait_for_timeout(200)
     assert panel.is_visible()
+    set_head = page.locator("[data-rail-section='set'] .doc-rail__head").first
+    if set_head.get_attribute("aria-expanded") == "false":
+        set_head.click()
+        page.wait_for_timeout(100)
     assert "комплект не обнаружен" in panel.inner_text().lower()
     _assert_mobile_no_horizontal_overflow(page)
 

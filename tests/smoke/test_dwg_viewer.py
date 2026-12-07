@@ -1140,6 +1140,14 @@ def _dwg_card(doc_id: str = "dwg-inline") -> dict:
     }
 
 
+
+
+def _open_rail_section(page: Page, section: str) -> None:
+    root = page.locator(f"[data-rail-section='{section}']")
+    if not root.evaluate("el => el.classList.contains('is-open')"):
+        root.locator(".doc-rail__head").click()
+    page.wait_for_selector(f"[data-rail-section='{section}'].is-open")
+
 def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     """DWG renders inline, layers live in rail, solo is reversible."""
     doc_id = "dwg-inline"
@@ -1172,7 +1180,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     )
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
     admin_page.wait_for_selector(".doc-rail")
-    admin_page.wait_for_selector("[data-rail-section='layers'].is-open")
+    _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='0']")
     assert admin_page.locator(".dwg-viewer").count() == 0
     assert admin_page.locator("[data-view-mode='dwg'].active").count() == 1
@@ -1332,7 +1340,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
         [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
     )
     admin_page.wait_for_selector(f"#doc-set-{doc_id} .doc-rail")
-    admin_page.wait_for_selector("[data-rail-section='layers'].is-open", timeout=5000)
+    _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='0']", timeout=5000)
     # Card rendering intentionally warms metadata only; the full scene is
     # loaded when the user actually switches to DWG.
@@ -1361,6 +1369,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
           window.DDSApp.__restoreOpen = original;
         }"""
     )
+    _open_rail_section(admin_page, "set")
     link = admin_page.locator(".doc-rail [data-preview-mode='dwg']").first
     assert link.count() == 1
     link.click()
@@ -1401,6 +1410,7 @@ def test_rail_keeps_layers_when_card_arrives_after_preview(admin_page: Page) -> 
         "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
         [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
     )
+    _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='0']", timeout=10000)
     assert admin_page.locator(".doc-rail__layer").count() == 1
     assert "Загружаем имена слоёв" not in admin_page.locator(
@@ -1444,7 +1454,7 @@ def test_layer_order_stays_stable_after_visibility_toggle(admin_page: Page) -> N
         [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
     )
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
-    admin_page.wait_for_selector("[data-rail-section='layers'].is-open")
+    _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='Zeta']")
 
     def names() -> list[str]:
@@ -1495,6 +1505,7 @@ def test_layer_toggle_preserves_user_view(admin_page: Page) -> None:
         [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
     )
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+    _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='Alpha']")
     admin_page.wait_for_function(
         "id => { const p = window.DdsDwgPreview.get(id); return p && p.scene; }",
@@ -1609,11 +1620,10 @@ def test_influence_panel_collapses_to_headers(admin_page: Page) -> None:
     panel = admin_page.locator(f"#doc-card-{doc_id} .doc-card__influence")
     panel.wait_for()
     assert panel.locator(".doc-card__influence-title").inner_text() == "Влияющие документы"
-    assert panel.locator(".doc-card__relations-grid").is_visible()
+    for section in ("set", "tags", "layers"):
+        rail_section = admin_page.locator(f"[data-rail-section='{section}']")
+        assert rail_section.evaluate("el => el.classList.contains('is-open')") is False
     head = panel.locator("[data-influence-toggle]")
-    assert head.get_attribute("aria-expanded") == "true"
-    head.click()
-    admin_page.wait_for_timeout(100)
     assert head.get_attribute("aria-expanded") == "false"
     assert panel.locator(".doc-card__relations-grid").is_visible() is False
     assert panel.locator(".doc-card__relations-summary").is_visible()
@@ -1622,4 +1632,12 @@ def test_influence_panel_collapses_to_headers(admin_page: Page) -> None:
     assert "Полевое проектирование (FD)" in summary
     assert "TQR по документу" in summary
     assert "1" in summary
+    head.click()
+    admin_page.wait_for_timeout(100)
+    assert head.get_attribute("aria-expanded") == "true"
+    assert panel.locator(".doc-card__relations-grid").is_visible()
+    head.click()
+    admin_page.wait_for_timeout(100)
+    assert head.get_attribute("aria-expanded") == "false"
+    assert panel.locator(".doc-card__relations-grid").is_visible() is False
     admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")

@@ -13682,9 +13682,11 @@ var API = "/api/documents/";
     function render(panel, opts) {
         if (!panel) return;
         var docId = opts.docId;
-        var setOpen = isOpen(docId, "set", true);
-        var tagsOpen = isOpen(docId, "tags", !!opts.tags && opts.tags.length > 0);
-        var layersOpen = isOpen(docId, "layers", opts.layersStatus !== "idle");
+        // A freshly opened document card starts with every rail section
+        // collapsed; the user expands only what is needed.
+        var setOpen = isOpen(docId, "set", false);
+        var tagsOpen = isOpen(docId, "tags", false);
+        var layersOpen = isOpen(docId, "layers", false);
         var tags = opts.tags || [];
         var html = '<div class="doc-rail" data-doc-id="' + escapeHtml(docId) + '">' +
             '<section class="doc-rail__section' + (setOpen ? " is-open" : "") +
@@ -14482,7 +14484,7 @@ var API = "/api/documents/";
     function _influenceOpen(docId) {
         try {
             var value = window.localStorage.getItem(_influenceKeyPrefix + docId);
-            return value === null ? true : value === "1";
+            return value === "1";
         } catch (e) {
             return true;
         }
@@ -14492,6 +14494,12 @@ var API = "/api/documents/";
         try {
             window.localStorage.setItem(_influenceKeyPrefix + docId, open ? "1" : "0");
         } catch (e) { /* ignore */ }
+    }
+
+    function _influenceIcon() {
+        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
+            'doc-card__influence-icon" aria-hidden="true">' +
+            '<path d="M4 6h16M7 12h10M10 18h4"/></svg>';
     }
 
     function _influenceChevron() {
@@ -14604,6 +14612,7 @@ var API = "/api/documents/";
                 'data-influence-toggle="1" aria-expanded="' +
                 (influenceOpen ? "true" : "false") + '" ' +
                 'aria-controls="doc-influence-body-' + escapeHtml(docId) + '">' +
+                _influenceIcon() +
                 '<span class="doc-card__influence-title">Влияющие документы</span>' +
                 '<span class="doc-card__relation-count">' + totalInfluence + '</span>' +
                 _influenceChevron() + "</button>" +

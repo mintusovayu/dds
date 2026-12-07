@@ -670,7 +670,7 @@
     function _influenceOpen(docId) {
         try {
             var value = window.localStorage.getItem(_influenceKeyPrefix + docId);
-            return value === null ? true : value === "1";
+            return value === "1";
         } catch (e) {
             return true;
         }
@@ -680,6 +680,12 @@
         try {
             window.localStorage.setItem(_influenceKeyPrefix + docId, open ? "1" : "0");
         } catch (e) { /* ignore */ }
+    }
+
+    function _influenceIcon() {
+        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
+            'doc-card__influence-icon" aria-hidden="true">' +
+            '<path d="M4 6h16M7 12h10M10 18h4"/></svg>';
     }
 
     function _influenceChevron() {
@@ -792,6 +798,7 @@
                 'data-influence-toggle="1" aria-expanded="' +
                 (influenceOpen ? "true" : "false") + '" ' +
                 'aria-controls="doc-influence-body-' + escapeHtml(docId) + '">' +
+                _influenceIcon() +
                 '<span class="doc-card__influence-title">Влияющие документы</span>' +
                 '<span class="doc-card__relation-count">' + totalInfluence + '</span>' +
                 _influenceChevron() + "</button>" +

@@ -2775,6 +2775,16 @@ textarea.input {
     white-space: nowrap;
 }
 
+.doc-card__influence-icon {
+    flex: 0 0 auto;
+    transform: rotate(-90deg);
+    transition: transform 160ms ease;
+}
+
+.doc-card__influence.is-open .doc-card__influence-icon {
+    transform: none;
+}
+
 .doc-card__influence-chev {
     flex: 0 0 auto;
     transition: transform 160ms ease;

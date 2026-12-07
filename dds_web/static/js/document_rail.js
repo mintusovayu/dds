@@ -115,9 +115,11 @@
     function render(panel, opts) {
         if (!panel) return;
         var docId = opts.docId;
-        var setOpen = isOpen(docId, "set", true);
-        var tagsOpen = isOpen(docId, "tags", !!opts.tags && opts.tags.length > 0);
-        var layersOpen = isOpen(docId, "layers", opts.layersStatus !== "idle");
+        // A freshly opened document card starts with every rail section
+        // collapsed; the user expands only what is needed.
+        var setOpen = isOpen(docId, "set", false);
+        var tagsOpen = isOpen(docId, "tags", false);
+        var layersOpen = isOpen(docId, "layers", false);
         var tags = opts.tags || [];
         var html = '<div class="doc-rail" data-doc-id="' + escapeHtml(docId) + '">' +
             '<section class="doc-rail__section' + (setOpen ? " is-open" : "") +
