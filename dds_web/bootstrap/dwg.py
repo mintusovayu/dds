@@ -130,6 +130,12 @@ def dwg_enabled(environ: Mapping[str, str] | None = None) -> bool:
     return env.get("DDS_DWG_ENABLED", "1") not in {"0", "false", "False", ""}
 
 
+def dwg_text_indexing_enabled(environ: Mapping[str, str] | None = None) -> bool:
+    """DWG text extraction is opt-in; the pre-DWG-text behavior is default."""
+    env = environ if environ is not None else os.environ
+    return env.get("DDS_DWG_TEXT_INDEXING", "0") not in {"0", "false", "False", ""}
+
+
 def create_dwg_components(
     config: dict[str, Any],
     db_path: str,
@@ -171,7 +177,7 @@ def create_dwg_components(
         text_renderer=_build_shx_text_renderer(env),
     )
     text_indexing_service = None
-    if db is not None:
+    if db is not None and dwg_text_indexing_enabled(env):
         stored = SqlitePageTextSource(db)
         def _pending_documents(limit: int) -> list[str]:
             rows = db.execute(

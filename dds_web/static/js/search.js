@@ -1483,35 +1483,73 @@
             var docId = link.dataset.docId;
             if (!docId) return;
             var fileName = link.dataset.fileName || docId;
-            rememberDocument(docId, fileName);
             var pageNumber = parseInt(link.dataset.pageNumber, 10);
             if (isNaN(pageNumber) || pageNumber < 0) pageNumber = 0;
-            var termsByPage = {};
+
+            function termsFromResult(result) {
+                var termsByPage = {};
+                if (result && result.pages) {
+                    result.pages.forEach(function (page) {
+                        if (page.terms && page.terms.length > 0) {
+                            termsByPage[page.page_number] = page.terms.slice();
+                        }
+                    });
+                }
+                return termsByPage;
+            }
+
+            function open(termsByPage) {
+                rememberDocument(docId, fileName);
+                if (window.DDSApp &&
+                        typeof window.DDSApp.openDocumentTab === "function") {
+                    window.DDSApp.openDocumentTab(
+                        docId, fileName, pageNumber,
+                        { termsByPage: termsByPage, previewMode: "render" }
+                    );
+                }
+            }
+
+            var initialResult = null;
             for (var i = 0; i < SearchState.lastResults.length; i++) {
-                var result = SearchState.lastResults[i];
-                if (result.doc_id !== docId) continue;
-                (result.pages || []).forEach(function (page) {
-                    if (page.terms && page.terms.length > 0) {
-                        var known = termsByPage[page.page_number] || [];
-                        page.terms.forEach(function (term) {
-                            if (known.indexOf(term) === -1) known.push(term);
-                        });
-                        termsByPage[page.page_number] = known;
-                    }
+                if (SearchState.lastResults[i].doc_id === docId) {
+                    initialResult = SearchState.lastResults[i];
+                    break;
+                }
+            }
+            var initialTerms = termsFromResult(initialResult);
+            var pages = (initialResult && initialResult.pages) || [];
+            var pagesTotal = Number(initialResult && initialResult.pages_total) || pages.length;
+
+            // The first search response only contains the current/first
+            // page. Fetch the complete page list before opening the tab:
+            // otherwise filtered navigation sees one page and disables
+            // previous/next.
+            if (!initialResult || pagesTotal <= pages.length) {
+                open(initialTerms);
+                return;
+            }
+            SearchAPI.search(
+                SearchState.currentQuery,
+                SearchState.lastApiFilters || {},
+                1,
+                0,
+                { doc_id: docId, page_limit: 0 }
+            ).then(function (data) {
+                var full = null;
+                (data.results || []).forEach(function (item) {
+                    if (item.doc_id === docId) full = item;
                 });
-                break;
-            }
-            if (
-                window.DDSApp &&
-                typeof window.DDSApp.openDocumentTab === "function"
-            ) {
-                window.DDSApp.openDocumentTab(
-                    docId,
-                    fileName,
-                    pageNumber,
-                    { termsByPage: termsByPage, previewMode: "render" }
-                );
-            }
+                if (!full) {
+                    open(initialTerms);
+                    return;
+                }
+                initialResult.pages = full.pages || [];
+                initialResult.pages_total = full.pages_total || initialResult.pages.length;
+                open(termsFromResult(initialResult));
+            }).catch(function () {
+                // Keep the result usable if the detail request fails.
+                open(initialTerms);
+            });
         },
 
         /**
@@ -1590,54 +1628,11 @@
                     e.preventDefault();
                     e.stopPropagation();
 
-                    var docId = link.dataset.docId;
-                    if (!docId) return;
-                    var fileName = link.dataset.fileName || docId;
-                    var pageNumber = parseInt(link.dataset.pageNumber, 10);
-                    if (isNaN(pageNumber) || pageNumber < 0) {
-                        pageNumber = 0;
-                    }
+                    if (!link.dataset.docId) return;
 
-                    // Найти результат в последних результатах поиска.
-                    var currentResult = null;
-                    for (var i = 0; i < SearchState.lastResults.length; i++) {
-                        if (SearchState.lastResults[i].doc_id === docId) {
-                            currentResult = SearchState.lastResults[i];
-                            break;
-                        }
-                    }
-
-                    // Формирование карты termsByPage из готовых
-                    // терминов, подготовленных сервером (Фаза 6,
-                    // ADR-006). Клиент не парсит сниппеты.
-                    var termsByPage = {};
-                    if (currentResult && currentResult.pages) {
-                        for (var j = 0; j < currentResult.pages.length; j++) {
-                            var page = currentResult.pages[j];
-                            if (page.terms && page.terms.length > 0) {
-                                termsByPage[page.page_number] = page.terms;
-                            }
-                        }
-                    }
-
-                    var options = { termsByPage: termsByPage, previewMode: "render" };
-
-                    if (
-                        typeof window.DDSApp !== "undefined" &&
-                        typeof window.DDSApp.openDocumentTab === "function"
-                    ) {
-                        window.DDSApp.openDocumentTab(
-                            docId,
-                            fileName,
-                            pageNumber,
-                            options
-                        );
-                    } else {
-                        console.warn(
-                            "DDSApp.openDocumentTab недоступен: " +
-                            "вкладка свойств документа не открыта."
-                        );
-                    }
+                    // Use the shared opener so the full page list is
+                    // fetched before the tab is rendered.
+                    SearchRenderer.openResultTab(link);
                 });
             }
         },

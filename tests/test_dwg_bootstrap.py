@@ -10,6 +10,7 @@ from dds_web.bootstrap.dwg import (
     create_dwg_components,
     create_dwg_text_index_service,
     dwg_enabled,
+    dwg_text_indexing_enabled,
 )
 
 
@@ -85,5 +86,32 @@ def test_text_index_service_is_composed_from_db(tmp_path: Path) -> None:
         DatabaseManager(db).ensure_all()
         service = create_dwg_text_index_service(db)
         assert service.search("nothing") == []
+    finally:
+        db.close()
+
+
+def test_dwg_text_indexing_is_opt_in(tmp_path: Path) -> None:
+    from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
+
+    binary = tmp_path / "extract"
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    db = SQLiteAdapter(str(tmp_path / "dds.db"))
+    try:
+        base_env = {
+            "DDS_DWG_EXTRACTOR_BIN": str(binary),
+            "DDS_DWG_CACHE_DIR": str(tmp_path / "cache"),
+        }
+        assert dwg_text_indexing_enabled(base_env) is False
+        disabled = create_dwg_components(_config(), str(tmp_path / "dds.db"), environ=base_env, db=db)
+        assert disabled is not None and disabled.text_indexing_service is None
+
+        enabled = create_dwg_components(
+            _config(),
+            str(tmp_path / "dds.db"),
+            environ={**base_env, "DDS_DWG_TEXT_INDEXING": "1"},
+            db=db,
+        )
+        assert enabled is not None and enabled.text_indexing_service is not None
     finally:
         db.close()

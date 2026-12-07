@@ -35,7 +35,22 @@ Default is dry-run. Deletion requires `--apply --yes`.
 
 ## Target runbook
 
-1. Stop DDS and make a backup outside the database disk.
+**Before running the purge, deploy DDS 1.2.55 or newer.** That version
+makes DWG text extraction opt-in:
+
+```text
+DDS_DWG_TEXT_INDEXING=0   # default; no DWG text is written
+```
+
+The old 1.2.52 code would re-index up to 100 DWG documents at every
+startup. With 1.2.55 the three DWG text tables stay empty after the
+purge. If DWG text extraction is ever needed again, set
+`DDS_DWG_TEXT_INDEXING=1` explicitly.
+
+1. Stop DDS. A backup is **not** created by this script, per the
+   operational constraint that there is not enough free space for a
+   second copy.
+   - Make sure the existing external backup/snapshot is acceptable.
 2. Check free space: VACUUM needs roughly the current DB size.
 3. Dry-run:
 
@@ -64,4 +79,6 @@ After the operation:
 - `dwg_text_*` tables remain present, with zero rows;
 - PDF search, document cards, tags, relations and TQR remain intact;
 - DWG text search returns no results;
-- VACUUM reclaims file space without schema changes.
+- VACUUM reclaims file space without schema changes;
+- 1.2.55 keeps DWG text indexing disabled by default, so the deleted
+  data is not recreated on the next scan/startup.
