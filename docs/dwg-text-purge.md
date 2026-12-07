@@ -80,5 +80,5 @@ After the operation:
 - PDF search, document cards, tags, relations and TQR remain intact;
 - DWG text search returns no results;
 - VACUUM reclaims file space without schema changes;
-- 1.2.55 keeps DWG text indexing disabled by default, so the deleted
+- 1.2.56 keeps DWG text indexing disabled by default, so the deleted
   data is not recreated on the next scan/startup.

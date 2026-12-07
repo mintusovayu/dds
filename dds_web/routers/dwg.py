@@ -434,6 +434,7 @@ async def dwg_metrics(*, deps: DocumentDepsDep) -> dict:
     return metrics.snapshot() if metrics is not None else {}
 
 
+# Known-inactive DWG text subsystem (retained; see docs/dead-code-known-inactive.md).
 @router.post("/documents/{doc_id}/dwg/index-text")
 async def dwg_index_text(doc_id: str, *, deps: DocumentDepsDep) -> dict:
     service = deps.dwg_text_indexing_service

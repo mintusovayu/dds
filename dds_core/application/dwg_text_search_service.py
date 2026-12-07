@@ -1,3 +1,4 @@
+# Known-inactive DWG text subsystem (retained; see docs/dead-code-known-inactive.md).
 """Application service exposing DWG effective text through SearchResult."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Known-inactive DWG text subsystem (retained; see docs/dead-code-known-inactive.md).
 """Populate schema32 DWG text/FTS from native files associated with documents.
 
 This is an explicit Phase E indexing job. It does not modify DWG/PDF files.

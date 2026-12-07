@@ -84,6 +84,16 @@ Python >= 3.12 (в текущем venv — 3.14). Flat-layout: пакеты ле
 - smoke: `tests/smoke/conftest.py` поднимает сервер на 8765 и headless Chromium.
 - бенчмарки: `bench_fast.py`, `bench_slow.py`, baseline в `baseline.json`.
 
+## DWG text extraction is inactive (retained)
+
+DWG effective-text extraction is intentionally disabled by default:
+`DDS_DWG_TEXT_INDEXING=0`. The code, API endpoint and database tables are
+**reserved/known-inactive**, not accidental dead code. Do not delete them
+without an explicit decision, and do not let a dead-code audit remove them.
+
+See [`docs/dead-code-known-inactive.md`](docs/dead-code-known-inactive.md)
+for the exact file/table list and audit instructions.
+
 ## DWG 3D backend: сохранить на будущее
 
 3D-бэкенд DWG **не удалять и не отключать**. Это зарезервированная

@@ -1,3 +1,4 @@
+# Known-inactive DWG text subsystem (retained; see docs/dead-code-known-inactive.md).
 """SQLite/FTS5 persistence for effective DWG text units and metrics."""
 
 from __future__ import annotations
