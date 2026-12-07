@@ -35,7 +35,7 @@ Default is dry-run. Deletion requires `--apply --yes`.
 
 ## Target runbook
 
-**Before running the purge, deploy DDS 1.2.55 or newer.** That version
+**Before running the purge, deploy DDS 1.2.56 or newer.** That version
 makes DWG text extraction opt-in:
 
 ```text
@@ -43,7 +43,7 @@ DDS_DWG_TEXT_INDEXING=0   # default; no DWG text is written
 ```
 
 The old 1.2.52 code would re-index up to 100 DWG documents at every
-startup. With 1.2.55 the three DWG text tables stay empty after the
+startup. With 1.2.56 the three DWG text tables stay empty after the
 purge. If DWG text extraction is ever needed again, set
 `DDS_DWG_TEXT_INDEXING=1` explicitly.
 

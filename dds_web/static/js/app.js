@@ -504,10 +504,12 @@
                     updates.viewMode = newOptions.previewMode;
                 }
 
-                // При отсутствии совпадений принудительно включаем
-                // режим «все страницы» — иначе фильтрованная
-                // навигация окажется пустой.
-                if (!hasMatchesExisting) {
+                // A search result must start in filtered mode even for
+                // an already-open tab. Without matches, fall back to all
+                // pages so navigation is never empty.
+                if (hasMatchesExisting) {
+                    updates.navAllPages = false;
+                } else {
                     updates.navAllPages = true;
                 }
 
