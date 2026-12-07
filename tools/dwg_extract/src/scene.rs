@@ -1532,7 +1532,8 @@ mod tests {
         let mut points = Vec::new();
         append_bulge_polyline(&mut points, &polyline);
         assert!(points.len() > 3);
-        assert!(points.iter().any(|point| point[1] > 0.5));
+        // Positive bulge is CCW: with Y up the arc is below the chord.
+        assert!(points.iter().any(|point| point[1] < -0.5));
         assert_eq!(points.first(), Some(&[0.0, 0.0]));
         assert_eq!(points.last(), Some(&[10.0, 0.0]));
     }

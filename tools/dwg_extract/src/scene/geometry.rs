@@ -99,7 +99,9 @@ pub(super) fn append_bulges(
             append_sampled(target, [p0, p1]);
             continue;
         }
-        let normal = [-dy / chord, dx / chord];
+        // Positive bulge is counter-clockwise; for a directed chord in
+        // standard XY that arc lies to the RIGHT of the chord.
+        let normal = [dy / chord, -dx / chord];
         let sagitta = bulge * chord * 0.5;
         let control = [
             (p0[0] + p1[0]) * 0.5 + normal[0] * sagitta * 2.0,
@@ -138,7 +140,9 @@ pub(super) fn append_bulge_polyline(target: &mut Vec<[f64; 2]>, polyline: &Polyl
             append_sampled(target, [[p0.x, p0.y], [p1.x, p1.y]]);
             continue;
         }
-        let normal = [-dy / chord, dx / chord];
+        // Positive bulge is counter-clockwise; for a directed chord in
+        // standard XY that arc lies to the RIGHT of the chord.
+        let normal = [dy / chord, -dx / chord];
         let sagitta = bulge * chord * 0.5;
         let control = [
             (p0.x + p1.x) * 0.5 + normal[0] * sagitta * 2.0,
@@ -256,7 +260,7 @@ pub(super) fn fill_loops(
                     }
                     EntityType::Arc(arc) => {
                         let (start, end) =
-                            normalize_arc_angles(arc.start_angle, arc.end_angle, false)
+                            normalize_arc_angles(arc.start_angle, arc.end_angle, true)
                                 .unwrap_or((0.0, std::f64::consts::TAU));
                         for index in 0..=32 {
                             let angle = start + (end - start) * index as f64 / 32.0;
@@ -1079,7 +1083,14 @@ mod tests {
         ));
         let geometry = geometry(&EntityType::LwPolyline(line));
         assert_eq!(geometry.kind, "polyline");
-        assert!(geometry.points.as_ref().unwrap().len() > 2);
+        let points = geometry.points.as_ref().unwrap();
+        assert!(points.len() > 2);
+        // Positive bulge = CCW = below the left-to-right chord.
+        let mid = points
+            .iter()
+            .min_by(|a, b| (a[0] - 5.0).abs().total_cmp(&(b[0] - 5.0).abs()))
+            .unwrap();
+        assert!(mid[1] < 0.0, "bulge direction must be clockwise on screen: {mid:?}");
     }
 
     #[test]
