@@ -444,6 +444,18 @@
 
     function _bindCardInteractions(root) {
         if (!root) return;
+        root.querySelectorAll("[data-influence-toggle]").forEach(function (button) {
+            if (button.dataset.influenceBound === "true") return;
+            button.dataset.influenceBound = "true";
+            button.addEventListener("click", function () {
+                var panel = button.closest("[data-influence-panel]");
+                if (!panel) return;
+                var open = !panel.classList.contains("is-open");
+                panel.classList.toggle("is-open", open);
+                button.setAttribute("aria-expanded", open ? "true" : "false");
+                _rememberInfluence(panel.dataset.docId || "", open);
+            });
+        });
         root.querySelectorAll("[data-card-doc-id]").forEach(function (link) {
             if (link.dataset.cardBound === "true") return;
             link.dataset.cardBound = "true";
@@ -653,6 +665,29 @@
         _bindCardInteractions(target);
     }
 
+    var _influenceKeyPrefix = "dds.doc.card.influence.";
+
+    function _influenceOpen(docId) {
+        try {
+            var value = window.localStorage.getItem(_influenceKeyPrefix + docId);
+            return value === null ? true : value === "1";
+        } catch (e) {
+            return true;
+        }
+    }
+
+    function _rememberInfluence(docId, open) {
+        try {
+            window.localStorage.setItem(_influenceKeyPrefix + docId, open ? "1" : "0");
+        } catch (e) { /* ignore */ }
+    }
+
+    function _influenceChevron() {
+        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
+            'doc-card__influence-chev" aria-hidden="true">' +
+            '<path d="M9 18l6-6-6-6"/></svg>';
+    }
+
     function renderDocumentCard(docId, data) {
         var el = document.getElementById("doc-card-" + docId);
         if (!el) return;
@@ -734,41 +769,68 @@
                     }, "") + "</div>";
             }
         } else {
-            html += '<div class="doc-card__relations-grid">';
-            html += '<section class="doc-card__relation-column">' +
-                '<h4>Авторский надзор (AS) <span class="doc-card__relation-count">' +
-                (family.as || []).length + '</span></h4>' +
-                _cardItems(family.as || [], function (item) {
-                    return _cardLink(
-                        item.doc_id,
-                        item.file_path,
-                        _docBaseName(item.file_path) || item.doc_id,
-                        item
-                    );
-                }, "AS-листов нет.") + "</section>";
-            html += '<section class="doc-card__relation-column">' +
-                '<h4>Полевое проектирование (FD) <span class="doc-card__relation-count">' +
-                (family.fd || []).length + '</span></h4>' +
-                _cardItems(family.fd || [], function (item) {
-                    return _cardLink(
-                        item.doc_id,
-                        item.file_path,
-                        _docBaseName(item.file_path) || item.doc_id,
-                        item
-                    );
-                }, "FD-листов нет.") + "</section>";
-            html += '<section class="doc-card__relation-column">' +
-                '<h4>TQR по документу <span class="doc-card__relation-count">' +
-                (family.tqr || []).length + '</span></h4>' +
-                _cardItems(family.tqr || [], function (item) {
-                    var src = item.source === "registry" ? "реестр" : "текст";
-                    return _cardLink(
-                        item.doc_id, item.file_path,
-                        item.tqr_code || item.raw_code || item.file_path, item
-                    ) +
-                        ' <span class="doc-card__meta">' + escapeHtml(src) + "</span>";
-                }, "Связанных TQR нет.") + "</section>";
-            html += "</div>";
+            var asItems = family.as || [];
+            var fdItems = family.fd || [];
+            var tqrItems = family.tqr || [];
+            var totalInfluence = asItems.length + fdItems.length + tqrItems.length;
+            var influenceOpen = _influenceOpen(docId);
+            var relationColumn = function (title, count, items, emptyText, render) {
+                return '<section class="doc-card__relation-column">' +
+                    '<h4>' + title + ' <span class="doc-card__relation-count">' +
+                    count + '</span></h4>' +
+                    _cardItems(items, render, emptyText) + "</section>";
+            };
+            var summaryItem = function (title, count) {
+                return '<span class="doc-card__relation-summary-item"><span>' +
+                    title + '</span><span class="doc-card__relation-count">' +
+                    count + '</span></span>';
+            };
+            html += '<section class="doc-card__influence' +
+                (influenceOpen ? " is-open" : "") +
+                '" data-influence-panel="1" data-doc-id="' + escapeHtml(docId) + '">' +
+                '<button type="button" class="doc-card__influence-head" ' +
+                'data-influence-toggle="1" aria-expanded="' +
+                (influenceOpen ? "true" : "false") + '" ' +
+                'aria-controls="doc-influence-body-' + escapeHtml(docId) + '">' +
+                '<span class="doc-card__influence-title">Влияющие документы</span>' +
+                '<span class="doc-card__relation-count">' + totalInfluence + '</span>' +
+                _influenceChevron() + "</button>" +
+                '<div class="doc-card__influence-body" id="doc-influence-body-' +
+                escapeHtml(docId) + '">' +
+                '<div class="doc-card__relations-summary">' +
+                summaryItem("Авторский надзор (AS)", asItems.length) +
+                summaryItem("Полевое проектирование (FD)", fdItems.length) +
+                summaryItem("TQR по документу", tqrItems.length) +
+                "</div>" +
+                '<div class="doc-card__relations-grid">' +
+                relationColumn("Авторский надзор (AS)", asItems.length, asItems,
+                    "AS-листов нет.", function (item) {
+                        return _cardLink(
+                            item.doc_id,
+                            item.file_path,
+                            _docBaseName(item.file_path) || item.doc_id,
+                            item
+                        );
+                    }) +
+                relationColumn("Полевое проектирование (FD)", fdItems.length, fdItems,
+                    "FD-листов нет.", function (item) {
+                        return _cardLink(
+                            item.doc_id,
+                            item.file_path,
+                            _docBaseName(item.file_path) || item.doc_id,
+                            item
+                        );
+                    }) +
+                relationColumn("TQR по документу", tqrItems.length, tqrItems,
+                    "Связанных TQR нет.", function (item) {
+                        var src = item.source === "registry" ? "реестр" : "текст";
+                        return _cardLink(
+                            item.doc_id, item.file_path,
+                            item.tqr_code || item.raw_code || item.file_path, item
+                        ) + ' <span class="doc-card__meta">' +
+                            escapeHtml(src) + "</span>";
+                    }) +
+                "</div></div></section>";
         }
 
         el.innerHTML = html;

@@ -1581,3 +1581,45 @@ def test_paper_preview_white_sheet_and_hidden_viewport(admin_page: Page) -> None
     assert sample["layout"] == "Лист0"
     assert sample["pixel"][:3] == [255, 255, 255]
     admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
+
+
+def test_influence_panel_collapses_to_headers(admin_page: Page) -> None:
+    doc_id = "dwg-influence"
+    card = _dwg_card(doc_id)
+    card["family"]["as"] = [{
+        "doc_id": "as-1", "file_path": "TDM/AS-1.pdf",
+        "family_key": "AS-1", "revision": 1,
+    }]
+    card["family"]["fd"] = [{
+        "doc_id": "fd-1", "file_path": "TDM/FD-1.pdf",
+        "family_key": "FD-1", "revision": 1,
+    }]
+    card["family"]["tqr"] = [{
+        "doc_id": "tqr-1", "file_path": "TDM/TQR-1.pdf",
+        "tqr_code": "TQR-1", "source": "registry",
+    }]
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'render'})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
+    )
+    panel = admin_page.locator(f"#doc-card-{doc_id} .doc-card__influence")
+    panel.wait_for()
+    assert panel.locator(".doc-card__influence-title").inner_text() == "Влияющие документы"
+    assert panel.locator(".doc-card__relations-grid").is_visible()
+    head = panel.locator("[data-influence-toggle]")
+    assert head.get_attribute("aria-expanded") == "true"
+    head.click()
+    admin_page.wait_for_timeout(100)
+    assert head.get_attribute("aria-expanded") == "false"
+    assert panel.locator(".doc-card__relations-grid").is_visible() is False
+    assert panel.locator(".doc-card__relations-summary").is_visible()
+    summary = panel.locator(".doc-card__relations-summary").inner_text()
+    assert "Авторский надзор (AS)" in summary
+    assert "Полевое проектирование (FD)" in summary
+    assert "TQR по документу" in summary
+    assert "1" in summary
+    admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")

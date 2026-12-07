@@ -17,7 +17,10 @@ fn normalize_arc_angles(start: f64, end: f64, counter_clockwise: bool) -> Option
         start += std::f64::consts::TAU;
     }
     let span = end - start;
-    if !span.is_finite() || span < -1e-12 || span > std::f64::consts::TAU + 1e-6 {
+    // Clockwise arcs are represented by a negative span. The previous
+    // check rejected them, after which hatch fallback drew a full circle
+    // and produced self-intersecting fills.
+    if !span.is_finite() || span.abs() > std::f64::consts::TAU + 1e-6 {
         return None;
     }
     Some((start, end))
@@ -1057,6 +1060,10 @@ mod tests {
         assert_eq!((start, end), (0.0, 0.0));
         let (start, end) = normalize_arc_angles(0.0, 0.0, true).unwrap();
         assert!((end - start - std::f64::consts::TAU).abs() < 1e-9);
+        let (start, end) = normalize_arc_angles(0.0, std::f64::consts::FRAC_PI_2, false)
+            .expect("clockwise arc must be accepted");
+        assert!(end < start);
+        assert!(end - start > -std::f64::consts::TAU - 1e-9);
     }
 
     #[test]

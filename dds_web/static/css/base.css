@@ -2745,6 +2745,73 @@ textarea.input {
 
 .doc-title__revs .doc-card__set-rev-list { flex-wrap: nowrap; }
 
+.doc-card__influence {
+    margin-top: var(--space-3);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: 6px 8px;
+}
+
+.doc-card__influence-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg-primary);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+}
+
+.doc-card__influence-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.doc-card__influence-chev {
+    flex: 0 0 auto;
+    transition: transform 160ms ease;
+}
+
+.doc-card__influence.is-open .doc-card__influence-chev {
+    transform: rotate(90deg);
+}
+
+.doc-card__influence-body {
+    min-width: 0;
+}
+
+.doc-card__relations-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding-top: var(--space-2);
+}
+
+.doc-card__relation-summary-item {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-1);
+    color: var(--fg-secondary);
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+}
+
+.doc-card__influence.is-open .doc-card__relations-summary {
+    display: none;
+}
+
+.doc-card__influence:not(.is-open) .doc-card__relations-grid {
+    display: none;
+}
+
 .doc-card__relations-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
