@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 55;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 56;
 pub const SCENE_GEOMETRY_KINDS: [&str; 12] = [
     "line",
     "polyline",
@@ -634,14 +634,7 @@ pub(super) fn collect(
             return;
         }
         if xref::collect_xref(
-            doc,
-            Path::new(""),
-            insert,
-            space,
-            layout,
-            block_path,
-            depth,
-            out,
+            doc, host_path, insert, space, layout, block_path, depth, out,
         ) {
             return;
         }
@@ -1771,6 +1764,7 @@ pub fn extract_scene_file_layout(
         },
         clip: None,
         plot_dpi: std::env::var("DDS_PLOT_DPI")
+            .or_else(|_| std::env::var("DDS_DWG_PLOT_DPI"))
             .ok()
             .and_then(|value| value.parse().ok())
             .filter(|value| *value > 0)

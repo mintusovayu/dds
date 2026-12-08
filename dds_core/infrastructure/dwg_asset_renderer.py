@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-_MAX_PIXELS = 64_000_000
-_MAX_DIMENSION = 12_000
+_MAX_PIXELS = 16_000_000
+_MAX_DIMENSION = 8_000
 
 
 def _check_pixmap(pixmap: object) -> None:

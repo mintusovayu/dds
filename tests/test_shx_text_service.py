@@ -37,7 +37,7 @@ def _artifact(style: str = "ISO3098") -> DwgSceneArtifact:
     )
     return DwgSceneArtifact(
         scene_format_version=3,
-        extractor_version=55,
+        extractor_version=56,
         file_sha256="a" * 64,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Лист0", "paper"),),

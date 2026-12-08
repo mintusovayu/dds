@@ -248,7 +248,9 @@ def _scene_cache_variant(env: Mapping[str, str]) -> str:
     payload = {
         "format": DWG_SCENE_FORMAT_VERSION,
         "max_entities": env.get("DDS_DWG_MAX_ENTITIES") or "",
-        "plot_dpi": env.get("DDS_DWG_PLOT_DPI") or "",
+        "plot_dpi": env.get("DDS_PLOT_DPI") or env.get("DDS_DWG_PLOT_DPI") or "",
+        "xref_roots": env.get("DDS_DWG_XREF_ROOTS") or "",
+        "xref_bind": env.get("DDS_DWG_XREF_BIND") or "",
         "shx_dir": str(font_dir),
         "shx_map": env.get("DDS_SHX_FONT_MAP") or "",
         "fonts": _hash_font_dir(font_dir),

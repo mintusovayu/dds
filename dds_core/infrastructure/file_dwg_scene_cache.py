@@ -77,8 +77,8 @@ class FileDwgSceneCache:
             raise ValueError("max_bytes must be positive")
         paths = sorted(
             [
-                *self._root.rglob(f"scene-v{self._extractor_version}*.json"),
-                *self._root.rglob(f"scene-v{self._extractor_version}*.json.gz"),
+                *self._root.rglob("scene-v**.json"),
+                *self._root.rglob("scene-v**.json.gz"),
             ],
             key=lambda path: path.stat().st_mtime,
         )
