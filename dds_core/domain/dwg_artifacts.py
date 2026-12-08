@@ -35,9 +35,9 @@ def validate_meta_payload(payload: Any) -> DwgMetaArtifact:
     if payload.get("meta_version") != DWG_META_VERSION:
         raise DwgArtifactContractError("unsupported meta_version")
     if not isinstance(payload.get("layouts"), list):
-        raise DwgArtifactContractError("meta layouts must be a list")
+        raise DwgArtifactContractError("meta layouts must be a list[Any]")
     if not isinstance(payload.get("layers"), list):
-        raise DwgArtifactContractError("meta layers must be a list")
+        raise DwgArtifactContractError("meta layers must be a list[Any]")
     return payload  # type: ignore[return-value]
 
 
@@ -47,5 +47,5 @@ def validate_mesh_payload(payload: Any) -> DwgMeshArtifact:
     if payload.get("mesh_version") != DWG_MESH_VERSION:
         raise DwgArtifactContractError("unsupported mesh_version")
     if not isinstance(payload.get("triangles"), list):
-        raise DwgArtifactContractError("mesh triangles must be a list")
+        raise DwgArtifactContractError("mesh triangles must be a list[Any]")
     return payload  # type: ignore[return-value]

@@ -64,7 +64,7 @@ class IScanner(Protocol):
         """Сканирует редактируемые копии документов в каталоге."""
         ...
 
-    def get_file_info(self, file_path: str) -> dict:
+    def get_file_info(self, file_path: str) -> dict[str, Any]:
         """
         Возвращает информацию о файле.
 

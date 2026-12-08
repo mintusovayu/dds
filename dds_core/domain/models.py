@@ -99,7 +99,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     # Import the protocol from its defining module, not via the
@@ -451,7 +451,7 @@ class DocumentMetadata:
 
     Используется ``IDocumentRepository.get_metadata`` и
     ``IDocumentRepository.load_all`` вместо прежних
-    tuple-представлений (``tuple[str, str, int, str]``).
+    tuple[Any, ...]-представлений (``tuple[str, str, int, str]``).
     Типизация через dataclass устраняет риск перепутать порядок
     полей и делает код самодокументируемым.
 
@@ -511,7 +511,7 @@ class PageHit:
         готовые значения.
 
     Примечание:
-        Тип ``tuple[str, ...]`` (не ``list``) обеспечивает
+        Тип ``tuple[str, ...]`` (не ``list[Any]``) обеспечивает
         иммутабельность, hashability и корректную
         pickle-сериализацию без модификаций. Значение по
         умолчанию ``()`` сохранено для обратной совместимости
@@ -576,7 +576,7 @@ class SearchResult:
 
     doc_id: str
     file_path: str
-    pages: list[PageHit] = field(default_factory=list)
+    pages: list[PageHit] = field(default_factory=list[Any])
     pages_total: int = 0
     relevance_score: float = 0.0
     last_modified: str = ""
@@ -625,7 +625,7 @@ class SearchFilters:
     """
 
     file_path_pattern: str | None = None
-    module_filters: dict[str, dict[str, object]] = field(default_factory=dict)
+    module_filters: dict[str, dict[str, object]] = field(default_factory=dict[str, Any])
     object_code: str | None = None
     discipline_code: str | None = None
     document_type_code: str | None = None
@@ -858,7 +858,7 @@ class ModuleConfig:
     """
 
     db_path: str
-    parameters: dict[str, object] = field(default_factory=dict)
+    parameters: dict[str, object] = field(default_factory=dict[str, Any])
     event_bus: IEventBus | None = None
 
     def get(self, key: str, default: object = None) -> object:
@@ -966,11 +966,11 @@ class ModuleManifest:
     scan_phase: ScanPhase
     description: str = ""
     dds_core_version: str = ">=1.0.0"
-    external_libraries: list[str] = field(default_factory=list)
-    other_modules: list[ModuleDependency] = field(default_factory=list)
-    managed_tables: list[str] = field(default_factory=list)
+    external_libraries: list[str] = field(default_factory=list[Any])
+    other_modules: list[ModuleDependency] = field(default_factory=list[Any])
+    managed_tables: list[str] = field(default_factory=list[Any])
     data_version: int = 0
-    config_schema: dict[str, object] = field(default_factory=dict)
+    config_schema: dict[str, object] = field(default_factory=dict[str, Any])
 
 
 @dataclass

@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from . import config
 from .query_tokenizer import PhraseToken, WordToken, tokenize_search_query
 from .text_normalization import normalize_text
@@ -23,7 +25,7 @@ def query_terms(query: str) -> tuple[str, ...]:
             for word in normalize_text(value).split():
                 if word and word not in terms:
                     terms.append(word)
-    return tuple(terms)
+    return tuple[Any, ...](terms)
 
 
 def _intervals(original: str, terms: tuple[str, ...]) -> list[tuple[int, int]]:
@@ -97,5 +99,5 @@ def build_snippet(
     snippet = "".join(parts)
     prefix = "..." if start > 0 else ""
     suffix = "..." if end < len(original) else ""
-    original_terms = tuple(dict.fromkeys(original[left:right] for left, right in visible))
+    original_terms = tuple[Any, ...](dict[str, Any].fromkeys(original[left:right] for left, right in visible))
     return f"{prefix}{snippet}{suffix}", original_terms

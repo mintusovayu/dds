@@ -12,7 +12,7 @@ _REV_SPLIT = re.compile(r"(\d+)")
 
 def revision_sort_key(value: Any) -> tuple[object, ...]:
     """Единый natural-sort ключ для ревизий и кодов комплектов."""
-    return tuple(
+    return tuple[Any, ...](
         int(part) if part.isdigit() else str(part).lower()
         for part in _REV_SPLIT.split(str(value or ""))
     )
@@ -92,4 +92,4 @@ def latest_members(rows: Iterable[Sequence[object]]) -> list[DocumentSetMember]:
             current.revision
         ):
             latest[key] = member
-    return list(latest.values())
+    return list[Any](latest.values())

@@ -150,3 +150,8 @@ typeCheckingMode = "basic"
 # используют try/except ImportError для понятной диагностики
 # до установки зависимостей.
 reportMissingModuleSource = "none"
+
+[[tool.mypy.overrides]]
+# Contract boundary: domain protocols must not use bare generics.
+module = "dds_core.domain.*"
+disallow_any_generics = true

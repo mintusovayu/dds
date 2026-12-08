@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 _TOKEN_RE = re.compile(r"\S{3,64}")
 _DIGIT_RE = re.compile(r"\d")
@@ -138,7 +139,7 @@ def edit_distance(left: str, right: str) -> int:
         return len(right)
     if not right:
         return len(left)
-    previous = list(range(len(right) + 1))
+    previous = list[Any](range(len(right) + 1))
     for i, left_ch in enumerate(left, 1):
         current = [i]
         for j, right_ch in enumerate(right, 1):
@@ -172,7 +173,7 @@ def confusable_query_variants(query: str, limit: int = 16) -> list[str]:
             continue
         new_values: list[str] = []
         for value in variants:
-            chars = list(value)
+            chars = list[Any](value)
             for alternative in _CONFUSABLE[char]:
                 if alternative == chars[index]:
                     continue

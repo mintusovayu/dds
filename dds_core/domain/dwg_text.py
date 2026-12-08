@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from .dwg import DwgArtifact
 from .models import SearchResult
@@ -95,11 +95,11 @@ class IDwgTextIndexRepository(Protocol):
         correlation: DwgTextCorrelation,
     ) -> None: ...
 
-    def search(self, query: str, limit: int = 20) -> list[dict]: ...
+    def search(self, query: str, limit: int = 20) -> list[dict[str, Any]]: ...
 
     def search_documents(
         self, query: str, limit: int = 20, offset: int = 0
-    ) -> tuple[list[dict], int]: ...
+    ) -> tuple[list[dict[str, Any]], int]: ...
 
 
 @runtime_checkable
@@ -124,7 +124,7 @@ def text_tokens(text: str) -> set[str]:
 
 def correlate_text_units(
     dwg_path: str,
-    units: tuple,
+    units: tuple[Any, ...],
     pdf_page_texts: tuple[str, ...],
 ) -> DwgTextCorrelation:
     """Compare effective DWG text with PDF text.
@@ -186,8 +186,8 @@ def correlate_text_units(
         f1=round(f1, 6),
         unique_units=len(unique_texts),
         total_units=sum(sources.values()),
-        sources=tuple(sorted(sources.items())),
-        layout_pages=tuple(layout_pages),
+        sources=tuple[Any, ...](sorted(sources.items())),
+        layout_pages=tuple[Any, ...](layout_pages),
         decision=decision,
     )
 

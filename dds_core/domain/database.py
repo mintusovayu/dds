@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 
 class DatabasePoolTimeoutError(RuntimeError):
@@ -33,7 +33,7 @@ class IDatabase(Protocol):
         ``dds_core/infrastructure/sqlite_adapter.py``
     """
 
-    def execute(self, query: str, params: tuple = ()) -> list:
+    def execute(self, query: str, params: tuple[Any, ...] = ()) -> list[Any]:
         """
         Выполняет запрос на чтение.
 
@@ -63,7 +63,7 @@ class IDatabase(Protocol):
         """
         ...
 
-    def execute_write(self, query: str, params: tuple = ()) -> None:
+    def execute_write(self, query: str, params: tuple[Any, ...] = ()) -> None:
         """
         Выполняет запрос на запись.
 
@@ -107,7 +107,7 @@ class IDatabase(Protocol):
         """
         ...
 
-    def execute_write_returning_id(self, query: str, params: tuple = ()) -> int:
+    def execute_write_returning_id(self, query: str, params: tuple[Any, ...] = ()) -> int:
         """
         Выполняет запрос на запись и возвращает идентификатор последней вставленной строки.
 
@@ -154,7 +154,7 @@ class IDatabase(Protocol):
         """
         ...
 
-    def execute_write_many(self, queries: Iterable[tuple[str, tuple]]) -> None:
+    def execute_write_many(self, queries: Iterable[tuple[str, tuple[Any, ...]]]) -> None:
         """
         Выполняет несколько запросов в одной транзакции.
 
@@ -195,7 +195,7 @@ class IDatabase(Protocol):
 
     def execute_write_batched_documents(
         self,
-        document_batches: list[list[tuple[str, tuple]]],
+        document_batches: list[list[tuple[str, tuple[Any, ...]]]],
         commit_interval: int = 200,
     ) -> tuple[int, int]:
         """
@@ -321,7 +321,7 @@ class IDatabase(Protocol):
         """
         ...
 
-    def get_pool_stats(self) -> dict:
+    def get_pool_stats(self) -> dict[str, Any]:
         """
         Возвращает статистику пула соединений для диагностики.
 

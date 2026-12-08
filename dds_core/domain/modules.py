@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from .models import DocumentInfo, ModuleConfig, ModuleInfo, ModuleStatus, ScanProgress
 
@@ -292,7 +292,7 @@ class IModuleLifecycle(Protocol):
         ``dds_core/application/module_lifecycle.py`` → ``ModuleLifecycle``
     """
 
-    def initialize_all(self, module_configs: dict[str, dict]) -> tuple[list[str], list[str]]:
+    def initialize_all(self, module_configs: dict[str, dict[str, Any]]) -> tuple[list[str], list[str]]:
         """
         Инициализирует все модули.
 

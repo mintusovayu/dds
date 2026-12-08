@@ -213,7 +213,7 @@ class DwgSceneEntity:
     text_layout: DwgSceneTextLayout | None = None
 
 
-def _pattern_payload(pattern: DwgSceneFillPattern) -> dict:
+def _pattern_payload(pattern: DwgSceneFillPattern) -> dict[str, Any]:
     return {
         "name": pattern.name,
         "scale": pattern.scale,
@@ -221,16 +221,16 @@ def _pattern_payload(pattern: DwgSceneFillPattern) -> dict:
         "lines": [
             {
                 "angle": line.angle,
-                "base": list(line.base),
-                "offset": list(line.offset),
-                "dashes": list(line.dashes),
+                "base": list[Any](line.base),
+                "offset": list[Any](line.offset),
+                "dashes": list[Any](line.dashes),
             }
             for line in pattern.lines
         ],
     }
 
 
-def _gradient_payload(gradient: DwgSceneGradient) -> dict:
+def _gradient_payload(gradient: DwgSceneGradient) -> dict[str, Any]:
     return {
         "name": gradient.name,
         "angle": gradient.angle,
@@ -238,7 +238,7 @@ def _gradient_payload(gradient: DwgSceneGradient) -> dict:
     }
 
 
-def _text_layout_payload(layout: DwgSceneTextLayout) -> dict:
+def _text_layout_payload(layout: DwgSceneTextLayout) -> dict[str, Any]:
     return {
         "halign": layout.halign,
         "valign": layout.valign,
@@ -365,7 +365,7 @@ class DwgSceneArtifact:
                 if not _valid_points((geometry.anchor,), 1) or not _finite(geometry.height) or geometry.height <= 0:
                     raise DwgSceneContractError("text requires finite positive height")
 
-    def to_payload(self) -> dict:
+    def to_payload(self) -> dict[str, Any]:
         """Serializable wire form; keeps HTTP layer free of infrastructure."""
 
         def coord(value: float) -> float:
@@ -381,8 +381,8 @@ class DwgSceneArtifact:
         def points(value: tuple[tuple[float, float], ...]) -> list[list[float]]:
             return [point(item) for item in value]
 
-        def geometry(item: DwgSceneGeometry) -> dict:
-            value: dict = {"kind": item.kind}
+        def geometry(item: DwgSceneGeometry) -> dict[str, Any]:
+            value: dict[str, Any] = {"kind": item.kind}
             if item.points:
                 value["points"] = points(item.points)
             if item.closed is not None:
@@ -399,7 +399,7 @@ class DwgSceneArtifact:
         line_type_by_key: dict[tuple[tuple[float, ...], float], int] = {}
 
         def clip_ref(clip: DwgSceneClip) -> int:
-            key = tuple(clip.points)
+            key = tuple[Any, ...](clip.points)
             existing = clip_by_key.get(key)
             if existing is not None:
                 return existing
@@ -409,13 +409,13 @@ class DwgSceneArtifact:
             return index
 
         def line_type_ref(value: DwgSceneLineType) -> int:
-            key = (tuple(value.pattern), value.scale)
+            key = (tuple[Any, ...](value.pattern), value.scale)
             existing = line_type_by_key.get(key)
             if existing is not None:
                 return existing
             index = len(line_type_table)
             line_type_by_key[key] = index
-            line_type_table.append({"pattern": list(value.pattern), "scale": value.scale})
+            line_type_table.append({"pattern": list[Any](value.pattern), "scale": value.scale})
             return index
 
         payload: dict[str, Any] = {
@@ -476,7 +476,7 @@ class DwgSceneArtifact:
                     ),
                     "space": item.space,
                     "layout": item.layout,
-                    "block_path": list(item.block_path),
+                    "block_path": list[Any](item.block_path),
                     "bbox": [coord(value) for value in item.bbox] if item.bbox is not None else None,
                     "geometry": geometry(item.geometry),
                     **({"lineweight": item.lineweight} if item.lineweight is not None else {}),
@@ -513,7 +513,7 @@ class DwgSceneArtifact:
                 }
                 for item in self.entities
             ],
-            **({"color_gray": list(self.color_gray)} if self.color_gray else {}),
+            **({"color_gray": list[Any](self.color_gray)} if self.color_gray else {}),
             "extents": [coord(value) for value in self.extents] if self.extents is not None else None,
             "paper_unit_mm": self.paper_unit_mm,
             "drawing_units": self.drawing_units,
@@ -523,7 +523,7 @@ class DwgSceneArtifact:
                 if self.clip is not None
                 else {}
             ),
-            "stats": dict(self.stats),
+            "stats": dict[str, Any](self.stats),
         }
         if clip_table:
             payload["clips"] = clip_table
@@ -574,7 +574,7 @@ class DwgSceneArtifact:
             raise ValueError("limit must be positive")
         if min_span < 0:
             raise ValueError("min_span must be non-negative")
-        source = list(candidates) if candidates is not None else list(self.entities)
+        source = list[Any](candidates) if candidates is not None else list[Any](self.entities)
         if bbox is None:
             selected = [
                 entity
@@ -617,7 +617,7 @@ class DwgSceneArtifact:
 
         truncated = len(selected) > limit
         selected = heapq.nsmallest(limit, selected, key=selection_key)
-        filtered_stats = dict(self.stats)
+        filtered_stats = dict[str, Any](self.stats)
         filtered_stats["returned"] = len(selected)
         filtered_stats["truncated"] = int(truncated)
         return (
@@ -628,9 +628,9 @@ class DwgSceneArtifact:
                 acad_version=self.acad_version,
                 layouts=self.layouts,
                 layers=self.layers,
-                entities=tuple(selected),
+                entities=tuple[Any, ...](selected),
                 extents=self.extents,
-                stats=tuple(filtered_stats.items()),
+                stats=tuple[Any, ...](filtered_stats.items()),
                 paper_unit_mm=self.paper_unit_mm,
                 drawing_units=self.drawing_units,
                 plot_dpi=self.plot_dpi,
@@ -661,11 +661,11 @@ class DwgSceneArtifact:
     def for_layout(self, name: str) -> DwgSceneArtifact:
         if name not in {layout.name for layout in self.layouts}:
             raise KeyError(name)
-        entities = tuple(entity for entity in self.entities if entity.layout == name)
+        entities = tuple[Any, ...](entity for entity in self.entities if entity.layout == name)
         counts: dict[str, int] = {}
         for entity in entities:
             counts[entity.layer] = counts.get(entity.layer, 0) + 1
-        layers = tuple(
+        layers = tuple[Any, ...](
             DwgSceneLayer(
                 name=layer.name,
                 color=layer.color,
@@ -686,7 +686,7 @@ class DwgSceneArtifact:
                 entity for entity in entities if entity.viewport_id is not None
             ]
             frame_entities = [entity for entity in entities if entity.kind == "VIEWPORT" and entity.bbox]
-            base = table_entities or viewport_entities or list(entities)
+            base = table_entities or viewport_entities or list[Any](entities)
             source = base + frame_entities if frame_entities else base
             values = [entity.bbox for entity in source if entity.bbox and len(entity.bbox) == 6]
             if values and not frame_entities:
@@ -718,7 +718,7 @@ class DwgSceneArtifact:
                     key=lambda item: _bbox_area(item.bbox),
                 )
                 if len(frame.geometry.points) >= 3:
-                    clip = DwgSceneClip(points=tuple(frame.geometry.points))
+                    clip = DwgSceneClip(points=tuple[Any, ...](frame.geometry.points))
                 else:
                     frame_bbox = frame.bbox
                     if frame_bbox and len(frame_bbox) == 6:

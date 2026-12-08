@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import PurePosixPath
+from typing import Any
 
 _VARIANT_RE = re.compile(
     r"(?:[\s_-]+)(?P<kind>native|original|source|editable|edit|translation|translated)"
@@ -135,7 +136,7 @@ class MatchSummary:
     matched: int
     unmatched: int
     ambiguous: int
-    methods: dict[str, int] = field(default_factory=dict)
+    methods: dict[str, int] = field(default_factory=dict[str, Any])
     pdfs_with_multiple_dwg: int = 0
 
 
@@ -190,9 +191,9 @@ class DwgPdfIndex:
 
     def __init__(self, pdf_paths: Iterable[str], policy: MatchPolicy) -> None:
         self.policy = policy
-        self._by_base: dict[str, list[PdfCandidate]] = defaultdict(list)
+        self._by_base: dict[str, list[PdfCandidate]] = defaultdict(list[Any])
         self._by_prefix: dict[int, dict[str, list[PdfCandidate]]] = {
-            length: defaultdict(list) for length in policy.prefix_lengths
+            length: defaultdict(list[Any]) for length in policy.prefix_lengths
         }
         seen_paths: set[str] = set()
         for path in pdf_paths:
@@ -385,7 +386,7 @@ def match_dwg_to_pdf(
 
 
 def summarize_matches(matches: Iterable[DwgPdfMatch]) -> MatchSummary:
-    items = list(matches)
+    items = list[Any](matches)
     methods: dict[str, int] = {}
     pdfs: dict[str, int] = {}
     ambiguous = 0
@@ -411,7 +412,7 @@ def validate_matches(
     known_pdf_paths: Iterable[str] | None = None,
 ) -> None:
     """Проверяет инварианты результата, не меняя его."""
-    items = list(matches)
+    items = list[Any](matches)
     seen: set[str] = set()
     known_pdfs = set(known_pdf_paths) if known_pdf_paths is not None else None
     for item in items:

@@ -138,6 +138,66 @@ class ApplicationComponents:
     dwg_components: Any | None = None
 
 
+def open_database(db_path: str, event_bus: IEventBus) -> tuple[SQLiteAdapter, DatabaseManager]:
+    """Open the SQLite adapter and apply schema preflight/migrations."""
+    db = SQLiteAdapter(db_path, event_bus=event_bus)
+    database_manager = DatabaseManager(db)
+    schema_status = database_manager.schema_status()
+    if schema_status.state in {"future", "too_old"}:
+        raise RuntimeError(f"{schema_status.message} Требуется повторная индексация.")
+    if schema_status.state == "migratable":
+        print(f"WARNING:  {schema_status.message}")
+    database_manager.ensure_all()
+    print(
+        f"INFO:     Схема БД: v{database_manager.get_schema_version()} "
+        f"(целевая v{database_manager.schema_status().target_version})"
+    )
+    index_status = database_manager.index_status()
+    print(f"INFO:     {index_status.message}")
+    if index_status.requires_reindex:
+        print("WARNING:  Требуется повторная индексация документов.")
+    return db, database_manager
+
+
+def bootstrap_data(
+    db: SQLiteAdapter, dds_config: dict[str, Any]
+) -> tuple[bool, Path | None]:
+    """Seed reference data and the TQR registry into an opened database."""
+    reference_data_path = dds_config.get(
+        "reference_data_path",
+        core_config.DEFAULT_REFERENCES_JSON_PATH,
+    )
+    ref_initializer = ReferenceDataInitializer(db, reference_data_path)
+    stats = ref_initializer.initialize()
+    if stats["codes_inserted"] or stats["aliases_inserted"]:
+        print(
+            f"INFO:     Справочники загружены из JSON: "
+            f"кодов={stats['codes_inserted']}, "
+            f"псевдонимов={stats['aliases_inserted']}"
+        )
+    else:
+        print("INFO:     Инициализация справочников не выполнена (см. логи).")
+
+    registry_path = find_tqr_registry(
+        dds_config.get("tqr_registry_path"),
+        [Path.cwd(), Path(__file__).resolve().parents[2]],
+    )
+    if registry_path is None:
+        return False, None
+    registry_imported = False
+    try:
+        importer = TqrRegistryImporter(db)
+        if importer.is_current(registry_path):
+            print(f"INFO:     Реестр TQR не изменился: {registry_path}")
+        else:
+            imported = importer.import_file(registry_path)
+            registry_imported = True
+            print(f"INFO:     Реестр TQR импортирован: {registry_path} ({imported} строк)")
+    except Exception as exc:
+        print(f"  ! Не удалось импортировать реестр TQR: {exc}")
+    return registry_imported, registry_path
+
+
 def create_components(
     config: dict,
     event_bus: IEventBus,
@@ -222,57 +282,9 @@ def create_components(
         core_config.DEFAULT_MODULES_DIRECTORY,
     )
 
-    # База данных
-    db = SQLiteAdapter(db_path, event_bus=event_bus)
-    database_manager = DatabaseManager(db)
-    schema_status = database_manager.schema_status()
-    if schema_status.state in {"future", "too_old"}:
-        raise RuntimeError(f"{schema_status.message} Требуется повторная индексация.")
-    if schema_status.state == "migratable":
-        print(f"WARNING:  {schema_status.message}")
-    database_manager.ensure_all()
-    print(
-        f"INFO:     Схема БД: v{database_manager.get_schema_version()} "
-        f"(целевая v{database_manager.schema_status().target_version})"
-    )
-    index_status = database_manager.index_status()
-    print(f"INFO:     {index_status.message}")
-    if index_status.requires_reindex:
-        print("WARNING:  Требуется повторная индексация документов.")
-
-    # Инициализация справочников из JSON (если база пуста)
-    reference_data_path = dds_config.get(
-        "reference_data_path",
-        core_config.DEFAULT_REFERENCES_JSON_PATH,
-    )
-    ref_initializer = ReferenceDataInitializer(db, reference_data_path)
-    stats = ref_initializer.initialize()
-    if stats["codes_inserted"] or stats["aliases_inserted"]:
-        print(
-            f"INFO:     Справочники загружены из JSON: "
-            f"кодов={stats['codes_inserted']}, "
-            f"псевдонимов={stats['aliases_inserted']}"
-        )
-    else:
-        print("INFO:     Инициализация справочников не выполнена (см. логи).")
-
-    # Реестр TQR: явный путь или автопоиск *TQR*.xlsx в каталоге программы.
-    registry_imported = False
-    registry_path = find_tqr_registry(
-        dds_config.get("tqr_registry_path"),
-        [Path.cwd(), Path(__file__).resolve().parents[2]],
-    )
-    if registry_path is not None:
-        try:
-            importer = TqrRegistryImporter(db)
-            if importer.is_current(registry_path):
-                print(f"INFO:     Реестр TQR не изменился: {registry_path}")
-            else:
-                imported = importer.import_file(registry_path)
-                registry_imported = True
-                print(f"INFO:     Реестр TQR импортирован: {registry_path} ({imported} строк)")
-        except Exception as exc:
-            print(f"  ! Не удалось импортировать реестр TQR: {exc}")
+    # База данных и данные-справочники.
+    db, database_manager = open_database(db_path, event_bus)
+    registry_imported, registry_path = bootstrap_data(db, dds_config)
 
     # Инфраструктурные компоненты
     scanner = DirectoryScanner()
