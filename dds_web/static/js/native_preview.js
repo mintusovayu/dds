@@ -79,7 +79,7 @@
     function loadPreview(container, docId, fileId, signal) {
         var query = fileId ? "?file_id=" + encodeURIComponent(fileId) : "";
         return fetch(
-            "/api/documents/" + encodeURIComponent(docId) + "/native/preview" + query,
+            "/api/documents/" + encodeURIComponent(docId) + "/editable/preview" + query,
             { credentials: "same-origin", signal: signal }
         ).then(function (response) {
             if (!response.ok) {
@@ -101,10 +101,10 @@
     }
 
     function loadArchivePreview(container, docId, fileId, entryPath, signal) {
-        var query = "?file_id=" + encodeURIComponent(fileId) +
-            "&path=" + encodeURIComponent(entryPath);
         return fetch(
-            "/api/documents/" + encodeURIComponent(docId) + "/native/editable/archive/entry" + query,
+            "/api/documents/" + encodeURIComponent(docId) + "/editable/archives/" +
+            encodeURIComponent(fileId) + "/entries/preview" + "?path=" +
+            encodeURIComponent(entryPath),
             { credentials: "same-origin", signal: signal }
         ).then(function (response) {
             if (!response.ok) {

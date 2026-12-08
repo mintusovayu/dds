@@ -242,8 +242,9 @@
         if (info.status === "ready") { render(docId); return; }
         info.status = "loading";
         render(docId);
-        fetch("/api/documents/" + encodeURIComponent(docId) + "/editable/archive/tree?file_id=" +
-            encodeURIComponent(archiveId), { credentials: "same-origin", signal: st.signal })
+        fetch("/api/documents/" + encodeURIComponent(docId) + "/editable/archives/" +
+            encodeURIComponent(archiveId) + "/entries",
+        { credentials: "same-origin", signal: st.signal })
             .then(function (response) {
                 if (!response.ok) throw new Error("Архив недоступен");
                 return response.json();
@@ -302,7 +303,7 @@
         st.loading = true;
         st.signal = signal || null;
         render(docId);
-        return fetch("/api/documents/" + encodeURIComponent(docId) + "/native/files",
+        return fetch("/api/documents/" + encodeURIComponent(docId) + "/editable/files",
             { credentials: "same-origin", signal: signal })
             .then(function (response) { return response.ok ? response.json() : {files: []}; })
             .then(function (payload) {

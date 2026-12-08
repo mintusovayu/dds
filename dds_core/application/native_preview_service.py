@@ -21,7 +21,7 @@ MAX_COLUMNS = 100
 
 
 
-class NativePreviewError(RuntimeError):
+class OfficePreviewError(RuntimeError):
     """Native preview is unavailable or the file is unsupported."""
 
 
@@ -219,7 +219,7 @@ def _xls(path: Path) -> NativePreview:
     return NativePreview("office_sheet", "xlrd", sheets=sheets, warnings=warnings)
 
 
-class NativePreviewService:
+class OfficePreviewService:
     """Read-only native preview dispatcher."""
 
     def read(self, path: str | Path) -> NativePreview:
@@ -235,3 +235,8 @@ class NativePreviewService:
         if suffix == ".doc":
             raise NativePreviewError("legacy .doc preview is not supported")
         raise NativePreviewError(f"native preview is not supported: {suffix}")
+
+
+# Compatibility aliases; new code should use OfficePreview*.
+NativePreviewError = OfficePreviewError
+NativePreviewService = OfficePreviewService

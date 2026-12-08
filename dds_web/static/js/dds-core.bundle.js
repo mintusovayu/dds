@@ -12307,7 +12307,7 @@ var API = "/api/documents/";
     function loadPreview(container, docId, fileId, signal) {
         var query = fileId ? "?file_id=" + encodeURIComponent(fileId) : "";
         return fetch(
-            "/api/documents/" + encodeURIComponent(docId) + "/native/preview" + query,
+            "/api/documents/" + encodeURIComponent(docId) + "/editable/preview" + query,
             { credentials: "same-origin", signal: signal }
         ).then(function (response) {
             if (!response.ok) {
@@ -12329,10 +12329,10 @@ var API = "/api/documents/";
     }
 
     function loadArchivePreview(container, docId, fileId, entryPath, signal) {
-        var query = "?file_id=" + encodeURIComponent(fileId) +
-            "&path=" + encodeURIComponent(entryPath);
         return fetch(
-            "/api/documents/" + encodeURIComponent(docId) + "/native/editable/archive/entry" + query,
+            "/api/documents/" + encodeURIComponent(docId) + "/editable/archives/" +
+            encodeURIComponent(fileId) + "/entries/preview" + "?path=" +
+            encodeURIComponent(entryPath),
             { credentials: "same-origin", signal: signal }
         ).then(function (response) {
             if (!response.ok) {
@@ -12646,8 +12646,9 @@ var API = "/api/documents/";
         if (info.status === "ready") { render(docId); return; }
         info.status = "loading";
         render(docId);
-        fetch("/api/documents/" + encodeURIComponent(docId) + "/editable/archive/tree?file_id=" +
-            encodeURIComponent(archiveId), { credentials: "same-origin", signal: st.signal })
+        fetch("/api/documents/" + encodeURIComponent(docId) + "/editable/archives/" +
+            encodeURIComponent(archiveId) + "/entries",
+        { credentials: "same-origin", signal: st.signal })
             .then(function (response) {
                 if (!response.ok) throw new Error("Архив недоступен");
                 return response.json();
@@ -12706,7 +12707,7 @@ var API = "/api/documents/";
         st.loading = true;
         st.signal = signal || null;
         render(docId);
-        return fetch("/api/documents/" + encodeURIComponent(docId) + "/native/files",
+        return fetch("/api/documents/" + encodeURIComponent(docId) + "/editable/files",
             { credentials: "same-origin", signal: signal })
             .then(function (response) { return response.ok ? response.json() : {files: []}; })
             .then(function (payload) {
@@ -15687,17 +15688,23 @@ var API = "/api/documents/";
         });
     }
 
+    function railKey(docId) {
+        var source = window.DdsEditableFormat && window.DdsEditableFormat.getSourceQuery
+            ? window.DdsEditableFormat.getSourceQuery(docId) : "";
+        return source ? docId + ":" + source : docId;
+    }
+
     function updateRail(docId, layers, status) {
-        // The card rail can be rendered after the first meta/scene events.
-        // Keep an authoritative snapshot so a late render cannot lose layers.
-        railStates[docId] = { layers: layers || [], status: status || "ready" };
+        // Layer state belongs to the selected editable file, not just the PDF.
+        var key = railKey(docId);
+        railStates[key] = { layers: layers || [], status: status || "ready" };
         if (window.DdsDocumentRail) {
             window.DdsDocumentRail.updateLayers(docId, layers, status);
         }
     }
 
     function getRailState(docId) {
-        return railStates[docId] || null;
+        return railStates[railKey(docId)] || railStates[docId] || null;
     }
 
     function mountPreview(docId) {

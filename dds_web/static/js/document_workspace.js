@@ -112,17 +112,23 @@
         });
     }
 
+    function railKey(docId) {
+        var source = window.DdsEditableFormat && window.DdsEditableFormat.getSourceQuery
+            ? window.DdsEditableFormat.getSourceQuery(docId) : "";
+        return source ? docId + ":" + source : docId;
+    }
+
     function updateRail(docId, layers, status) {
-        // The card rail can be rendered after the first meta/scene events.
-        // Keep an authoritative snapshot so a late render cannot lose layers.
-        railStates[docId] = { layers: layers || [], status: status || "ready" };
+        // Layer state belongs to the selected editable file, not just the PDF.
+        var key = railKey(docId);
+        railStates[key] = { layers: layers || [], status: status || "ready" };
         if (window.DdsDocumentRail) {
             window.DdsDocumentRail.updateLayers(docId, layers, status);
         }
     }
 
     function getRailState(docId) {
-        return railStates[docId] || null;
+        return railStates[railKey(docId)] || railStates[docId] || null;
     }
 
     function mountPreview(docId) {

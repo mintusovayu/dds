@@ -33,11 +33,11 @@ from ..schemas.documents import (
     DocumentCardResponse,
     DocumentResponse,
     EditableArchiveTreeResponse,
+    EditableFilesResponse,
+    EditablePreviewResponse,
     HighlightBox,
     HighlightsRequest,
     HighlightsResponse,
-    NativeFilesResponse,
-    NativePreviewResponse,
     PageTextBatchRequest,
     PageTextBatchResponse,
     PageTextResponse,
@@ -379,8 +379,13 @@ async def download_document(
 
 
 @router.get(
+    "/documents/{doc_id}/editable/files",
+    response_model=EditableFilesResponse,
+)
+@router.get(
     "/documents/{doc_id}/native/files",
-    response_model=NativeFilesResponse,
+    response_model=EditableFilesResponse,
+    include_in_schema=False,
 )
 async def native_document_files(
     doc_id: str,
@@ -411,8 +416,13 @@ async def native_document_files(
 
 
 @router.get(
+    "/documents/{doc_id}/editable/preview",
+    response_model=EditablePreviewResponse,
+)
+@router.get(
     "/documents/{doc_id}/native/preview",
-    response_model=NativePreviewResponse,
+    response_model=EditablePreviewResponse,
+    include_in_schema=False,
 )
 async def native_document_preview(
     doc_id: str,
@@ -450,6 +460,7 @@ async def native_document_preview(
 @router.get(
     "/documents/{doc_id}/editable/archive/tree",
     response_model=EditableArchiveTreeResponse,
+    include_in_schema=False,
 )
 async def document_editable_archive_tree(
     doc_id: str,
@@ -493,8 +504,41 @@ async def document_editable_archive_tree(
 
 
 @router.get(
+    "/documents/{doc_id}/editable/archives/{archive_id}/entries",
+    response_model=EditableArchiveTreeResponse,
+)
+async def editable_archive_entries(
+    doc_id: str,
+    archive_id: int,
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
+    return await document_editable_archive_tree(doc_id, file_id=archive_id, deps=deps)
+
+
+@router.get(
+    "/documents/{doc_id}/editable/archives/{archive_id}/entries/preview",
+    response_model=EditablePreviewResponse,
+)
+async def editable_archive_entry_preview(
+    doc_id: str,
+    archive_id: int,
+    path: str = Query(min_length=1, max_length=1024),
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
+    return await native_archive_entry_preview(
+        doc_id,
+        file_id=archive_id,
+        path=path,
+        deps=deps,
+    )
+
+
+@router.get(
     "/documents/{doc_id}/native/editable/archive/entry",
-    response_model=NativePreviewResponse,
+    response_model=EditablePreviewResponse,
+    include_in_schema=False,
 )
 async def native_archive_entry_preview(
     doc_id: str,
@@ -534,7 +578,8 @@ async def native_archive_entry_preview(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.get("/documents/{doc_id}/native")
+@router.get("/documents/{doc_id}/editable/download")
+@router.get("/documents/{doc_id}/native", include_in_schema=False)
 async def download_native_document(
     doc_id: str,
     file_id: int | None = Query(default=None, ge=1),

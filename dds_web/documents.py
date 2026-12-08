@@ -40,7 +40,7 @@ def resolve_document_file(ctx: Any, doc: Any) -> Path:
     return _resolve_runtime_path(ctx, doc.file_path)
 
 
-def resolve_native_file(ctx: Any, doc_id: str) -> Path:
+def resolve_editable_primary(ctx: Any, doc_id: str) -> Path:
     """Возвращает безопасный путь к редактируемой копии документа."""
     repository = getattr(ctx, "native_file_repository", None)
     editable_repository = getattr(ctx, "editable_file_repository", None)
@@ -130,3 +130,7 @@ def resolve_editable_file(ctx: Any, doc_id: str, file_id: int | None = None) -> 
         if int(item.get("id") or 0) == file_id:
             return resolve_runtime_path(ctx, str(item.get("file_path") or ""))
     raise HTTPException(status_code=404, detail="Редактируемая копия не найдена")
+
+
+# Compatibility alias; new code should use resolve_editable_primary.
+resolve_native_file = resolve_editable_primary

@@ -52,3 +52,17 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
   использоваться новым кодом; их удаление — отдельный этап.
 - Для DWG-entry внутри архива контракт пока не включает layers;
   это ограничение должно быть явно отражено в UI (`NO`).
+
+## Реализация цикла 2
+
+- Канонические маршруты: `/documents/{id}/editable/files`,
+  `/editable/preview`, `/editable/download`,
+  `/editable/archives/{file_id}/entries`,
+  `/editable/archives/{file_id}/entries/preview`.
+- Legacy `/native/*` сохранены как deprecated aliases.
+- Схемы: `EditableFilesResponse`, `EditableFileResponseItem`,
+  `EditablePreviewResponse`; старые имена — aliases.
+- `NativePreviewService` → `OfficePreviewService` (alias сохранён).
+- `NativeFileService` → `EditableFileService` (alias сохранён).
+- `resolve_native_file` → `resolve_editable_primary` (alias сохранён).
+- Состояние слоёв ключуется по `(docId, file_id)`.

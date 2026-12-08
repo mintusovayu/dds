@@ -26,7 +26,7 @@ from ..domain.scanning import IScanner
 from .editable_matcher import EditableMatch, match_editable_candidates, match_editable_files
 
 
-class NativeFileService:
+class EditableFileService:
     """Сканирует native-файлы и сохраняет лучшую связь для каждого PDF."""
 
     def __init__(
@@ -336,3 +336,7 @@ def _parent(path: str) -> str:
 
 def _top(path: str) -> str:
     return path.replace("\\", "/").split("/")[0]
+
+
+# Compatibility alias; new code should use EditableFileService.
+NativeFileService = EditableFileService

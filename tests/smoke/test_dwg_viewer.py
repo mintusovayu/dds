@@ -1167,7 +1167,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
     )
     admin_page.route(
-        "**/api/documents/dwg-inline/native/files",
+        "**/api/documents/dwg-inline/editable/files",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "files": [{
                 "id": 1, "doc_id": doc_id,
@@ -1384,7 +1384,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
         order.append("scene")
         route.fulfill(status=200, content_type="application/json", body=json.dumps(scene))
     admin_page.route(
-        "**/api/documents/dwg-prefetch/native/files",
+        "**/api/documents/dwg-prefetch/editable/files",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "files": [{
                 "id": 1, "doc_id": doc_id,
@@ -1741,7 +1741,7 @@ def test_document_editable_rail_lists_archive_entries(admin_page: Page) -> None:
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
     )
     admin_page.route(
-        "**/api/documents/dwg-archive/native/files",
+        "**/api/documents/dwg-archive/editable/files",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "files": [{
                 "id": 7, "doc_id": doc_id, "file_path": "TDM/1800-0000-270-DIA-013-2_NATIVE.zip",
@@ -1752,7 +1752,7 @@ def test_document_editable_rail_lists_archive_entries(admin_page: Page) -> None:
         })),
     )
     admin_page.route(
-        "**/api/documents/dwg-archive/editable/archive/tree?file_id=7",
+        "**/api/documents/dwg-archive/editable/archives/7/entries",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "available": True,
             "count": 3,
@@ -1789,7 +1789,7 @@ def test_native_office_tab_renders_html(admin_page: Page) -> None:
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
     )
     admin_page.route(
-        "**/api/documents/native-office/native/files",
+        "**/api/documents/native-office/editable/files",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "files": [{
                 "id": 5, "doc_id": doc_id, "file_path": "TDM/native.docx",
@@ -1800,7 +1800,7 @@ def test_native_office_tab_renders_html(admin_page: Page) -> None:
         })),
     )
     admin_page.route(
-        "**/api/documents/native-office/native/preview*",
+        "**/api/documents/native-office/editable/preview*",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "kind": "office_html",
             "provider": "mammoth-docx",

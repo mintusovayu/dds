@@ -340,7 +340,7 @@ class HighlightsResponse(BaseModel):
     )
 
 
-class NativeFileResponseItem(BaseModel):
+class EditableFileResponseItem(BaseModel):
     id: int | None = None
     doc_id: str | None = None
     file_path: str | None = None
@@ -355,8 +355,12 @@ class NativeFileResponseItem(BaseModel):
     updated_at: str | None = None
 
 
-class NativeFilesResponse(BaseModel):
-    files: list[NativeFileResponseItem] = Field(default_factory=list)
+class EditableFilesResponse(BaseModel):
+    files: list[EditableFileResponseItem] = Field(default_factory=list)
+
+
+NativeFileResponseItem = EditableFileResponseItem
+NativeFilesResponse = EditableFilesResponse
 
 
 class ArchiveEntryResponse(BaseModel):
@@ -371,14 +375,17 @@ class EditableArchiveTreeResponse(BaseModel):
     entries: list[ArchiveEntryResponse] = Field(default_factory=list)
 
 
-class NativeSheetResponse(BaseModel):
+class EditableSheetResponse(BaseModel):
     name: str
     html: str
 
 
-class NativePreviewResponse(BaseModel):
+class EditablePreviewResponse(BaseModel):
     kind: str
     provider: str
     html: str = ""
-    sheets: list[NativeSheetResponse] = Field(default_factory=list)
+    sheets: list[EditableSheetResponse] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+
+NativePreviewResponse = EditablePreviewResponse
