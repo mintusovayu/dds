@@ -37,7 +37,9 @@
         var root = panel(docId);
         if (root) root.classList.toggle("is-dwg-mode", mode === "dwg");
         modeButtons(docId).forEach(function (button) {
-            button.classList.toggle("active", button.dataset.viewMode === mode);
+            var active = button.dataset.viewMode === mode ||
+                (button.dataset.viewMode === "native" && (mode === "dwg" || mode === "native"));
+            button.classList.toggle("active", active);
         });
         if (app() && app().updateDocumentRecord) {
             app().updateDocumentRecord(docId, { viewMode: mode });

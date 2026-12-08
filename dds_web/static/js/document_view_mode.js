@@ -85,7 +85,6 @@
             switchEl.innerHTML =
                 '<button type="button" data-view-mode="render" aria-pressed="true">Рендер</button>' +
                 '<button type="button" data-view-mode="text" aria-pressed="false">Текст</button>' +
-                '<button type="button" data-view-mode="dwg" aria-pressed="false" hidden title="Показать DWG">DWG</button>' +
                 '<button type="button" data-view-mode="native" aria-pressed="false" hidden title="Показать редактируемый документ">Native</button>';
             panelElement.insertBefore(switchEl, panelElement.firstChild);
 
@@ -157,8 +156,10 @@
             var buttons = switchEl.querySelectorAll("[data-view-mode]");
             for (var i = 0; i < buttons.length; i++) {
                 var b = buttons[i];
-                b.classList.toggle("active", b.dataset.viewMode === mode);
-                b.setAttribute("aria-pressed", b.dataset.viewMode === mode ? "true" : "false");
+                var active = b.dataset.viewMode === mode ||
+                    (b.dataset.viewMode === "native" && (mode === "dwg" || mode === "native"));
+                b.classList.toggle("active", active);
+                b.setAttribute("aria-pressed", active ? "true" : "false");
             }
         },
     };

@@ -1167,11 +1167,24 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
     )
     admin_page.route(
-        "**/api/documents/dwg-inline/dwg/meta",
+        "**/api/documents/dwg-inline/native/files",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "files": [{
+                "id": 1, "doc_id": doc_id,
+                "file_path": "TDM/1800-0000-270-DIA-013-2_NATIVE.DWG",
+                "file_name": "1800-0000-270-DIA-013-2_NATIVE.DWG",
+                "extension": ".dwg", "role": "primary_native", "variant": "",
+                "is_primary": True, "file_size": 10, "match_kind": "exact",
+                "confidence": 0.99, "updated_at": ""
+            }]
+        })),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-inline/dwg/meta*",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
     )
     admin_page.route(
-        "**/api/documents/dwg-inline/dwg/scene?layout=Model*",
+        "**/api/documents/dwg-inline/dwg/scene*",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
     )
     admin_page.route(
@@ -1202,7 +1215,9 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='0']")
     assert admin_page.locator(".dwg-viewer").count() == 0
-    assert admin_page.locator("[data-view-mode='dwg'].active").count() == 1
+    assert admin_page.locator("[data-view-mode='dwg']").count() == 0
+    assert admin_page.locator("[data-view-mode='native'].active").count() == 1
+    assert admin_page.locator("[data-view-mode='native']").inner_text() == "DWG"
     assert admin_page.locator('.dwg-embed__tools [title="3D shaded view"]').count() == 0
     assert admin_page.locator('[data-reset-layers]').count() == 0
     assert admin_page.locator('[data-all-layers]').inner_text().strip() == ""
@@ -1368,8 +1383,21 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
     def dwg_scene(route) -> None:
         order.append("scene")
         route.fulfill(status=200, content_type="application/json", body=json.dumps(scene))
-    admin_page.route("**/api/documents/dwg-prefetch/dwg/meta", dwg_meta)
-    admin_page.route("**/api/documents/dwg-prefetch/dwg/scene?layout=Model*", dwg_scene)
+    admin_page.route(
+        "**/api/documents/dwg-prefetch/native/files",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "files": [{
+                "id": 1, "doc_id": doc_id,
+                "file_path": "TDM/1800-0000-270-DIA-013-2_NATIVE.DWG",
+                "file_name": "1800-0000-270-DIA-013-2_NATIVE.DWG",
+                "extension": ".dwg", "role": "primary_native", "variant": "",
+                "is_primary": True, "file_size": 10, "match_kind": "exact",
+                "confidence": 0.99, "updated_at": ""
+            }]
+        })),
+    )
+    admin_page.route("**/api/documents/dwg-prefetch/dwg/meta*", dwg_meta)
+    admin_page.route("**/api/documents/dwg-prefetch/dwg/scene*", dwg_scene)
     admin_page.route(
         "**/api/documents/dwg-prefetch/pages/**",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"text": "page"})),
@@ -1385,7 +1413,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
     # Card rendering intentionally warms metadata only; the full scene is
     # loaded when the user actually switches to DWG.
     assert order == ["meta"]
-    assert admin_page.locator("[data-view-mode='dwg']").is_visible()
+    assert admin_page.locator("[data-view-mode='native']").is_visible()
 
     # Interacting with the layer panel enters DWG without a modal.
     admin_page.locator("[data-layer='0'] [data-layer-visible]").click()
@@ -1395,7 +1423,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
     # The DWG chip also enters the inline mode.
     admin_page.locator("[data-view-mode='render']").click()
     admin_page.wait_for_timeout(200)
-    admin_page.locator("[data-view-mode='dwg']").click()
+    admin_page.locator("[data-view-mode='native']").click()
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
 
     # Clicking any document name in the set opens Render, not DWG.

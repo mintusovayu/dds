@@ -2141,7 +2141,6 @@
             switchEl.innerHTML =
                 '<button type="button" data-view-mode="render" aria-pressed="true">Рендер</button>' +
                 '<button type="button" data-view-mode="text" aria-pressed="false">Текст</button>' +
-                '<button type="button" data-view-mode="dwg" aria-pressed="false" hidden title="Показать DWG">DWG</button>' +
                 '<button type="button" data-view-mode="native" aria-pressed="false" hidden title="Показать редактируемый документ">Native</button>';
             panelElement.insertBefore(switchEl, panelElement.firstChild);
 
@@ -2213,8 +2212,10 @@
             var buttons = switchEl.querySelectorAll("[data-view-mode]");
             for (var i = 0; i < buttons.length; i++) {
                 var b = buttons[i];
-                b.classList.toggle("active", b.dataset.viewMode === mode);
-                b.setAttribute("aria-pressed", b.dataset.viewMode === mode ? "true" : "false");
+                var active = b.dataset.viewMode === mode ||
+                    (b.dataset.viewMode === "native" && (mode === "dwg" || mode === "native"));
+                b.classList.toggle("active", active);
+                b.setAttribute("aria-pressed", active ? "true" : "false");
             }
         },
     };
@@ -12479,6 +12480,11 @@ var API = "/api/documents/";
             '<path d="M9 6l6 6-6 6"/></svg>';
     }
 
+    function displayName(value) {
+        return String(value === null || value === undefined ? "" : value)
+            .replace(/\.[^./\\]+$/, "");
+    }
+
     function formatBadge(text) {
         return '<span class="editable-tree__badge">' + escapeHtml(text) + "</span>";
     }
@@ -12490,11 +12496,12 @@ var API = "/api/documents/";
             : selected.entry.path;
         var label = labelFor(selected);
         var active = state(docId).selected && sameSelection(state(docId).selected, selected);
+        var visible = displayName(name);
         return '<button type="button" role="treeitem" class="editable-tree__row' +
             (active ? " is-active" : "") + '" aria-selected="' + (active ? "true" : "false") +
             '" data-editable-key="' + escapeHtml(key) + '" title="' + escapeHtml(name) + '">' +
             '<span class="editable-tree__lead">' + (file ? fileIcon(file) : fileIcon({extension: ".docx"})) + "</span>" +
-            '<span class="editable-tree__name">' + escapeHtml(name) + "</span>" +
+            '<span class="editable-tree__name">' + escapeHtml(visible) + "</span>" +
             formatBadge(label) + "</button>";
     }
 
@@ -12542,7 +12549,7 @@ var API = "/api/documents/";
             escapeHtml(key) + '">' +
             '<span class="editable-tree__lead">' + chevron() + '</span>' +
             '<span class="editable-tree__lead">' + archiveIcon("." + ext.toLowerCase()) + "</span>" +
-            '<span class="editable-tree__name">' + escapeHtml(file.file_name || file.file_path) + "</span>" +
+            '<span class="editable-tree__name">' + escapeHtml(displayName(file.file_name || file.file_path)) + "</span>" +
             formatBadge(ext || "ZIP") + "</button>" +
             '<div class="editable-tree__children"' + (open ? "" : " hidden") + ">" + body + "</div></div>";
     }
@@ -15605,7 +15612,9 @@ var API = "/api/documents/";
         var root = panel(docId);
         if (root) root.classList.toggle("is-dwg-mode", mode === "dwg");
         modeButtons(docId).forEach(function (button) {
-            button.classList.toggle("active", button.dataset.viewMode === mode);
+            var active = button.dataset.viewMode === mode ||
+                (button.dataset.viewMode === "native" && (mode === "dwg" || mode === "native"));
+            button.classList.toggle("active", active);
         });
         if (app() && app().updateDocumentRecord) {
             app().updateDocumentRecord(docId, { viewMode: mode });

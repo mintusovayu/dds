@@ -271,6 +271,7 @@ deprecation-запись может ссылаться на ADR, вводящи�
 | ADR-036 | Read-only Canvas2D DWG viewer | accepted | C |
 | ADR-037 | Viewport scene queries and LOD priorities | accepted | D |
 | ADR-038 | Merge effective DWG text into document search | superseded | E |
+| ADR-039 | Editable format contract | accepted | F |
 
 ### Superseded
 
@@ -379,3 +380,5 @@ ADR не заменяет их; он **дополняет** их ответом 
 - [ADR-037: Viewport scene queries and LOD priorities](ADR-037-viewport-scene-query.md)
 
 - [ADR-038: Merge effective DWG text into document search (superseded)](ADR-038-dwg-text-search-merge.md)
+
+- [ADR-039: Единый контракт «Редактируемый формат»](ADR-039-editable-format-contract.md)

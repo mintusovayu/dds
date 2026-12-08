@@ -76,6 +76,11 @@
             '<path d="M9 6l6 6-6 6"/></svg>';
     }
 
+    function displayName(value) {
+        return String(value === null || value === undefined ? "" : value)
+            .replace(/\.[^./\\]+$/, "");
+    }
+
     function formatBadge(text) {
         return '<span class="editable-tree__badge">' + escapeHtml(text) + "</span>";
     }
@@ -87,11 +92,12 @@
             : selected.entry.path;
         var label = labelFor(selected);
         var active = state(docId).selected && sameSelection(state(docId).selected, selected);
+        var visible = displayName(name);
         return '<button type="button" role="treeitem" class="editable-tree__row' +
             (active ? " is-active" : "") + '" aria-selected="' + (active ? "true" : "false") +
             '" data-editable-key="' + escapeHtml(key) + '" title="' + escapeHtml(name) + '">' +
             '<span class="editable-tree__lead">' + (file ? fileIcon(file) : fileIcon({extension: ".docx"})) + "</span>" +
-            '<span class="editable-tree__name">' + escapeHtml(name) + "</span>" +
+            '<span class="editable-tree__name">' + escapeHtml(visible) + "</span>" +
             formatBadge(label) + "</button>";
     }
 
@@ -139,7 +145,7 @@
             escapeHtml(key) + '">' +
             '<span class="editable-tree__lead">' + chevron() + '</span>' +
             '<span class="editable-tree__lead">' + archiveIcon("." + ext.toLowerCase()) + "</span>" +
-            '<span class="editable-tree__name">' + escapeHtml(file.file_name || file.file_path) + "</span>" +
+            '<span class="editable-tree__name">' + escapeHtml(displayName(file.file_name || file.file_path)) + "</span>" +
             formatBadge(ext || "ZIP") + "</button>" +
             '<div class="editable-tree__children"' + (open ? "" : " hidden") + ">" + body + "</div></div>";
     }
