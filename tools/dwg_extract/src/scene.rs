@@ -611,11 +611,8 @@ pub(super) fn collect(
             let instances = insert.instance_count();
             if instances > 10_000 {
                 if let Some(record) = doc.block_records.get(&insert.block_name) {
-                    let block_entities: Vec<EntityType> = doc
-                        .entities_in_block(&record.name)
-                        .into_iter()
-                        .cloned()
-                        .collect();
+                    let block_entities: Vec<EntityType> =
+                        doc.entities_in_block(&record.name).cloned().collect();
                     let transform = insert.get_transform();
                     for (index, child) in block_entities.iter().enumerate() {
                         let mut child = child.clone();
@@ -637,11 +634,8 @@ pub(super) fn collect(
             }
             if instances <= 10_000 {
                 if let Some(record) = doc.block_records.get(&insert.block_name) {
-                    let block_entities: Vec<EntityType> = doc
-                        .entities_in_block(&record.name)
-                        .into_iter()
-                        .cloned()
-                        .collect();
+                    let block_entities: Vec<EntityType> =
+                        doc.entities_in_block(&record.name).cloned().collect();
                     if !block_entities.is_empty() {
                         let handle = format!("{:?}", insert.common.handle);
                         for (index, child) in insert.explode(&block_entities).iter().enumerate() {
@@ -667,11 +661,8 @@ pub(super) fn collect(
         let handle = format!("{:?}", insert.common.handle);
         let mut exploded = insert.explode_from_document(doc);
         if let Some(record) = doc.block_records.get(&insert.block_name) {
-            let block_entities: Vec<EntityType> = doc
-                .entities_in_block(&record.name)
-                .into_iter()
-                .cloned()
-                .collect();
+            let block_entities: Vec<EntityType> =
+                doc.entities_in_block(&record.name).cloned().collect();
             let expanded = insert.explode(&block_entities);
             if expanded.len() > exploded.len() {
                 exploded = expanded;
@@ -1248,14 +1239,13 @@ fn sanitize_entity(entity: &mut SceneEntity) -> bool {
             entity.fill_pattern = None;
         }
     }
-    if entity.geometry.kind == "fill"
+    if (entity.geometry.kind == "fill"
         || entity.geometry.kind == "wipeout"
-        || entity.geometry.kind == "wipeout_inverted"
+        || entity.geometry.kind == "wipeout_inverted")
+        && !finite_points(entity.geometry.points.as_deref().unwrap_or(&[]), 3)
     {
-        if !finite_points(entity.geometry.points.as_deref().unwrap_or(&[]), 3) {
-            if let Some(first) = entity.fill_loops.as_ref().and_then(|loops| loops.first()) {
-                entity.geometry.points = Some(first.clone());
-            }
+        if let Some(first) = entity.fill_loops.as_ref().and_then(|loops| loops.first()) {
+            entity.geometry.points = Some(first.clone());
         }
     }
     let geometry = &entity.geometry;
@@ -1403,9 +1393,10 @@ fn store_image(bytes: &[u8]) -> Option<String> {
     store_payload(bytes, extension)
 }
 
+#[allow(dead_code)]
 fn data_uri(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let a = chunk[0] as u32;
         let b = chunk.get(1).copied().unwrap_or(0) as u32;
@@ -1938,7 +1929,7 @@ pub fn extract_meta_file(path: &str) -> Result<serde_json::Value, String> {
         "extents": total,
         "layout_extents": le_json,
         "paper_unit_mm": if doc.header.measurement == 1 { 1.0 } else { 25.4 },
-        "drawing_units": match doc.header.insertion_units { _ => "ед." },
+        "drawing_units": "ед.",
         "plot_dpi": std::env::var("DDS_PLOT_DPI").ok().and_then(|v| v.parse().ok()).filter(|v| *v > 0).unwrap_or(96),
         "stats": { "entities": layer_counts.values().sum::<usize>() },
     }))

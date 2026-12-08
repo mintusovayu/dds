@@ -197,11 +197,11 @@ pub(super) fn collect_table(
                         .map(|content| content.text_height)
                         .find(|value| value.is_finite() && *value > 0.0)
                         .unwrap_or((span_height * 0.6).max(0.1));
-                    let geometry = cell
+                    let _geometry = cell
                         .contents
                         .first()
                         .and_then(|value| value.geometry.as_ref());
-                    let attach = cell
+                    let _attach = cell
                         .contents
                         .iter()
                         .find_map(|content| {

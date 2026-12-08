@@ -168,7 +168,7 @@ fn append_spline_edge(target: &mut Vec<[f64; 2]>, edge: &SplineEdge) {
         .map(|point| [point.x, point.y])
         .collect();
     let degree = edge.degree.max(0) as usize;
-    if control.len() >= 2 && degree > 0 && edge.knots.len() >= control.len() + degree + 1 {
+    if control.len() >= 2 && degree > 0 && edge.knots.len() > control.len() + degree {
         let weights: Vec<f64> = if edge.rational && edge.control_points.len() == control.len() {
             edge.control_points.iter().map(|point| point.z).collect()
         } else {
@@ -394,7 +394,7 @@ fn spline_points(spline: &acadrust::entities::spline::Spline) -> Vec<[f64; 2]> {
         .collect();
     let degree = spline.degree.max(0) as usize;
     let mut samples =
-        if control.len() >= 2 && degree > 0 && spline.knots.len() >= control.len() + degree + 1 {
+        if control.len() >= 2 && degree > 0 && spline.knots.len() > control.len() + degree {
             let weights: Vec<f64> = if spline.weights.len() == control.len() {
                 spline.weights.clone()
             } else {
@@ -409,7 +409,7 @@ fn spline_points(spline: &acadrust::entities::spline::Spline) -> Vec<[f64; 2]> {
                     let u = start + (end - start) * index as f64 / steps as f64;
                     if let Some(point) = de_boor_point(&control, &weights, &spline.knots, degree, u)
                     {
-                        if result.last().map_or(true, |previous| {
+                        if result.last().is_none_or(|previous| {
                             (previous[0] - point[0]).abs() > 1e-12
                                 || (previous[1] - point[1]).abs() > 1e-12
                         }) {
@@ -434,10 +434,8 @@ fn spline_points(spline: &acadrust::entities::spline::Spline) -> Vec<[f64; 2]> {
     if samples.len() < 2 {
         samples = control;
     }
-    if spline.flags.closed && samples.len() >= 2 {
-        if samples.first() != samples.last() {
-            samples.push(samples[0]);
-        }
+    if spline.flags.closed && samples.len() >= 2 && samples.first() != samples.last() {
+        samples.push(samples[0]);
     }
     samples
 }

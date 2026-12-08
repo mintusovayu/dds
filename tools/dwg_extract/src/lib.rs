@@ -1,3 +1,9 @@
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::format_in_format_args
+)]
+
 //! Stable JSON extraction contract for DDS DWG artifacts.
 //!
 //! Phase B adds effective text traversal: block definitions are templates,
