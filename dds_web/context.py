@@ -51,6 +51,7 @@ class RbDocCardImporterProtocol(Protocol):
     def preview(self, path: Path) -> dict[str, object]: ...
     def apply(self, path: Path) -> dict[str, object]: ...
 
+
 class APIContext:
     """Контейнер зависимостей для API."""
 

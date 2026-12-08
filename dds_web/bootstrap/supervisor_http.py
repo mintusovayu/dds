@@ -1,5 +1,4 @@
 """HTTP handler and server for the DDS supervisor."""
-
 from __future__ import annotations
 
 import hmac
@@ -17,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from dds_web.bootstrap.supervisor import SupervisorState
-
 from dds_web.bootstrap.supervisor_maintenance import (
     _fast_backup_candidates,
     _maintenance_html,
@@ -38,7 +36,6 @@ def _trusted_proxy_networks() -> list:
         except ValueError:
             continue
     return networks
-
 
 def _canonical_client_ip(peer: str, headers: Any) -> str:
     """Computes the client IP at the trust boundary.
@@ -61,7 +58,6 @@ def _canonical_client_ip(peer: str, headers: Any) -> str:
             pass
     return str(peer_ip)
 
-
 _MAX_PROXY_BODY_BYTES = 100 * 1024 * 1024
 _MAX_ADMIN_JSON_BYTES = 64 * 1024
 
@@ -83,7 +79,6 @@ class _SupervisorHTTPServer(ThreadingHTTPServer):
     # socketserver default is 5; monitoring/health bursts and browser
     # preconnects can overflow it and add ~1s TCP retry latency.
     request_queue_size = 128
-
 
 class _Handler(BaseHTTPRequestHandler):
     """HTTP handler: maintenance, health, proxy."""
@@ -377,9 +372,7 @@ class _Handler(BaseHTTPRequestHandler):
             upstream.close()
             self.close_connection = True
             return
-
         client = self.connection
-
         def pump(source: socket.socket, target: socket.socket) -> None:
             try:
                 while True:
@@ -394,7 +387,6 @@ class _Handler(BaseHTTPRequestHandler):
                     target.shutdown(socket.SHUT_WR)
                 except OSError:
                     pass
-
         first = threading.Thread(target=pump, args=(client, upstream), daemon=True)
         second = threading.Thread(target=pump, args=(upstream, client), daemon=True)
         first.start()
@@ -403,7 +395,6 @@ class _Handler(BaseHTTPRequestHandler):
         second.join()
         upstream.close()
         self.close_connection = True
-
     def _proxy(self, method: str) -> None:
         state = self.supervisor
         body_length = 0

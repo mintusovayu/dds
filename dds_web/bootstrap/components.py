@@ -295,15 +295,16 @@ def create_components(
     native_file_repository = SqliteNativeFileRepository(db)
     editable_file_repository = SqliteEditableFileRepository(db)
     dwg_pdf_link_repository = SqliteDwgPdfLinkRepository(db)
-    dwg_pdf_policy = os.environ.get(
-        core_config.DWG_PDF_MATCH_POLICY_ENV,
-        core_config.DWG_PDF_MATCH_POLICY_DEFAULT,
-    ).strip().lower()
-    if dwg_pdf_policy not in {"legacy", "shadow", "v1"}:
-        print(
-            f"WARNING:  Неизвестная политика DWG→PDF {dwg_pdf_policy!r}; "
-            "используется legacy."
+    dwg_pdf_policy = (
+        os.environ.get(
+            core_config.DWG_PDF_MATCH_POLICY_ENV,
+            core_config.DWG_PDF_MATCH_POLICY_DEFAULT,
         )
+        .strip()
+        .lower()
+    )
+    if dwg_pdf_policy not in {"legacy", "shadow", "v1"}:
+        print(f"WARNING:  Неизвестная политика DWG→PDF {dwg_pdf_policy!r}; используется legacy.")
         dwg_pdf_policy = "legacy"
     database_maintenance_service = DatabaseMaintenanceService(SqliteDatabaseMaintenance())
     native_file_service = NativeFileService(
