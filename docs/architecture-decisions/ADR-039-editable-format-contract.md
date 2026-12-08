@@ -73,3 +73,12 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
   в `dds_web/document_paths.py`.
 - `dds_web/documents.py` оставлен только для word-index helper.
 - Публичные имена путей реэкспортируются для обратной совместимости.
+
+## Реализация цикла 3 (router split)
+
+- Native/editable/archive endpoints выделены в
+  `dds_web/routers/document_preview.py`.
+- DWG image/underlay/pdf-pair/plotstyle endpoints выделены в
+  `dds_web/routers/dwg_assets.py`.
+- Существующие публичные импорты сохранены через re-export.
+- Маршруты и response-модели не менялись.
