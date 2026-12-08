@@ -2,11 +2,12 @@
 
 **Status:** intentionally inactive, **not dead code**.
 **Default:** `DDS_DWG_TEXT_INDEXING=0`.
-**Decision:** keep for a possible future return of DWG effective-text search.
+**Decision:** deferred — ask before every dead-code cleanup.
 
-This page is the exception list for dead-code audits. If a static analysis
-tool reports these files, endpoints or tables as unused, do **not** delete
-them automatically. They are the reserved DWG text pipeline and its schema.
+This page is the **question register** for dead-code audits, not a standing
+delete order and not a permanent protection order. At the start of every
+cleanup, list these elements and ask the user whether to delete, keep or
+partially remove them. Do not act until the user answers for that cleanup.
 
 ## Why it is inactive
 
@@ -87,18 +88,47 @@ After `tools/purge_dwg_text.py`:
 - no normal scan, startup or secondary scan writes to them;
 - DWG text search returns no results.
 
-Do **not** drop these tables as part of a dead-code cleanup. A separate
-migration would be required to remove schema, and that decision has not
-been made.
+Dropping these tables changes the schema. It is a separate decision from
+deleting code and requires an explicit migration plan. Do not drop them
+silently as part of a code cleanup.
 
 ## Audit instruction
 
 When reviewing dead code:
 
 1. Check this page first.
-2. Treat the listed DWG text files and `dwg_text_*` tables as
-   **known-inactive/reserved**, not as accidental dead code.
-3. Do not remove them without an explicit product decision and a migration
-   plan.
-4. `tools/purge_dwg_text.py` itself is an **active operational tool** and
+2. Include the register in the cleanup report, grouped as:
+   - inactive write/indexing path;
+   - read/search wiring;
+   - `dwg_text_*` tables and triggers;
+   - tools and tests.
+3. **Ask the user explicitly** whether to delete, keep or partially remove
+   them. Use a direct question; do not hide it in a general "cleanup?"
+   prompt.
+4. Until the answer, **keep** them. A previous "keep" is not a decision for
+   the current cleanup; ask again.
+5. If the answer is "delete", plan code removal and, separately, the schema
+   migration for the tables.
+6. If the answer is "keep", record it and leave the elements untouched.
+7. `tools/purge_dwg_text.py` itself is an **active operational tool** and
    must not be removed.
+
+Example question:
+
+```text
+Зафиксирован неактивный DWG-текстовый контур:
+- код извлечения/индексации;
+- read/search-обвязка;
+- таблицы dwg_text_*.
+Удалить его сейчас, оставить или удалить частично?
+```
+
+
+## Decision log
+
+Append one row when the user answers during a cleanup. Do not infer a
+decision from silence or from a previous cleanup.
+
+| Date | Cleanup scope | User decision | Action |
+|---|---|---|---|
+| 2026-12-07 | register created | pending | keep until the next cleanup asks |

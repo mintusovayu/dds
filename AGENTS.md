@@ -76,6 +76,34 @@ Python >= 3.12 (в текущем venv — 3.14). Flat-layout: пакеты ле
   `tools/check_deprecations.py`, `tools/check_module_compatibility.py`,
   `tools/verify_docs_consistency.py`.
 
+## Полный прогон после изменений (normative)
+
+После любого изменения кода, шаблонов, CSS, JS, схем или релизных
+артефактов обязательно выполнять полный прогон тестов, а не только
+целевой набор:
+
+```sh
+.venv/bin/pytest tests -v
+```
+
+Если изменение затрагивает frontend/UI, дополнительно:
+
+```sh
+.venv/bin/pytest tests/smoke/ -v -ra --strict-markers --tb=short
+```
+
+Дополнительно запускать релевантные статические проверки:
+
+```sh
+.venv/bin/ruff check <changed files>
+.venv/bin/mypy dds_core dds_web tools
+lint-imports
+```
+
+Итоговый отчёт должен содержать фактические результаты полного
+прогона. Нельзя считать изменение готовым, если полный прогон не
+выполнен или его результат не приложен.
+
 ## Тесты
 - `asyncio_mode=auto`, `pythonpath=["."]`, `testpaths=["tests"]`.
 - Smoke Chromium хранится вне репозитория: `~/.cache/ms-playwright`.
@@ -84,15 +112,33 @@ Python >= 3.12 (в текущем venv — 3.14). Flat-layout: пакеты ле
 - smoke: `tests/smoke/conftest.py` поднимает сервер на 8765 и headless Chromium.
 - бенчмарки: `bench_fast.py`, `bench_slow.py`, baseline в `baseline.json`.
 
-## DWG text extraction is inactive (retained)
+## DWG text extraction is inactive: ask before cleanup
 
 DWG effective-text extraction is intentionally disabled by default:
-`DDS_DWG_TEXT_INDEXING=0`. The code, API endpoint and database tables are
-**reserved/known-inactive**, not accidental dead code. Do not delete them
-without an explicit decision, and do not let a dead-code audit remove them.
+`DDS_DWG_TEXT_INDEXING=0`. The code, API endpoint and `dwg_text_*` tables
+are **known-inactive**, not accidental dead code.
+
+This is **not** a permanent protection order and **not** permission to
+delete. At the start of every dead-code cleanup, review the register and
+**explicitly ask the user** whether to:
+
+- delete the inactive DWG-text code and/or tables;
+- keep them for a future return of the feature;
+- delete only part of the subsystem.
+
+Do not remove these elements until the user has answered for the current
+cleanup. A previous "keep" does not silently carry over to the next cleanup
+unless the user says so. Dropping database tables is a separate schema
+decision and requires a migration plan.
+
+Ask in a direct form, for example:
+
+> «Зафиксирован неактивный DWG-текстовый контур: код извлечения/индексации,
+> read/search-обвязка и таблицы `dwg_text_*`. Удалить его сейчас, оставить
+> или удалить частично?»
 
 See [`docs/dead-code-known-inactive.md`](docs/dead-code-known-inactive.md)
-for the exact file/table list and audit instructions.
+for the exact file/table list, cleanup checklist and question template.
 
 ## DWG 3D backend: сохранить на будущее
 
@@ -109,6 +155,36 @@ for the exact file/table list and audit instructions.
 
 Удаление 3D-вкладки из текущего интерфейса не является основанием
 удалять backend. Изменения UI не должны ломать mesh API.
+
+## Target deploy после изменений (normative)
+
+После зелёного полного прогона тестов для каждого релиза обязательно
+формировать deploy-скрипт и минимальный архив на таргет:
+
+1. Собрать release:
+   ```sh
+   python tools/dds_release.py build --root . --output dist
+   python tools/dds_release.py verify dist/dds-<version>.zip
+   ```
+2. Обновить `tools/target_prepare_windows.ps1`:
+   - `ExpectedSidecarSha256`;
+   - `ExpectedReleaseSha256`;
+   - версию в примерах/документации.
+3. Сформировать минимальный target archive:
+   ```text
+   dist/dds-<version>-target-deploy.zip
+   ```
+   Внутри: `DEPLOY.md`, `SIDECAR-NOTE.md`, `RELEASE-SHA256.txt`,
+   release zip и `target_prepare_windows.ps1`.
+4. Проверить архив:
+   ```sh
+   unzip -t dist/dds-<version>-target-deploy.zip
+   ```
+5. Выполнить target deploy/readiness/smoke по `target_prepare_windows.ps1`
+   или приложить причину, почему target недоступен.
+
+Без deploy-скрипта и проверенного минимального target archive релиз
+не считается переданным.
 
 ## Stateful icon controls
 
