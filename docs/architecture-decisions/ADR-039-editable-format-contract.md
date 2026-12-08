@@ -66,3 +66,10 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
 - `NativeFileService` → `EditableFileService` (alias сохранён).
 - `resolve_native_file` → `resolve_editable_primary` (alias сохранён).
 - Состояние слоёв ключуется по `(docId, file_id)`.
+
+## Реализация цикла 3
+
+- Безопасное разрешение путей вынесено из `dds_web/documents.py`
+  в `dds_web/document_paths.py`.
+- `dds_web/documents.py` оставлен только для word-index helper.
+- Публичные имена путей реэкспортируются для обратной совместимости.
