@@ -76,3 +76,5 @@ DWG-only docs добавляются; фильтры/пустой запрос �
 
 - ADR-035, ADR-036
 - `reports/dwg-viewer-text-plan-2026-12-03/PHASE-E-COMPLETE.md`
+
+Status: Superseded by DWG-text removal (2026-12-09)

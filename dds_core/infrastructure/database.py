@@ -729,77 +729,7 @@ CREATE INDEX IF NOT EXISTS idx_document_dwg_pdf_links_pdf
 ON document_dwg_pdf_links (pdf_path)
 """
 
-_SCHEMA_DWG_TEXT_DOCUMENTS = """
-CREATE TABLE IF NOT EXISTS dwg_text_documents (
-    doc_id TEXT PRIMARY KEY REFERENCES documents(doc_id) ON DELETE CASCADE,
-    file_sha256 TEXT NOT NULL,
-    extractor_version INTEGER NOT NULL,
-    status TEXT NOT NULL,
-    pdf_pages INTEGER NOT NULL DEFAULT 0,
-    pdf_tokens INTEGER NOT NULL DEFAULT 0,
-    dwg_tokens INTEGER NOT NULL DEFAULT 0,
-    intersection INTEGER NOT NULL DEFAULT 0,
-    recall REAL NOT NULL DEFAULT 0.0,
-    precision REAL NOT NULL DEFAULT 0.0,
-    f1 REAL NOT NULL DEFAULT 0.0,
-    decision TEXT NOT NULL DEFAULT '',
-    confidence REAL NOT NULL DEFAULT 0.0,
-    updated_at TEXT NOT NULL
-)
-"""
 
-_SCHEMA_DWG_TEXT_UNITS = """
-CREATE TABLE IF NOT EXISTS dwg_text_units (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
-    handle TEXT NOT NULL,
-    source_type TEXT NOT NULL,
-    layer TEXT NOT NULL DEFAULT '',
-    space TEXT NOT NULL DEFAULT '',
-    layout TEXT NOT NULL DEFAULT '',
-    block_path TEXT NOT NULL DEFAULT '[]',
-    parent_handle TEXT,
-    bbox TEXT,
-    raw_text TEXT NOT NULL DEFAULT '',
-    clean_text TEXT NOT NULL,
-    normalized_text TEXT NOT NULL DEFAULT '',
-    UNIQUE (doc_id, handle, source_type)
-)
-"""
-
-_SCHEMA_DWG_TEXT_UNITS_DOC_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_dwg_text_units_doc
-ON dwg_text_units (doc_id, layout, source_type)
-"""
-
-_SCHEMA_DWG_TEXT_FTS = """
-CREATE VIRTUAL TABLE IF NOT EXISTS dwg_text_fts USING fts5(
-    clean_text,
-    normalized_text,
-    doc_id UNINDEXED,
-    handle UNINDEXED,
-    source_type UNINDEXED,
-    layout UNINDEXED,
-    tokenize = 'unicode61'
-)
-"""
-
-_SCHEMA_DWG_TEXT_TRIGGERS = (
-    """
-    CREATE TRIGGER IF NOT EXISTS dwg_text_units_delete_fts
-    AFTER DELETE ON dwg_text_units
-    BEGIN
-        DELETE FROM dwg_text_fts WHERE rowid = OLD.id;
-    END
-    """,
-    """
-    CREATE TRIGGER IF NOT EXISTS documents_delete_dwg_text_fts
-    AFTER DELETE ON documents
-    BEGIN
-        DELETE FROM dwg_text_fts WHERE doc_id = OLD.doc_id;
-    END
-    """,
-)
 
 _SCHEMA_DOCUMENT_FAMILIES = """
 CREATE TABLE IF NOT EXISTS document_families (
@@ -1026,7 +956,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #        doc-level document_search_fts.
 #   31 — trigram tag_search_fts для substring-поиска тегов.
 #   32 — DWG effective text units, correlation metrics и FTS.
-CURRENT_SCHEMA_VERSION: int = 33
+CURRENT_SCHEMA_VERSION: int = 34
 MIN_SUPPORTED_SCHEMA_VERSION: int = 1
 
 
@@ -1328,17 +1258,6 @@ class DatabaseManager:
         if current_version == 0 or current_version >= 19:
             self._db.ensure_table("document_dwg_pdf_links", _SCHEMA_DOCUMENT_DWG_PDF_LINKS)
             self._db.execute_write(_SCHEMA_DOCUMENT_DWG_PDF_LINKS_INDEX)
-        if current_version == 0 or current_version >= 32:
-            self._db.ensure_table("dwg_text_documents", _SCHEMA_DWG_TEXT_DOCUMENTS)
-            self._db.ensure_table("dwg_text_units", _SCHEMA_DWG_TEXT_UNITS)
-            self._db.execute_write(_SCHEMA_DWG_TEXT_UNITS_DOC_INDEX)
-            self._db.execute_write(_SCHEMA_DWG_TEXT_FTS)
-            for trigger in _SCHEMA_DWG_TEXT_TRIGGERS:
-                self._db.execute_write(trigger)
-        if 16 <= current_version < 18:
-            self._db.ensure_table("text_index_page_map", _SCHEMA_TEXT_INDEX_PAGE_MAP)
-            self._db.execute_write(_SCHEMA_TEXT_INDEX_PAGE_MAP_DOC_INDEX)
-
         if current_version == 0:
             # Новая база: создаём справочные таблицы с lang
             for sql in self._get_reference_tables_sql(include_lang=True):
@@ -1941,17 +1860,6 @@ class DatabaseManager:
                     "INSERT INTO tag_search_fts(tag_search_fts) VALUES('rebuild')",
                 ],
             ),
-            # Версия 32: effective DWG text/correlation read-model + FTS.
-            (
-                32,
-                [
-                    _SCHEMA_DWG_TEXT_DOCUMENTS.strip(),
-                    _SCHEMA_DWG_TEXT_UNITS.strip(),
-                    _SCHEMA_DWG_TEXT_UNITS_DOC_INDEX.strip(),
-                    _SCHEMA_DWG_TEXT_FTS.strip(),
-                    *(_trigger.strip() for _trigger in _SCHEMA_DWG_TEXT_TRIGGERS),
-                ],
-            ),
             # Версия 33: one-to-many editable file links.
             (
                 33,
@@ -1959,6 +1867,17 @@ class DatabaseManager:
                     _SCHEMA_DOCUMENT_EDITABLE_FILES.strip(),
                     _SCHEMA_EDITABLE_FILES_PATH_UNIQUE_INDEX.strip(),
                     _SCHEMA_EDITABLE_FILES_PRIMARY_INDEX.strip(),
+                ],
+            ),
+            # Версия 34: remove inactive dwg_text_* subsystem.
+            (
+                34,
+                [
+                    "DROP TRIGGER IF EXISTS dwg_text_units_delete_fts",
+                    "DROP TRIGGER IF EXISTS documents_delete_dwg_text_fts",
+                    "DROP TABLE IF EXISTS dwg_text_fts",
+                    "DROP TABLE IF EXISTS dwg_text_units",
+                    "DROP TABLE IF EXISTS dwg_text_documents",
                 ],
             ),
         ]

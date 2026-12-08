@@ -124,6 +124,7 @@ jobs:
         env:
           COVERAGE_PROCESS_START: ${{ github.workspace }}/.coveragerc
           PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/tools/coverage_sitecustomize
+          DDS_DWG_EXTRACTOR_BIN: ${{ github.workspace }}/target/release/dds-dwg-extract
         run: |
           coverage erase
           coverage run -m pytest tests --ignore=tests/smoke --ignore=tests/benchmarks -q

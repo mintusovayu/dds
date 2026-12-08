@@ -129,7 +129,6 @@ from .documents import (  # noqa: F401
     ITextIndexer,
 )
 from .dwg import IDwgArtifactCache, IDwgExtractor  # noqa: F401
-from .dwg_text import IDwgTextIndexRepository, IPdfTextSource, IStoredTextSource  # noqa: F401
 from .event_bus import IEventBus  # noqa: F401
 
 # Backward-compatible re-exports: публичный импорт из interfaces

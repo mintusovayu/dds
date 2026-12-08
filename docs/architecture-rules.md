@@ -342,11 +342,8 @@ when the mode changes programmatically (Escape, tab close, mode switch).
 
 ## 15. Known-inactive DWG text subsystem
 
-The DWG effective-text write path is disabled by default
-(`DDS_DWG_TEXT_INDEXING=0`) and its tables are retained empty. This is a
-**known-inactive** subsystem, not accidental dead code. During every
-dead-code cleanup, explicitly ask the user whether to delete, keep or
-partially remove its modules, endpoints and `dwg_text_*` tables. Do not act
-until the user answers for that cleanup; a previous decision is not
-automatic permission. Dropping tables requires a separate schema/migration
-decision. See [`dead-code-known-inactive.md`](dead-code-known-inactive.md).
+The ## DWG effective-text — removed
+
+Контур DWG effective-text удалён: код, API `/dwg/index-text`, флаг
+`DDS_DWG_TEXT_INDEXING` и таблицы `dwg_text_*` (миграция v34).
+ADR-035/038 — historical superseded.

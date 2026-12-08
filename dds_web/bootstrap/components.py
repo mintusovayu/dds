@@ -16,7 +16,6 @@ from dds_core.application.dependency_checker import DependencyChecker
 from dds_core.application.document_cache import DocumentCache
 from dds_core.application.document_metadata_service import DocumentMetadataService
 from dds_core.application.document_relation_service import DocumentRelationService
-from dds_core.application.dwg_text_search_service import DwgTextSearchService
 from dds_core.application.indexer import TextIndexer
 from dds_core.application.module_lifecycle import ModuleLifecycle
 from dds_core.application.module_loader import ModuleLoader
@@ -55,7 +54,6 @@ from dds_core.infrastructure.sqlite_document_repository import (
 from dds_core.infrastructure.sqlite_dwg_pdf_link_repository import (
     SqliteDwgPdfLinkRepository,
 )
-from dds_core.infrastructure.sqlite_dwg_text_repository import SqliteDwgTextRepository
 from dds_core.infrastructure.sqlite_editable_file_repository import (
     SqliteEditableFileRepository,
 )
@@ -331,15 +329,10 @@ def create_components(
     identifier_repository = SqliteIdentifierRepository(db)
     identifier_indexer = SqliteIdentifierIndexer(db)
     indexer = TextIndexer(text_extractor, index_writer, document_repository)
-    dwg_text_search_service = DwgTextSearchService(
-        SqliteDwgTextRepository(db),
-        document_repository,
-    )
     search_engine = SearchEngine(
         search_backend,
         document_repository,
         identifier_repository=identifier_repository,
-        dwg_search_service=dwg_text_search_service,
     )
     search_suggestion_service = SearchSuggestionService(
         SqliteSearchSuggestionRepository(db),

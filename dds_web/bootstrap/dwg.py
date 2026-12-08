@@ -19,12 +19,8 @@ from dds_core.application.dwg_asset_service import DwgAssetService
 from dds_core.application.dwg_extraction_service import DwgExtractionService
 from dds_core.application.dwg_scene_service import DwgSceneService
 from dds_core.application.dwg_scene_viewport_cache import DwgSceneViewportCache
-from dds_core.application.dwg_text_correlation_service import DwgTextCorrelationService
-from dds_core.application.dwg_text_index_service import DwgTextIndexService
-from dds_core.application.dwg_text_indexing_service import DwgTextIndexingService
 from dds_core.application.plot_style_service import PlotStyleService
 from dds_core.application.shx_text_service import ShxTextService
-from dds_core.domain.dwg import DWG_EXTRACTOR_VERSION as EXTRACTOR_VERSION
 from dds_core.domain.dwg import DwgLimits
 from dds_core.domain.dwg_scene import DWG_SCENE_FORMAT_VERSION
 from dds_core.infrastructure.acadctb import load as load_plot_style
@@ -34,9 +30,6 @@ from dds_core.infrastructure.file_dwg_scene_cache import FileDwgSceneCache
 from dds_core.infrastructure.file_hasher import FileHasher
 from dds_core.infrastructure.shx_font_reader import ShxFontReader
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
-from dds_core.infrastructure.sqlite_dwg_text_repository import SqliteDwgTextRepository
-from dds_core.infrastructure.sqlite_native_file_repository import SqliteNativeFileRepository
-from dds_core.infrastructure.sqlite_page_text_source import SqlitePageTextSource
 from dds_core.infrastructure.subprocess_dwg_extractor import SubprocessDwgExtractor
 from dds_core.infrastructure.subprocess_dwg_mesh_extractor import SubprocessDwgMeshExtractor
 from dds_core.infrastructure.subprocess_dwg_meta_extractor import SubprocessDwgMetaExtractor
@@ -110,7 +103,6 @@ class DwgComponents:
     scene_service: DwgSceneService
     asset_service: DwgAssetService
     plot_style_service: PlotStyleService
-    text_indexing_service: DwgTextIndexingService | None = None
 
 
 def _positive_int(raw: object, default: int) -> int:
@@ -130,16 +122,6 @@ def dwg_enabled(environ: Mapping[str, str] | None = None) -> bool:
     return env.get("DDS_DWG_ENABLED", "1") not in {"0", "false", "False", ""}
 
 
-def dwg_text_indexing_enabled(environ: Mapping[str, str] | None = None) -> bool:
-    """DWG text extraction is opt-in; the pre-DWG-text behavior is default.
-
-    Known-inactive DWG text subsystem (see
-    docs/dead-code-known-inactive.md). Ask before deleting it during a
-    dead-code cleanup.
-    """
-    env = environ if environ is not None else os.environ
-    return env.get("DDS_DWG_TEXT_INDEXING", "0") not in {"0", "false", "False", ""}
-
 
 def create_dwg_components(
     config: dict[str, Any],
@@ -151,6 +133,7 @@ def create_dwg_components(
 ) -> DwgComponents | None:
     """Build the optional DWG stack; return None when explicitly disabled."""
     env = environ if environ is not None else os.environ
+    _ = (db, rd_directory)
     if not dwg_enabled(env):
         return None
     runtime = DwgRuntimeConfig.from_config(config, db_path, env)
@@ -181,29 +164,6 @@ def create_dwg_components(
         viewport_cache=DwgSceneViewportCache(),
         text_renderer=_build_shx_text_renderer(env),
     )
-    text_indexing_service = None
-    if db is not None and dwg_text_indexing_enabled(env):
-        stored = SqlitePageTextSource(db)
-        def _pending_documents(limit: int) -> list[str]:
-            rows = db.execute(
-                "SELECT n.doc_id FROM document_native_files n "
-                "LEFT JOIN dwg_text_documents t ON t.doc_id = n.doc_id "
-                "WHERE lower(n.extension) = '.dwg' "
-                "AND (t.doc_id IS NULL OR t.extractor_version != ?) "
-                "ORDER BY n.doc_id LIMIT ?",
-                (EXTRACTOR_VERSION, limit),
-            )
-            return [str(row[0]) for row in rows]
-
-        text_indexing_service = DwgTextIndexingService(
-            extractor=service,
-            correlator=DwgTextCorrelationService(stored),
-            indexer=create_dwg_text_index_service(db),
-            native_repository=SqliteNativeFileRepository(db),
-            stored_text=stored,
-            rd_directory=rd_directory,
-            pending_documents=_pending_documents,
-        )
     return DwgComponents(
         config=runtime,
         extractor=extractor,
@@ -219,7 +179,6 @@ def create_dwg_components(
             load_plot_style,
             env.get("DDS_PLOT_STYLE_FILE") or None,
         ),
-        text_indexing_service=text_indexing_service,
     )
 
 
@@ -292,6 +251,3 @@ def _build_shx_text_renderer(env: Mapping[str, str]) -> ShxTextService | None:
     return ShxTextService(ShxFontReader(font_dir), styles)
 
 
-def create_dwg_text_index_service(db: SQLiteAdapter) -> DwgTextIndexService:
-    """Build the Phase B text/correlation index service from the DDS DB."""
-    return DwgTextIndexService(SqliteDwgTextRepository(db))

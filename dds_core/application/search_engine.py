@@ -96,7 +96,6 @@ import time
 from collections import OrderedDict
 
 from ..domain import config
-from ..domain.dwg_text import IDwgSearchService
 from ..domain.models import Document, PageHit, SearchFilters, SearchResult
 from ..domain.repositories import IDocumentRepository, IIdentifierRepository
 from ..domain.search import ISearchBackend
@@ -184,7 +183,6 @@ class SearchEngine:
         backend: ISearchBackend,
         document_repository: IDocumentRepository,
         identifier_repository: IIdentifierRepository | None = None,
-        dwg_search_service: IDwgSearchService | None = None,
     ) -> None:
         """Инициализирует поисковый движок.
 
@@ -222,7 +220,6 @@ class SearchEngine:
         self._backend = backend
         self._document_repository = document_repository
         self._identifier_repository = identifier_repository
-        self._dwg_search_service = dwg_search_service
 
         # LRU-кэш текста страниц: ключ (doc_id, page, file_hash) → текст.
         # file_hash в ключе обеспечивает автоинвалидацию при
@@ -297,80 +294,7 @@ class SearchEngine:
         Pagination/total remain PDF-authoritative; DWG-only total is
         approximate for the current page and is documented for Phase E.
         """
-        results, total = self._search_with_count_cached(query, filters, limit, offset)
-        return self._merge_dwg(query, filters, limit, offset, results, total)
-
-    def _merge_dwg(
-        self,
-        query: str,
-        filters: SearchFilters | None,
-        limit: int,
-        offset: int,
-        results: list[SearchResult],
-        total: int,
-    ) -> tuple[list[SearchResult], int]:
-        service = self._dwg_search_service
-        query = query.strip() if query else ""
-        if service is None or not query or not self._filters_empty(filters):
-            return results, total
-        try:
-            combined = getattr(service, "search_with_count", None)
-            if callable(combined):
-                dwg_results, _dwg_total = combined(query, limit, offset)
-            else:
-                dwg_results = service.search(query, limit, offset)
-        except Exception:
-            # Viewer/text index must never break the primary PDF search.
-            return results, total
-        if not dwg_results:
-            return results, total
-        # Search cache stores the PDF result objects. Never mutate them in
-        # place: build copies so DWG pages are not appended twice.
-        merged = [
-            SearchResult(
-                doc_id=result.doc_id,
-                file_path=result.file_path,
-                pages=list(result.pages),
-                pages_total=result.pages_total,
-                relevance_score=result.relevance_score,
-                last_modified=result.last_modified,
-                standard_name=result.standard_name,
-                doc_title=result.doc_title,
-                building_object_code=result.building_object_code,
-            )
-            for result in results
-        ]
-        by_id = {result.doc_id: result for result in merged}
-        dwg_only = 0
-        exact_total: int | None = None
-        pdf_ids_method = getattr(self._backend, "document_ids_for_query", None)
-        dwg_ids_method = getattr(service, "document_ids", None)
-        if callable(pdf_ids_method) and callable(dwg_ids_method):
-            total_key = (query, repr(filters))
-            with self._exact_total_lock:
-                exact_total = self._exact_total_cache.get(total_key)
-            if exact_total is None:
-                try:
-                    exact_total = len(
-                        set(pdf_ids_method(query, filters)) | set(dwg_ids_method(query))
-                    )
-                    with self._exact_total_lock:
-                        self._exact_total_cache[total_key] = exact_total
-                        while len(self._exact_total_cache) > 256:
-                            self._exact_total_cache.pop(next(iter(self._exact_total_cache)))
-                except Exception:
-                    exact_total = None
-        for result in dwg_results:
-            current = by_id.get(result.doc_id)
-            if current is None:
-                merged.append(result)
-                by_id[result.doc_id] = result
-                dwg_only += 1
-                continue
-            current.pages.extend(result.pages)
-            current.pages_total += result.pages_total
-            current.relevance_score = min(current.relevance_score, result.relevance_score)
-        return merged[:limit], exact_total if exact_total is not None else total + dwg_only
+        return self._search_with_count_cached(query, filters, limit, offset)
 
     def _search_with_count_cached(
         self,

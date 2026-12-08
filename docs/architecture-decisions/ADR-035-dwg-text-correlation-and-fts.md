@@ -94,3 +94,5 @@ PDF_PRIMARY/DWG_PRIMARY/MERGE/MANUAL_REVIEW/OCR_CANDIDATE.
 - `reports/dwg-viewer-text-plan-2026-12-03/TEXT-EXTRACTION-PLAN.md`
 - `reports/dwg-viewer-text-plan-2026-12-03/PHASE-B-COMPLETE.md`
 - ADR-034
+
+Status: Superseded by DWG-text removal (2026-12-09)

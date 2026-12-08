@@ -112,33 +112,12 @@ lint-imports
 - smoke: `tests/smoke/conftest.py` поднимает сервер на 8765 и headless Chromium.
 - бенчмарки: `bench_fast.py`, `bench_slow.py`, baseline в `baseline.json`.
 
-## DWG text extraction is inactive: ask before cleanup
+## DWG text extraction — removed
 
-DWG effective-text extraction is intentionally disabled by default:
-`DDS_DWG_TEXT_INDEXING=0`. The code, API endpoint and `dwg_text_*` tables
-are **known-inactive**, not accidental dead code.
+DWG effective-text subsystem was explicitly deleted on 2026-12-09:
+code, API endpoint, `DDS_DWG_TEXT_INDEXING` and `dwg_text_*` tables
+(migration v34). Do not reintroduce it without a new ADR.
 
-This is **not** a permanent protection order and **not** permission to
-delete. At the start of every dead-code cleanup, review the register and
-**explicitly ask the user** whether to:
-
-- delete the inactive DWG-text code and/or tables;
-- keep them for a future return of the feature;
-- delete only part of the subsystem.
-
-Do not remove these elements until the user has answered for the current
-cleanup. A previous "keep" does not silently carry over to the next cleanup
-unless the user says so. Dropping database tables is a separate schema
-decision and requires a migration plan.
-
-Ask in a direct form, for example:
-
-> «Зафиксирован неактивный DWG-текстовый контур: код извлечения/индексации,
-> read/search-обвязка и таблицы `dwg_text_*`. Удалить его сейчас, оставить
-> или удалить частично?»
-
-See [`docs/dead-code-known-inactive.md`](docs/dead-code-known-inactive.md)
-for the exact file/table list, cleanup checklist and question template.
 
 ## DWG 3D backend: сохранить на будущее
 
