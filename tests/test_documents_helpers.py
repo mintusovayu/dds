@@ -96,3 +96,30 @@ def test_native_file_rejects_traversal(tmp_path: Path) -> None:
     with pytest.raises(HTTPException) as exc:
         resolve_native_file(ctx, "d")
     assert exc.value.status_code == 403
+
+
+def test_native_file_rejects_symlink_escape(tmp_path: Path) -> None:
+    outside = tmp_path.parent / "outside-secret.dwg"
+    outside.write_bytes(b"secret")
+    link = tmp_path / "inside.dwg"
+    link.symlink_to(outside)
+
+    class _Repo:
+        def for_doc(self, _doc_id):
+            return ("d", "inside.dwg")
+
+    ctx = SimpleNamespace(rd_directory=str(tmp_path), native_file_repository=_Repo())
+    with pytest.raises(HTTPException) as exc:
+        resolve_native_file(ctx, "d")
+    assert exc.value.status_code == 403
+
+
+def test_native_file_rejects_absolute_path(tmp_path: Path) -> None:
+    class _Repo:
+        def for_doc(self, _doc_id):
+            return ("d", "/etc/passwd")
+
+    ctx = SimpleNamespace(rd_directory=str(tmp_path), native_file_repository=_Repo())
+    with pytest.raises(HTTPException) as exc:
+        resolve_native_file(ctx, "d")
+    assert exc.value.status_code == 403

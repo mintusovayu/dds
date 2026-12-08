@@ -12,15 +12,28 @@ from dds_core.domain.models import WordIndex
 from fastapi import HTTPException
 
 
-def _resolve_runtime_path(ctx: Any, relative: str) -> Path:
+def resolve_runtime_path(ctx: Any, relative: str) -> Path:
+    """Resolve a runtime path under rd_directory without symlink escape."""
     raw = str(relative)
     if Path(raw).is_absolute() or ".." in Path(raw).parts:
         raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
     base = Path(ctx.rd_directory)
-    candidate = base / raw
-    if candidate.is_file():
-        return candidate
-    raise HTTPException(status_code=404, detail="Файл не найден на диске")
+    try:
+        base_real = os.path.normcase(os.path.realpath(str(base)))
+        candidate = os.path.realpath(os.path.join(base_real, raw))
+        if os.path.commonpath([base_real, os.path.normcase(candidate)]) != base_real:
+            raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=403, detail="Недопустимый путь к файлу") from exc
+    resolved = Path(candidate)
+    if not resolved.is_file():
+        raise HTTPException(status_code=404, detail="Файл не найден на диске")
+    return resolved
+
+
+def _resolve_runtime_path(ctx: Any, relative: str) -> Path:
+    """Backward-compatible private alias."""
+    return resolve_runtime_path(ctx, relative)
 
 
 def resolve_document_file(ctx: Any, doc: Any) -> Path:

@@ -638,7 +638,14 @@ def require_api_session(request: Request) -> Session | None:
         return None
     auth = getattr(request.app.state, "auth_service", None)
     if auth is None:
-        return None
+        # Simple embedded/test apps have no APIContext at all. A production
+        # app with APIContext but no auth service must fail closed.
+        if getattr(request.app.state, "api_context", None) is None:
+            return None
+        raise HTTPException(
+            status_code=503,
+            detail="Сервис аутентификации не инициализирован.",
+        )
     token = extract_token(request)
     session = auth.validate_session(token) if token else None
     if session is None:

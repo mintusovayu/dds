@@ -645,6 +645,8 @@ class AuthService:
         """
         user = self._users.get(username)
         if user is None:
+            # Constant-work dummy check to avoid username enumeration by timing.
+            self._hash_password(password, "dds-dummy-salt")
             raise ValueError("Неверный логин или пароль.")
 
         password_hash = self._hash_password(password, user.salt)

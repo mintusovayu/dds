@@ -97,3 +97,19 @@ def test_native_preview_route(tmp_path: Path) -> None:
     payload = asyncio.run(native_document_preview("doc", deps=deps))
     assert payload["kind"] == "office_sheet"
     assert payload["provider"] == "openpyxl"
+
+
+def test_sanitizer_blocks_javascript_links_and_scripts() -> None:
+    from dds_core.application.native_preview_service import _sanitize
+
+    value = (
+        '<p>ok</p><a href="javascript:alert(1)">bad</a>'
+        '<script>alert(1)</script><img src="javascript:alert(1)">'
+        '<a href="https://example.com/a">safe</a>'
+    )
+    result = _sanitize(value)
+    assert "javascript:" not in result
+    assert "<script" not in result
+    assert 'href="https://example.com/a"' in result
+    assert "ok" in result
+    assert "bad" in result

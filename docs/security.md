@@ -7,7 +7,7 @@
   "security": {
     "headers_enabled": true,
     "trusted_proxies": ["127.0.0.1/32", "10.0.0.0/8"],
-    "login_max_attempts": 0,
+    "login_max_attempts": 5,
     "login_window_seconds": 900,
     "hsts_seconds": 31536000
   }
@@ -17,7 +17,7 @@
 - `trusted_proxies` — CIDR, от которых принимаются
   `X-Real-IP`/`X-Forwarded-Proto`; `X-Forwarded-For` не
   используется для определения IP;
-- `login_max_attempts=0` отключает rate limit;
+- `login_max_attempts=0` отключает rate limit (только для изолированной разработки);
 - `headers_enabled=false` отключает CSP (остальные заголовки
   остаются).
 

@@ -26,6 +26,7 @@ from ..documents import (
     build_or_get_word_index,
     resolve_document_file,
     resolve_native_file,
+    resolve_runtime_path,
 )
 from ..schemas.documents import (
     DocumentCardResponse,
@@ -383,8 +384,15 @@ async def native_document_preview(
     path = resolve_native_file(deps, doc_id)
     if is_archive(path):
         raise HTTPException(status_code=422, detail="Archive preview must use archive entries")
+    executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
     try:
-        return NativePreviewService().read(path).as_dict()
+        if executor is None:
+            preview = NativePreviewService().read(path)
+        else:
+            preview = await asyncio.get_running_loop().run_in_executor(
+                executor, NativePreviewService().read, path
+            )
+        return preview.as_dict()
     except NativePreviewError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -407,12 +415,19 @@ async def document_archive_tree(
         record = repo.archive_for_doc(doc_id) if repo is not None else None
         if record is None:
             return {"available": False, "count": 0, "entries": []}
-        path = Path(deps.rd_directory) / str(record[0])
+        path = resolve_runtime_path(deps, str(record[0]))
     service = ArchiveService(
         os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
     )
     try:
-        entries = [entry.as_dict() for entry in service.entries(path)]
+        executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
+        if executor is None:
+            entries = [entry.as_dict() for entry in service.entries(path)]
+        else:
+            entries = await asyncio.get_running_loop().run_in_executor(
+                executor,
+                lambda: [entry.as_dict() for entry in service.entries(path)],
+            )
     except ArchiveError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"available": True, "count": len(entries), "entries": entries}

@@ -10,15 +10,15 @@ from __future__ import annotations
 import html
 import re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_ROWS = 2000
 MAX_COLUMNS = 100
 
-_SCRIPT_RE = re.compile(r"<(script|style|iframe|object|embed)\b[^>]*>.*?</\1>", re.I | re.S)
-_EVENT_RE = re.compile(r"\s+on[a-z]+\s*=\s*(?:\"[^\"]*\"|'[^']*')", re.I)
 
 
 class NativePreviewError(RuntimeError):
@@ -50,9 +50,108 @@ def _check_size(path: Path) -> None:
         raise NativePreviewError("native file is too large")
 
 
+_ALLOWED_TAGS = {
+    "a", "b", "blockquote", "br", "code", "div", "em", "h1", "h2", "h3",
+    "h4", "h5", "h6", "i", "img", "li", "ol", "p", "pre", "s", "span",
+    "strong", "sub", "sup", "table", "tbody", "td", "th", "thead", "tr", "u", "ul",
+}
+_ALLOWED_ATTRS = {"colspan", "rowspan", "href", "src", "alt", "title"}
+_VOID_TAGS = {"br", "img"}
+_DROP_TAGS = {"script", "style", "iframe", "object", "embed", "svg", "math", "form", "input", "button", "link", "meta", "base"}
+
+
+def _safe_href(value: str) -> str | None:
+    parsed = urlsplit(value.strip())
+    if parsed.scheme.lower() in {"http", "https", "mailto"}:
+        return value.strip()
+    return None
+
+
+def _safe_src(value: str) -> str | None:
+    value = value.strip()
+    if re.match(r"^data:image/(?:png|jpeg|gif|webp);base64,", value, re.I):
+        return value
+    parsed = urlsplit(value)
+    if parsed.scheme.lower() in {"http", "https"}:
+        return value
+    return None
+
+
+class _Sanitizer(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip_depth = 0
+        self._skip_tag = ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        if self._skip_depth:
+            if tag == self._skip_tag:
+                self._skip_depth += 1
+            return
+        if tag in _DROP_TAGS:
+            self._skip_depth = 1
+            self._skip_tag = tag
+            return
+        if tag not in _ALLOWED_TAGS:
+            return
+        clean: list[tuple[str, str]] = []
+        for name, value in attrs:
+            name = name.lower()
+            if name not in _ALLOWED_ATTRS or value is None:
+                continue
+            if name == "href":
+                safe = _safe_href(value)
+                if safe is None:
+                    continue
+                clean.append((name, safe))
+            elif name == "src":
+                safe = _safe_src(value)
+                if safe is None:
+                    continue
+                clean.append((name, safe))
+            elif name in {"colspan", "rowspan"}:
+                if value.isdigit() and 1 <= int(value) <= 1000:
+                    clean.append((name, value))
+            else:
+                clean.append((name, value))
+        rendered = " ".join(f'{name}="{html.escape(value, quote=True)}"' for name, value in clean)
+        self.parts.append("<" + tag + (" " + rendered if rendered else "") + ">")
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if self._skip_depth:
+            if tag == self._skip_tag:
+                self._skip_depth -= 1
+            return
+        if tag in _ALLOWED_TAGS and tag not in _VOID_TAGS:
+            self.parts.append(f"</{tag}>")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if not self._skip_depth:
+            self.handle_starttag(tag, attrs)
+            if tag.lower() not in _VOID_TAGS:
+                self.handle_endtag(tag)
+
+    def handle_data(self, data: str) -> None:
+        if not self._skip_depth:
+            self.parts.append(html.escape(data, quote=False))
+
+    def handle_entityref(self, name: str) -> None:
+        if not self._skip_depth:
+            self.parts.append(html.escape(f"&{name};", quote=False))
+
+    def handle_charref(self, name: str) -> None:
+        if not self._skip_depth:
+            self.parts.append(html.escape(f"&#{name};", quote=False))
+
+
 def _sanitize(value: str) -> str:
-    value = _SCRIPT_RE.sub("", value)
-    return _EVENT_RE.sub("", value)
+    parser = _Sanitizer()
+    parser.feed(value)
+    parser.close()
+    return "".join(parser.parts)
 
 
 def _docx(path: Path) -> NativePreview:
