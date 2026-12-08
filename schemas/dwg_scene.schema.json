@@ -352,6 +352,12 @@
             "null"
           ]
         },
+        "image_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "kind": {
           "type": "string",
           "enum": [
@@ -499,6 +505,33 @@
         },
         "name": {
           "type": "string"
+        },
+        "paper_height_mm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "paper_size": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "paper_width_mm": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "plot_rotation": {
+          "format": "int16",
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
       "required": [
@@ -698,6 +731,13 @@
         }
       ]
     },
+    "color_gray": {
+      "description": "Precomputed grayscale colors aligned with `entities`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "drawing_units": {
       "type": "string"
     },
@@ -775,7 +815,7 @@
   ],
   "title": "SceneArtifact",
   "type": "object",
-  "x-dds-extractor-version": 43,
+  "x-dds-extractor-version": 54,
   "x-dds-geometry-kinds": [
     "line",
     "polyline",

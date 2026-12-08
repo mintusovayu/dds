@@ -456,6 +456,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::Line(line) => SceneGeometry {
             kind: "line".into(),
@@ -469,6 +470,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::LwPolyline(line) => {
             let mut points = Vec::new();
@@ -491,6 +493,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 anchor: None,
                 height: None,
                 rotation: None,
+                image_ref: None,
             }
         }
         EntityType::Polyline2D(line) => {
@@ -514,6 +517,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 anchor: None,
                 height: None,
                 rotation: None,
+                image_ref: None,
             }
         }
         EntityType::Polyline(line) => SceneGeometry {
@@ -533,6 +537,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::Shape(shape) => {
             let label = if shape.shape_name.is_empty() {
@@ -556,6 +561,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                     1.0
                 }),
                 rotation: Some(shape.rotation),
+                image_ref: None,
             }
         }
         EntityType::Tolerance(tolerance) => SceneGeometry {
@@ -576,6 +582,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 },
             ),
             rotation: Some(tolerance.direction.y.atan2(tolerance.direction.x)),
+            image_ref: None,
         },
         EntityType::Ray(ray) => SceneGeometry {
             kind: "line".into(),
@@ -595,6 +602,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::XLine(xline) => SceneGeometry {
             kind: "line".into(),
@@ -617,6 +625,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::Circle(circle) => SceneGeometry {
             kind: "circle".into(),
@@ -630,6 +639,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::Arc(arc) => SceneGeometry {
             kind: "arc".into(),
@@ -643,6 +653,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::AttributeDefinition(attribute) => SceneGeometry {
             kind: "text".into(),
@@ -662,6 +673,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             })),
             height: Some(attribute.height),
             rotation: Some(attribute.rotation),
+            image_ref: None,
         },
         EntityType::Polyline3D(polyline) => SceneGeometry {
             kind: "polyline".into(),
@@ -681,6 +693,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::Text(text) => SceneGeometry {
             kind: "text".into(),
@@ -690,12 +703,13 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             radius: None,
             start_angle: None,
             end_angle: None,
-            text: Some(text.value.clone()),
+            text: Some(crate::normalize_mtext(&text.value)),
             anchor: Some(point2(
                 &text.alignment_point.unwrap_or(text.insertion_point),
             )),
             height: Some(text.height),
             rotation: Some(text.rotation),
+            image_ref: None,
         },
         EntityType::MText(text) => SceneGeometry {
             kind: "text".into(),
@@ -709,6 +723,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: Some(point2(&text.insertion_point)),
             height: Some(text.height),
             rotation: Some(text.rotation),
+            image_ref: None,
         },
         EntityType::Hatch(hatch) => {
             let mut points = Vec::new();
@@ -742,6 +757,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 anchor: None,
                 height: None,
                 rotation: None,
+                image_ref: None,
             }
         }
         EntityType::Ellipse(ellipse) => {
@@ -779,6 +795,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 anchor: None,
                 height: None,
                 rotation: None,
+                image_ref: None,
             }
         }
         EntityType::Solid(solid) => {
@@ -802,6 +819,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 anchor: None,
                 height: None,
                 rotation: None,
+                image_ref: None,
             }
         }
         EntityType::Face3D(face) => {
@@ -825,6 +843,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                 anchor: None,
                 height: None,
                 rotation: None,
+                image_ref: None,
             }
         }
         EntityType::MLine(mline) => SceneGeometry {
@@ -845,6 +864,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::Spline(spline) => SceneGeometry {
             kind: "polyline".into(),
@@ -858,6 +878,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::RasterImage(image) => SceneGeometry {
             kind: "image".into(),
@@ -877,6 +898,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::Leader(leader) => {
             if leader.vertices.len() >= 2 {
@@ -898,6 +920,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                     anchor: None,
                     height: None,
                     rotation: None,
+                    image_ref: None,
                 }
             } else {
                 SceneGeometry {
@@ -912,6 +935,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                     anchor: None,
                     height: None,
                     rotation: None,
+                    image_ref: None,
                 }
             }
         }
@@ -932,6 +956,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                     anchor: None,
                     height: None,
                     rotation: None,
+                    image_ref: None,
                 }
             } else {
                 let use_clip = wipeout.clipping_enabled
@@ -985,6 +1010,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
                     anchor: None,
                     height: None,
                     rotation: None,
+                    image_ref: None,
                 }
             }
         }
@@ -1009,6 +1035,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         EntityType::Table(table) => SceneGeometry {
             kind: "rect".into(),
@@ -1031,6 +1058,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
         _ => SceneGeometry {
             kind: "unsupported".into(),
@@ -1044,6 +1072,7 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             anchor: None,
             height: None,
             rotation: None,
+            image_ref: None,
         },
     }
 }
@@ -1090,7 +1119,10 @@ mod tests {
             .iter()
             .min_by(|a, b| (a[0] - 5.0).abs().total_cmp(&(b[0] - 5.0).abs()))
             .unwrap();
-        assert!(mid[1] < 0.0, "bulge direction must be clockwise on screen: {mid:?}");
+        assert!(
+            mid[1] < 0.0,
+            "bulge direction must be clockwise on screen: {mid:?}"
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use super::{color_hex, SceneEntity, SceneGeometry, SceneTextLayout};
+use super::{color_hex, font_for_style, SceneEntity, SceneGeometry, SceneTextLayout};
 
 pub(super) fn collect_table(
     doc: &acadrust::CadDocument,
@@ -55,6 +55,12 @@ pub(super) fn collect_table(
             }
         })
         .collect();
+    let table_font_style = table
+        .base_style
+        .as_ref()
+        .map(|value| value.text_style_name.clone())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "Standard".to_string());
     let mut covered: HashSet<(usize, usize)> = HashSet::new();
     for range in &table.merged_ranges {
         for row in range.top_row..=range.bottom_row.min(table.rows.len().saturating_sub(1)) {
@@ -109,7 +115,7 @@ pub(super) fn collect_table(
                 clip: None,
                 visible,
                 aci: None,
-                font: None,
+                font: font_for_style(doc, &table_font_style),
                 space: space.to_string(),
                 layout: layout.to_string(),
                 block_path: block_path.to_vec(),
@@ -134,6 +140,7 @@ pub(super) fn collect_table(
                     anchor: None,
                     height: None,
                     rotation: None,
+                    image_ref: None,
                 },
                 text_layout: None,
             };
@@ -142,7 +149,7 @@ pub(super) fn collect_table(
                 let text = if cell.cell_type == acadrust::entities::CellType::Block {
                     cell.contents
                         .iter()
-                        .map(|content| content.value.formatted_value.clone())
+                        .map(|content| crate::normalize_mtext(&content.value.formatted_value))
                         .find(|value| !value.is_empty())
                         .unwrap_or_else(|| "[BLOCK]".to_string())
                 } else {
@@ -150,9 +157,9 @@ pub(super) fn collect_table(
                         .iter()
                         .map(|content| {
                             if !content.value.text.is_empty() {
-                                content.value.text.clone()
+                                crate::normalize_mtext(&content.value.text)
                             } else {
-                                content.value.formatted_value.clone()
+                                crate::normalize_mtext(&content.value.formatted_value)
                             }
                         })
                         .filter(|value| !value.is_empty())
@@ -160,12 +167,40 @@ pub(super) fn collect_table(
                         .join("\n")
                 };
                 if !text.is_empty() {
+                    let text_style = cell
+                        .contents
+                        .iter()
+                        .map(|value| value.text_style_name.clone())
+                        .find(|value| !value.is_empty())
+                        .or_else(|| {
+                            cell.style
+                                .as_ref()
+                                .map(|value| value.text_style_name.clone())
+                        })
+                        .or_else(|| {
+                            table
+                                .base_style
+                                .as_ref()
+                                .map(|value| value.text_style_name.clone())
+                        })
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or_else(|| "Standard".to_string());
+                    let text_rotation = direction.y.atan2(direction.x)
+                        + cell
+                            .contents
+                            .first()
+                            .map(|content| content.rotation)
+                            .unwrap_or(0.0);
                     let text_height = cell
                         .contents
                         .iter()
                         .map(|content| content.text_height)
                         .find(|value| value.is_finite() && *value > 0.0)
                         .unwrap_or((span_height * 0.6).max(0.1));
+                    let geometry = cell
+                        .contents
+                        .first()
+                        .and_then(|value| value.geometry.as_ref());
                     let attach = cell
                         .contents
                         .iter()
@@ -176,7 +211,10 @@ pub(super) fn collect_table(
                         })
                         .unwrap_or(1);
                     let margin = (span_height * 0.08).min(span_width * 0.08);
-                    let anchor = origin + direction * (x + margin) + normal * (-(y + margin));
+                    let anchor =
+                        acadrust::types::Vector3::new((x0 + x1) / 2.0, (y0 + y1) / 2.0, origin.z);
+                    let text_width = (span_width - 2.0 * margin).max(0.0);
+                    let anchor_attach = 5u8;
                     out.push(SceneEntity {
                         handle: format!("{handle}:text"),
                         kind: "TEXT".into(),
@@ -188,7 +226,7 @@ pub(super) fn collect_table(
                         clip: None,
                         visible,
                         aci: None,
-                        font: None,
+                        font: font_for_style(doc, &text_style),
                         space: space.to_string(),
                         layout: layout.to_string(),
                         block_path: block_path.to_vec(),
@@ -212,13 +250,14 @@ pub(super) fn collect_table(
                             text: Some(text),
                             anchor: Some([anchor.x, anchor.y]),
                             height: Some(text_height),
-                            rotation: Some(direction.y.atan2(direction.x)),
+                            rotation: Some(text_rotation),
+                            image_ref: None,
                         },
                         text_layout: Some(SceneTextLayout {
-                            halign: String::new(),
-                            valign: String::new(),
-                            attach: Some(attach),
-                            width: Some((span_width - 2.0 * margin).max(0.0)),
+                            halign: "Center".into(),
+                            valign: "Middle".into(),
+                            attach: Some(anchor_attach),
+                            width: Some(text_width),
                             line_spacing: Some(1.0),
                             width_factor: 1.0,
                             oblique: 0.0,

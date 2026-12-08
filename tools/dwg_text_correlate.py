@@ -1,4 +1,4 @@
-# Known-inactive DWG text subsystem (retained; see docs/dead-code-known-inactive.md).
+# Known-inactive DWG text subsystem; ask before deletion (see docs/dead-code-known-inactive.md).
 """Correlate effective DWG text with paired PDF page text.
 
 Real corpus files are not committed. This tool is the Phase B report driver.

@@ -12,7 +12,7 @@ from playwright.sync_api import Page
 def _scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 43,
+        "extractor_version": 54,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -133,7 +133,7 @@ def test_dwg_viewer_tool_palette_and_ruler(admin_page: Page) -> None:
 def _paper_scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 43,
+        "extractor_version": 54,
         "file_sha256": "b" * 64,
         "acad_version": "AC1032",
         "layouts": [
@@ -281,7 +281,7 @@ def _shx_scene() -> dict:
         font=DwgSceneFont(style="GOST type A"),
     )
     artifact = DwgSceneArtifact(
-        scene_format_version=3, extractor_version=43, file_sha256="d" * 64,
+        scene_format_version=3, extractor_version=54, file_sha256="d" * 64,
         acad_version="AC1032", layouts=(DwgSceneLayout("Model", "model"),),
         layers=(DwgSceneLayer("0", "#ffffff", True, True, 1),),
         entities=(text,), extents=(0.0, 0.0, 0.0, 80.0, 30.0, 0.0), stats=(),
@@ -335,7 +335,7 @@ def _hatch_scene() -> dict:
         [[35, 35], [65, 35], [65, 65], [35, 65]],
     ]
     return {
-        "scene_format_version": 3, "extractor_version": 43,
+        "scene_format_version": 3, "extractor_version": 54,
         "file_sha256": "e" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -396,7 +396,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
     from PIL import Image, ImageChops
 
     scene = {
-        "scene_format_version": 3, "extractor_version": 43,
+        "scene_format_version": 3, "extractor_version": 54,
         "file_sha256": "f" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -451,7 +451,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
 
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 43,
+        "scene_format_version": 3, "extractor_version": 54,
         "file_sha256": "a" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -487,7 +487,7 @@ def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
 
 def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 43,
+        "scene_format_version": 3, "extractor_version": 54,
         "file_sha256": "b" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}],
@@ -526,7 +526,7 @@ def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
 
 def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 43,
+        "scene_format_version": 3, "extractor_version": 54,
         "file_sha256": "c" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -564,7 +564,7 @@ def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
 
 def test_dwg_calibration_sets_coefficient(admin_page: Page) -> None:
     scene = {
-        "scene_format_version": 3, "extractor_version": 43,
+        "scene_format_version": 3, "extractor_version": 54,
         "file_sha256": "d" * 64, "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
         "layers": [{"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}],
@@ -1158,7 +1158,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 43,
+        "extractor_version": 54,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1174,12 +1174,31 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
         "**/api/documents/dwg-inline/dwg/scene?layout=Model*",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
     )
+    admin_page.route(
+        "**/api/documents/dwg-inline/pages/0/render",
+        lambda r: r.fulfill(status=200, content_type="image/png", body=(
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+            b"\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+            b"\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00"
+            b"\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82"
+        )),
+    )
     admin_page.evaluate(
         "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
         [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
     )
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
     admin_page.wait_for_selector(".doc-rail")
+    admin_page.wait_for_timeout(500)
+    assert admin_page.evaluate(
+        """() => {
+          const canvas = document.querySelector('.dwg-embed__canvas');
+          if (!canvas) return false;
+          const ctx = canvas.getContext('2d');
+          const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          return Array.from(data).some((value) => value !== 0);
+        }"""
+    ), "DWG canvas must not be blank"
     _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='0']")
     assert admin_page.locator(".dwg-viewer").count() == 0
@@ -1295,6 +1314,27 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     assert admin_page.locator(".dwg-embed [data-tool='pan']").count() == 0
     assert admin_page.locator(".dwg-embed [data-tool='fit']").count() == 0
     assert admin_page.locator(".dwg-embed [data-tool='layers']").count() == 0
+
+    # Gray/color is a stateful icon in the existing DWG toolbar.
+    gray_button = admin_page.locator(".dwg-embed [data-tool='gray']")
+    assert gray_button.count() == 1
+    assert gray_button.get_attribute("aria-pressed") == "false"
+    assert gray_button.get_attribute("title") == "Серое изображение"
+    gray_button.click()
+    admin_page.wait_for_timeout(100)
+    assert gray_button.get_attribute("aria-pressed") == "true"
+    assert gray_button.get_attribute("title") == "Цветное изображение"
+    assert gray_button.evaluate("el => el.classList.contains('is-active')") is True
+    gray_button.click()
+    admin_page.wait_for_timeout(100)
+    assert gray_button.get_attribute("aria-pressed") == "false"
+    assert gray_button.get_attribute("title") == "Серое изображение"
+    admin_page.locator('[data-tool="overlay"]').click()
+    admin_page.wait_for_timeout(300)
+    assert admin_page.locator(".dwg-embed__overlay-slider").is_visible()
+    assert admin_page.locator('[data-tool="overlay"]').get_attribute("aria-pressed") == "true"
+    admin_page.locator('[data-tool="crop"]').click()
+    assert admin_page.locator('[data-tool="crop"]').get_attribute("aria-pressed") == "true"
     admin_page.evaluate("window.DdsWorkspace.destroy('dwg-inline')")
 
 
@@ -1307,7 +1347,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 43,
+        "extractor_version": 54,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1358,7 +1398,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
     admin_page.locator("[data-view-mode='dwg']").click()
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
 
-    # Clicking a DWG link in the set carries previewMode=dwg.
+    # Clicking any document name in the set opens Render, not DWG.
     admin_page.evaluate(
         """() => {
           window.__opened = null;
@@ -1374,7 +1414,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
     assert link.count() == 1
     link.click()
     opened = admin_page.evaluate("window.__opened")
-    assert opened and opened["options"].get("previewMode") == "dwg"
+    assert opened and opened["options"].get("previewMode") == "render"
     admin_page.evaluate("window.DdsWorkspace.destroy('dwg-prefetch')")
 
 
@@ -1388,7 +1428,7 @@ def test_rail_keeps_layers_when_card_arrives_after_preview(admin_page: Page) -> 
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 43,
+        "extractor_version": 54,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1433,7 +1473,7 @@ def test_layer_order_stays_stable_after_visibility_toggle(admin_page: Page) -> N
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 43,
+        "extractor_version": 54,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1484,7 +1524,7 @@ def test_layer_toggle_preserves_user_view(admin_page: Page) -> None:
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 43,
+        "extractor_version": 54,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1546,7 +1586,7 @@ def test_paper_preview_white_sheet_and_hidden_viewport(admin_page: Page) -> None
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"], "Лист0": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 43,
+        "extractor_version": 54,
         "stats": {"entities": 4},
     }
     card = _dwg_card(doc_id)
@@ -1641,3 +1681,92 @@ def test_influence_panel_collapses_to_headers(admin_page: Page) -> None:
     assert head.get_attribute("aria-expanded") == "false"
     assert panel.locator(".doc-card__relations-grid").is_visible() is False
     admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
+
+
+def test_document_archive_rail_lists_entries(admin_page: Page) -> None:
+    """A native archive shows a rail section with entries and DWG marker."""
+    doc_id = "dwg-archive"
+    scene = _scene()
+    meta = {
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 54,
+        "stats": {"entities": 2},
+    }
+    card = _dwg_card(doc_id)
+    card["document"]["native_file_path"] = "TDM/1800-0000-270-DIA-013-2_NATIVE.zip"
+    card["document"]["native_file_name"] = "1800-0000-270-DIA-013-2_NATIVE.zip"
+    card["document"]["native_extension"] = ".zip"
+    admin_page.route(
+        "**/api/documents/dwg-archive/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-archive/dwg/meta",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-archive/dwg/scene?layout=Model*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-archive/archive/tree",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "available": True,
+            "count": 3,
+            "entries": [
+                {"path": "01.dwg", "kind": "dwg", "size": 10},
+                {"path": "02.pdf", "kind": "pdf", "size": 20},
+                {"path": "readme.txt", "kind": "file", "size": 5},
+            ],
+        })),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.zip"],
+    )
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])", timeout=15000)
+    section = admin_page.locator("[data-rail-section='archive']")
+    section.locator(".doc-rail__head").click()
+    admin_page.wait_for_selector("[data-archive-body] .doc-rail__archive-row", timeout=10000)
+    assert section.locator(".doc-rail__count").inner_text() == "3"
+    assert section.locator(".doc-rail__archive-row").count() == 3
+    assert section.locator(".doc-rail__archive-row.is-dwg").count() == 1
+
+
+def test_native_office_tab_renders_html(admin_page: Page) -> None:
+    """DOCX/XLSX native preview appears in the Native tab."""
+    doc_id = "native-office"
+    card = _dwg_card(doc_id)
+    card["document"]["native_file_path"] = "TDM/native.docx"
+    card["document"]["native_file_name"] = "native.docx"
+    card["document"]["native_extension"] = ".docx"
+    admin_page.route(
+        "**/api/documents/native-office/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        "**/api/documents/native-office/native/preview",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "kind": "office_html",
+            "provider": "mammoth-docx",
+            "html": "<p>Офисный документ</p>",
+            "sheets": [],
+            "warnings": [],
+        })),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'render'})",
+        [doc_id, "native.docx"],
+    )
+    admin_page.wait_for_selector("[data-view-mode='native']:not([hidden])", timeout=10000)
+    admin_page.locator("[data-view-mode='native']").click()
+    admin_page.wait_for_selector(f"#doc-native-{doc_id}:not([hidden])", timeout=10000)
+    admin_page.wait_for_function(
+        "id => document.getElementById('doc-native-' + id)?.innerText.includes('Офисный документ')",
+        arg=doc_id,
+        timeout=10000,
+    )

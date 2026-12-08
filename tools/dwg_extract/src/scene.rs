@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 43;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 54;
 pub const SCENE_GEOMETRY_KINDS: [&str; 12] = [
     "line",
     "polyline",
@@ -41,6 +41,14 @@ pub struct SceneLayer {
 pub struct SceneLayout {
     pub name: String,
     pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper_width_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper_height_mm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paper_size: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plot_rotation: Option<i16>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, JsonSchema)]
@@ -66,6 +74,8 @@ pub struct SceneGeometry {
     pub height: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_ref: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, JsonSchema)]
@@ -206,6 +216,9 @@ pub struct SceneArtifact {
     pub layouts: Vec<SceneLayout>,
     pub layers: Vec<SceneLayer>,
     pub entities: Vec<SceneEntity>,
+    /// Precomputed grayscale colors aligned with `entities`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_gray: Vec<String>,
     pub extents: Option<Vec<f64>>,
     pub paper_unit_mm: f64,
     pub drawing_units: String,
@@ -253,6 +266,22 @@ pub(super) fn color_hex(
         .rgb()
         .map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
         .unwrap_or_else(|| layer_color(doc, layer))
+}
+
+fn gray_hex(value: &str) -> String {
+    let raw = value.trim_start_matches('#');
+    if raw.len() != 6 {
+        return value.to_string();
+    }
+    let Ok(number) = u32::from_str_radix(raw, 16) else {
+        return value.to_string();
+    };
+    let red = (number >> 16) & 0xff;
+    let green = (number >> 8) & 0xff;
+    let blue = number & 0xff;
+    let gray =
+        ((red as f64 * 0.299 + green as f64 * 0.587 + blue as f64 * 0.114).round() as u32).min(255);
+    format!("#{gray:02x}{gray:02x}{gray:02x}")
 }
 
 fn bbox(entity: &EntityType) -> Option<Vec<f64>> {
@@ -382,6 +411,64 @@ fn viewport_clip(
     (points.len() >= 3).then_some(points)
 }
 
+fn fallback_family(style: &str) -> &'static str {
+    let value = style.to_lowercase();
+    if value.contains("arial")
+        || value.contains("narrow")
+        || value.contains("fast")
+        || value.contains("gefest")
+    {
+        "Arial Narrow"
+    } else {
+        "GOST 2.304 type A"
+    }
+}
+
+pub(super) fn font_for_style(doc: &acadrust::CadDocument, style: &str) -> Option<SceneFont> {
+    if style.is_empty() {
+        return None;
+    }
+    let record = doc.text_styles.get(style);
+    let (family, file, kind, big_font) = record
+        .map(|value| {
+            let family = (!value.true_type_font.is_empty()).then(|| value.true_type_font.clone());
+            let file = (!value.font_file.is_empty()).then(|| value.font_file.clone());
+            let kind = if value.is_shape_file {
+                Some("shape".to_string())
+            } else if !value.true_type_font.is_empty() {
+                Some("ttf".to_string())
+            } else if !value.font_file.is_empty() {
+                Some("shx".to_string())
+            } else {
+                None
+            };
+            let big_font = (!value.big_font_file.is_empty()).then(|| value.big_font_file.clone());
+            (family, file, kind, big_font)
+        })
+        .unwrap_or((None, None, None, None));
+    let (family, file, kind, big_font) = if family.is_none() {
+        let fallback = if file
+            .as_deref()
+            .map(|value| value.to_lowercase().contains("arial"))
+            .unwrap_or(false)
+        {
+            "Arial"
+        } else {
+            fallback_family(style)
+        };
+        (Some(fallback.to_string()), file, kind, big_font)
+    } else {
+        (family, file, kind, big_font)
+    };
+    Some(SceneFont {
+        style: style.to_string(),
+        family,
+        file,
+        kind,
+        big_font,
+    })
+}
+
 fn scene_font(doc: &acadrust::CadDocument, entity: &EntityType) -> Option<SceneFont> {
     let style = match entity {
         EntityType::Text(text) => Some(text.style.clone()),
@@ -390,9 +477,11 @@ fn scene_font(doc: &acadrust::CadDocument, entity: &EntityType) -> Option<SceneF
         EntityType::Shape(shape) => Some(shape.style_name.clone()),
         _ => None,
     }?;
-    if style.is_empty() {
-        return None;
-    }
+    let style = if style.is_empty() {
+        "Standard".to_string()
+    } else {
+        style
+    };
     let record = doc.text_styles.get(&style);
     let (family, file, kind, big_font) = record
         .map(|value| {
@@ -423,6 +512,20 @@ fn scene_font(doc: &acadrust::CadDocument, entity: &EntityType) -> Option<SceneF
             (family, file, kind, big_font)
         })
         .unwrap_or((None, None, None, None));
+    let (family, file, kind, big_font) = if family.is_none() {
+        let fallback = if file
+            .as_deref()
+            .map(|value| value.to_lowercase().contains("arial"))
+            .unwrap_or(false)
+        {
+            "Arial"
+        } else {
+            fallback_family(&style)
+        };
+        (Some(fallback.to_string()), file, kind, big_font)
+    } else {
+        (family, file, kind, big_font)
+    };
     Some(SceneFont {
         style,
         family,
@@ -539,7 +642,35 @@ pub(super) fn collect(
             return;
         }
         let handle = format!("{:?}", insert.common.handle);
-        for (index, child) in insert.explode_from_document(doc).iter().enumerate() {
+        let mut exploded = insert.explode_from_document(doc);
+        if let Some(record) = doc.block_records.get(&insert.block_name) {
+            let block_entities: Vec<EntityType> = doc
+                .entities_in_block(&record.name)
+                .into_iter()
+                .cloned()
+                .collect();
+            let expanded = insert.explode(&block_entities);
+            if expanded.len() > exploded.len() {
+                exploded = expanded;
+            }
+            if exploded.is_empty() && !block_entities.is_empty() {
+                let transform = insert.get_transform();
+                for (index, child) in block_entities.iter().enumerate() {
+                    let mut child = child.clone();
+                    child.as_entity_mut().apply_transform(&transform);
+                    let mut path = block_path.to_vec();
+                    path.push(insert.block_name.clone());
+                    collect(doc, &child, space, layout, &path, depth + 1, out, host_path);
+                    if let Some(last) = out.last_mut() {
+                        if last.handle.is_empty() || last.handle == "Handle(0)" {
+                            last.handle = format!("{}:raw:{index}", handle);
+                        }
+                    }
+                }
+                return;
+            }
+        }
+        for (index, child) in exploded.iter().enumerate() {
             let mut path = block_path.to_vec();
             path.push(insert.block_name.clone());
             collect(doc, child, space, layout, &path, depth + 1, out, host_path);
@@ -580,7 +711,7 @@ pub(super) fn collect(
                 aci: common.color.index(),
                 font: (!attribute.text_style.is_empty()).then(|| SceneFont {
                     style: attribute.text_style.clone(),
-                    family: None,
+                    family: Some(fallback_family(&attribute.text_style).to_string()),
                     file: None,
                     kind: None,
                     big_font: None,
@@ -605,10 +736,11 @@ pub(super) fn collect(
                     radius: None,
                     start_angle: None,
                     end_angle: None,
-                    text: Some(attribute.value.clone()),
+                    text: Some(crate::normalize_mtext(&attribute.value)),
                     anchor: Some(point2(&attribute.insertion_point)),
                     height: Some(attribute.height),
                     rotation: Some(attribute.rotation),
+                    image_ref: None,
                 },
                 text_layout: None,
             });
@@ -648,6 +780,7 @@ pub(super) fn collect(
                 anchor: None,
                 height: None,
                 rotation: None,
+                image_ref: None,
             }
         } else {
             SceneGeometry {
@@ -662,6 +795,7 @@ pub(super) fn collect(
                 anchor: Some([underlay.insertion_point.x, underlay.insertion_point.y]),
                 height: Some(1.0),
                 rotation: Some(underlay.rotation),
+                image_ref: None,
             }
         };
         out.push(SceneEntity {
@@ -770,10 +904,147 @@ pub(super) fn collect(
                     anchor: None,
                     height: None,
                     rotation: None,
+                    image_ref: None,
                 },
                 text_layout: None,
             });
         }
+        return;
+    }
+    if let EntityType::RasterImage(image) = entity {
+        let common = &image.common;
+        let color = color_hex(doc, &common.layer, common.color);
+        let lineweight = common.line_weight.millimeters().or_else(|| {
+            doc.layers
+                .get(&common.layer)
+                .and_then(|layer| layer.line_weight.millimeters())
+        });
+        let u = image.u_vector;
+        let v = image.v_vector;
+        let size = image.size;
+        let p0 = image.insertion_point;
+        let p1 = acadrust::types::Vector3::new(p0.x + u.x * size.x, p0.y + u.y * size.x, p0.z);
+        let p2 = acadrust::types::Vector3::new(p1.x + v.x * size.y, p1.y + v.y * size.y, p1.z);
+        let p3 = acadrust::types::Vector3::new(p0.x + v.x * size.y, p0.y + v.y * size.y, p0.z);
+        let points = vec![[p0.x, p0.y], [p1.x, p1.y], [p2.x, p2.y], [p3.x, p3.y]];
+        let xs: Vec<f64> = points.iter().map(|p| p[0]).collect();
+        let ys: Vec<f64> = points.iter().map(|p| p[1]).collect();
+        let bbox = vec![
+            xs.iter().cloned().fold(f64::INFINITY, f64::min),
+            ys.iter().cloned().fold(f64::INFINITY, f64::min),
+            0.0,
+            xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+            ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+            0.0,
+        ];
+        out.push(SceneEntity {
+            handle: format!("{:?}", common.handle),
+            kind: "IMAGE".into(),
+            layer: common.layer.clone(),
+            color,
+            draw_order: 0,
+            viewport_id: None,
+            model_units_per_paper: None,
+            clip: None,
+            visible: !common.invisible,
+            aci: common.color.index(),
+            font: None,
+            space: space.to_string(),
+            layout: layout.to_string(),
+            block_path: block_path.to_vec(),
+            bbox: Some(bbox),
+            lineweight,
+            line_type: None,
+            underlay: Some(SceneUnderlay {
+                file_path: image.file_path.clone(),
+                page_name: String::new(),
+                insertion: [p0.x, p0.y],
+                x_scale: (u.x * u.x + u.y * u.y).sqrt(),
+                y_scale: (v.x * v.x + v.y * v.y).sqrt(),
+                rotation: u.y.atan2(u.x),
+                clip: Some(points.clone()),
+            }),
+            fill_pattern: None,
+            fill_gradient: None,
+            fill_loops: None,
+            hatch_loops: None,
+            text_paths: None,
+            geometry: SceneGeometry {
+                kind: "image".into(),
+                points: Some(points),
+                closed: Some(true),
+                center: None,
+                radius: None,
+                start_angle: None,
+                end_angle: None,
+                text: None,
+                anchor: None,
+                height: None,
+                rotation: None,
+                image_ref: None,
+            },
+            text_layout: None,
+        });
+        return;
+    }
+    if let EntityType::Ole2Frame(ole) = entity {
+        let common = &ole.common;
+        let color = color_hex(doc, &common.layer, common.color);
+        let lineweight = common.line_weight.millimeters().or_else(|| {
+            doc.layers
+                .get(&common.layer)
+                .and_then(|layer| layer.line_weight.millimeters())
+        });
+        let x0 = ole.upper_left_corner.x.min(ole.lower_right_corner.x);
+        let x1 = ole.upper_left_corner.x.max(ole.lower_right_corner.x);
+        let y0 = ole.upper_left_corner.y.min(ole.lower_right_corner.y);
+        let y1 = ole.upper_left_corner.y.max(ole.lower_right_corner.y);
+        let image_ref = match ole.presentation() {
+            Some(acadrust::entities::OlePresentation::Raster(bytes)) => store_image(&bytes),
+            Some(acadrust::entities::OlePresentation::Emf(bytes)) => store_payload(&bytes, "emf"),
+            Some(acadrust::entities::OlePresentation::Wmf(bytes)) => store_payload(&bytes, "wmf"),
+            _ => None,
+        };
+        out.push(SceneEntity {
+            handle: format!("{:?}", common.handle),
+            kind: "OLE2FRAME".into(),
+            layer: common.layer.clone(),
+            color,
+            draw_order: 0,
+            viewport_id: None,
+            model_units_per_paper: None,
+            clip: None,
+            visible: !common.invisible,
+            aci: common.color.index(),
+            font: None,
+            space: space.to_string(),
+            layout: layout.to_string(),
+            block_path: block_path.to_vec(),
+            bbox: Some(vec![x0, y0, 0.0, x1, y1, 0.0]),
+            lineweight,
+            line_type: None,
+            underlay: None,
+            fill_pattern: None,
+            fill_gradient: None,
+            fill_loops: None,
+            hatch_loops: None,
+            text_paths: None,
+            geometry: SceneGeometry {
+                kind: "image".into(),
+                points: Some(vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]),
+                closed: Some(true),
+                center: None,
+                radius: None,
+                start_angle: None,
+                end_angle: None,
+                text: None,
+                anchor: None,
+                height: None,
+                rotation: None,
+                image_ref,
+            },
+            text_layout: None,
+        });
         return;
     }
     if let EntityType::Extended(extended) = entity {
@@ -1073,6 +1344,75 @@ fn clip_infinite_lines(entities: &mut [SceneEntity], rect: [f64; 4]) {
     }
 }
 
+fn asset_cache_dir() -> std::path::PathBuf {
+    std::env::var_os("DDS_DWG_ASSET_CACHE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("dds-dwg-assets"))
+}
+
+fn store_payload(bytes: &[u8], extension: &str) -> Option<String> {
+    if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 {
+        return None;
+    }
+    let digest = Sha256::digest(bytes);
+    let name = format!("{digest:x}.{extension}");
+    let dir = asset_cache_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return None;
+    }
+    let path = dir.join(&name);
+    if !path.exists() && std::fs::write(&path, bytes).is_err() {
+        return None;
+    }
+    Some(name)
+}
+
+fn store_image(bytes: &[u8]) -> Option<String> {
+    let extension = if bytes.starts_with(b"\x89PNG") {
+        "png"
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        "jpg"
+    } else if bytes.starts_with(b"GIF8") {
+        "gif"
+    } else {
+        "bmp"
+    };
+    store_payload(bytes, extension)
+}
+
+fn data_uri(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let a = chunk[0] as u32;
+        let b = chunk.get(1).copied().unwrap_or(0) as u32;
+        let c = chunk.get(2).copied().unwrap_or(0) as u32;
+        let value = (a << 16) | (b << 8) | c;
+        out.push(TABLE[((value >> 18) & 63) as usize] as char);
+        out.push(TABLE[((value >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((value >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(value & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    let prefix = if bytes.starts_with(b"\x89PNG") {
+        "data:image/png;base64,"
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        "data:image/jpeg;base64,"
+    } else if bytes.starts_with(b"GIF8") {
+        "data:image/gif;base64,"
+    } else {
+        "data:image/bmp;base64,"
+    };
+    format!("{prefix}{out}")
+}
+
 pub fn scene_schema() -> String {
     let schema = schemars::schema_for!(SceneArtifact);
     let mut value = serde_json::to_value(schema).unwrap_or_default();
@@ -1097,6 +1437,32 @@ pub fn extract_scene_file(path: &str, max_entities: usize) -> Result<SceneArtifa
     extract_scene_file_layout(path, max_entities, None)
 }
 
+#[derive(Clone)]
+struct LayoutPaper {
+    width_mm: f64,
+    height_mm: f64,
+    size_name: String,
+    rotation: i16,
+}
+
+fn layout_paper_map(doc: &acadrust::CadDocument) -> BTreeMap<u64, LayoutPaper> {
+    let mut result = BTreeMap::new();
+    for object in doc.objects.values() {
+        if let ObjectType::Layout(layout) = object {
+            result.insert(
+                layout.block_record.value(),
+                LayoutPaper {
+                    width_mm: layout.paper_width,
+                    height_mm: layout.paper_height,
+                    size_name: layout.paper_size.clone(),
+                    rotation: layout.plot_rotation,
+                },
+            );
+        }
+    }
+    result
+}
+
 pub fn extract_scene_file_layout(
     path: &str,
     max_entities: usize,
@@ -1111,17 +1477,31 @@ pub fn extract_scene_file_layout(
     let mut reader = DwgReader::from_file(Path::new(path)).map_err(|err| err.to_string())?;
     let doc = reader.read().map_err(|err| err.to_string())?;
     let names = layout_names(&doc);
-    let mut layouts = doc
+    let paper_by_block = layout_paper_map(&doc);
+    let layouts = doc
         .block_records
         .iter()
         .filter(|record| record.name == "*Model_Space" || record.name.starts_with("*Paper_Space"))
-        .map(|record| SceneLayout {
-            name: layout_name(&record.name, record.handle.value(), &names),
-            kind: if record.name == "*Model_Space" {
-                "model".into()
-            } else {
-                "paper".into()
-            },
+        .map(|record| {
+            let paper = paper_by_block.get(&record.handle.value());
+            SceneLayout {
+                name: layout_name(&record.name, record.handle.value(), &names),
+                kind: if record.name == "*Model_Space" {
+                    "model".into()
+                } else {
+                    "paper".into()
+                },
+                paper_width_mm: paper
+                    .filter(|value| value.width_mm.is_finite() && value.width_mm > 0.0)
+                    .map(|value| value.width_mm),
+                paper_height_mm: paper
+                    .filter(|value| value.height_mm.is_finite() && value.height_mm > 0.0)
+                    .map(|value| value.height_mm),
+                paper_size: paper
+                    .map(|value| value.size_name.clone())
+                    .filter(|value| !value.is_empty()),
+                plot_rotation: paper.map(|value| value.rotation),
+            }
         })
         .collect::<Vec<_>>();
     let target_layout: Option<String> = match only_layout {
@@ -1374,6 +1754,10 @@ pub fn extract_scene_file_layout(
         acad_version: version,
         layouts,
         layers: layers.into_values().collect(),
+        color_gray: entities
+            .iter()
+            .map(|entity| gray_hex(&entity.color))
+            .collect(),
         entities,
         extents: extents.map(|value| value.to_vec()),
         paper_unit_mm: if doc.header.measurement == 1 {
@@ -1518,6 +1902,7 @@ mod tests {
                 anchor: None,
                 height: None,
                 rotation: None,
+                image_ref: None,
             },
             text_layout: None,
         }

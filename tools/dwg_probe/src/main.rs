@@ -1,3 +1,4 @@
+use acadrust::objects::ObjectType;
 use acadrust::{DwgReader, EntityType};
 use regex::Regex;
 use serde::Serialize;
@@ -28,6 +29,20 @@ struct Counts {
 }
 
 #[derive(Serialize)]
+struct LayoutProbe {
+    name: String,
+    paper_width_mm: f64,
+    paper_height_mm: f64,
+    paper_size: String,
+    plot_rotation: i16,
+    plot_paper_units: i16,
+    plot_scale_numerator: f64,
+    plot_scale_denominator: f64,
+    plot_scale_type: i16,
+    plot_scale_factor: f64,
+}
+
+#[derive(Serialize)]
 struct Output {
     format: u32,
     file: String,
@@ -36,6 +51,7 @@ struct Output {
     version: String,
     entities: Vec<ExtractedEntity>,
     counts: Counts,
+    layouts: Vec<LayoutProbe>,
     parse_ms: u128,
 }
 
@@ -75,6 +91,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let doc = reader.read()?;
     let mut counts = Counts { entities: 0, text: 0, mtext: 0, attributes: 0, dimensions: 0, tables: 0, inserts: 0, geometry: 0, unknown: 0 };
     let mut entities = Vec::new();
+    let mut layouts = Vec::new();
+    for object in doc.objects.values() {
+        if let ObjectType::Layout(layout) = object {
+            layouts.push(LayoutProbe {
+                name: layout.name.clone(),
+                paper_width_mm: layout.paper_width,
+                paper_height_mm: layout.paper_height,
+                paper_size: layout.paper_size.clone(),
+                plot_rotation: layout.plot_rotation,
+                plot_paper_units: layout.plot_paper_units,
+                plot_scale_numerator: layout.plot_scale_numerator,
+                plot_scale_denominator: layout.plot_scale_denominator,
+                plot_scale_type: layout.plot_scale_type,
+                plot_scale_factor: layout.plot_scale_factor,
+            });
+        }
+    }
     for entity in doc.entities() {
         counts.entities += 1;
         let common = entity.common();
@@ -106,6 +139,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         version: version.trim_end_matches('\0').to_string(),
         entities,
         counts,
+        layouts,
         parse_ms: started.elapsed().as_millis(),
     };
     println!("{}", serde_json::to_string(&out)?);

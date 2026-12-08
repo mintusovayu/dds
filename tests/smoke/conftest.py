@@ -967,3 +967,18 @@ def admin_page(
         smoke_credentials["password"],
     )
     return page
+
+
+@pytest.fixture(scope="package", autouse=True)
+def _release_playwright_event_loop():
+    """Playwright sync API leaves a running loop; reset it for later tests."""
+    yield
+    import asyncio
+    policy = asyncio.get_event_loop_policy()
+    try:
+        loop = policy.get_event_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None and loop.is_running():
+        loop.stop()
+    policy.set_event_loop(None)
