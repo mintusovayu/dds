@@ -21,6 +21,7 @@ from dds_core.application.dwg_scene_service import (
 from dds_core.domain.dwg import DwgExtractorError, DwgLimits
 from dds_core.domain.dwg_artifacts import (
     DwgArtifactContractError,
+    DwgMeshArtifact,
     validate_meta_payload,
 )
 from dds_core.domain.dwg_scene import (
@@ -36,7 +37,7 @@ from ..documents import resolve_dwg_source, resolve_native_file
 
 router = APIRouter()
 _T = TypeVar("_T")
-_MESH_CACHE: OrderedDict[tuple[str, int, int, int], dict] = OrderedDict()
+_MESH_CACHE: OrderedDict[tuple[str, int, int, int], DwgMeshArtifact] = OrderedDict()
 _MESH_LOCK = threading.Lock()
 _MESH_MAX_ENTRIES = 2
 _MESH_MAX_BYTES = 256 * 1024 * 1024
@@ -267,7 +268,7 @@ async def dwg_mesh(
     max_triangles: int = Query(default=200_000, ge=1_000, le=1_000_000),
     *,
     deps: DocumentDepsDep,
-) -> dict:
+) -> DwgMeshArtifact:
     extractor = deps.dwg_mesh_extractor
     if extractor is None:
         raise HTTPException(status_code=503, detail="DWG 3D mesh недоступен.")

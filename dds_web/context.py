@@ -31,6 +31,7 @@ from dds_core.domain.dwg_text import IDwgTextIndexingService
 from dds_core.domain.event_bus import IEventBus
 from dds_core.domain.maintenance import (
     IDatabaseMaintenanceService,
+    IEditableFileRepository,
     INativeFileRepository,
 )
 from dds_core.domain.relations import IDocumentRelationService
@@ -76,7 +77,7 @@ class APIContext:
         document_relation_service: IDocumentRelationService | None = None,
         document_set_export_service: IDocumentSetExportService | None = None,
         native_file_repository: INativeFileRepository | None = None,
-        editable_file_repository: object | None = None,
+        editable_file_repository: IEditableFileRepository | None = None,
         database_maintenance_service: IDatabaseMaintenanceService | None = None,
         database_mode: str = "normal",
         active_db_path: str = "",
@@ -269,7 +270,7 @@ class SearchDeps:
     native_file_repository: INativeFileRepository | None
     event_bus: IEventBus | None
     enrichment_cache: SearchEnrichmentCache | None = None
-    editable_file_repository: object | None = None
+    editable_file_repository: IEditableFileRepository | None = None
 
 
 @dataclass(frozen=True)
@@ -290,7 +291,7 @@ class DocumentDeps:
     document_set_export_service: IDocumentSetExportService | None
     native_file_repository: INativeFileRepository | None
     event_bus: IEventBus | None
-    editable_file_repository: object | None = None
+    editable_file_repository: IEditableFileRepository | None = None
     render_semaphore: asyncio.Semaphore | None = None
     render_socket: str | None = None
     dwg_scene_service: IDwgSceneService | None = None

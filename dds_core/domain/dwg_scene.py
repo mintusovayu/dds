@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from .dwg import DwgLimits
+from .dwg_artifacts import DwgMeshArtifact, DwgMetaArtifact
 from .dwg_scene_contract_generated import (
     DWG_SCENE_EXTRACTOR_VERSION,
     DWG_SCENE_FORMAT_VERSION,
@@ -794,7 +795,7 @@ class IDwgSceneExtractor(Protocol):
 
 @runtime_checkable
 class IDwgMetaExtractor(Protocol):
-    def extract(self, path: str, *, limits: DwgLimits) -> dict[str, Any]: ...
+    def extract(self, path: str, *, limits: DwgLimits) -> DwgMetaArtifact: ...
 
 
 @runtime_checkable
@@ -807,7 +808,7 @@ class IDwgMeshExtractor(Protocol):
         *,
         limits: DwgLimits,
         max_triangles: int | None = None,
-    ) -> dict[str, Any]: ...
+    ) -> DwgMeshArtifact: ...
 
 
 @runtime_checkable

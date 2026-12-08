@@ -220,7 +220,7 @@ def match_editable_candidates(
     primary = match_editable_files(pdf_paths, native_paths)
     primary_paths = {item.file_path for item in primary}
     result = list(primary)
-    pdf_by_identity = {}
+    pdf_by_identity: dict[str, list[tuple[str, str]]] = {}
     for path, doc_id in pdf_paths.items():
         stem, _ = _parts(path)
         identity = _identity(stem)

@@ -8,10 +8,9 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any
 
 from ..domain.dwg import DwgExtractorError, DwgLimits
-from ..domain.dwg_artifacts import validate_meta_payload
+from ..domain.dwg_artifacts import DwgMetaArtifact, validate_meta_payload
 
 
 class SubprocessDwgMetaExtractor:
@@ -23,13 +22,13 @@ class SubprocessDwgMetaExtractor:
             if not found:
                 raise ValueError(f"DWG sidecar not found: {binary_path}")
             self._binary_path = found
-        self._cache: dict[tuple[str, int, int], dict[str, Any]] = {}
+        self._cache: dict[tuple[str, int, int], DwgMetaArtifact] = {}
 
     @property
     def binary_path(self) -> str:
         return self._binary_path
 
-    def extract(self, path: str, *, limits: DwgLimits) -> dict[str, Any]:
+    def extract(self, path: str, *, limits: DwgLimits) -> DwgMetaArtifact:
         source = Path(path)
         if not source.is_file():
             raise DwgExtractorError(f"DWG not found: {path}")

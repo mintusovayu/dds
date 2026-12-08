@@ -16,10 +16,14 @@ from ..domain.dwg_pdf_matching import (
     match_dwg_to_pdf,
     parse_profile,
 )
-from ..domain.maintenance import IDwgPdfLinkRepository, INativeFileRepository
+from ..domain.maintenance import (
+    IDwgPdfLinkRepository,
+    IEditableFileRepository,
+    INativeFileRepository,
+)
 from ..domain.repositories import IDocumentRepository
 from ..domain.scanning import IScanner
-from .editable_matcher import match_editable_candidates, match_editable_files
+from .editable_matcher import EditableMatch, match_editable_candidates, match_editable_files
 
 
 class NativeFileService:
@@ -33,7 +37,7 @@ class NativeFileService:
         rd_directory: str,
         dwg_pdf_link_repository: IDwgPdfLinkRepository | None = None,
         dwg_pdf_policy: str = core_config.DWG_PDF_MATCH_POLICY_DEFAULT,
-        editable_repository: object | None = None,
+        editable_repository: IEditableFileRepository | None = None,
     ) -> None:
         if dwg_pdf_policy not in {"legacy", "shadow", "v1"}:
             raise ValueError("dwg_pdf_policy должен быть legacy, shadow или v1")
@@ -246,8 +250,10 @@ class NativeFileService:
         }
 
     @staticmethod
-    def _primary_candidates(candidates: list[object]) -> list[object]:
-        chosen: dict[str, object] = {}
+    def _primary_candidates(
+        candidates: list[EditableMatch],
+    ) -> list[EditableMatch]:
+        chosen: dict[str, EditableMatch] = {}
         for item in candidates:
             current = chosen.get(item.doc_id)
             if current is None:
@@ -261,7 +267,7 @@ class NativeFileService:
                 chosen[item.doc_id] = item
         return list(chosen.values())
 
-    def _write_editable_candidates(self, candidates: list[object]) -> None:
+    def _write_editable_candidates(self, candidates: list[EditableMatch]) -> None:
         repository = self._editable_repository
         if repository is None:
             return

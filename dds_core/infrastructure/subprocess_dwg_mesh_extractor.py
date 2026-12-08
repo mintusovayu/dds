@@ -8,10 +8,9 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any
 
 from ..domain.dwg import DwgExtractorError, DwgLimits
-from ..domain.dwg_artifacts import validate_mesh_payload
+from ..domain.dwg_artifacts import DwgMeshArtifact, validate_mesh_payload
 
 
 class SubprocessDwgMeshExtractor:
@@ -32,7 +31,7 @@ class SubprocessDwgMeshExtractor:
 
     def extract(
         self, path: str, *, limits: DwgLimits, max_triangles: int | None = None
-    ) -> dict[str, Any]:
+    ) -> DwgMeshArtifact:
         source = Path(path)
         if not source.is_file():
             raise DwgExtractorError(f"DWG not found: {path}")
