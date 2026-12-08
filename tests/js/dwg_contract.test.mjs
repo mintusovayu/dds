@@ -9,6 +9,9 @@ const GENERATED = readFileSync(
 const CONTRACT = readFileSync(
   new URL("../../dds_web/static/js/dwg_scene_contract.js", import.meta.url), "utf8"
 );
+const EXTRACTOR_VERSION = Number(
+  /extractorVersion:\s*(\d+)/.exec(GENERATED)?.[1] || "0"
+);
 
 function boot() {
   const window = {};
@@ -25,7 +28,7 @@ function boot() {
 function scene() {
   return {
     scene_format_version: 3,
-    extractor_version: 51,
+    extractor_version: EXTRACTOR_VERSION,
     file_sha256: "a".repeat(64),
     acad_version: "AC1032",
     layouts: [{ name: "Model", kind: "model" }],
