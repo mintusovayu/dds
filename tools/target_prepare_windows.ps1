@@ -35,9 +35,6 @@
 .PARAMETER ReleaseZip
     Release zip produced by tools/dds_release.py build.
 
-.PARAMETER MetricsRoot
-    Writable directory outside the corpus.
-
 .PARAMETER Port
     DDS HTTP port. 0 = read from config.
 
@@ -62,9 +59,6 @@
 .PARAMETER SkipDeploy
     Do not deploy; only prepare/inventory/smoke an already-updated target.
 
-.PARAMETER FullAudit
-    Run sidecar --audit for every DWG. Can take hours.
-
 .PARAMETER AuditTimeoutSeconds
     Per-file sidecar audit timeout.
 
@@ -76,8 +70,7 @@
     powershell -ExecutionPolicy Bypass -File .\target_prepare_windows.ps1 `
       -DdsRoot C:\DDS\app `
       -CorpusRoot D:\РД `
-      -ReleaseZip C:\DDS\DDS_CUTOVER\dds-1.2.42.zip `
-      -MetricsRoot C:\DDS-Test `
+      -ReleaseZip C:\DDS\DDS_CUTOVER\dds-1.2.81.zip `
       -Port 8000
 
 .EXAMPLE
@@ -103,13 +96,11 @@ param(
 
     [string]$ReleaseZip = '',
 
-    [string]$MetricsRoot = 'C:\DDS-Test',
     [int]$Port = 0,
     [string]$DocId = '',
-    [string]$ExpectedSidecarSha256 = 'bccd6c55356e2fbe54b8ffe5487fcb19f587306fef2f58783b4ea8dd165e1864',
-    [string]$ExpectedReleaseSha256 = '',
+    [string]$ExpectedSidecarSha256 = '3de84c181d70e1fd4f682c165fe0192a2934ea4733ea0ff1bfdeda454f105394',
+    [string]$ExpectedReleaseSha256 = 'beb99a87860f4d986889b9097b536ed7f7c17043de2c9dd1f9e47cbc98bcc7e6',
     [switch]$SkipDeploy,
-    [switch]$FullAudit,
     [int]$AuditTimeoutSeconds = 180,
     [switch]$OpenBrowser
 )
@@ -122,9 +113,6 @@ $script:Phase = 0
 $script:ReleaseVersion = ''
 $script:ReleaseSha = ''
 $script:SidecarSha = ''
-$script:AuditCsv = ''
-$script:InventoryCsv = ''
-$script:SummaryPath = ''
 
 function Write-Phase {
     param([string]$Text)
@@ -618,18 +606,8 @@ function Assert-RuntimeLayout {
 }
 
 # ---------------------------------------------------------------- main
-$logDir = Join-Path $MetricsRoot 'logs'
-$auditDir = Join-Path $MetricsRoot 'audit'
-$auditFilesDir = Join-Path $auditDir 'files'
-$browserDir = Join-Path $MetricsRoot 'browser'
-$beforeDir = Join-Path $MetricsRoot 'before'
-
-New-Item -ItemType Directory -Force `
-    $MetricsRoot, $logDir, $auditDir, $auditFilesDir, $browserDir, $beforeDir | Out-Null
-
-$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-$logPath = Join-Path $logDir "target-prepare-$stamp.log"
-Start-Transcript -Path $logPath -Force | Out-Null
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("dds-target-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
 
 try {
     Assert-Admin
@@ -662,11 +640,6 @@ try {
         if ($runtime.Path) { Write-Host ("       {0}" -f $runtime.Path) }
     }
 
-    $free = (Get-PSDrive -PSProvider FileSystem -Name ([IO.Path]::GetPathRoot($MetricsRoot).TrimEnd('\')) -ErrorAction SilentlyContinue)
-    if ($null -ne $free) {
-        Write-Ok ("free space on metrics drive: {0:N1} GB" -f ($free.Free / 1GB))
-    }
-
     if ($DocId -match '^<.*>$') {
         Write-Warn 'DocId is a placeholder; API meta/bootstrap smoke will be skipped.'
         $DocId = ''
@@ -676,12 +649,10 @@ try {
         if (-not $ReleaseZip) { Fail 'ReleaseZip is required unless -SkipDeploy is used.' }
         Assert-File $ReleaseZip 'Release zip'
         $zipSha = Get-Sha256 (Resolve-Path -LiteralPath $ReleaseZip).Path
-        $sidecarShaFile = "$ReleaseZip.sha256"
-        Assert-File $sidecarShaFile 'Release sha256'
-
         $expected = $ExpectedReleaseSha256
-        if (-not $expected) {
-            $expected = ((Get-Content -LiteralPath $sidecarShaFile -TotalCount 1) -split '\s+')[0]
+        $controlSha = Join-Path (Split-Path -Parent $ReleaseZip) 'RELEASE-SHA256.txt'
+        if (-not $expected -and (Test-Path -LiteralPath $controlSha)) {
+            $expected = ((Get-Content -LiteralPath $controlSha -TotalCount 1) -split '\s+')[0]
         }
         if ($zipSha -ne $expected.ToLowerInvariant()) {
             Fail ("release sha mismatch: expected {0}, got {1}" -f $expected, $zipSha)
@@ -742,7 +713,7 @@ try {
         New-Item -ItemType Directory -Force -Path $ddsAssets, $ddsTools | Out-Null
 
         Write-Phase 'Deploy runtime only'
-        $robolog = Join-Path $logDir "robocopy-$stamp.log"
+        $robolog = Join-Path $tempRoot "robocopy.log"
 
         Copy-ReleaseTree (Join-Path $stage 'dds_core') (Join-Path $DdsRoot 'dds_core') $robolog
         Copy-ReleaseTree (Join-Path $stage 'dds_web') (Join-Path $DdsRoot 'dds_web') $robolog
@@ -885,30 +856,18 @@ try {
     }
 
     Write-Phase 'Corpus inventory'
-    $script:InventoryCsv = Join-Path $MetricsRoot 'dwg-files.csv'
     $files = @(Get-ChildItem -LiteralPath $CorpusRoot -Recurse -File -Filter '*.dwg' -ErrorAction Stop)
     if ($files.Count -eq 0) { Fail 'No DWG files found in corpus' }
-    $files |
-        Select-Object FullName, Length, LastWriteTime |
-        Export-Csv -LiteralPath $script:InventoryCsv -NoTypeInformation -Encoding UTF8
     $totalBytes = ($files | Measure-Object -Property Length -Sum).Sum
-    $inventorySummary = [pscustomobject]@{
-        files = $files.Count
-        bytes = [int64]$totalBytes
-        gb = [math]::Round($totalBytes / 1GB, 2)
-        corpus = $CorpusRoot
-        generated_at = (Get-Date).ToString('o')
-    }
-    $inventorySummary | ConvertTo-Json | Tee-Object -FilePath (Join-Path $MetricsRoot 'corpus-summary.json')
     Write-Ok ("inventory: {0} files / {1:N2} GB" -f $files.Count, ($totalBytes / 1GB))
 
     Write-Phase 'Sidecar smoke'
     $first = $files | Select-Object -First 1
     $sidecar = Join-Path $DdsRoot 'dds_tools\dwg_extract\bin\dds-dwg-extract.exe'
     Assert-File $sidecar 'sidecar'
-    $smokeAudit = Join-Path $auditDir 'smoke-audit.json'
-    $smokeMeta = Join-Path $auditDir 'smoke-meta.json'
-    $smokeScene = Join-Path $auditDir 'smoke-scene.json'
+    $smokeAudit = Join-Path $tempRoot 'smoke-audit.json'
+    $smokeMeta = Join-Path $tempRoot 'smoke-meta.json'
+    $smokeScene = Join-Path $tempRoot 'smoke-scene.json'
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $proc = Start-Process -FilePath $sidecar `
@@ -932,159 +891,44 @@ try {
     Write-Ok 'meta/scene smoke OK'
 
     Write-Phase 'API smoke'
-    $health | ConvertTo-Json -Depth 10 | Out-File -FilePath (Join-Path $MetricsRoot 'http-health.json') -Encoding UTF8
     if ($DocId) {
-        $meta = Invoke-RestMethod -Uri "$base/api/documents/$DocId/dwg/meta" -TimeoutSec 60
-        $meta | ConvertTo-Json -Depth 20 | Out-File -FilePath (Join-Path $MetricsRoot 'smoke-meta-api.json') -Encoding UTF8
-        $bootstrap = Invoke-RestMethod -Uri "$base/api/documents/$DocId/dwg/bootstrap?layout=auto" -TimeoutSec 120
-        $bootstrap | ConvertTo-Json -Depth 20 | Out-File -FilePath (Join-Path $MetricsRoot 'smoke-bootstrap-api.json') -Encoding UTF8
+        $null = Invoke-RestMethod -Uri "$base/api/documents/$DocId/dwg/meta" -TimeoutSec 60
+        $null = Invoke-RestMethod -Uri "$base/api/documents/$DocId/dwg/bootstrap?layout=auto" -TimeoutSec 120
         Write-Ok 'meta/bootstrap API OK'
     } else {
         Write-Warn 'DocId not supplied: API meta/bootstrap smoke skipped'
     }
 
     Write-Phase 'Browser smoke hook'
-    $checklist = @'
-# Browser smoke checklist
-
-URL: __URL__
-
-- [ ] viewer opens
-- [ ] canvas renders
-- [ ] fit
-- [ ] pan
-- [ ] zoom
-- [ ] layer toggle
-- [ ] selection
-- [ ] layout switch
-- [ ] no JS errors
-- [ ] no 500 responses
-- [ ] network: bootstrap/tiles/underlay
-'@
-    $checklist = $checklist.Replace('__URL__', $base)
-    Write-Utf8NoBom (Join-Path $browserDir 'smoke-checklist.md') $checklist
     if ($OpenBrowser) {
         Start-Process $base | Out-Null
-        Write-Ok 'browser opened; complete the checklist manually'
+        Write-Ok 'browser opened; complete smoke manually'
     } else {
-        Write-Ok ("browser checklist: {0}" -f (Join-Path $browserDir 'smoke-checklist.md'))
-    }
-
-    $script:AuditCsv = Join-Path $MetricsRoot 'audit-run.csv'
-    if ($FullAudit) {
-        Write-Phase 'Full corpus audit'
-        $auditFilesDir = Join-Path $auditDir 'files'
-        New-Item -ItemType Directory -Force -Path $auditFilesDir | Out-Null
-        if (Test-Path -LiteralPath $script:AuditCsv) {
-            Remove-Item -LiteralPath $script:AuditCsv -Force
-        }
-
-        $index = 0
-        foreach ($file in $files) {
-            $index++
-            $sha = [Security.Cryptography.SHA256]::Create().ComputeHash(
-                [Text.Encoding]::UTF8.GetBytes($file.FullName))
-            $id = ([BitConverter]::ToString($sha)).Replace('-', '').Substring(0, 16)
-            $outFile = Join-Path $auditFilesDir "$id.json"
-
-            $status = 'skipped'
-            $seconds = $null
-            $peak = $null
-            $exitCode = $null
-
-            if (-not (Test-Path -LiteralPath $outFile)) {
-                $sw = [Diagnostics.Stopwatch]::StartNew()
-                $p = Start-Process -FilePath $sidecar `
-                    -ArgumentList @('--audit', '--input', $file.FullName, '--output', $outFile) `
-                    -PassThru
-                $wait = Wait-ProcessWithPeak -Process $p -TimeoutMilliseconds ($AuditTimeoutSeconds * 1000)
-                if ($wait.TimedOut) {
-                    $status = 'timeout'
-                } else {
-                    $status = if ($wait.ExitCode -eq 0) { 'ok' } else { 'error' }
-                    $exitCode = $wait.ExitCode
-                }
-                $sw.Stop()
-                $seconds = [math]::Round($sw.Elapsed.TotalSeconds, 3)
-                $peak = [math]::Round($wait.PeakBytes / 1MB, 1)
-            }
-
-            [pscustomobject]@{
-                file_id = $id
-                path = $file.FullName
-                size = $file.Length
-                seconds = $seconds
-                exit = $exitCode
-                peak_ws_mb = $peak
-                status = $status
-                output = $outFile
-            } | Export-Csv -LiteralPath $script:AuditCsv -NoTypeInformation -Encoding UTF8 -Append
-
-            if (($index % 10) -eq 0 -or $index -eq $files.Count) {
-                Write-Host ("  audit {0}/{1}, last={2}" -f $index, $files.Count, $status)
-            }
-        }
-        Write-Ok ("full audit CSV: {0}" -f $script:AuditCsv)
-    } else {
-        Write-Warn 'FullAudit not requested; only inventory/smoke prepared'
+        Write-Ok ("browser URL: {0}" -f $base)
     }
 
     Write-Phase 'Integrity snapshot'
     $configSha = Get-Sha256 $configPath
     $dbPath = [string]$ddsConfig.db_path
     $dbSha = if ($dbPath -and (Test-Path -LiteralPath $dbPath)) { Get-Sha256 $dbPath } else { '' }
-    $recent = @(Get-ChildItem -LiteralPath $CorpusRoot -Recurse -File |
-        Where-Object { $_.LastWriteTime -gt $script:StartedAt } |
-        Select-Object -First 20 FullName, LastWriteTime)
-
-    $script:SummaryPath = Join-Path $MetricsRoot "prepare-summary-$stamp.json"
-    $summary = [pscustomobject]@{
-        started_at = $script:StartedAt.ToString('o')
-        finished_at = (Get-Date).ToString('o')
-        dds_root = $DdsRoot
-        corpus_root = $CorpusRoot
-        runtime_mode = $runtime.Mode
-        service = $runtime.Name
-        service_path = $runtime.Path
-        port = $Port
-        release_version = $script:ReleaseVersion
-        release_sha256 = $script:ReleaseSha
-        sidecar_sha256 = $script:SidecarSha
-        config_sha256 = $configSha
-        db_sha256 = $dbSha
-        corpus_files = $files.Count
-        corpus_gb = [math]::Round($totalBytes / 1GB, 2)
-        inventory_csv = $script:InventoryCsv
-        audit_csv = if ($FullAudit) { $script:AuditCsv } else { '' }
-        full_audit = [bool]$FullAudit
-        recent_corpus_writes = $recent
-        log = $logPath
-    }
-    $summary | ConvertTo-Json -Depth 10 | Tee-Object -FilePath $script:SummaryPath
-    Write-Ok ("summary: {0}" -f $script:SummaryPath)
-
+    Write-Ok ("config sha256: {0}" -f $configSha)
+    if ($dbSha) { Write-Ok ("db sha256: {0}" -f $dbSha) }
     Write-Host ''
     Write-Host 'TARGET PREPARATION COMPLETE' -ForegroundColor Green
     Write-Host ("  release:  {0}" -f $script:ReleaseVersion)
     Write-Host ("  sidecar:  {0}" -f $script:SidecarSha)
     Write-Host ("  corpus:   {0} files / {1:N2} GB" -f $files.Count, ($totalBytes / 1GB))
-    Write-Host ("  metrics:  {0}" -f $MetricsRoot)
-    Write-Host ("  log:      {0}" -f $logPath)
+    Write-Host ("  URL:      {0}" -f $base)
 
-    if ($recent.Count -gt 0) {
-        Write-Warn 'Corpus files changed during preparation:'
-        $recent | Format-Table -AutoSize
-    } else {
-        Write-Ok 'no corpus writes detected during preparation'
-    }
 }
 catch {
     Write-Host ''
     Write-Host 'TARGET PREPARATION FAILED' -ForegroundColor Red
     Write-Host $_.Exception.Message -ForegroundColor Red
-    Write-Host ("Log: {0}" -f $logPath)
     exit 1
 }
 finally {
-    try { Stop-Transcript | Out-Null } catch { }
+    if (Test-Path -LiteralPath $tempRoot) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
