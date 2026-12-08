@@ -320,7 +320,10 @@ fn main() -> ExitCode {
         };
     }
     if meta_mode {
-        return match dds_dwg_extract::scene::extract_scene_file(&input, max_entities) {
+        // Metadata only needs layouts/layers; cap entity collection so huge
+        // drawings do not pay for a full scene just to read the header.
+        let meta_entities = max_entities.min(50_000);
+        return match dds_dwg_extract::scene::extract_scene_file(&input, meta_entities) {
             Ok(scene) => {
                 let mut layout_extents = serde_json::Map::new();
                 for layout in &scene.layouts {

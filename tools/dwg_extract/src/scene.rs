@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 56;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 57;
 pub const SCENE_GEOMETRY_KINDS: [&str; 12] = [
     "line",
     "polyline",
@@ -581,7 +581,7 @@ pub(super) fn collect(
     out: &mut Vec<SceneEntity>,
     host_path: &Path,
 ) {
-    if depth > MAX_DEPTH {
+    if depth > MAX_DEPTH || out.len() >= 2_000_000 {
         return;
     }
     if matches!(entity, EntityType::AttributeDefinition(_)) {
@@ -609,6 +609,32 @@ pub(super) fn collect(
     if let EntityType::Insert(insert) = entity {
         if insert.is_minsert() {
             let instances = insert.instance_count();
+            if instances > 10_000 {
+                if let Some(record) = doc.block_records.get(&insert.block_name) {
+                    let block_entities: Vec<EntityType> = doc
+                        .entities_in_block(&record.name)
+                        .into_iter()
+                        .cloned()
+                        .collect();
+                    let transform = insert.get_transform();
+                    for (index, child) in block_entities.iter().enumerate() {
+                        let mut child = child.clone();
+                        child.as_entity_mut().apply_transform(&transform);
+                        let mut path = block_path.to_vec();
+                        path.push(insert.block_name.clone());
+                        collect(doc, &child, space, layout, &path, depth + 1, out, host_path);
+                        if let Some(last) = out.last_mut() {
+                            if last.handle.is_empty() || last.handle == "Handle(0)" {
+                                last.handle = format!(
+                                    "{}:minsert:first:{index}",
+                                    format!("{:?}", insert.common.handle)
+                                );
+                            }
+                        }
+                    }
+                }
+                return;
+            }
             if instances <= 10_000 {
                 if let Some(record) = doc.block_records.get(&insert.block_name) {
                     let block_entities: Vec<EntityType> = doc
