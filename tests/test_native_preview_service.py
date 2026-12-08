@@ -131,3 +131,29 @@ def test_native_files_endpoint_exposes_editable_variants(tmp_path: Path) -> None
     deps = SimpleNamespace(rd_directory=str(tmp_path), editable_file_repository=_Repo())
     payload = asyncio.run(native_document_files("d", deps=deps))
     assert [item["extension"] for item in payload["files"]] == [".dwg", ".docx"]
+
+
+def test_docx_editable_is_available_when_primary_is_dwg(tmp_path: Path) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from dds_web.routers.documents import native_document_preview
+
+    docx_path = _docx(tmp_path / "a_NATIVE.docx")
+    (tmp_path / "a_NATIVE.dwg").write_bytes(b"dwg")
+
+    class _Repo:
+        def list_for_doc(self, doc_id):
+            return [
+                {"id": 1, "doc_id": doc_id, "file_path": "a_NATIVE.dwg", "file_name": "a_NATIVE.dwg", "extension": ".dwg", "is_primary": True},
+                {"id": 2, "doc_id": doc_id, "file_path": docx_path.name, "file_name": docx_path.name, "extension": ".docx", "is_primary": False},
+            ]
+
+    deps = SimpleNamespace(
+        rd_directory=str(tmp_path),
+        editable_file_repository=_Repo(),
+        native_file_repository=SimpleNamespace(for_doc=lambda _id: ("d", "a_NATIVE.dwg")),
+    )
+    payload = asyncio.run(native_document_preview("d", file_id=2, deps=deps))
+    assert payload["kind"] == "office_html"
+    assert "НАСОС-1" in payload["html"]
