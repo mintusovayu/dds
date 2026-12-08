@@ -153,3 +153,8 @@ coverage*.json
 /.target-test/
 /.target-deploy/
 /.npm-cache/
+
+# Local deploy copies and presentation exports
+/dds_assets/
+/dds_tools/
+/*.pptx
