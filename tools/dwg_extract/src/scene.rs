@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 57;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 58;
 pub const SCENE_GEOMETRY_KINDS: [&str; 12] = [
     "line",
     "polyline",
@@ -1825,6 +1825,123 @@ pub fn extract_scene_file_layout(
         .to_string(),
         stats,
     })
+}
+
+/// Lightweight metadata extraction: layouts/layers/extents without scene
+/// entity/geometry construction or block explosion.
+pub fn extract_meta_file(path: &str) -> Result<serde_json::Value, String> {
+    let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
+    let sha = format!("{:x}", Sha256::digest(&bytes));
+    let version = String::from_utf8_lossy(&bytes[..bytes.len().min(6)])
+        .trim_end_matches('\0')
+        .to_string();
+    let mut reader = DwgReader::from_file(Path::new(path)).map_err(|err| err.to_string())?;
+    let doc = reader.read().map_err(|err| err.to_string())?;
+    let names = layout_names(&doc);
+    let paper_by_block = layout_paper_map(&doc);
+    let layouts: Vec<SceneLayout> = doc
+        .block_records
+        .iter()
+        .filter(|record| record.name == "*Model_Space" || record.name.starts_with("*Paper_Space"))
+        .map(|record| {
+            let paper = paper_by_block.get(&record.handle.value());
+            SceneLayout {
+                name: layout_name(&record.name, record.handle.value(), &names),
+                kind: if record.name == "*Model_Space" {
+                    "model".into()
+                } else {
+                    "paper".into()
+                },
+                paper_width_mm: paper
+                    .filter(|v| v.width_mm.is_finite() && v.width_mm > 0.0)
+                    .map(|v| v.width_mm),
+                paper_height_mm: paper
+                    .filter(|v| v.height_mm.is_finite() && v.height_mm > 0.0)
+                    .map(|v| v.height_mm),
+                paper_size: paper.map(|v| v.size_name.clone()).filter(|v| !v.is_empty()),
+                plot_rotation: paper.map(|v| v.rotation),
+            }
+        })
+        .collect();
+    let mut layer_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut layout_extents: BTreeMap<String, [f64; 6]> = BTreeMap::new();
+    for record in doc.block_records.iter() {
+        if record.name != "*Model_Space" && !record.name.starts_with("*Paper_Space") {
+            continue;
+        }
+        let layout = layout_name(&record.name, record.handle.value(), &names);
+        for entity in doc.entities_in_block(&record.name) {
+            *layer_counts
+                .entry(entity.common().layer.clone())
+                .or_default() += 1;
+            let bbox = entity.as_entity().bounding_box();
+            let values = [
+                bbox.min.x, bbox.min.y, bbox.min.z, bbox.max.x, bbox.max.y, bbox.max.z,
+            ];
+            if !values.iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            let entry = layout_extents.entry(layout.clone()).or_insert([
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ]);
+            entry[0] = entry[0].min(values[0]);
+            entry[1] = entry[1].min(values[1]);
+            entry[2] = entry[2].min(values[2]);
+            entry[3] = entry[3].max(values[3]);
+            entry[4] = entry[4].max(values[4]);
+            entry[5] = entry[5].max(values[5]);
+        }
+    }
+    let layers: Vec<SceneLayer> = doc
+        .layers
+        .iter()
+        .map(|layer| SceneLayer {
+            name: layer.name.clone(),
+            color: layer
+                .color
+                .rgb()
+                .map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
+                .unwrap_or_else(|| "#d8dee9".into()),
+            aci: layer.color.index(),
+            visible: !layer.flags.off && !layer.flags.frozen,
+            plottable: layer.is_plottable,
+            entity_count: *layer_counts.get(&layer.name).unwrap_or(&0),
+        })
+        .collect();
+    let mut total: Option<[f64; 6]> = None;
+    let mut le_json = serde_json::Map::new();
+    for (name, rect) in &layout_extents {
+        le_json.insert(name.clone(), serde_json::json!(rect));
+        total = Some(match total {
+            None => *rect,
+            Some(t) => [
+                t[0].min(rect[0]),
+                t[1].min(rect[1]),
+                t[2].min(rect[2]),
+                t[3].max(rect[3]),
+                t[4].max(rect[4]),
+                t[5].max(rect[5]),
+            ],
+        });
+    }
+    Ok(serde_json::json!({
+        "meta_version": 1,
+        "file_sha256": sha,
+        "acad_version": version,
+        "layouts": layouts,
+        "layers": layers,
+        "extents": total,
+        "layout_extents": le_json,
+        "paper_unit_mm": if doc.header.measurement == 1 { 1.0 } else { 25.4 },
+        "drawing_units": match doc.header.insertion_units { _ => "ед." },
+        "plot_dpi": std::env::var("DDS_PLOT_DPI").ok().and_then(|v| v.parse().ok()).filter(|v| *v > 0).unwrap_or(96),
+        "stats": { "entities": layer_counts.values().sum::<usize>() },
+    }))
 }
 
 #[cfg(test)]

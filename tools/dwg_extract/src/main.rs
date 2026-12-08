@@ -320,50 +320,8 @@ fn main() -> ExitCode {
         };
     }
     if meta_mode {
-        // Metadata only needs layouts/layers; cap entity collection so huge
-        // drawings do not pay for a full scene just to read the header.
-        let meta_entities = max_entities.min(50_000);
-        return match dds_dwg_extract::scene::extract_scene_file(&input, meta_entities) {
-            Ok(scene) => {
-                let mut layout_extents = serde_json::Map::new();
-                for layout in &scene.layouts {
-                    let mut min_x = f64::INFINITY;
-                    let mut min_y = f64::INFINITY;
-                    let mut max_x = f64::NEG_INFINITY;
-                    let mut max_y = f64::NEG_INFINITY;
-                    for entity in &scene.entities {
-                        if entity.layout != layout.name {
-                            continue;
-                        }
-                        let Some(bbox) = &entity.bbox else { continue };
-                        if bbox.len() != 6 {
-                            continue;
-                        }
-                        min_x = min_x.min(bbox[0]);
-                        min_y = min_y.min(bbox[1]);
-                        max_x = max_x.max(bbox[3]);
-                        max_y = max_y.max(bbox[4]);
-                    }
-                    let value = if min_x.is_finite() && max_x >= min_x {
-                        serde_json::json!([min_x, min_y, 0.0, max_x, max_y, 0.0])
-                    } else {
-                        serde_json::Value::Null
-                    };
-                    layout_extents.insert(layout.name.clone(), value);
-                }
-                let payload = serde_json::json!({
-                    "meta_version": 1,
-                    "file_sha256": scene.file_sha256,
-                    "acad_version": scene.acad_version,
-                    "layouts": scene.layouts,
-                    "layers": scene.layers,
-                    "extents": scene.extents,
-                    "layout_extents": layout_extents,
-                    "paper_unit_mm": scene.paper_unit_mm,
-                    "drawing_units": scene.drawing_units,
-                    "plot_dpi": scene.plot_dpi,
-                    "stats": scene.stats,
-                });
+        return match dds_dwg_extract::scene::extract_meta_file(&input) {
+            Ok(payload) => {
                 let json = serde_json::to_string(&payload).unwrap_or_default();
                 if let Some(path) = output {
                     if std::fs::write(path, json).is_err() {
