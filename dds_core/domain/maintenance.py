@@ -1,9 +1,24 @@
-"""Контракты обслуживания БД и native-файлов."""
+"""Database maintenance contracts; editable protocols are re-exported."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
+
+from .editable_files import (
+    IDwgPdfLinkRepository,
+    IEditableFileRepository,
+    INativeFileRepository,
+    INativeFileService,
+)
+
+__all__ = [
+    "IDatabaseMaintenance",
+    "IDatabaseMaintenanceService",
+    "IDwgPdfLinkRepository",
+    "IEditableFileRepository",
+    "INativeFileRepository",
+    "INativeFileService",
+]
 
 
 @runtime_checkable
@@ -26,41 +41,3 @@ class IDatabaseMaintenance(Protocol):
     def create_compressed_backup(self, db_path: str, backup_dir: str) -> dict[str, Any]: ...
     def configure_recovery(self, original_path: str, reason: str) -> str: ...
     def restore_from_backup(self, original_path: str, backup_path: str) -> dict[str, Any]: ...
-
-
-@runtime_checkable
-class INativeFileService(Protocol):
-    """Сервис пересборки native-связей."""
-
-    def rebuild(self, on_progress: Callable[[int, int], None] | None = None) -> dict[str, int]: ...
-
-
-@runtime_checkable
-class INativeFileRepository(Protocol):
-    """Ассоциации PDF-документов с редактируемыми копиями."""
-
-    def replace_all(self, rows: list[tuple[Any, ...]]) -> None: ...
-    def for_doc(self, doc_id: str) -> tuple[Any, ...] | None: ...
-    def for_docs(self, doc_ids: list[str]) -> dict[str, tuple[Any, ...]]: ...
-
-
-@runtime_checkable
-class IDwgPdfLinkRepository(Protocol):
-    """Audit-карта DWG → PDF."""
-
-    def replace_all(self, rows: list[tuple[Any, ...]]) -> None: ...
-    def for_dwg(self, dwg_path: str) -> tuple[Any, ...] | None: ...
-    def for_pdf(self, pdf_path: str) -> list[tuple[Any, ...]]: ...
-    def count(self) -> dict[str, int]: ...
-
-
-@runtime_checkable
-class IEditableFileRepository(Protocol):
-    """One-to-many PDF ↔ editable/native file links."""
-
-    def replace_all(self, rows: list[tuple[Any, ...]]) -> None: ...
-    def primary_for_doc(self, doc_id: str) -> tuple[Any, ...] | None: ...
-    def archive_for_doc(self, doc_id: str) -> tuple[Any, ...] | None: ...
-    def for_doc(self, doc_id: str) -> list[tuple[Any, ...]]: ...
-    def list_for_doc(self, doc_id: str) -> list[dict[str, object]]: ...
-    def list_for_docs(self, doc_ids: list[str]) -> dict[str, list[dict[str, object]]]: ...

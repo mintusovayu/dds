@@ -129,15 +129,19 @@ from .documents import (  # noqa: F401
     ITextIndexer,
 )
 from .dwg import IDwgArtifactCache, IDwgExtractor  # noqa: F401
-from .event_bus import IEventBus  # noqa: F401
 
 # Backward-compatible re-exports: публичный импорт из interfaces
 # продолжает работать после декомпозиции контрактов.
+from .editable_files import (  # noqa: F401
+    IDwgPdfLinkRepository,
+    IEditableFileRepository,
+    INativeFileRepository,
+    INativeFileService,
+)
+from .event_bus import IEventBus  # noqa: F401
 from .maintenance import (  # noqa: F401
     IDatabaseMaintenance,
     IDatabaseMaintenanceService,
-    INativeFileRepository,
-    INativeFileService,
 )
 from .modules import IModule, IModuleLifecycle, ISecondaryProcessor  # noqa: F401
 from .relations import IDocumentRelationService  # noqa: F401

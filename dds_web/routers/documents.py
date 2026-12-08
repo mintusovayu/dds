@@ -23,14 +23,19 @@ from ..documents import (
     resolve_document_file,
 )
 from ..schemas.documents import (
-    DocumentCardResponse,
-    DocumentResponse,
     HighlightBox,
     HighlightsRequest,
     HighlightsResponse,
     PageTextBatchRequest,
     PageTextBatchResponse,
     PageTextResponse,
+)
+from .document_card import (
+    get_document,
+    get_document_card,
+)
+from .document_card import (
+    router as document_card_router,
 )
 from .document_preview import (
     document_editable_archive_tree,
@@ -44,6 +49,8 @@ from .document_preview import (
 
 __all__ = [
     "document_editable_archive_tree",
+    "get_document",
+    "get_document_card",
     "native_archive_entry_preview",
     "native_document_files",
     "native_document_preview",
@@ -141,53 +148,6 @@ async def download_document_set_pdf(
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return _stream_download(path, filename, "application/octet-stream")
-
-
-@router.get("/documents/{doc_id}", response_model=DocumentResponse)
-async def get_document(
-    doc_id: str,
-    *,
-    deps: DocumentDepsDep,
-) -> DocumentResponse:
-    """Возвращает метаданные документа."""
-    loop = asyncio.get_running_loop()
-    doc = await loop.run_in_executor(
-        deps.api_executor,
-        deps.search_engine.get_document_info,
-        doc_id,
-    )
-    if doc is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Документ не найден: {doc_id}",
-        )
-    return DocumentResponse(
-        doc_id=doc.doc_id,
-        file_path=doc.file_path,
-        file_hash=doc.file_hash,
-        file_size=doc.file_size,
-        page_count=doc.page_count,
-        indexed_at=doc.indexed_at,
-        last_modified=doc.last_modified,
-    )
-
-
-@router.get("/documents/{doc_id}/card", response_model=DocumentCardResponse)
-async def get_document_card(
-    doc_id: str,
-    *,
-    deps: DocumentDepsDep,
-) -> DocumentCardResponse:
-    """Возвращает карточку состояния документа и его связи."""
-    service = deps.document_relation_service
-    if service is None:
-        raise HTTPException(status_code=503, detail="Связи документов недоступны.")
-    loop = asyncio.get_running_loop()
-    card_executor = deps.preview_executor or deps.api_executor
-    card = await loop.run_in_executor(card_executor, service.get_card, doc_id)
-    if card is None:
-        raise HTTPException(status_code=404, detail=f"Документ не найден: {doc_id}")
-    return DocumentCardResponse.model_validate(card)
 
 
 @router.get(
@@ -734,3 +694,5 @@ async def delete_document(
     return {"message": f"Документ {doc_id} удалён из индекса.", "confirmed": True}
 
 router.include_router(document_preview_router)
+
+router.include_router(document_card_router)

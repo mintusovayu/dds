@@ -82,3 +82,12 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
   `dds_web/routers/dwg_assets.py`.
 - Существующие публичные импорты сохранены через re-export.
 - Маршруты и response-модели не менялись.
+
+## Реализация цикла 4
+
+- Editable-протоколы вынесены из `domain/maintenance.py`
+  в `domain/editable_files.py`; maintenance реэкспортирует их.
+- `get_document` и `get_document_card` вынесены в
+  `dds_web/routers/document_card.py`.
+- `dds_web/routers/documents.py` содержит оставшиеся set/export,
+  pages, render и highlights endpoints.
