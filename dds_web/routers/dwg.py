@@ -536,7 +536,11 @@ async def dwg_bootstrap(
     limit = limit if isinstance(limit, int) else 50_000
     effective_layout = layout
     if layout == "auto" and scene.layouts:
-        effective_layout = scene.layouts[0].name
+        counts = {
+            candidate.name: sum(1 for entity in scene.entities if entity.layout == candidate.name)
+            for candidate in scene.layouts
+        }
+        effective_layout = max(counts, key=lambda name: counts[name])
     filtered, truncated = service.query(scene, effective_layout, None, limit)
     payload = filtered.to_payload() or {}
     payload["doc_id"] = doc_id

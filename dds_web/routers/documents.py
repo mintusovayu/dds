@@ -437,7 +437,12 @@ async def native_document_preview(
             preview = await asyncio.get_running_loop().run_in_executor(
                 executor, NativePreviewService().read, path
             )
-        return preview.as_dict()
+        payload = preview.as_dict()
+        payload["warnings"] = [
+            str(getattr(warning, "message", warning))
+            for warning in payload.get("warnings", [])
+        ]
+        return payload
     except NativePreviewError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
