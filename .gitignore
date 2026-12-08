@@ -155,6 +155,6 @@ coverage*.json
 /.npm-cache/
 
 # Local deploy copies and presentation exports
-/dds_assets/
-/dds_tools/
+/dds_assets
+/dds_tools
 /*.pptx
