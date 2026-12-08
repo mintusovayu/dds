@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..domain.document_set import revision_sort_key
+from ..domain.maintenance import IEditableFileRepository
 from ..domain.repositories import IDocumentCardRepository
 
 _SET_CODE_RE = re.compile(
@@ -27,9 +28,11 @@ class DocumentCardQuery:
         self,
         repository: IDocumentCardRepository,
         resolution_provider: Callable[[str], dict[str, Any]] | None = None,
+        editable_repository: IEditableFileRepository | None = None,
     ) -> None:
         self._repository = repository
         self._resolution_provider = resolution_provider
+        self._editable_repository = editable_repository
 
     def search_flags(self, doc_ids: list[str]) -> dict[str, tuple[bool, bool, bool]]:
         return self._repository.search_flags(doc_ids)
@@ -45,6 +48,13 @@ class DocumentCardQuery:
         item["native_file_path"] = path
         item["native_file_name"] = path.replace("\\", "/").rsplit("/", 1)[-1]
         item["native_extension"] = str(native[2])
+
+    def _apply_editable_files(self, item: dict[str, Any], doc_id: str) -> None:
+        repository = self._editable_repository
+        if repository is None:
+            item["editable_files"] = []
+            return
+        item["editable_files"] = repository.list_for_doc(doc_id)
 
     @staticmethod
     def _dwg_descriptor(doc: dict[str, Any]) -> dict[str, Any]:
@@ -64,6 +74,7 @@ class DocumentCardQuery:
         if doc is None:
             return None
         self._apply_native(doc, self._repository.native_for_docs([doc_id]).get(doc_id))
+        self._apply_editable_files(doc, doc_id)
         indexing = self._repository.is_indexing()
         member = self._repository.member(doc_id)
         if not member:
@@ -102,7 +113,13 @@ class DocumentCardQuery:
         }
         if family_id:
             members = self._repository.members(str(family_id))
-            native_map = self._repository.native_for_docs([str(row[0]) for row in members])
+            member_ids = [str(row[0]) for row in members]
+            native_map = self._repository.native_for_docs(member_ids)
+            editable_map = (
+                self._editable_repository.list_for_docs(member_ids)
+                if self._editable_repository is not None
+                else {}
+            )
             for row in members:
                 item = {
                     "doc_id": row[0],
@@ -114,6 +131,7 @@ class DocumentCardQuery:
                     "page_count": row[6],
                 }
                 self._apply_native(item, native_map.get(str(row[0])))
+                item["editable_files"] = editable_map.get(str(row[0]), [])
                 if row[1] == "official":
                     result["family"]["official_revisions"].append(item)
                 elif row[1] in {"as", "fd"}:

@@ -106,3 +106,21 @@ def resolve_dwg_source(ctx: Any, doc_id: str) -> Path:
         return service.extract(path, entry.path)
     except ArchiveError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def resolve_editable_file(ctx: Any, doc_id: str, file_id: int | None = None) -> Path:
+    """Resolve one editable file belonging to ``doc_id``."""
+    repository = getattr(ctx, "editable_file_repository", None)
+    if repository is None:
+        if file_id is not None:
+            raise HTTPException(status_code=503, detail="Редактируемые копии недоступны.")
+        return resolve_native_file(ctx, doc_id)
+    if file_id is None:
+        record = repository.primary_for_doc(doc_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Редактируемая копия не найдена")
+        return resolve_runtime_path(ctx, str(record[1]))
+    for item in repository.list_for_doc(doc_id):
+        if int(item.get("id") or 0) == file_id:
+            return resolve_runtime_path(ctx, str(item.get("file_path") or ""))
+    raise HTTPException(status_code=404, detail="Редактируемая копия не найдена")

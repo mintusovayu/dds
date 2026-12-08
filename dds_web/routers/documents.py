@@ -25,6 +25,7 @@ from ..context import DocumentDepsDep, require_event_bus
 from ..documents import (
     build_or_get_word_index,
     resolve_document_file,
+    resolve_editable_file,
     resolve_native_file,
     resolve_runtime_path,
 )
@@ -374,14 +375,49 @@ async def download_document(
     )
 
 
-@router.get("/documents/{doc_id}/native/preview")
-async def native_document_preview(
+@router.get("/documents/{doc_id}/native/files")
+async def native_document_files(
     doc_id: str,
     *,
     deps: DocumentDepsDep,
 ) -> dict:
+    """List editable/native copies linked to a document."""
+    repository = getattr(deps, "editable_file_repository", None)
+    if repository is None:
+        record = resolve_native_file(deps, doc_id)
+        return {
+            "files": [{
+                "id": None,
+                "doc_id": doc_id,
+                "file_path": str(record),
+                "file_name": record.name,
+                "extension": record.suffix.lower(),
+                "role": "primary_native",
+                "variant": "",
+                "is_primary": True,
+                "file_size": record.stat().st_size if record.is_file() else 0,
+                "match_kind": "exact",
+                "confidence": 1.0,
+                "updated_at": "",
+            }]
+        }
+    return {"files": repository.list_for_doc(doc_id)}
+
+
+@router.get("/documents/{doc_id}/native/preview")
+async def native_document_preview(
+    doc_id: str,
+    file_id: int | None = Query(default=None, ge=1),
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
     """Return semantic HTML for DOCX/XLSX/XLS native files."""
-    path = resolve_native_file(deps, doc_id)
+    selected = file_id if isinstance(file_id, int) else None
+    path = (
+        resolve_editable_file(deps, doc_id, selected)
+        if selected
+        else resolve_native_file(deps, doc_id)
+    )
     if is_archive(path):
         raise HTTPException(status_code=422, detail="Archive preview must use archive entries")
     executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
@@ -436,11 +472,17 @@ async def document_archive_tree(
 @router.get("/documents/{doc_id}/native")
 async def download_native_document(
     doc_id: str,
+    file_id: int | None = Query(default=None, ge=1),
     *,
     deps: DocumentDepsDep,
 ) -> FileResponse:
     """Скачивает редактируемую копию документа (DWG/XLS/DOCX и т.п.)."""
-    file_path = resolve_native_file(deps, doc_id)
+    selected = file_id if isinstance(file_id, int) else None
+    file_path = (
+        resolve_editable_file(deps, doc_id, selected)
+        if selected
+        else resolve_native_file(deps, doc_id)
+    )
     media_type, _ = mimetypes.guess_type(str(file_path))
     if media_type is None:
         media_type = "application/octet-stream"

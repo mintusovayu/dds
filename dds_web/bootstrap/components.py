@@ -387,6 +387,7 @@ def create_components(
         tqr_repository=SqliteTqrResolutionRepository(db),
         card_repository=SqliteDocumentCardRepository(db),
         relation_repository=SqliteDocumentRelationRepository(db),
+        editable_repository=editable_file_repository,
     )
     document_set_export_service = DocumentSetExportService(
         SqliteDocumentCardRepository(db),

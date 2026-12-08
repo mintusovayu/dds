@@ -272,9 +272,14 @@ class NativeFileService:
         if repository is None:
             return
         primary = {item.doc_id: item for item in self._primary_candidates(candidates)}
+        now = datetime.now(UTC).isoformat()
         rows = []
         for item in candidates:
             is_primary = 1 if primary.get(item.doc_id) is item else 0
+            try:
+                size = os.path.getsize(os.path.join(self._rd_directory, item.file_path))
+            except OSError:
+                size = 0
             rows.append(
                 (
                     item.doc_id,
@@ -283,10 +288,10 @@ class NativeFileService:
                     item.role,
                     item.variant,
                     is_primary,
-                    0,
+                    size,
                     item.match_kind,
                     item.confidence,
-                    item.updated_at if hasattr(item, "updated_at") else "",
+                    now,
                 )
             )
         repository.replace_all(rows)

@@ -41,6 +41,39 @@ class SqliteEditableFileRepository:
         )
         return tuple(rows[0]) if rows else None
 
+    def list_for_doc(self, doc_id: str) -> list[dict[str, object]]:
+        return self.list_for_docs([doc_id]).get(doc_id, [])
+
+    def list_for_docs(self, doc_ids: list[str]) -> dict[str, list[dict[str, object]]]:
+        if not doc_ids:
+            return {}
+        placeholders = ", ".join("?" for _ in doc_ids)
+        rows = self._db.execute(
+            "SELECT id, doc_id, file_path, extension, role, variant, is_primary, "
+            "file_size, match_kind, confidence, updated_at "
+            f"FROM document_editable_files WHERE doc_id IN ({placeholders}) "
+            "ORDER BY is_primary DESC, id",
+            tuple(doc_ids),
+        )
+        result: dict[str, list[dict[str, object]]] = {doc_id: [] for doc_id in doc_ids}
+        for row in rows:
+            item = {
+                "id": int(row[0]),
+                "doc_id": str(row[1]),
+                "file_path": str(row[2]),
+                "file_name": str(row[2]).replace("\\", "/").rsplit("/", 1)[-1],
+                "extension": str(row[3]),
+                "role": str(row[4]),
+                "variant": str(row[5]),
+                "is_primary": bool(row[6]),
+                "file_size": int(row[7]),
+                "match_kind": str(row[8]),
+                "confidence": float(row[9]),
+                "updated_at": str(row[10]),
+            }
+            result.setdefault(str(row[1]), []).append(item)
+        return result
+
     def for_doc(self, doc_id: str) -> list[tuple]:
         return [
             tuple(row)

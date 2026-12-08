@@ -113,3 +113,21 @@ def test_sanitizer_blocks_javascript_links_and_scripts() -> None:
     assert 'href="https://example.com/a"' in result
     assert "ok" in result
     assert "bad" in result
+
+
+def test_native_files_endpoint_exposes_editable_variants(tmp_path: Path) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from dds_web.routers.documents import native_document_files
+
+    class _Repo:
+        def list_for_doc(self, doc_id):
+            return [
+                {"id": 1, "doc_id": doc_id, "file_name": "a_NATIVE.dwg", "extension": ".dwg", "is_primary": True},
+                {"id": 2, "doc_id": doc_id, "file_name": "a_NATIVE.docx", "extension": ".docx", "is_primary": False},
+            ]
+
+    deps = SimpleNamespace(rd_directory=str(tmp_path), editable_file_repository=_Repo())
+    payload = asyncio.run(native_document_files("d", deps=deps))
+    assert [item["extension"] for item in payload["files"]] == [".dwg", ".docx"]

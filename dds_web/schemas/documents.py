@@ -17,10 +17,28 @@ class DocumentResponse(BaseModel):
     last_modified: str
 
 
+class CardEditable(BaseModel):
+    """Одна редактируемая/нативная копия документа."""
+
+    id: int | None = None
+    doc_id: str | None = None
+    file_path: str | None = None
+    file_name: str | None = None
+    extension: str | None = None
+    role: str | None = None
+    variant: str | None = None
+    is_primary: bool = False
+    file_size: int | None = None
+    match_kind: str | None = None
+    confidence: float | None = None
+    updated_at: str | None = None
+
+
 class CardDocument(BaseModel):
     native_file_path: str | None = None
     native_file_name: str | None = None
     native_extension: str | None = None
+    editable_files: list[CardEditable] = Field(default_factory=list)
     doc_id: str
     file_path: str
     file_hash: str
@@ -41,6 +59,7 @@ class CardSheet(BaseModel):
     native_file_path: str | None = None
     native_file_name: str | None = None
     native_extension: str | None = None
+    editable_files: list[CardEditable] = Field(default_factory=list)
     doc_id: str
     role: str | None = None
     revision: str | None = None

@@ -17,13 +17,13 @@ def _adapter(tmp_path: Path) -> SQLiteAdapter:
 def test_schema_v19_table_and_index(tmp_path: Path) -> None:
     adapter = _adapter(tmp_path)
     try:
-        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 32
+        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 33
         assert adapter.table_exists("document_dwg_pdf_links")
         assert adapter.execute(
             "SELECT 1 FROM sqlite_master WHERE type='index' "
             "AND name='idx_document_dwg_pdf_links_pdf'"
         )
-        assert CURRENT_SCHEMA_VERSION == 32
+        assert CURRENT_SCHEMA_VERSION == 33
     finally:
         adapter.close()
 
@@ -39,7 +39,23 @@ def test_v18_to_v20_migration(tmp_path: Path) -> None:
             "VALUES (18,datetime('now'),'test v18')"
         )
         DatabaseManager(adapter).migrate()
-        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 32
+        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 33
         assert adapter.table_exists("document_dwg_pdf_links")
+    finally:
+        adapter.close()
+
+
+def test_editable_table_is_created_by_migration_from_v13(tmp_path: Path) -> None:
+    adapter = SQLiteAdapter(str(tmp_path / "v13.db"))
+    try:
+        manager = DatabaseManager(adapter)
+        manager.ensure_all()
+        adapter.execute_write("DROP TABLE IF EXISTS document_editable_files")
+        adapter.execute_write("DELETE FROM schema_version WHERE version > 13")
+        manager.migrate()
+        assert adapter.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='document_editable_files'"
+        )
+        assert manager.get_schema_version() == CURRENT_SCHEMA_VERSION
     finally:
         adapter.close()

@@ -12,6 +12,7 @@ from typing import Any
 
 from ..domain import config as core_config
 from ..domain.documents import ITextExtractor
+from ..domain.maintenance import IEditableFileRepository
 from ..domain.repositories import (
     IDocumentCardRepository,
     IDocumentRelationRepository,
@@ -35,6 +36,7 @@ class DocumentRelationService:
         tqr_repository: ITqrResolutionRepository | None = None,
         card_repository: IDocumentCardRepository | None = None,
         relation_repository: IDocumentRelationRepository | None = None,
+        editable_repository: IEditableFileRepository | None = None,
     ) -> None:
         if tqr_repository is None:
             raise ValueError("tqr_repository обязателен.")
@@ -58,6 +60,7 @@ class DocumentRelationService:
                 doc_id,
                 allow_layout=False,
             ),
+            editable_repository=editable_repository,
         )
         self._card_cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
         self._card_cache_lock = threading.Lock()

@@ -29,8 +29,8 @@ def _insert_document(adapter: SQLiteAdapter, doc_id: str = "doc-1") -> None:
 def test_schema_v32_creates_dwg_text_objects(tmp_path: Path) -> None:
     adapter = _adapter(tmp_path)
     try:
-        assert CURRENT_SCHEMA_VERSION == 32
-        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 32
+        assert CURRENT_SCHEMA_VERSION == 33
+        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 33
         for name in ("dwg_text_documents", "dwg_text_units", "dwg_text_fts"):
             assert adapter.table_exists(name), name
         assert adapter.execute(
@@ -89,7 +89,7 @@ def test_v31_to_v32_migration_adds_tables(tmp_path: Path) -> None:
             "VALUES (31,datetime('now'),'test v31')"
         )
         DatabaseManager(adapter).migrate()
-        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 32
+        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 33
         assert adapter.table_exists("dwg_text_units")
     finally:
         adapter.close()

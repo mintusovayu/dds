@@ -657,10 +657,15 @@
     }
 
     function _renderHeaderActions(docId, data) {
-        var native = String((data && data.document && data.document.native_extension) || "").toLowerCase();
+        var doc = data && data.document ? data.document : {};
+        var native = String(doc.native_extension || "").toLowerCase();
+        var editable = Array.isArray(doc.editable_files) ? doc.editable_files : [];
+        var hasOffice = editable.some(function (file) {
+            return /\.(?:docx|xlsx|xlsm|xls)$/i.test(String(file.extension || file.file_name || ""));
+        });
         if (window.DdsWorkspace && window.DdsWorkspace.setNativeAvailable) {
             window.DdsWorkspace.setNativeAvailable(
-                docId, /\.(?:docx|xlsx|xlsm|xls)$/.test(native)
+                docId, hasOffice || /\.(?:docx|xlsx|xlsm|xls)$/.test(native)
             );
         }
         var target = document.getElementById("doc-header-downloads-" + docId);

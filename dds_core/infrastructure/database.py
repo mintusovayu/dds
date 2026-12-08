@@ -1026,7 +1026,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #        doc-level document_search_fts.
 #   31 — trigram tag_search_fts для substring-поиска тегов.
 #   32 — DWG effective text units, correlation metrics и FTS.
-CURRENT_SCHEMA_VERSION: int = 32
+CURRENT_SCHEMA_VERSION: int = 33
 MIN_SUPPORTED_SCHEMA_VERSION: int = 1
 
 
@@ -1950,6 +1950,15 @@ class DatabaseManager:
                     _SCHEMA_DWG_TEXT_UNITS_DOC_INDEX.strip(),
                     _SCHEMA_DWG_TEXT_FTS.strip(),
                     *(_trigger.strip() for _trigger in _SCHEMA_DWG_TEXT_TRIGGERS),
+                ],
+            ),
+            # Версия 33: one-to-many editable file links.
+            (
+                33,
+                [
+                    _SCHEMA_DOCUMENT_EDITABLE_FILES.strip(),
+                    _SCHEMA_EDITABLE_FILES_PATH_UNIQUE_INDEX.strip(),
+                    _SCHEMA_EDITABLE_FILES_PRIMARY_INDEX.strip(),
                 ],
             ),
         ]

@@ -12233,16 +12233,41 @@ var API = "/api/documents/";
         select(0);
     }
 
-    function show(container, docId, signal) {
-        if (!container) return Promise.resolve();
-        if (controllers[docId]) controllers[docId].abort();
-        var controller = new AbortController();
-        controllers[docId] = controller;
-        var requestSignal = signal || controller.signal;
-        message(container, "Загрузка редактируемого документа…");
+    function officeExtension(extension) {
+        return /\.(?:docx|xlsx|xlsm|xls)$/i.test(String(extension || ""));
+    }
+
+    function renderFiles(container, files, select) {
+        var offices = (files || []).filter(function (file) {
+            return officeExtension(file.extension || file.file_name || file.file_path);
+        });
+        if (!offices.length) return null;
+        var wrapper = document.createElement("div");
+        wrapper.className = "native-file-picker";
+        var label = document.createElement("label");
+        label.textContent = "Редактируемая копия: ";
+        var dropdown = document.createElement("select");
+        dropdown.className = "native-file-select";
+        offices.forEach(function (file) {
+            var option = document.createElement("option");
+            option.value = String(file.id || "");
+            option.textContent = file.file_name || file.file_path || "Файл";
+            dropdown.appendChild(option);
+        });
+        label.appendChild(dropdown);
+        wrapper.appendChild(label);
+        container.appendChild(wrapper);
+        dropdown.addEventListener("change", function () {
+            select(dropdown.value ? Number(dropdown.value) : null);
+        });
+        return { wrapper: wrapper, dropdown: dropdown };
+    }
+
+    function loadPreview(container, docId, fileId, signal) {
+        var query = fileId ? "?file_id=" + encodeURIComponent(fileId) : "";
         return fetch(
-            "/api/documents/" + encodeURIComponent(docId) + "/native/preview",
-            { credentials: "same-origin", signal: requestSignal }
+            "/api/documents/" + encodeURIComponent(docId) + "/native/preview" + query,
+            { credentials: "same-origin", signal: signal }
         ).then(function (response) {
             if (!response.ok) {
                 return response.json().then(function (payload) {
@@ -12251,7 +12276,7 @@ var API = "/api/documents/";
             }
             return response.json();
         }).then(function (payload) {
-            if (requestSignal.aborted) return;
+            if (signal && signal.aborted) return;
             if (payload.kind === "office_html") {
                 container.innerHTML = payload.html || "";
             } else if (payload.kind === "office_sheet") {
@@ -12259,9 +12284,47 @@ var API = "/api/documents/";
             } else {
                 message(container, "Формат доступен только для скачивания.");
             }
+        });
+    }
+
+    function show(container, docId, signal) {
+        if (!container) return Promise.resolve();
+        if (controllers[docId]) controllers[docId].abort();
+        var controller = new AbortController();
+        controllers[docId] = controller;
+        var requestSignal = signal || controller.signal;
+        message(container, "Загрузка редактируемого документа…");
+        return fetch(
+            "/api/documents/" + encodeURIComponent(docId) + "/native/files",
+            { credentials: "same-origin", signal: requestSignal }
+        ).then(function (response) {
+            if (!response.ok) return null;
+            return response.json();
+        }).then(function (payload) {
+            if (requestSignal.aborted) return;
+            var files = (payload && payload.files) || [];
+            var primary = files.find(function (file) { return file.is_primary; }) || files[0];
+            var selectedId = primary && officeExtension(primary.extension) ? primary.id : null;
+            container.innerHTML = "";
+            if (files.length) {
+                renderFiles(container, files, function (fileId) {
+                    container.innerHTML = "";
+                    message(container, "Загрузка редактируемого документа…");
+                    loadPreview(container, docId, fileId, requestSignal).catch(function (error) {
+                        if (error && error.name !== "AbortError") {
+                            message(container, (error && error.message) || "Не удалось открыть документ.");
+                        }
+                    });
+                });
+            }
+            return loadPreview(container, docId, selectedId, requestSignal);
         }).catch(function (error) {
             if (error && error.name === "AbortError") return;
-            message(container, (error && error.message) || "Не удалось открыть документ.");
+            // Older API: fallback to the single primary preview.
+            return loadPreview(container, docId, null, requestSignal).catch(function (inner) {
+                if (inner && inner.name === "AbortError") return;
+                message(container, (inner && inner.message) || "Не удалось открыть документ.");
+            });
         });
     }
 
@@ -14831,10 +14894,15 @@ var API = "/api/documents/";
     }
 
     function _renderHeaderActions(docId, data) {
-        var native = String((data && data.document && data.document.native_extension) || "").toLowerCase();
+        var doc = data && data.document ? data.document : {};
+        var native = String(doc.native_extension || "").toLowerCase();
+        var editable = Array.isArray(doc.editable_files) ? doc.editable_files : [];
+        var hasOffice = editable.some(function (file) {
+            return /\.(?:docx|xlsx|xlsm|xls)$/i.test(String(file.extension || file.file_name || ""));
+        });
         if (window.DdsWorkspace && window.DdsWorkspace.setNativeAvailable) {
             window.DdsWorkspace.setNativeAvailable(
-                docId, /\.(?:docx|xlsx|xlsm|xls)$/.test(native)
+                docId, hasOffice || /\.(?:docx|xlsx|xlsm|xls)$/.test(native)
             );
         }
         var target = document.getElementById("doc-header-downloads-" + docId);

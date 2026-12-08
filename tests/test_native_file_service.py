@@ -278,3 +278,36 @@ def test_v1_includes_zip_when_no_dwg(tmp_path: Path) -> None:
     assert result["matched"] == 1
     assert native.rows[0][1].endswith(".zip")
     assert native.rows[0][2] == ".zip"
+
+
+def test_card_exposes_all_editable_files(tmp_path: Path) -> None:
+    from dds_core.application.document_card_query import DocumentCardQuery
+    from dds_core.infrastructure.sqlite_document_card_repository import (
+        SqliteDocumentCardRepository,
+    )
+    from dds_core.infrastructure.sqlite_editable_file_repository import (
+        SqliteEditableFileRepository,
+    )
+
+    adapter = SQLiteAdapter(str(tmp_path / "card-editable.db"))
+    try:
+        DatabaseManager(adapter).ensure_all()
+        adapter.execute_write(
+            "INSERT INTO documents (doc_id,file_path,file_hash,file_size,"
+            "page_count,indexed_at,last_modified) VALUES "
+            "('d1','a.pdf','h1',1,1,'','')"
+        )
+        editable = SqliteEditableFileRepository(adapter)
+        editable.replace_all([
+            ("d1", "a_NATIVE.dwg", ".dwg", "primary_native", "", 1, 10, "exact", 1.0, "t"),
+            ("d1", "a_NATIVE.docx", ".docx", "primary_native", "", 0, 20, "exact", 0.99, "t"),
+        ])
+        card = DocumentCardQuery(
+            SqliteDocumentCardRepository(adapter),
+            editable_repository=editable,
+        ).get_card("d1")
+        assert card is not None
+        assert len(card["document"]["editable_files"]) == 2
+        assert card["document"]["editable_files"][0]["file_name"] == "a_NATIVE.dwg"
+    finally:
+        adapter.close()
