@@ -1,0 +1,7 @@
+@font-face { font-family: "GOST 2.304 type A"; src: url("/static/fonts/GOST2304A.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "GOST 2.304 A"; src: url("/static/fonts/GOST2304A.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "GOST type A"; src: url("/static/fonts/GOST2304A.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "GOST Common"; src: url("/static/fonts/GOST2304A.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "ISOCPEUR"; src: url("/static/fonts/GOST2304A.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Mipgost"; src: url("/static/fonts/Mipgost.ttf") format("truetype"); font-display: swap; }
+@font-face { font-family: "Arial Narrow"; src: local("Arial Narrow"); font-display: swap; }

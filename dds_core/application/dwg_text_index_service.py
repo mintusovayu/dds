@@ -1,4 +1,4 @@
-# Known-inactive DWG text subsystem (retained; see docs/dead-code-known-inactive.md).
+# Known-inactive DWG text subsystem; ask before deletion (see docs/dead-code-known-inactive.md).
 """Application service for persisting effective DWG text and correlation."""
 
 from __future__ import annotations

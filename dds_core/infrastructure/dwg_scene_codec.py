@@ -45,10 +45,10 @@ _ROOT_KEYS = {
     "scene_format_version", "extractor_version", "file_sha256", "acad_version",
     "layouts", "layers", "entities", "extents", "stats", "paper_unit_mm",
     "drawing_units", "plot_dpi", "clip", "clips", "line_types",
-    "point_buffer", "point_count",
+    "point_buffer", "point_count", "color_gray",
 }
 _LAYER_KEYS = {"name", "color", "visible", "plottable", "entity_count", "aci"}
-_LAYOUT_KEYS = {"name", "kind"}
+_LAYOUT_KEYS = {"name", "kind", "paper_width_mm", "paper_height_mm", "paper_size", "plot_rotation"}
 _ENTITY_KEYS = {
     "handle", "kind", "layer", "color", "draw_order", "viewport_id",
     "model_units_per_paper", "clip", "clip_ref", "line_type_ref", "visible", "aci", "font", "space",
@@ -59,7 +59,7 @@ _ENTITY_KEYS = {
 }
 _GEOMETRY_KEYS = {
     "kind", "points", "points_ref", "closed", "center", "radius", "start_angle",
-    "end_angle", "text", "anchor", "height", "rotation",
+    "end_angle", "text", "anchor", "height", "rotation", "image_ref",
 }
 
 
@@ -78,6 +78,17 @@ def _optional_int(value: Any, name: str) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         raise DwgSceneContractError(f"{name} must be an integer")
     return value
+
+
+def _optional_float(value: Any, name: str) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise DwgSceneContractError(f"{name} must be a number")
+    result = float(value)
+    if not math.isfinite(result):
+        raise DwgSceneContractError(f"{name} must be finite")
+    return result
 
 
 def _extents(value: Any) -> tuple[float, ...] | None:
@@ -154,6 +165,10 @@ def _layout(item: Any, strict: bool) -> DwgSceneLayout:
     return DwgSceneLayout(
         name=_require(item, "name", str),
         kind=_require(item, "kind", str),
+        paper_width_mm=_optional_float(item.get("paper_width_mm"), "layout.paper_width_mm"),
+        paper_height_mm=_optional_float(item.get("paper_height_mm"), "layout.paper_height_mm"),
+        paper_size=(str(item["paper_size"]) if item.get("paper_size") is not None else None),
+        plot_rotation=_optional_int(item.get("plot_rotation"), "layout.plot_rotation"),
     )
 
 
@@ -213,6 +228,7 @@ def _geometry(
         anchor=_pair(anchor) if anchor else None,
         height=float(payload["height"]) if payload.get("height") is not None else None,
         rotation=float(payload["rotation"]) if payload.get("rotation") is not None else None,
+        image_ref=str(payload["image_ref"]) if payload.get("image_ref") is not None else None,
     )
 
 
@@ -510,6 +526,9 @@ def scene_from_payload(payload: Any) -> DwgSceneArtifact:
             entities=tuple(
                 _entity(item, strict, clips, line_types, point_buffer)
                 for item in _require(payload, "entities", list)
+            ),
+            color_gray=tuple(
+                str(item) for item in (payload.get("color_gray") or [])
             ),
             extents=_extents(payload.get("extents")),
             stats=tuple(stats),

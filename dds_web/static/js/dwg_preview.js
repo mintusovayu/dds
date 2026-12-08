@@ -12,6 +12,23 @@
     var scene = Client.scene;
     var defaultLayout = Client.defaultLayout;
     var previews = Object.create(null);
+    var grayCache = Object.create(null);
+
+    function grayColor(value) {
+        var key = String(value || "");
+        if (grayCache[key]) return grayCache[key];
+        var match = /^#([0-9a-f]{6})$/i.exec(key);
+        if (!match) return value;
+        var number = parseInt(match[1], 16);
+        var red = (number >> 16) & 255;
+        var green = (number >> 8) & 255;
+        var blue = number & 255;
+        var gray = Math.round(red * 0.299 + green * 0.587 + blue * 0.114);
+        var result = "rgb(" + gray + "," + gray + "," + gray + ")";
+        grayCache[key] = result;
+        return result;
+    }
+
     function defaultInk() {
         try {
             var value = getComputedStyle(document.documentElement)
@@ -34,6 +51,9 @@
             minus: '<path d="M4 12h16"/>',
             full: '<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/>',
             fullExit: '<path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"/>',
+            gray: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
+            overlay: '<rect x="3" y="4" width="11" height="14"/><rect x="9" y="2" width="11" height="14" opacity=".65"/>',
+            crop: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/>',
         };
         return '<svg viewBox="0 0 24 24" class="icon" aria-hidden="true">' +
             (paths[name] || "") + "</svg>";
@@ -53,8 +73,14 @@
         this.soloSnapshot = null;
         this.view = { scale: 1, ox: 0, oy: 0 };
         this.userAdjusted = false;
+        this.gray = false;
+        this.overlay = false;
+        this.crop = false;
+        this.overlayRatio = 0.5;
+        this.pdfImage = null;
         this.destroyed = false;
         this._build();
+        this._restoreGray();
     }
 
     Preview.prototype._build = function () {
@@ -66,6 +92,9 @@
             '<button type="button" data-tool="zoomin" title="Приблизить" aria-label="Приблизить">' + icon("plus") + "</button>" +
             '<button type="button" data-tool="zoomout" title="Отдалить" aria-label="Отдалить">' + icon("minus") + "</button>" +
             '<button type="button" data-tool="full" title="Полный экран" aria-label="Полный экран" aria-pressed="false">' + icon("full") + "</button>" +
+            '<button type="button" data-tool="gray" title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">' + icon("gray") + "</button>" +
+            (this.opts.pdfUrl ? '<button type="button" data-tool="overlay" title="Наложение DWG/PDF" aria-label="Наложение DWG/PDF" aria-pressed="false">' + icon("overlay") + "</button>" : "") +
+            (this.opts.pdfUrl ? '<button type="button" data-tool="crop" title="Обрезка по PDF" aria-label="Обрезка по PDF" aria-pressed="false">' + icon("crop") + "</button>" : "") +
             "</div>" +
             '<div class="dwg-embed__canvas-wrap"><canvas class="dwg-embed__canvas" tabindex="0" ' +
             'role="img" aria-label="Просмотр DWG. Стрелки — панорама, плюс и минус — масштаб."></canvas>' +
@@ -77,6 +106,19 @@
         this.statusEl = this.root.querySelector(".dwg-embed__status");
         this.footer = this.root.querySelector(".dwg-embed__layout-select");
         this.footer.addEventListener("change", function () { self.setLayout(self.footer.value); });
+        var grayButton = this.root.querySelector('[data-tool="gray"]');
+        grayButton.addEventListener("click", function () { self.setGray(!self.gray); });
+        var overlayButton = this.root.querySelector('[data-tool="overlay"]');
+        if (overlayButton) overlayButton.addEventListener("click", function () { self.setOverlay(!self.overlay); });
+        var cropButton = this.root.querySelector('[data-tool="crop"]');
+        if (cropButton) cropButton.addEventListener("click", function () { self.setCrop(!self.crop); });
+        var slider = document.createElement("input");
+        slider.type = "range"; slider.min = "0"; slider.max = "100"; slider.value = "50";
+        slider.className = "dwg-embed__overlay-slider"; slider.hidden = true;
+        slider.style.cssText = "position:absolute;left:20%;right:20%;bottom:14px;width:60%;z-index:5";
+        slider.addEventListener("input", function () { self.overlayRatio = Number(slider.value) / 100; self.draw(); });
+        this.root.querySelector(".dwg-embed__canvas-wrap").appendChild(slider);
+        this.overlaySlider = slider;
         this.ctx = this.canvas.getContext("2d");
         this.canvas.addEventListener("wheel", function (event) {
             event.preventDefault();
@@ -134,6 +176,61 @@
         this.ensure();
     };
 
+    Preview.prototype._grayKey = function () { return "dds.dwg.gray." + this.docId; };
+
+    Preview.prototype._pdf = function () {
+        var self = this;
+        if (!this.opts.pdfUrl || this.pdfImage) return;
+        var image = new Image();
+        image.onload = function () { self.pdfImage = image; self.draw(); };
+        image.src = this.opts.pdfUrl;
+    };
+
+    Preview.prototype.setOverlay = function (value) {
+        this.overlay = !!value;
+        var button = this.root.querySelector('[data-tool="overlay"]');
+        if (button) {
+            button.classList.toggle("is-active", this.overlay);
+            button.setAttribute("aria-pressed", this.overlay ? "true" : "false");
+        }
+        if (this.overlaySlider) this.overlaySlider.hidden = !this.overlay;
+        if (this.overlay) this._pdf();
+        this.draw();
+    };
+
+    Preview.prototype.setCrop = function (value) {
+        this.crop = !!value;
+        var button = this.root.querySelector('[data-tool="crop"]');
+        if (button) {
+            button.classList.toggle("is-active", this.crop);
+            button.setAttribute("aria-pressed", this.crop ? "true" : "false");
+        }
+        if (this.crop && this.opts.pdfUrl) this._pdf();
+        this.draw();
+    };
+
+    Preview.prototype._restoreGray = function () {
+        try { this.gray = window.localStorage.getItem(this._grayKey()) === "1"; } catch (e) { this.gray = false; }
+        this._updateGrayButton();
+        this.draw();
+    };
+
+    Preview.prototype._updateGrayButton = function () {
+        var button = this.root && this.root.querySelector('[data-tool="gray"]');
+        if (!button) return;
+        button.classList.toggle("is-active", this.gray);
+        button.setAttribute("aria-pressed", this.gray ? "true" : "false");
+        button.title = this.gray ? "Цветное изображение" : "Серое изображение";
+        button.setAttribute("aria-label", button.title);
+    };
+
+    Preview.prototype.setGray = function (value) {
+        this.gray = !!value;
+        try { window.localStorage.setItem(this._grayKey(), this.gray ? "1" : "0"); } catch (e) { /* ignore */ }
+        this._updateGrayButton();
+        this.draw();
+    };
+
     Preview.prototype._updateFullButton = function () {
         var button = this.root && this.root.querySelector('[data-tool="full"]');
         if (!button) return;
@@ -160,6 +257,7 @@
                 if (self.destroyed) return null;
                 self.scene = payload;
                 if (window.DDSDwgSceneContract) window.DDSDwgSceneContract.assertScene(payload);
+                self._prepareColors();
                 self.fit();
                 self.setStatus("");
                 self.opts.onScene && self.opts.onScene(payload);
@@ -281,6 +379,7 @@
             if (self.destroyed || self._layoutRequest !== request) return;
             self.scene = payload;
             if (window.DDSDwgSceneContract) window.DDSDwgSceneContract.assertScene(payload);
+            self._prepareColors();
             self.fit();
             self.setStatus("");
             self.publishLayers();
@@ -373,7 +472,33 @@
                 return ext;
             }
         }
-        return [minX, minY, 0, maxX, maxY, 0];
+        var spanX = Math.max(1e-9, maxX - minX);
+        var spanY = Math.max(1e-9, maxY - minY);
+        var pad = Math.max(1.0, Math.max(spanX, spanY) * 0.01);
+        return [minX - pad, minY - pad, 0, maxX + pad, maxY + pad, 0];
+    };
+
+    Preview.prototype._prepareColors = function () {
+        if (!this.scene) return;
+        var paperMode = this.layout && this.layout !== "Model";
+        var entities = this.scene.entities || [];
+        var grayList = this.scene.color_gray || [];
+        for (var index = 0; index < entities.length; index++) {
+            var entity = entities[index];
+            var layer = this.layers[entity.layer];
+            var base = entity.color || (layer && layer.color) || "#d8dee9";
+            var sourceWhite = /^#(?:fff|ffffff)$/i.test(String(base));
+            var stamp = /ШТАМП|STAMP/i.test(String(entity.layer || ""));
+            var normal = paperMode && (sourceWhite || stamp) && sourceWhite ? "#1f2937" : base;
+            var gray = grayList[index];
+            if (paperMode && sourceWhite) {
+                gray = grayColor("#1f2937");
+            } else if (!gray) {
+                gray = grayColor(normal);
+            }
+            entity._colorNormal = normal;
+            entity._colorGray = gray;
+        }
     };
 
     Preview.prototype.draw = function () {
@@ -409,13 +534,18 @@
             return /^#(?:fff|ffffff)$/i.test(String(value || ""));
         };
         var color = function (value, isFill) {
-            if (!value) return ink;
-            return paperMode && !isFill && isWhite(value) ? "#1f2937" : value;
+            if (!value) return self.gray ? grayColor(ink) : ink;
+            var resolved = paperMode && !isFill && isWhite(value) ? "#1f2937" : value;
+            return self.gray ? grayColor(resolved) : resolved;
         };
         var aci = function () { return null; };
         var plot = function (value) { return value; };
         var clip = function () { return null; };
         var hatch = window.DDSDwgHatch && window.DDSDwgHatch.draw;
+        if (this.crop) {
+            ctx.fillStyle = "#1b2433";
+            ctx.fillRect(0, 0, width, height);
+        }
         if (paperMode) {
             ctx.save();
             if (paperBounds) {
@@ -435,14 +565,39 @@
                 ctx.fillRect(0, 0, width, height);
             }
         }
-        (this.scene.entities || []).forEach(function (entity) {
+        if (this.overlay && this.pdfImage) {
+            var bounds = paperMode ? this.paperBounds() : this.scene.extents;
+            if (bounds) {
+                var q0 = this._screen([bounds[0], bounds[1]]);
+                var q1 = this._screen([bounds[3], bounds[4]]);
+                ctx.save();
+                ctx.globalAlpha = 1 - this.overlayRatio;
+                ctx.drawImage(this.pdfImage, Math.min(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.abs(q1[0] - q0[0]), Math.abs(q1[1] - q0[1]));
+                ctx.restore();
+            }
+        }
+        var entities = (this.scene.entities || []).slice();
+        entities.sort(function (a, b) {
+            var aStamp = /ШТАМП|STAMP/i.test(String(a.layer || ""));
+            var bStamp = /ШТАМП|STAMP/i.test(String(b.layer || ""));
+            return (aStamp ? 1 : 0) - (bStamp ? 1 : 0);
+        });
+        entities.forEach(function (entity) {
             if (paperMode && entity.kind === "VIEWPORT") return;
             var layer = self.layers[entity.layer];
             if (entity.visible === false || (layer && !layer.visible)) return;
             var fill = entity.color || (layer && layer.color) || ink;
+            entity._renderColor = self.gray
+                ? (entity._colorGray || grayColor(entity._colorNormal || entity.color))
+                : (entity._colorNormal || entity.color);
+            var entityColor = function () { return entity._renderColor; };
+            var entityLineweight = entity.lineweight;
+            if (/ШТАМП|STAMP/i.test(String(entity.layer || ""))) {
+                entityLineweight = Math.max(0.8, Number(entityLineweight) || 0);
+            }
             window.DDSDwgRender.drawEntity(
-                ctx, state, entity, entity.lineweight, screen,
-                color, aci, plot, clip, hatch
+                ctx, state, entity, entityLineweight, screen,
+                entityColor, aci, plot, clip, hatch
             );
         });
         if (paperMode) ctx.restore();

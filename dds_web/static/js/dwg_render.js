@@ -7,7 +7,12 @@
 
     function fontFamily(layout) {
         var family = String((layout && layout.family) || "").trim();
-        if (family) return '"' + family.replace(/"/g, "") + '", Arial, sans-serif';
+        if (family) {
+            if (/^(GOST|GOST 2\.304)/i.test(family)) family = "GOST 2.304 type A";
+            if (/^ISOCPEUR$/i.test(family)) family = "ISOCPEUR";
+            if (/^MIPGOST$/i.test(family)) family = "Mipgost";
+            return '"' + family.replace(/"/g, "") + '", Arial, "Liberation Sans", sans-serif';
+        }
         var style = String((layout && layout.style) || "").toLowerCase();
         if (style.indexOf("times") !== -1 || style.indexOf("serif") !== -1) {
             return "\"Times New Roman\", \"Liberation Serif\", serif";
@@ -15,6 +20,9 @@
         if (style.indexOf("courier") !== -1 || style.indexOf("mono") !== -1) {
             return "\"Courier New\", monospace";
         }
+        if (style.indexOf("gost") !== -1) return "\"GOST 2.304 type A\", Arial, sans-serif";
+        if (style.indexOf("isocpeur") !== -1) return "\"ISOCPEUR\", Arial, sans-serif";
+        if (style.indexOf("mipgost") !== -1) return "\"Mipgost\", Arial, sans-serif";
         return "Arial, \"Liberation Sans\", sans-serif";
     }
 
@@ -250,6 +258,24 @@
             }
             drawText(ctx, state, geom, textLayout, bbox, toScreen);
         } else if (geom.kind === "image" && geom.points && geom.points.length >= 4) {
+            var image = geom._image;
+            if (image) {
+                var imageCorners = geom.points.map(toScreen);
+                var iw = Math.abs(Math.max.apply(null, imageCorners.map(function (p) { return p[0]; })) - Math.min.apply(null, imageCorners.map(function (p) { return p[0]; })));
+                var ih = Math.abs(Math.max.apply(null, imageCorners.map(function (p) { return p[1]; })) - Math.min.apply(null, imageCorners.map(function (p) { return p[1]; })));
+                var icx = (Math.max.apply(null, imageCorners.map(function (p) { return p[0]; })) + Math.min.apply(null, imageCorners.map(function (p) { return p[0]; }))) / 2;
+                var icy = (Math.max.apply(null, imageCorners.map(function (p) { return p[1]; })) + Math.min.apply(null, imageCorners.map(function (p) { return p[1]; }))) / 2;
+                if (icx + iw / 2 < 0 || icx - iw / 2 > ctx.canvas.width || icy + ih / 2 < 0 || icy - ih / 2 > ctx.canvas.height) return;
+            }
+            if (image && (geom.image_ref || (geom.text && /^data:image\//.test(String(geom.text))))) {
+                var corners = geom.points.map(toScreen);
+                var minX = Math.min.apply(null, corners.map(function (p) { return p[0]; }));
+                var maxX = Math.max.apply(null, corners.map(function (p) { return p[0]; }));
+                var minY = Math.min.apply(null, corners.map(function (p) { return p[1]; }));
+                var maxY = Math.max.apply(null, corners.map(function (p) { return p[1]; }));
+                ctx.drawImage(image, minX, minY, maxX - minX, maxY - minY);
+                return;
+            }
             ctx.beginPath();
             geom.points.forEach(function (point, index) {
                 var p = toScreen(point);
@@ -276,6 +302,15 @@
     }
 
     function drawEntity(ctx, state, entity, lineweight, toScreen, displayColor, entityAci, plotLineweight, clipForEntity, hatchDraw) {
+        var geometry = entity.geometry;
+        var baseColor = entity._renderColor || entity.color;
+        if (entity.kind === "TABLE" && Array.isArray(entity.bbox) && entity.bbox.length === 6) {
+            geometry = Object.assign({}, geometry, {
+                kind: "rect",
+                points: [[entity.bbox[0], entity.bbox[1]], [entity.bbox[3], entity.bbox[4]]]
+            });
+        }
+        var textLayout = entity.text_layout;
         var clip = entity.clip && entity.clip.points;
         if (clip && clip.length >= 3) {
             ctx.save();
@@ -287,7 +322,7 @@
             });
             ctx.closePath();
             ctx.clip();
-            drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
+            drawGeometry(ctx, state, geometry, baseColor, textLayout, entity.bbox,
                 lineweight === undefined ? entity.lineweight : lineweight,
                 entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
                 entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);
@@ -296,7 +331,7 @@
         }
         var clipRect = clipForEntity(entity);
         if (!clipRect) {
-            drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
+            drawGeometry(ctx, state, geometry, baseColor, textLayout, entity.bbox,
                 lineweight === undefined ? entity.lineweight : lineweight,
                 entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
                 entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);
@@ -308,7 +343,7 @@
         ctx.beginPath();
         ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
         ctx.clip();
-        drawGeometry(ctx, state, entity.geometry, entity.color, entity.text_layout, entity.bbox,
+        drawGeometry(ctx, state, geometry, baseColor, textLayout, entity.bbox,
             lineweight === undefined ? entity.lineweight : lineweight,
             entity.fill_pattern, entity.fill_gradient, entity.hatch_loops || entity.fill_loops,
             entity.text_paths, entityAci(entity), toScreen, displayColor, hatchDraw, entity.line_type);

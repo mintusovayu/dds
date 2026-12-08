@@ -1,4 +1,4 @@
-# Known-inactive DWG text subsystem (retained; see docs/dead-code-known-inactive.md).
+# Known-inactive DWG text subsystem; ask before deletion (see docs/dead-code-known-inactive.md).
 """One-document DWG text indexing use case for the viewer/API."""
 
 from __future__ import annotations

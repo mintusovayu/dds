@@ -133,8 +133,9 @@ def dwg_enabled(environ: Mapping[str, str] | None = None) -> bool:
 def dwg_text_indexing_enabled(environ: Mapping[str, str] | None = None) -> bool:
     """DWG text extraction is opt-in; the pre-DWG-text behavior is default.
 
-    Known-inactive DWG text subsystem (retained; see
-    docs/dead-code-known-inactive.md). Do not remove during dead-code cleanup.
+    Known-inactive DWG text subsystem (see
+    docs/dead-code-known-inactive.md). Ask before deleting it during a
+    dead-code cleanup.
     """
     env = environ if environ is not None else os.environ
     return env.get("DDS_DWG_TEXT_INDEXING", "0") not in {"0", "false", "False", ""}

@@ -507,10 +507,12 @@
                     updates.viewMode = newOptions.previewMode;
                 }
 
-                // При отсутствии совпадений принудительно включаем
-                // режим «все страницы» — иначе фильтрованная
-                // навигация окажется пустой.
-                if (!hasMatchesExisting) {
+                // A search result must start in filtered mode even for
+                // an already-open tab. Without matches, fall back to all
+                // pages so navigation is never empty.
+                if (hasMatchesExisting) {
+                    updates.navAllPages = false;
+                } else {
                     updates.navAllPages = true;
                 }
 
@@ -652,6 +654,7 @@
                 '        <div id="doc-text-' + docId + '" class="page-text">' +
                 "Загрузка…</div>" +
                 '        <div id="doc-dwg-' + docId + '" class="doc-dwg-surface" hidden></div>' +
+                '        <div id="doc-native-' + docId + '" class="doc-native-surface" hidden></div>' +
                 '        <div class="doc-page-controls">' +
                 '          <button type="button" class="doc-page-btn doc-page-fullscreen-btn" ' +
                 '                  id="doc-page-fullscreen-' + docId + '" ' +

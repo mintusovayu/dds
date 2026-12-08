@@ -13,6 +13,8 @@ class IDwgAssetRenderer(Protocol):
 
     def render_tiff(self, content: bytes) -> bytes: ...
 
+    def render_image(self, path: str, mtime_ns: int, dpi: int) -> tuple[bytes, float, float]: ...
+
 
 class DwgAssetService:
     """Resolve safe asset paths and delegate raster/PDF rendering."""
@@ -59,3 +61,6 @@ class DwgAssetService:
 
     def render_tiff(self, content: bytes) -> bytes:
         return self._renderer.render_tiff(content)
+
+    def render_image(self, path: Path, mtime_ns: int, dpi: int = 144) -> tuple[bytes, float, float]:
+        return self._renderer.render_image(str(path), mtime_ns, dpi)

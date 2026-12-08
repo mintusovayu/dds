@@ -20,6 +20,7 @@
             eye: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/>',
             eyeOff: '<path d="M3 3l18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.3 3.8M6.1 6.1C3.4 8 2 12 2 12s4 6 10 6c1.4 0 2.7-.3 3.9-.8"/>',
             target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/>',
+            archive: '<path d="M4 5h16v14H4z"/><path d="M9 5v5h6V5"/><path d="M10 14h4"/>',
         };
         return '<svg viewBox="0 0 24 24" class="icon icon--sm' +
             (extraClass ? " " + extraClass : "") + '" aria-hidden="true">' +
@@ -120,6 +121,7 @@
         var setOpen = isOpen(docId, "set", false);
         var tagsOpen = isOpen(docId, "tags", false);
         var layersOpen = isOpen(docId, "layers", false);
+        var archiveOpen = isOpen(docId, "archive", false);
         var tags = opts.tags || [];
         var html = '<div class="doc-rail" data-doc-id="' + escapeHtml(docId) + '">' +
             '<section class="doc-rail__section' + (setOpen ? " is-open" : "") +
@@ -144,7 +146,14 @@
                     : opts.layerCount, "layers", layersOpen) +
             '<div class="doc-rail__body" data-layers-body="1">' +
             layersBody(opts.layers || [], opts.layersStatus || "idle") +
-            "</div></section></div>";
+            "</div></section>" +
+            (opts.archive ?
+                '<section class="doc-rail__section' + (archiveOpen ? " is-open" : "") +
+                '" data-rail-section="archive">' +
+                sectionHeader("archive", "Архив", 0, "archive", archiveOpen) +
+                '<div class="doc-rail__body" data-archive-body="1">' +
+                '<div class="doc-rail__hint">Загрузка архива…</div></div></section>' : "") +
+            "</div>";
         panel.innerHTML = html;
         panel.dataset.setKey = opts.setKey || "";
         _bind(panel, docId);
@@ -231,8 +240,29 @@
         _bind(panel, docId);
     }
 
+    function updateArchive(docId, payload) {
+        var panel = document.querySelector('.doc-rail[data-doc-id="' + CSS.escape(docId) + '"]');
+        if (!panel) return;
+        var body = panel.querySelector("[data-archive-body]");
+        if (!body) return;
+        var entries = (payload && payload.entries) || [];
+        var count = panel.querySelector('[data-rail-section="archive"] .doc-rail__count');
+        if (count) count.textContent = String(entries.length);
+        if (!entries.length) {
+            body.innerHTML = '<div class="doc-rail__hint">Архив пуст или недоступен.</div>';
+            return;
+        }
+        body.innerHTML = entries.map(function (entry) {
+            var name = String(entry.path || "");
+            var kind = entry.kind === "dwg" ? "DWG" : (entry.kind === "pdf" ? "PDF" : "");
+            return '<div class="doc-rail__archive-row' + (entry.kind === "dwg" ? " is-dwg" : "") +
+                '"><span class="doc-rail__archive-name">' + escapeHtml(name) +
+                '</span><span class="doc-rail__hint">' + kind + '</span></div>';
+        }).join("");
+    }
+
     function clearState(docId) {
-        ["set", "tags", "layers"].forEach(function (section) {
+        ["set", "tags", "layers", "archive"].forEach(function (section) {
             try { window.localStorage.removeItem(stateKey(docId, section)); } catch (e) { /* ignore */ }
         });
     }
@@ -240,6 +270,7 @@
     window.DdsDocumentRail = {
         render: render,
         updateLayers: updateLayers,
+        updateArchive: updateArchive,
         clearState: clearState
     };
 }());

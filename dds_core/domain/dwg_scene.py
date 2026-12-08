@@ -73,6 +73,7 @@ class DwgSceneGeometry:
     anchor: tuple[float, float] | None = None
     height: float | None = None
     rotation: float | None = None
+    image_ref: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +90,10 @@ class DwgSceneLayer:
 class DwgSceneLayout:
     name: str
     kind: str
+    paper_width_mm: float | None = None
+    paper_height_mm: float | None = None
+    paper_size: str | None = None
+    plot_rotation: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +266,7 @@ class DwgSceneArtifact:
     drawing_units: str = "ед."
     plot_dpi: int = 96
     clip: DwgSceneClip | None = None
+    color_gray: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.scene_format_version != DWG_SCENE_FORMAT_VERSION:
@@ -273,6 +279,11 @@ class DwgSceneArtifact:
             raise DwgSceneContractError("paper_unit_mm must be finite and positive")
         if not isinstance(self.plot_dpi, int) or self.plot_dpi <= 0:
             raise DwgSceneContractError("plot_dpi must be positive")
+        if self.color_gray:
+            if len(self.color_gray) != len(self.entities):
+                raise DwgSceneContractError("color_gray must align with entities")
+            if any(not isinstance(value, str) or not value for value in self.color_gray):
+                raise DwgSceneContractError("color_gray entries must be non-empty strings")
         if not _valid_clip(self.clip):
             raise DwgSceneContractError("clip must have at least three finite points")
         if self.extents is not None and not _plausible_bbox(self.extents):
@@ -282,6 +293,14 @@ class DwgSceneArtifact:
             raise DwgSceneContractError("layout names must be unique and non-empty")
         if any(layout.kind not in {"model", "paper"} for layout in self.layouts):
             raise DwgSceneContractError("unsupported layout kind")
+        for layout in self.layouts:
+            for value in (layout.paper_width_mm, layout.paper_height_mm):
+                if value is not None and (not _finite(value) or value <= 0):
+                    raise DwgSceneContractError("layout paper dimensions must be positive")
+            if layout.plot_rotation is not None and layout.plot_rotation not in {0, 1, 2, 3}:
+                raise DwgSceneContractError("valid layout plot rotation is required")
+            if layout.paper_size is not None and not layout.paper_size.strip():
+                raise DwgSceneContractError("layout paper size must be non-empty")
         layer_names = {layer.name for layer in self.layers}
         if len(layer_names) != len(self.layers) or any(not name for name in layer_names):
             raise DwgSceneContractError("layer names must be unique and non-empty")
@@ -335,6 +354,10 @@ class DwgSceneArtifact:
                 raise DwgSceneContractError("rect requires two finite points")
             if geometry.kind == "image" and not _valid_points(geometry.points, 3):
                 raise DwgSceneContractError("image requires three finite points")
+            if geometry.image_ref is not None and (
+                not isinstance(geometry.image_ref, str) or len(geometry.image_ref) > 256
+            ):
+                raise DwgSceneContractError("image_ref must be a short string")
             if geometry.kind == "text":
                 if geometry.anchor is None or geometry.height is None:
                     raise DwgSceneContractError("text requires anchor and height")
@@ -363,7 +386,7 @@ class DwgSceneArtifact:
                 value["points"] = points(item.points)
             if item.closed is not None:
                 value["closed"] = item.closed
-            for key in ("center", "radius", "start_angle", "end_angle", "text", "anchor", "height", "rotation"):
+            for key in ("center", "radius", "start_angle", "end_angle", "text", "anchor", "height", "rotation", "image_ref"):
                 raw = getattr(item, key)
                 if raw is not None:
                     value[key] = point(raw) if key in ("center", "anchor") else raw
@@ -399,7 +422,17 @@ class DwgSceneArtifact:
             "extractor_version": self.extractor_version,
             "file_sha256": self.file_sha256,
             "acad_version": self.acad_version,
-            "layouts": [{"name": item.name, "kind": item.kind} for item in self.layouts],
+            "layouts": [
+                {
+                    "name": item.name,
+                    "kind": item.kind,
+                    **({"paper_width_mm": item.paper_width_mm} if item.paper_width_mm is not None else {}),
+                    **({"paper_height_mm": item.paper_height_mm} if item.paper_height_mm is not None else {}),
+                    **({"paper_size": item.paper_size} if item.paper_size is not None else {}),
+                    **({"plot_rotation": item.plot_rotation} if item.plot_rotation is not None else {}),
+                }
+                for item in self.layouts
+            ],
             "layers": [
                 {
                     "name": item.name,
@@ -479,6 +512,7 @@ class DwgSceneArtifact:
                 }
                 for item in self.entities
             ],
+            **({"color_gray": list(self.color_gray)} if self.color_gray else {}),
             "extents": [coord(value) for value in self.extents] if self.extents is not None else None,
             "paper_unit_mm": self.paper_unit_mm,
             "drawing_units": self.drawing_units,

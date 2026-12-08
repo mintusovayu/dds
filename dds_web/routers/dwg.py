@@ -32,7 +32,7 @@ from dds_core.domain.dwg_scene import (
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from ..context import DocumentDeps, DocumentDepsDep
-from ..documents import resolve_native_file
+from ..documents import resolve_dwg_source, resolve_native_file
 
 router = APIRouter()
 _T = TypeVar("_T")
@@ -93,7 +93,12 @@ def _resolve_asset_path(
 
 
 def _resolve_underlay_path(deps: DocumentDeps, doc_id: str, raw: str) -> Path:
-    return _resolve_asset_path(deps, doc_id, raw, {".pdf"})
+    return _resolve_asset_path(
+        deps,
+        doc_id,
+        raw,
+        {".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"},
+    )
 
 
 
@@ -120,7 +125,7 @@ async def _extract_layout(
     deps: DocumentDeps, doc_id: str, layout: str
 ) -> DwgSceneArtifact:
     service = _service(deps)
-    path = resolve_native_file(deps, doc_id)
+    path = resolve_dwg_source(deps, doc_id)
     loop = asyncio.get_running_loop()
     attempt = loop.run_in_executor(
         deps.scan_executor or deps.api_executor,
@@ -146,7 +151,7 @@ async def _extract_layout(
 
 async def _extract_impl(deps: DocumentDeps, doc_id: str) -> DwgSceneArtifact:
     service = _service(deps)
-    path = resolve_native_file(deps, doc_id)
+    path = resolve_dwg_source(deps, doc_id)
     loop = asyncio.get_running_loop()
     attempt = loop.run_in_executor(
         deps.scan_executor or deps.api_executor,
@@ -266,7 +271,7 @@ async def dwg_mesh(
     extractor = deps.dwg_mesh_extractor
     if extractor is None:
         raise HTTPException(status_code=503, detail="DWG 3D mesh недоступен.")
-    path = resolve_native_file(deps, doc_id)
+    path = resolve_dwg_source(deps, doc_id)
     limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
     stat = path.stat()
     cache_key = (str(path), stat.st_mtime_ns, stat.st_size, max_triangles)
@@ -325,32 +330,69 @@ async def dwg_mesh(
 async def dwg_image(
     doc_id: str,
     request: Request,
-    path: str = Query(min_length=1, max_length=4096),
+    path: str | None = Query(default=None, min_length=1, max_length=4096),
+    ref: str | None = Query(default=None, min_length=1, max_length=256),
     *,
     deps: DocumentDepsDep,
 ) -> Response:
+    if ref is not None:
+        import os
+        import tempfile
+        import time
+        from pathlib import Path as _Path
+
+        directory = _Path(os.environ.get("DDS_DWG_ASSET_CACHE", _Path(tempfile.gettempdir()) / "dds-dwg-assets"))
+        name = _Path(ref).name
+        if name != ref or not name or name.startswith("."):
+            raise HTTPException(status_code=404, detail="Image not found")
+        target = directory / name
+        try:
+            now = time.time()
+            cached = sorted(
+                (item for item in directory.iterdir() if item.is_file()),
+                key=lambda item: item.stat().st_mtime,
+            )
+            total = sum(item.stat().st_size for item in cached)
+            for item in cached:
+                if total <= 512 * 1024 * 1024 and now - item.stat().st_mtime <= 7 * 86400:
+                    break
+                total -= item.stat().st_size
+                if item != target:
+                    item.unlink(missing_ok=True)
+            content = target.read_bytes()
+        except OSError as exc:
+            raise HTTPException(status_code=404, detail="Image not found") from exc
+        if len(content) > 32 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Image is too large")
+        etag = '"' + hashlib.sha256(content).hexdigest()[:32] + '"'
+        headers = {"Cache-Control": "private, max-age=86400", "ETag": etag}
+        if request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
+        suffix = name.lower()
+        media = (
+            "image/png" if suffix.endswith(".png")
+            else "image/jpeg" if suffix.endswith((".jpg", ".jpeg"))
+            else "image/gif" if suffix.endswith(".gif")
+            else "image/bmp" if suffix.endswith(".bmp")
+            else "image/x-emf" if suffix.endswith(".emf")
+            else "image/x-wmf"
+        )
+        return Response(content=content, media_type=media, headers=headers)
+    if path is None:
+        raise HTTPException(status_code=400, detail="Image path or ref is required")
     resolved = _resolve_asset_path(
-        deps, doc_id, path, {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff"}
+        deps, doc_id, path, {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".emf", ".wmf"}
     )
     try:
         content = resolved.read_bytes()
     except OSError as exc:
         raise HTTPException(status_code=404, detail="Raster image is not available") from exc
-    media = {
-        ".png": "image/png",
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".bmp": "image/bmp",
-        ".gif": "image/gif",
-        ".tif": "image/png",
-        ".tiff": "image/png",
-    }[resolved.suffix.lower()]
-    if resolved.suffix.lower() in {".tif", ".tiff"}:
+    suffix = resolved.suffix.lower()
+    media = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".bmp": "image/bmp", ".gif": "image/gif", ".tif": "image/png", ".tiff": "image/png", ".emf": "image/x-emf", ".wmf": "image/x-wmf"}[suffix]
+    if suffix in {".tif", ".tiff"}:
         service = _asset_service(deps)
         try:
-            content = await asyncio.get_running_loop().run_in_executor(
-                _executor(deps), service.render_tiff, content
-            )
+            content = await asyncio.get_running_loop().run_in_executor(_executor(deps), service.render_tiff, content)
         except Exception as exc:
             raise HTTPException(status_code=500, detail="TIFF conversion failed") from exc
     etag = '"' + hashlib.sha256(content).hexdigest()[:32] + '"'
@@ -358,6 +400,39 @@ async def dwg_image(
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     return Response(content=content, media_type=media, headers=headers)
+
+
+@router.get("/documents/{doc_id}/dwg/pdf-pair")
+async def dwg_pdf_pair(
+    doc_id: str,
+    layout: str = Query(default="Model", min_length=1, max_length=128),
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
+    """Return the aligned PDF/DWG pair contract for the embedded viewer.
+
+    The present implementation exposes the DWG paper bounds and a
+    paper-bounds alignment transform. PDF page geometry is rendered
+    client-side from the document render endpoint.
+    """
+    try:
+        resolve_native_file(deps, doc_id)
+        scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout))
+    except HTTPException as exc:
+        return {"available": False, "reason": exc.detail}
+    extents = scene.extents
+    if not extents or len(extents) != 6:
+        return {"available": False, "reason": "DWG layout has no extents"}
+    return {
+        "available": True,
+        "layout": layout,
+        "bounds": list(extents),
+        "alignment": {
+            "mode": "paper-bounds",
+            "scale": 1.0,
+            "offset": [0.0, 0.0],
+        },
+    }
 
 
 @router.get("/documents/{doc_id}/dwg/underlay/{handle}")
@@ -384,17 +459,29 @@ async def dwg_underlay(
     path = _resolve_underlay_path(deps, doc_id, payload.file_path)
     try:
         service = _asset_service(deps)
-        content, width, height, _pages = await _with_dwg_slot(
-            deps,
-            lambda: asyncio.get_running_loop().run_in_executor(
-                _executor(deps),
-                service.render_pdf,
-                path,
-                path.stat().st_mtime_ns,
-                payload.page_name,
-                144,
-            ),
-        )
+        if path.suffix.lower() == ".pdf":
+            content, width, height, _pages = await _with_dwg_slot(
+                deps,
+                lambda: asyncio.get_running_loop().run_in_executor(
+                    _executor(deps),
+                    service.render_pdf,
+                    path,
+                    path.stat().st_mtime_ns,
+                    payload.page_name,
+                    144,
+                ),
+            )
+        else:
+            content, width, height = await _with_dwg_slot(
+                deps,
+                lambda: asyncio.get_running_loop().run_in_executor(
+                    _executor(deps),
+                    service.render_image,
+                    path,
+                    path.stat().st_mtime_ns,
+                    144,
+                ),
+            )
     except HTTPException:
         raise
     except Exception as exc:
@@ -434,7 +521,7 @@ async def dwg_metrics(*, deps: DocumentDepsDep) -> dict:
     return metrics.snapshot() if metrics is not None else {}
 
 
-# Known-inactive DWG text subsystem (retained; see docs/dead-code-known-inactive.md).
+# Known-inactive DWG text subsystem; ask before deletion (see docs/dead-code-known-inactive.md).
 @router.post("/documents/{doc_id}/dwg/index-text")
 async def dwg_index_text(doc_id: str, *, deps: DocumentDepsDep) -> dict:
     service = deps.dwg_text_indexing_service
@@ -476,7 +563,7 @@ async def dwg_meta(doc_id: str, *, deps: DocumentDepsDep) -> dict:
     meta_extractor = getattr(deps, "dwg_meta_extractor", None)
     if meta_extractor is None:
         raise HTTPException(status_code=503, detail="DWG meta недоступен.")
-    path = resolve_native_file(deps, doc_id)
+    path = resolve_dwg_source(deps, doc_id)
     limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
     try:
         payload = await _with_dwg_slot(

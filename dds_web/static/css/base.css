@@ -4964,7 +4964,7 @@ body.search-panel-active #saved-searches-inline {
 .doc-file-meta {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-1);
     width: 100%;
 }
 

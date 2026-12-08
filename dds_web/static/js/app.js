@@ -651,6 +651,7 @@
                 '        <div id="doc-text-' + docId + '" class="page-text">' +
                 "Загрузка…</div>" +
                 '        <div id="doc-dwg-' + docId + '" class="doc-dwg-surface" hidden></div>' +
+                '        <div id="doc-native-' + docId + '" class="doc-native-surface" hidden></div>' +
                 '        <div class="doc-page-controls">' +
                 '          <button type="button" class="doc-page-btn doc-page-fullscreen-btn" ' +
                 '                  id="doc-page-fullscreen-' + docId + '" ' +

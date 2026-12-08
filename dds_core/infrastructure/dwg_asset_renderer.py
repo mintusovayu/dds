@@ -40,6 +40,26 @@ class PdfAssetRenderer:
     ) -> tuple[bytes, float, float, int]:
         return _render_pdf_cached(path, mtime_ns, page_name, dpi)
 
+    def render_image(self, path: str, mtime_ns: int, dpi: int) -> tuple[bytes, float, float]:
+        return _render_image_cached(path, mtime_ns, dpi)
+
+
+@lru_cache(maxsize=8)
+def _render_image_cached(path: str, mtime_ns: int, dpi: int) -> tuple[bytes, float, float]:
+    del mtime_ns
+    import fitz
+
+    document = fitz.open(path)
+    try:
+        if document.page_count <= 0:
+            raise ValueError("image has no pages")
+        page = document[0]
+        pixmap = page.get_pixmap(dpi=min(int(dpi), 300), alpha=False)
+        _check_pixmap(pixmap)
+        return pixmap.tobytes("png"), float(page.rect.width), float(page.rect.height)
+    finally:
+        document.close()
+
 
 @lru_cache(maxsize=8)
 def _render_pdf_cached(

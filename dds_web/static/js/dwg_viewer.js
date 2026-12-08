@@ -1007,6 +1007,42 @@
         );
     }
 
+    function _loadOleImages(scene) {
+        (scene.entities || []).forEach(function (entity) {
+            var geometry = entity && entity.geometry;
+            if (!geometry || geometry.kind !== "image" || geometry._image) return;
+            var source = "";
+            if (typeof geometry.image_ref === "string" && geometry.image_ref) {
+                source = _api(STATE.docId, "image?ref=" + encodeURIComponent(geometry.image_ref));
+            } else if (typeof geometry.text === "string" && /^data:image\//.test(geometry.text)) {
+                source = geometry.text;
+            }
+            if (!source) return;
+            var image = new Image();
+            image.onload = function () {
+                geometry._image = image;
+                STATE.staticKey = "";
+                _draw();
+            };
+            image.onerror = function () {
+                geometry._image = null;
+            };
+            if (/\.(emf|wmf)$/i.test(source)) {
+                fetch(source, {credentials: "same-origin"})
+                    .then(function (response) { return response.arrayBuffer(); })
+                    .then(function (buffer) {
+                        var api = window.emf2svg || {};
+                        var convert = /\.wmf$/i.test(source) ? (api.wmf2svg || api) : (api.emf2svg || api);
+                        var svg = convert(buffer);
+                        image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+                    })
+                    .catch(function () { geometry._image = null; });
+            } else {
+                image.src = source;
+            }
+        });
+    }
+
     function _loadUnderlays(scene) {
         if (!STATE.docId || !scene.entities) return;
         if (STATE.underlayController) STATE.underlayController.abort();
@@ -1140,6 +1176,7 @@
             window.DDSDwgSceneContract.assertScene(scene);
         }
         STATE.scene = scene;
+        _loadOleImages(scene);
         _loadUnderlays(scene);
         STATE.sceneRevision += 1;
         STATE.staticKey = "";
