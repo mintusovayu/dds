@@ -38,8 +38,14 @@ _ROLE_TOKENS = {
     "supporting": SUPPORT,
     "letters": SUPPORT,
 }
-_VARIANT_WORDS = {"translation": "translation", "en": "en", "eng": "en",
-                  "ru": "ru", "rus": "ru", "env": "en"}
+_VARIANT_WORDS = {
+    "translation": "translation",
+    "en": "en",
+    "eng": "en",
+    "ru": "ru",
+    "rus": "ru",
+    "env": "en",
+}
 _NATIVE_TOKENS = {"native", "original", "editable", "edit", "archive", "архив"}
 
 
@@ -123,9 +129,7 @@ def _variant_compatible(pdf_variant: str, editable_variant: str) -> float:
     return 0.55
 
 
-def match_editable_files(
-    pdf_paths: dict[str, str], native_paths: list[str]
-) -> list[EditableMatch]:
+def match_editable_files(pdf_paths: dict[str, str], native_paths: list[str]) -> list[EditableMatch]:
     """Return classified matches for PDF documents.
 
     Signature/reference/attachment/support archives are intentionally not
@@ -138,12 +142,14 @@ def match_editable_files(
         if len(identity) < 8:
             continue
         _, variant, _ = _role_and_variant(stem)
-        pdfs.setdefault(identity, []).append({
-            "doc_id": doc_id,
-            "path": path,
-            "parent": _parent(path),
-            "variant": variant,
-        })
+        pdfs.setdefault(identity, []).append(
+            {
+                "doc_id": doc_id,
+                "path": path,
+                "parent": _parent(path),
+                "variant": variant,
+            }
+        )
     if not pdfs:
         return []
 
@@ -187,7 +193,11 @@ def match_editable_files(
             file_path=path,
             extension=extension,
             identity=identity,
-            role=(ARCHIVE if role == ARCHIVE else (VARIANT if variant and variant != "translation" else PRIMARY)),
+            role=(
+                ARCHIVE
+                if role == ARCHIVE
+                else (VARIANT if variant and variant != "translation" else PRIMARY)
+            ),
             variant=variant,
             confidence=round(score, 3),
             method="role_variant" if variant else "identity",
@@ -201,7 +211,9 @@ def match_editable_files(
     return sorted((item[1] for item in best.values()), key=lambda item: item.doc_id)
 
 
-def match_editable_candidates(pdf_paths: dict[str, str], native_paths: list[str]) -> list[EditableMatch]:
+def match_editable_candidates(
+    pdf_paths: dict[str, str], native_paths: list[str]
+) -> list[EditableMatch]:
     """Return every classified candidate, preserving archive/secondary rows."""
     # Reuse the matcher for the deterministic primary, then append archive
     # candidates that the primary-only API deliberately does not return.
@@ -223,6 +235,8 @@ def match_editable_candidates(pdf_paths: dict[str, str], native_paths: list[str]
         identity = _identity(stem)
         for doc_id, parent in pdf_by_identity.get(identity, []):
             if _parent(path) == parent:
-                result.append(EditableMatch(doc_id, path, extension, identity, ARCHIVE, "", 0.9, "archive"))
+                result.append(
+                    EditableMatch(doc_id, path, extension, identity, ARCHIVE, "", 0.9, "archive")
+                )
                 break
     return result

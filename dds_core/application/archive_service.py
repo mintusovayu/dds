@@ -98,7 +98,9 @@ class ArchiveService:
                     name = current.get("Path")
                     if name and current.get("Attributes", "").find("D") < 0:
                         safe = _safe_name(name)
-                        entries.append(ArchiveEntry(safe, int(current.get("Size", "0") or 0), _kind(safe)))
+                        entries.append(
+                            ArchiveEntry(safe, int(current.get("Size", "0") or 0), _kind(safe))
+                        )
                     current = {}
                 elif " = " in line:
                     key, value = line.split(" = ", 1)
@@ -159,8 +161,11 @@ class ArchiveService:
             executable = shutil.which("7z" if suffix == ".7z" else "unrar")
             if executable is None:
                 raise ArchiveError("archive extractor is not installed")
-            command = ([executable, "x", "-so", "--", str(archive), entry_path]
-                       if suffix == ".7z" else [executable, "p", "-inul", str(archive), entry_path])
+            command = (
+                [executable, "x", "-so", "--", str(archive), entry_path]
+                if suffix == ".7z"
+                else [executable, "p", "-inul", str(archive), entry_path]
+            )
             try:
                 result = subprocess.run(command, capture_output=True, timeout=60, check=False)
             except (OSError, subprocess.TimeoutExpired) as exc:

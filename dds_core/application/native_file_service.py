@@ -116,10 +116,7 @@ class NativeFileService:
         # Audit должен видеть все PDF на диске, а не только проиндексированные:
         # иначе DWG у неиндексированной PDF ошибочно попадает в unmatched.
         pdf_abs = self._scanner.scan_directory(self._rd_directory)
-        pdf_rel = [
-            self._scanner.get_relative_path(path, self._rd_directory)
-            for path in pdf_abs
-        ]
+        pdf_rel = [self._scanner.get_relative_path(path, self._rd_directory) for path in pdf_abs]
         pdf_paths = sorted(path for path in pdf_rel if path.lower().endswith(".pdf"))
         matches = match_dwg_to_pdf(dwg_paths, pdf_paths, MatchPolicy())
         now = datetime.now(UTC).isoformat()
@@ -213,9 +210,7 @@ class NativeFileService:
         # v1 native UI: DWG имеет приоритет, но ZIP/office тоже являются
         # редактируемыми копиями. Иначе при policy=v1 ZIP вообще не
         # попадал бы в document_native_files, хотя он есть на диске.
-        non_dwg = [
-            path for path in native_rel if not path.lower().endswith(".dwg")
-        ]
+        non_dwg = [path for path in native_rel if not path.lower().endswith(".dwg")]
         for link in match_editable_files(
             {path: meta.doc_id for path, meta in documents.items()},
             non_dwg,
@@ -274,25 +269,35 @@ class NativeFileService:
         rows = []
         for item in candidates:
             is_primary = 1 if primary.get(item.doc_id) is item else 0
-            rows.append((item.doc_id, item.file_path, item.extension, item.role,
-                         item.variant, is_primary, 0, item.match_kind,
-                         item.confidence, item.updated_at if hasattr(item, "updated_at") else ""))
+            rows.append(
+                (
+                    item.doc_id,
+                    item.file_path,
+                    item.extension,
+                    item.role,
+                    item.variant,
+                    is_primary,
+                    0,
+                    item.match_kind,
+                    item.confidence,
+                    item.updated_at if hasattr(item, "updated_at") else "",
+                )
+            )
         repository.replace_all(rows)
 
     def _write_editable(self, rows: list[tuple]) -> None:
         repository = self._editable_repository
         if repository is None:
             return
-        repository.replace_all([
-            (row[0], row[1], row[2], "primary_native", "", 1,
-             row[3], row[4], row[5], row[6])
-            for row in rows
-        ])
+        repository.replace_all(
+            [
+                (row[0], row[1], row[2], "primary_native", "", 1, row[3], row[4], row[5], row[6])
+                for row in rows
+            ]
+        )
 
     @staticmethod
-    def _choose_native(
-        pdf_path: str, candidates: list[DwgPdfMatch]
-    ) -> DwgPdfMatch | None:
+    def _choose_native(pdf_path: str, candidates: list[DwgPdfMatch]) -> DwgPdfMatch | None:
         """Детерминированно выбирает DWG для одной PDF."""
         pdf_profile = parse_profile(pdf_path)
 

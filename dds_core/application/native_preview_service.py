@@ -80,12 +80,16 @@ def _xlsx(path: Path) -> NativePreview:
                     break
                 cells = []
                 for value in row[:MAX_COLUMNS]:
-                    cells.append("<td>" + html.escape("" if value is None else str(value)) + "</td>")
+                    cells.append(
+                        "<td>" + html.escape("" if value is None else str(value)) + "</td>"
+                    )
                 rows.append("<tr>" + "".join(cells) + "</tr>")
-            sheets.append({
-                "name": worksheet.title,
-                "html": "<table>" + "".join(rows) + "</table>",
-            })
+            sheets.append(
+                {
+                    "name": worksheet.title,
+                    "html": "<table>" + "".join(rows) + "</table>",
+                }
+            )
     finally:
         workbook.close()
     return NativePreview("office_sheet", "openpyxl", sheets=sheets, warnings=warnings)
@@ -104,7 +108,9 @@ def _xls(path: Path) -> NativePreview:
                 cells = []
                 for column in range(min(sheet.ncols, MAX_COLUMNS)):
                     value = sheet.cell_value(row_index, column)
-                    cells.append("<td>" + html.escape("" if value is None else str(value)) + "</td>")
+                    cells.append(
+                        "<td>" + html.escape("" if value is None else str(value)) + "</td>"
+                    )
                 rows.append("<tr>" + "".join(cells) + "</tr>")
             if sheet.nrows > MAX_ROWS:
                 warnings.append("sheet truncated by row limit")

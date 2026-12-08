@@ -1249,16 +1249,12 @@ class DatabaseManager:
         self._db.execute_write(_SCHEMA_DOCUMENTS_UNMATCHED_FLAG_INDEX)
         self._db.execute_write(_SCHEMA_DOCUMENTS_TITLE_NOCASE_INDEX)
         self._db.execute_write(_SCHEMA_DOCUMENTS_BASENAME_NOCASE_INDEX)
-        document_columns = {
-            str(row[1]) for row in self._db.execute("PRAGMA table_info(documents)")
-        }
+        document_columns = {str(row[1]) for row in self._db.execute("PRAGMA table_info(documents)")}
         if "building_object_code" in document_columns:
             self._db.execute_write(_SCHEMA_DOCUMENTS_BUILDING_OBJECT_CODE_INDEX)
         self._db.ensure_table("module_registry", _SCHEMA_MODULE_REGISTRY)
         self._db.ensure_table("scan_state", _SCHEMA_SCAN_STATE)
-        scan_columns = {
-            str(row[1]) for row in self._db.execute("PRAGMA table_info(scan_state)")
-        }
+        scan_columns = {str(row[1]) for row in self._db.execute("PRAGMA table_info(scan_state)")}
         if "heartbeat_at" in scan_columns:
             self._db.execute_write(_SCHEMA_SCAN_STATE_HEARTBEAT_INDEX)
 
@@ -1302,16 +1298,12 @@ class DatabaseManager:
             self._db.ensure_table("suggestion_term", _SCHEMA_SUGGESTION_TERM)
             self._db.execute_write(_SCHEMA_SUGGESTION_TERM_PREFIX_INDEX)
         if current_version == 0 or current_version >= 23:
-            self._db.ensure_table(
-                "suggestion_term_context", _SCHEMA_SUGGESTION_TERM_CONTEXT
-            )
+            self._db.ensure_table("suggestion_term_context", _SCHEMA_SUGGESTION_TERM_CONTEXT)
             self._db.execute_write(_SCHEMA_SUGGESTION_TERM_CONTEXT_INDEX)
             self._db.ensure_table("query_popularity", _SCHEMA_QUERY_POPULARITY)
             self._db.execute_write(_SCHEMA_QUERY_POPULARITY_INDEX)
         if current_version == 0 or current_version >= 24:
-            self._db.ensure_table(
-                "suggestion_term_staging", _SCHEMA_SUGGESTION_TERM_STAGING
-            )
+            self._db.ensure_table("suggestion_term_staging", _SCHEMA_SUGGESTION_TERM_STAGING)
             self._db.ensure_table(
                 "suggestion_term_context_staging",
                 _SCHEMA_SUGGESTION_TERM_CONTEXT_STAGING,
@@ -1425,9 +1417,7 @@ class DatabaseManager:
         try:
             documents = int(self._db.execute("SELECT COUNT(*) FROM documents")[0][0])
             page_text_pages = int(self._db.execute("SELECT COUNT(*) FROM page_text")[0][0])
-            fts_documents = int(
-                self._db.execute("SELECT COUNT(*) FROM document_search_fts")[0][0]
-            )
+            fts_documents = int(self._db.execute("SELECT COUNT(*) FROM document_search_fts")[0][0])
             page_fts_pages = int(self._db.execute("SELECT COUNT(*) FROM text_index_fts")[0][0])
         except Exception:
             return DatabaseIndexStatus(0, 0, 0, False, "Индекс ещё не создан.")
@@ -1894,8 +1884,7 @@ class DatabaseManager:
                     "ALTER TABLE scan_state ADD COLUMN heartbeat_at TEXT NOT NULL DEFAULT ''",
                     "ALTER TABLE scan_state ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0",
                     "ALTER TABLE scan_state ADD COLUMN state_version INTEGER NOT NULL DEFAULT 0",
-                    "UPDATE scan_state SET heartbeat_at = started_at "
-                    "WHERE heartbeat_at = ''",
+                    "UPDATE scan_state SET heartbeat_at = started_at WHERE heartbeat_at = ''",
                     "CREATE INDEX IF NOT EXISTS idx_scan_state_status_heartbeat "
                     "ON scan_state(status, heartbeat_at)",
                 ],
@@ -1965,9 +1954,7 @@ class DatabaseManager:
             ),
         ]
 
-        page_columns = {
-            str(row[1]) for row in self._db.execute("PRAGMA table_info(page_text)")
-        }
+        page_columns = {str(row[1]) for row in self._db.execute("PRAGMA table_info(page_text)")}
         fts_sql_rows = self._db.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='text_index_fts'"
         )
@@ -1983,12 +1970,14 @@ class DatabaseManager:
             # несовместимые старые шаги, не затрагивая реальные v29-базы.
             if target_version == 16 and fts_is_contentless:
                 sql_statements = [
-                    sql for sql in sql_statements
+                    sql
+                    for sql in sql_statements
                     if "INSERT OR REPLACE INTO text_index_page_map" not in sql
                 ]
             if target_version == 18 and fts_is_contentless:
                 sql_statements = [
-                    sql for sql in sql_statements
+                    sql
+                    for sql in sql_statements
                     if (
                         "UPDATE page_text SET normalized_text" not in sql
                         and "DROP TABLE IF EXISTS text_index_fts" not in sql
@@ -2024,8 +2013,7 @@ class DatabaseManager:
                     sql_statements = []
                 else:
                     page_columns = {
-                        str(row[1])
-                        for row in self._db.execute("PRAGMA table_info(page_text)")
+                        str(row[1]) for row in self._db.execute("PRAGMA table_info(page_text)")
                     }
                 if sql_statements and "normalized_text" not in page_columns:
                     # Уже v30-подобная схема: doc FTS можно заполнить

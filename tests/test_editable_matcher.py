@@ -14,7 +14,8 @@ def test_signature_archive_is_not_native() -> None:
 
 def test_native_archive_is_primary() -> None:
     matches = match_editable_files(
-        {"TDM/1800-001-265-DTL-001-0.pdf": "doc"}, ["TDM/1800-001-265-DTL-001-0_NATIVE.zip", "TDM/1800-001-265-DTL-001-0_SIG.zip"]
+        {"TDM/1800-001-265-DTL-001-0.pdf": "doc"},
+        ["TDM/1800-001-265-DTL-001-0_NATIVE.zip", "TDM/1800-001-265-DTL-001-0_SIG.zip"],
     )
     assert len(matches) == 1
     assert matches[0].role == "archive"
@@ -23,7 +24,8 @@ def test_native_archive_is_primary() -> None:
 
 def test_translation_variant_matches_translation_pdf() -> None:
     matches = match_editable_files(
-        {"TDM/1800-001-265-DTL-001-0_TRANSLATION.pdf": "doc"}, ["TDM/1800-001-265-DTL-001-0_NATIVE_EN.7z"]
+        {"TDM/1800-001-265-DTL-001-0_TRANSLATION.pdf": "doc"},
+        ["TDM/1800-001-265-DTL-001-0_NATIVE_EN.7z"],
     )
     assert len(matches) == 1
     assert matches[0].role == "archive"

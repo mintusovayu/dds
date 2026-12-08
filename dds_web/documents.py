@@ -21,6 +21,8 @@ def _resolve_runtime_path(ctx: Any, relative: str) -> Path:
     if candidate.is_file():
         return candidate
     raise HTTPException(status_code=404, detail="Файл не найден на диске")
+
+
 def resolve_document_file(ctx: Any, doc: Any) -> Path:
     return _resolve_runtime_path(ctx, doc.file_path)
 
