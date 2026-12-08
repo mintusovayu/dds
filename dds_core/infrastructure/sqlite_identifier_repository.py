@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from ..application.identifier_extraction import edit_distance, skeletonize
+from ..domain.identifier_extraction import edit_distance, skeletonize
 from ..domain.interfaces import IDatabase
 from ..domain.models import IdentifierHit
 

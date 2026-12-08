@@ -23,7 +23,7 @@
 
 from __future__ import annotations
 
-from ..domain.models import SearchFilters
+from ...domain.models import SearchFilters
 
 
 class MetadataFilterQueryBuilder:

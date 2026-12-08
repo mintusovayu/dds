@@ -57,6 +57,7 @@ type = forbidden
 source_modules =
     dds_core.infrastructure
 forbidden_modules =
+    dds_core.application
     dds_core.subprocess_tasks
     dds_web
 

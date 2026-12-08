@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dds_core.application.metadata_filter_query_builder import MetadataFilterQueryBuilder
 from dds_core.domain.models import SearchFilters
 from dds_core.infrastructure.database import DatabaseManager
+from dds_core.infrastructure.fts5.filter_query_builder import MetadataFilterQueryBuilder
 
 
 def test_tags_only_filter_uses_tag_evidence_prefix() -> None:

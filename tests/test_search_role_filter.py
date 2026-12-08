@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dds_core.application.metadata_filter_query_builder import (
+from dds_core.domain.models import SearchFilters
+from dds_core.infrastructure.fts5.filter_query_builder import (
     MetadataFilterQueryBuilder,
 )
-from dds_core.domain.models import SearchFilters
 
 
 def test_roles_are_combined_with_or() -> None:

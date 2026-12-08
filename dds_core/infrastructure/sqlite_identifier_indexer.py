@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..application.identifier_extraction import extract_identifiers
+from ..domain.identifier_extraction import extract_identifiers
 from ..domain.interfaces import IDatabase
 
 

@@ -126,13 +126,9 @@ contracts:
   # Infrastructure реализует интерфейсы domain, но не знает о
   # presentation layer.
   #
-  # Примечание: infrastructure → application НЕ запрещён этим
-  # контрактом. Например, FTS5SearchBackend импортирует
-  # MetadataFilterQueryBuilder (построение SQL-условий фильтрации)
-  # и extract_terms_from_snippet (извлечение терминов подсветки,
-  # Фаза 6, ADR-006) из application — это допустимо, так как оба
-  # модуля являются shared-helper'ами, а не реализациями интерфейсов
-  # domain.
+  # Infrastructure не импортирует application: чистые shared-helper'ы
+  # перенесены в domain, SQL-фильтры — в infrastructure. Любое новое
+  # исключение требует ADR.
   # -------------------------------------------------------------------
   - name: infrastructure-isolation
     description: "Infrastructure layer isolation"
@@ -140,6 +136,7 @@ contracts:
     source_modules:
       - dds_core.infrastructure
     forbidden_modules:
+      - dds_core.application
       - dds_core.subprocess_tasks
       - dds_web
 

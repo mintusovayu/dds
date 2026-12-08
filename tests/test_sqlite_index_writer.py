@@ -642,7 +642,8 @@ def test_plan_to_queries_structure(
         assert params_page == ("doc_struct", expected_page_number, f"p{expected_page_number}")
         sql_fts, params_fts = queries[10 + i * 2]
         assert "INSERT INTO text_index_fts" in sql_fts
-        assert params_fts == (f"p{expected_page_number}",)
+        assert "SELECT rowid" in sql_fts
+        assert params_fts == (f"p{expected_page_number}", "doc_struct", expected_page_number)
 
 
 def test_writer_updates_external_fts_through_page_text_triggers(

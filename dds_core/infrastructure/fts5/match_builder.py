@@ -150,7 +150,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from dds_core.application.query_tokenizer import (
+from dds_core.domain.query_tokenizer import (
     OperatorToken,
     ParenToken,
     PhraseToken,

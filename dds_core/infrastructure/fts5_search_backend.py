@@ -160,13 +160,13 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from ..application.file_name_parser import parse_document_name
-from ..application.metadata_filter_query_builder import MetadataFilterQueryBuilder
-from ..application.search_cursor import decode_cursor
-from ..application.snippet_builder import build_snippet
 from ..domain import config
+from ..domain.file_name_parser import parse_document_name
 from ..domain.interfaces import IDatabase
 from ..domain.models import PageHit, SearchFilters, SearchResult
+from ..domain.search_cursor import decode_cursor
+from ..domain.snippet_builder import build_snippet
+from .fts5.filter_query_builder import MetadataFilterQueryBuilder
 from .fts5.match_builder import normalize_search_query
 
 # ----------------------------------------------------------------------

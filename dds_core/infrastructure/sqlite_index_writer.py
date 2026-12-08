@@ -133,7 +133,7 @@ _SQL_INSERT_PAGE_TEXT = (
 
 _SQL_INSERT_PAGE_FTS = (
     "INSERT INTO text_index_fts(rowid, normalized_text) "
-    "VALUES (last_insert_rowid(), ?)"
+    "SELECT rowid, ? FROM page_text WHERE doc_id = ? AND page_number = ?"
 )
 """Вставка нормализованной формы в contentless page FTS.
 
@@ -400,13 +400,15 @@ class SqliteIndexWriter:
 
         for page in plan.pages:
             # page_text хранит оригинал; FTS — только индекс нормализованной
-            # формы. last_insert_rowid() связывает их по rowid.
+            # формы. rowid берётся явным SELECT из page_text.
             queries.append(
                 (
                     _SQL_INSERT_PAGE_TEXT,
                     (plan.doc_id, page.page_number, page.text),
                 )
             )
-            queries.append((_SQL_INSERT_PAGE_FTS, (page.normalized_text,)))
+            queries.append(
+                (_SQL_INSERT_PAGE_FTS, (page.normalized_text, plan.doc_id, page.page_number))
+            )
 
         return queries

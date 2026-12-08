@@ -5,12 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any
 
 from ..domain.events import FileProcessingFailed
 from ..domain.models import HashOutcome, HashResult
 from .async_utils import run_blocking_in_executor
 from .scan_extract_worker import ExtractWorker
+from .scan_pipeline_ports import ScanPipelinePorts
 from .scan_queue import QUEUE_SENTINEL as _QUEUE_SENTINEL
 from .scan_queue import QueueSentinel as _QueueSentinel
 from .scan_queue import put_or_cancel, wait_task_or_cancel
@@ -19,7 +19,7 @@ from .scan_tasks import FileTask as _FileTask
 _logger = logging.getLogger("dds.scan_pipeline")
 
 
-async def hash_worker_pool(pipeline: Any, scan_id: int) -> None:
+async def hash_worker_pool(pipeline: ScanPipelinePorts, scan_id: int) -> None:
         """Этап 2: пул асинхронных воркеров для ленивого хеширования.
 
         Операции:
@@ -67,7 +67,7 @@ async def hash_worker_pool(pipeline: Any, scan_id: int) -> None:
         pipeline._tracker.set_stage("extracting")
         pipeline._tracker.publish_throttled(scan_id, "extracting", force=True)
 
-async def hash_worker(pipeline: Any, scan_id: int) -> None:
+async def hash_worker(pipeline: ScanPipelinePorts, scan_id: int) -> None:
         """Один воркер ленивого хеширования.
 
         Операции:
@@ -192,7 +192,7 @@ async def hash_worker(pipeline: Any, scan_id: int) -> None:
 
 
 
-async def extract_worker_pool(pipeline: Any, scan_id: int) -> None:
+async def extract_worker_pool(pipeline: ScanPipelinePorts, scan_id: int) -> None:
         """Этап 3: пул асинхронных воркеров для формирования планов
         индексации и батчевой записи.
 
@@ -225,7 +225,7 @@ async def extract_worker_pool(pipeline: Any, scan_id: int) -> None:
         pipeline._tracker.set_stage("finalizing")
         pipeline._tracker.publish_throttled(scan_id, "finalizing", force=True)
 
-async def extract_worker(pipeline: Any, scan_id: int) -> None:
+async def extract_worker(pipeline: ScanPipelinePorts, scan_id: int) -> None:
         """Один worker: делегирует ExtractWorker."""
         worker = ExtractWorker(
             queue=pipeline._extract_queue,
