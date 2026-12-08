@@ -8,7 +8,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Executor
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import TypeVar
 
 from dds_core.application.dwg_asset_service import DwgAssetService
 from dds_core.application.dwg_scene_service import (
@@ -17,20 +17,16 @@ from dds_core.application.dwg_scene_service import (
     DwgSceneTimeoutError,
     DwgSceneTooLargeError,
 )
-from dds_core.domain.dwg import DwgExtractorError, DwgLimits
 from dds_core.domain.dwg_artifacts import (
-    DwgArtifactContractError,
     DwgMeshArtifact,
-    validate_meta_payload,
 )
 from dds_core.domain.dwg_scene import (
     DwgSceneArtifact,
-    DwgSceneContractError,
     IDwgSceneService,
 )
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException
 
-from ..context import DocumentDeps, DocumentDepsDep
+from ..context import DocumentDeps
 from ..documents import resolve_dwg_source, resolve_native_file
 
 router = APIRouter()
@@ -265,241 +261,28 @@ def _executor(deps: DocumentDeps) -> Executor | None:
     return deps.api_executor or deps.scan_executor
 
 
-@router.get("/documents/{doc_id}/dwg/mesh")
-async def dwg_mesh(
-    doc_id: str,
-    max_triangles: int = Query(default=200_000, ge=1_000, le=1_000_000),
-    file_id: int | None = Query(default=None, ge=1),
-    *,
-    deps: DocumentDepsDep,
-) -> DwgMeshArtifact:
-    extractor = deps.dwg_mesh_extractor
-    if extractor is None:
-        raise HTTPException(status_code=503, detail="DWG 3D mesh недоступен.")
-    path = resolve_dwg_source(deps, doc_id, file_id)
-    limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
-    stat = path.stat()
-    cache_key = (str(path), stat.st_mtime_ns, stat.st_size, max_triangles)
-    with _MESH_LOCK:
-        cached = _MESH_CACHE.get(cache_key)
-        if cached is not None:
-            _MESH_CACHE.move_to_end(cache_key)
-            return cached
-    try:
-        payload = await _with_dwg_slot(
-            deps,
-            lambda: asyncio.get_running_loop().run_in_executor(
-                _executor(deps),
-                lambda: extractor.extract(
-                    str(path), limits=limits, max_triangles=max_triangles
-                ),
-            ),
-        )
-    except TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="DWG mesh extraction timeout") from exc
-    except DwgExtractorError as exc:
-        text = str(exc).lower()
-        if "timed out" in text:
-            raise HTTPException(status_code=504, detail="DWG mesh extraction timeout") from exc
-        if "exceeds viewer size limit" in text:
-            raise HTTPException(status_code=413, detail="DWG file is too large") from exc
-        raise HTTPException(status_code=500, detail="DWG mesh extraction failed") from exc
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail="DWG mesh extraction failed") from exc
-    if not isinstance(payload, dict):
-        raise HTTPException(status_code=500, detail="DWG mesh payload is invalid")
-    weight = max(1024, int(payload.get("stats", {}).get("triangles", 0)) * 100)
-    if weight <= _MESH_MAX_BYTES:
-        global _MESH_BYTES
-        with _MESH_LOCK:
-            _MESH_CACHE[cache_key] = payload
-            _MESH_CACHE.move_to_end(cache_key)
-            _MESH_BYTES += weight
-            while (
-                len(_MESH_CACHE) > _MESH_MAX_ENTRIES
-                or _MESH_BYTES > _MESH_MAX_BYTES
-            ):
-                if len(_MESH_CACHE) <= 1:
-                    break
-                _, old_payload = _MESH_CACHE.popitem(last=False)
-                _MESH_BYTES -= max(
-                    1024,
-                    int(old_payload.get("stats", {}).get("triangles", 0)) * 100,
-                )
-    return payload
-
-
-@router.get("/documents/{doc_id}/dwg/bootstrap")
-async def dwg_bootstrap(
-    doc_id: str,
-    layout: str = Query(default="auto", min_length=1, max_length=128),
-    limit: int = Query(default=50_000, ge=100, le=200_000),
-    file_id: int | None = Query(default=None, ge=1),
-    *,
-    deps: DocumentDepsDep,
-) -> dict:
-    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
-    service = _service(deps)
-    limit = limit if isinstance(limit, int) else 50_000
-    effective_layout = layout
-    if layout == "auto" and scene.layouts:
-        counts = {
-            candidate.name: sum(1 for entity in scene.entities if entity.layout == candidate.name)
-            for candidate in scene.layouts
-        }
-        paper = [
-            candidate.name
-            for candidate in scene.layouts
-            if candidate.kind == "paper" and counts.get(candidate.name, 0) > 0
-        ]
-        effective_layout = (
-            max(paper, key=lambda name: counts[name])
-            if paper
-            else max(counts, key=lambda name: counts[name])
-        )
-    filtered, truncated = service.query(scene, effective_layout, None, limit)
-    payload = filtered.to_payload() or {}
-    payload["doc_id"] = doc_id
-    raw_stats = payload.get("stats")
-    stats: dict[str, Any] = raw_stats if isinstance(raw_stats, dict) else {}
-    payload["truncated"] = bool(
-        truncated
-        or stats.get("truncated_entities")
-        or stats.get("viewport_truncated")
-        or len(filtered.entities) < len(scene.entities)
-    )
-    return payload
-
-
-@router.get("/documents/{doc_id}/dwg/meta")
-async def dwg_meta(
-    doc_id: str,
-    file_id: int | None = Query(default=None, ge=1),
-    *,
-    deps: DocumentDepsDep,
-) -> dict:
-    meta_extractor = getattr(deps, "dwg_meta_extractor", None)
-    if meta_extractor is None:
-        raise HTTPException(status_code=503, detail="DWG meta недоступен.")
-    path = resolve_dwg_source(deps, doc_id, file_id)
-    limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
-    try:
-        payload = await _with_dwg_slot(
-            deps,
-            lambda: asyncio.get_running_loop().run_in_executor(
-                _executor(deps),
-                lambda: meta_extractor.extract(str(path), limits=limits),
-            ),
-        )
-    except TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="DWG meta timeout") from exc
-    except DwgExtractorError as exc:
-        text = str(exc).lower()
-        if "timed out" in text:
-            raise HTTPException(status_code=504, detail="DWG meta timeout") from exc
-        if "exceeds viewer size limit" in text:
-            raise HTTPException(status_code=413, detail="DWG file is too large") from exc
-        raise HTTPException(status_code=500, detail="DWG meta failed") from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail="DWG meta failed") from exc
-    try:
-        validated = validate_meta_payload(payload)
-    except DwgArtifactContractError as exc:
-        raise HTTPException(status_code=500, detail="DWG meta invalid") from exc
-    return {**validated, "doc_id": doc_id}
-
-
-@router.get("/documents/{doc_id}/dwg/scene")
-async def dwg_scene(
-    doc_id: str,
-    layout: str = Query(default="Model", min_length=1, max_length=128),
-    min_x: float | None = Query(default=None),
-    min_y: float | None = Query(default=None),
-    max_x: float | None = Query(default=None),
-    max_y: float | None = Query(default=None),
-    limit: int = Query(default=20_000, ge=1, le=200_000),
-    min_span: float = Query(default=0.0, ge=0.0),
-    file_id: int | None = Query(default=None, ge=1),
-    *,
-    deps: DocumentDepsDep,
-) -> dict:
-    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
-    try:
-        service = _service(deps)
-        supplied = [value is not None for value in (min_x, min_y, max_x, max_y)]
-        if any(supplied) and not all(supplied):
-            raise HTTPException(status_code=400, detail="bbox требует все min_x/min_y/max_x/max_y")
-        bbox = (
-            (
-                min_x if min_x is not None else 0.0,
-                min_y if min_y is not None else 0.0,
-                max_x if max_x is not None else 0.0,
-                max_y if max_y is not None else 0.0,
-            )
-            if all(supplied)
-            else None
-        )
-        payload, truncated = await asyncio.get_running_loop().run_in_executor(
-            _executor(deps),
-            _query_scene,
-            service,
-            scene,
-            layout,
-            bbox,
-            limit,
-            min_span,
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
-    except (DwgSceneContractError, ValueError) as exc:
-        raise HTTPException(status_code=500, detail="DWG scene contract violation") from exc
-    payload = dict(payload)
-    payload["doc_id"] = doc_id
-    payload["truncated"] = truncated
-    return payload
-
-
-@router.get("/documents/{doc_id}/dwg/tiles/{z}/{x}/{y}")
-async def dwg_tile(
-    doc_id: str,
-    z: int,
-    x: int,
-    y: int,
-    layout: str = Query(default="Model", min_length=1, max_length=128),
-    limit: int = Query(default=20_000, ge=1, le=200_000),
-    min_span: float = Query(default=0.0, ge=0.0),
-    file_id: int | None = Query(default=None, ge=1),
-    *,
-    deps: DocumentDepsDep,
-) -> dict:
-    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
-    try:
-        service = _service(deps)
-        payload, truncated, _bbox = await asyncio.get_running_loop().run_in_executor(
-            _executor(deps),
-            _query_tile,
-            service,
-            scene,
-            layout,
-            z,
-            x,
-            y,
-            limit,
-            min_span,
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
-    except DwgSceneContractError as exc:
-        raise HTTPException(status_code=500, detail="DWG scene contract violation") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail="invalid DWG tile request") from exc
-    payload = dict(payload)
-    payload.update({"doc_id": doc_id, "tile": {"z": z, "x": x, "y": y}, "truncated": truncated})
-    return payload
-
-# Assets live in a separate module; import after helpers are defined.
 from .dwg_assets import router as dwg_assets_router  # noqa: E402
 
 router.include_router(dwg_assets_router)
+
+# Public compatibility re-exports for existing imports/tests.
+from .dwg_scene import (  # noqa: E402
+    dwg_bootstrap,
+    dwg_mesh,
+    dwg_meta,
+    dwg_scene,
+    dwg_tile,
+)
+from .dwg_scene import (  # noqa: E402
+    router as dwg_scene_router,
+)
+
+__all__ = [
+    "dwg_bootstrap",
+    "dwg_mesh",
+    "dwg_meta",
+    "dwg_scene",
+    "dwg_tile",
+]
+
+router.include_router(dwg_scene_router)

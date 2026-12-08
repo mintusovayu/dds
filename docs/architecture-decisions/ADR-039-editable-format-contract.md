@@ -91,3 +91,12 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
   `dds_web/routers/document_card.py`.
 - `dds_web/routers/documents.py` содержит оставшиеся set/export,
   pages, render и highlights endpoints.
+
+## Реализация цикла 5
+
+- `dds_web/routers/documents.py` reduced to set export/download shell
+  and now only includes card/pages/preview sub-routers.
+- `document_pages.py` contains page text, render, highlights and delete.
+- `dwg_scene.py` contains mesh/bootstrap/meta/scene/tiles.
+- `dwg_assets.py` contains image/underlay/pdf-pair/plotstyle/metrics.
+- Public imports and routes preserved via re-exports.
