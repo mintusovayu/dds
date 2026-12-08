@@ -325,7 +325,17 @@ class DwgSceneService:
 
     @staticmethod
     def _artifact_weight(artifact: DwgSceneArtifact) -> int:
-        return 1024 + len(artifact.entities) * 4096
+        weight = 1024
+        for entity in artifact.entities:
+            weight += 256
+            geometry = entity.geometry
+            weight += len(geometry.points) * 16
+            for field in (entity.fill_loops, entity.hatch_loops, entity.text_paths):
+                if field:
+                    weight += sum(len(loop) for loop in field) * 16
+            if geometry.text:
+                weight += len(geometry.text) * 2
+        return weight
 
     def _remember(self, artifact: DwgSceneArtifact) -> None:
         weight = self._artifact_weight(artifact)

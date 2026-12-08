@@ -641,20 +641,25 @@ pub(super) fn geometry(entity: &EntityType) -> SceneGeometry {
             rotation: None,
             image_ref: None,
         },
-        EntityType::Arc(arc) => SceneGeometry {
-            kind: "arc".into(),
-            points: None,
-            closed: None,
-            center: Some(point2(&arc.center)),
-            radius: Some(arc.radius),
-            start_angle: Some(arc.start_angle),
-            end_angle: Some(arc.end_angle),
-            text: None,
-            anchor: None,
-            height: None,
-            rotation: None,
-            image_ref: None,
-        },
+        EntityType::Arc(arc) => {
+            let (start_angle, end_angle) =
+                normalize_arc_angles(arc.start_angle, arc.end_angle, true)
+                    .unwrap_or((arc.start_angle, arc.end_angle));
+            SceneGeometry {
+                kind: "arc".into(),
+                points: None,
+                closed: None,
+                center: Some(point2(&arc.center)),
+                radius: Some(arc.radius),
+                start_angle: Some(start_angle),
+                end_angle: Some(end_angle),
+                text: None,
+                anchor: None,
+                height: None,
+                rotation: None,
+                image_ref: None,
+            }
+        }
         EntityType::AttributeDefinition(attribute) => SceneGeometry {
             kind: "text".into(),
             points: None,

@@ -9,7 +9,7 @@ def _audit() -> dict:
     return {
         "audit_version": 1,
         "scene_format_version": 3,
-        "extractor_version": 54,
+        "extractor_version": 55,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "entities": 1,

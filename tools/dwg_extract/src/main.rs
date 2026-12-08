@@ -281,6 +281,19 @@ fn main() -> ExitCode {
         eprintln!("--scene, --audit, --mesh and --meta are mutually exclusive");
         return ExitCode::from(2);
     }
+    if max_file_bytes > 0 {
+        match std::fs::metadata(&input) {
+            Ok(metadata) if metadata.len() > max_file_bytes => {
+                eprintln!("input exceeds max_file_bytes={max_file_bytes}");
+                return ExitCode::from(64);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                eprintln!("cannot stat input: {error}");
+                return ExitCode::from(66);
+            }
+        }
+    }
     if let Some(ref output_path) = output {
         if std::fs::canonicalize(&input).ok() == std::fs::canonicalize(output_path).ok() {
             eprintln!("refusing to overwrite the source DWG");

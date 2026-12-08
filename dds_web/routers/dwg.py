@@ -545,16 +545,26 @@ async def dwg_index_text(doc_id: str, *, deps: DocumentDepsDep) -> dict:
 async def dwg_bootstrap(
     doc_id: str,
     layout: str = Query(default="auto", min_length=1, max_length=128),
+    limit: int = Query(default=50_000, ge=100, le=200_000),
     *,
     deps: DocumentDepsDep,
 ) -> dict:
     scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout))
-    payload = scene.to_payload() or {}
+    service = _service(deps)
+    limit = limit if isinstance(limit, int) else 50_000
+    effective_layout = layout
+    if layout == "auto" and scene.layouts:
+        effective_layout = scene.layouts[0].name
+    filtered, truncated = service.query(scene, effective_layout, None, limit)
+    payload = filtered.to_payload() or {}
     payload["doc_id"] = doc_id
     raw_stats = payload.get("stats")
     stats: dict[str, Any] = raw_stats if isinstance(raw_stats, dict) else {}
     payload["truncated"] = bool(
-        stats.get("truncated_entities") or stats.get("viewport_truncated")
+        truncated
+        or stats.get("truncated_entities")
+        or stats.get("viewport_truncated")
+        or len(filtered.entities) < len(scene.entities)
     )
     return payload
 
