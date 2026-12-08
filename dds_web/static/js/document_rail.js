@@ -242,27 +242,6 @@
         _bind(panel, docId);
     }
 
-    function updateArchive(docId, payload) {
-        var panel = document.querySelector('.doc-rail[data-doc-id="' + CSS.escape(docId) + '"]');
-        if (!panel) return;
-        var body = panel.querySelector("[data-archive-body]");
-        if (!body) return;
-        var entries = (payload && payload.entries) || [];
-        var count = panel.querySelector('[data-rail-section="archive"] .doc-rail__count');
-        if (count) count.textContent = String(entries.length);
-        if (!entries.length) {
-            body.innerHTML = '<div class="doc-rail__hint">Архив пуст или недоступен.</div>';
-            return;
-        }
-        body.innerHTML = entries.map(function (entry) {
-            var name = String(entry.path || "");
-            var kind = entry.kind === "dwg" ? "DWG" : (entry.kind === "pdf" ? "PDF" : "");
-            return '<div class="doc-rail__archive-row' + (entry.kind === "dwg" ? " is-dwg" : "") +
-                '"><span class="doc-rail__archive-name">' + escapeHtml(name) +
-                '</span><span class="doc-rail__hint">' + kind + '</span></div>';
-        }).join("");
-    }
-
     function clearState(docId) {
         ["set", "tags", "layers", "editable"].forEach(function (section) {
             try { window.localStorage.removeItem(stateKey(docId, section)); } catch (e) { /* ignore */ }
@@ -272,7 +251,6 @@
     window.DdsDocumentRail = {
         render: render,
         updateLayers: updateLayers,
-        updateArchive: updateArchive,
         clearState: clearState
     };
 }());

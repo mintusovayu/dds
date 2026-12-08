@@ -1683,7 +1683,7 @@ def test_influence_panel_collapses_to_headers(admin_page: Page) -> None:
     admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
 
 
-def test_document_archive_rail_lists_entries(admin_page: Page) -> None:
+def test_document_editable_rail_lists_archive_entries(admin_page: Page) -> None:
     """A native archive shows a rail section with entries and DWG marker."""
     doc_id = "dwg-archive"
     scene = _scene()
@@ -1724,7 +1724,7 @@ def test_document_archive_rail_lists_entries(admin_page: Page) -> None:
         })),
     )
     admin_page.route(
-        "**/api/documents/dwg-archive/archive/tree?file_id=7",
+        "**/api/documents/dwg-archive/editable/archive/tree?file_id=7",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "available": True,
             "count": 3,

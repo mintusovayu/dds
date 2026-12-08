@@ -104,7 +104,7 @@
         var query = "?file_id=" + encodeURIComponent(fileId) +
             "&path=" + encodeURIComponent(entryPath);
         return fetch(
-            "/api/documents/" + encodeURIComponent(docId) + "/native/archive/entry" + query,
+            "/api/documents/" + encodeURIComponent(docId) + "/native/editable/archive/entry" + query,
             { credentials: "same-origin", signal: signal }
         ).then(function (response) {
             if (!response.ok) {

@@ -11400,8 +11400,16 @@ var API = "/api/documents/";
         document.dispatchEvent(new CustomEvent(name, { detail: detail }));
     }
 
+    function sourceKey(docId) {
+        return window.DdsEditableFormat && window.DdsEditableFormat.getSourceQuery
+            ? window.DdsEditableFormat.getSourceQuery(docId) : "";
+    }
+
     function url(docId, suffix) {
-        return API + encodeURIComponent(docId) + "/dwg/" + suffix;
+        var base = API + encodeURIComponent(docId) + "/dwg/" + suffix;
+        var query = sourceKey(docId);
+        if (!query) return base;
+        return base + (base.indexOf("?") >= 0 ? "&" : "?") + query;
     }
 
     function jsonFetch(target, signal) {
@@ -11419,14 +11427,16 @@ var API = "/api/documents/";
 
     function meta(docId, opts) {
         opts = opts || {};
-        if (!opts.force && metaCache.has(docId)) {
-            return Promise.resolve(metaCache.get(docId));
+        var source = sourceKey(docId);
+        var cacheKey = docId + ":" + source;
+        if (!opts.force && metaCache.has(cacheKey)) {
+            return Promise.resolve(metaCache.get(cacheKey));
         }
-        var key = "meta:" + docId;
+        var key = "meta:" + cacheKey;
         if (!opts.force && inflight.has(key)) return inflight.get(key);
         var request = jsonFetch(url(docId, "meta"), opts.signal)
             .then(function (payload) {
-                metaCache.set(docId, payload);
+                metaCache.set(cacheKey, payload);
                 if (metaCache.size > 32) metaCache.delete(metaCache.keys().next().value);
                 return payload;
             })
@@ -11437,8 +11447,9 @@ var API = "/api/documents/";
 
     function scene(docId, layout, opts) {
         opts = opts || {};
-        var version = (metaCache.get(docId) || {}).extractor_version || "";
-        var key = "scene:" + docId + ":" + layout + ":" + version;
+        var source = sourceKey(docId);
+        var version = (metaCache.get(docId + ":" + source) || {}).extractor_version || "";
+        var key = "scene:" + docId + ":" + source + ":" + layout + ":" + version;
         if (!opts.force && sceneCache.has(key)) {
             return Promise.resolve(sceneCache.get(key));
         }
@@ -11548,10 +11559,13 @@ var API = "/api/documents/";
         cancel: cancel,
         status: status,
         defaultLayout: defaultLayout,
-        getMeta: function (docId) { return metaCache.get(docId) || null; },
+        getMeta: function (docId) {
+            return metaCache.get(docId + ":" + sourceKey(docId)) || null;
+        },
         getScene: function (docId, layout) {
-            var meta = metaCache.get(docId) || {};
-            return sceneCache.get("scene:" + docId + ":" + layout + ":" +
+            var source = sourceKey(docId);
+            var meta = metaCache.get(docId + ":" + source) || {};
+            return sceneCache.get("scene:" + docId + ":" + source + ":" + layout + ":" +
                 (meta.extractor_version || "")) || null;
         },
         clear: function () { metaCache.clear(); sceneCache.clear(); },
@@ -12317,7 +12331,7 @@ var API = "/api/documents/";
         var query = "?file_id=" + encodeURIComponent(fileId) +
             "&path=" + encodeURIComponent(entryPath);
         return fetch(
-            "/api/documents/" + encodeURIComponent(docId) + "/native/archive/entry" + query,
+            "/api/documents/" + encodeURIComponent(docId) + "/native/editable/archive/entry" + query,
             { credentials: "same-origin", signal: signal }
         ).then(function (response) {
             if (!response.ok) {
@@ -12610,6 +12624,9 @@ var API = "/api/documents/";
         document.dispatchEvent(new CustomEvent("dds:editable-select", {
             detail: { docId: docId, selected: selected, format: labelFor(selected) }
         }));
+        if (window.DdsWorkspace && window.DdsWorkspace.refreshForSelection) {
+            window.DdsWorkspace.refreshForSelection(docId);
+        }
     }
 
     function toggleArchive(docId, archiveId) {
@@ -12622,7 +12639,7 @@ var API = "/api/documents/";
         if (info.status === "ready") { render(docId); return; }
         info.status = "loading";
         render(docId);
-        fetch("/api/documents/" + encodeURIComponent(docId) + "/archive/tree?file_id=" +
+        fetch("/api/documents/" + encodeURIComponent(docId) + "/editable/archive/tree?file_id=" +
             encodeURIComponent(archiveId), { credentials: "same-origin", signal: st.signal })
             .then(function (response) {
                 if (!response.ok) throw new Error("Архив недоступен");
@@ -12692,6 +12709,20 @@ var API = "/api/documents/";
                 chooseDefault(docId);
                 render(docId);
                 updateButton(docId);
+                var selectedKey = keyFor(st.selected);
+                if (selectedKey && selectedKey !== st.lastNotified) {
+                    st.lastNotified = selectedKey;
+                    document.dispatchEvent(new CustomEvent("dds:editable-select", {
+                        detail: {
+                            docId: docId,
+                            selected: st.selected,
+                            format: labelFor(st.selected)
+                        }
+                    }));
+                    if (window.DdsWorkspace && window.DdsWorkspace.refreshForSelection) {
+                        window.DdsWorkspace.refreshForSelection(docId);
+                    }
+                }
                 return st.files;
             })
             .catch(function (error) {
@@ -12709,6 +12740,12 @@ var API = "/api/documents/";
         return state(docId).selected;
     }
 
+    function getSourceQuery(docId) {
+        var selected = state(docId).selected;
+        if (!selected || selected.kind !== "file") return "";
+        return "file_id=" + encodeURIComponent(selected.file.id);
+    }
+
     function getFormat(docId) {
         return labelFor(state(docId).selected);
     }
@@ -12724,6 +12761,7 @@ var API = "/api/documents/";
         load: load,
         render: render,
         getSelected: getSelected,
+        getSourceQuery: getSourceQuery,
         getFormat: getFormat,
         updateButton: updateButton,
         clear: clear
@@ -12873,7 +12911,11 @@ var API = "/api/documents/";
     }
 
     function _api(docId, suffix) {
-        return "/api/documents/" + encodeURIComponent(docId) + "/dwg/" + suffix;
+        var base = "/api/documents/" + encodeURIComponent(docId) + "/dwg/" + suffix;
+        var source = window.DdsEditableFormat && window.DdsEditableFormat.getSourceQuery
+            ? window.DdsEditableFormat.getSourceQuery(docId) : "";
+        if (!source) return base;
+        return base + (base.indexOf("?") >= 0 ? "&" : "?") + source;
     }
 
     function _sceneWorker() {
@@ -14593,27 +14635,6 @@ var API = "/api/documents/";
         _bind(panel, docId);
     }
 
-    function updateArchive(docId, payload) {
-        var panel = document.querySelector('.doc-rail[data-doc-id="' + CSS.escape(docId) + '"]');
-        if (!panel) return;
-        var body = panel.querySelector("[data-archive-body]");
-        if (!body) return;
-        var entries = (payload && payload.entries) || [];
-        var count = panel.querySelector('[data-rail-section="archive"] .doc-rail__count');
-        if (count) count.textContent = String(entries.length);
-        if (!entries.length) {
-            body.innerHTML = '<div class="doc-rail__hint">Архив пуст или недоступен.</div>';
-            return;
-        }
-        body.innerHTML = entries.map(function (entry) {
-            var name = String(entry.path || "");
-            var kind = entry.kind === "dwg" ? "DWG" : (entry.kind === "pdf" ? "PDF" : "");
-            return '<div class="doc-rail__archive-row' + (entry.kind === "dwg" ? " is-dwg" : "") +
-                '"><span class="doc-rail__archive-name">' + escapeHtml(name) +
-                '</span><span class="doc-rail__hint">' + kind + '</span></div>';
-        }).join("");
-    }
-
     function clearState(docId) {
         ["set", "tags", "layers", "editable"].forEach(function (section) {
             try { window.localStorage.removeItem(stateKey(docId, section)); } catch (e) { /* ignore */ }
@@ -14623,7 +14644,6 @@ var API = "/api/documents/";
     window.DdsDocumentRail = {
         render: render,
         updateLayers: updateLayers,
-        updateArchive: updateArchive,
         clearState: clearState
     };
 }());
@@ -15224,8 +15244,7 @@ var API = "/api/documents/";
                 tags: tags,
                 layers: layers,
                 layerCount: layers.length,
-                layersStatus: layersStatus,
-                archive: true
+                layersStatus: layersStatus
             });
         } else {
             panel.innerHTML = setHtml;
@@ -15612,7 +15631,7 @@ var API = "/api/documents/";
             ? window.DdsEditableFormat.getSelected(docId) : null;
         if (selected && selected.kind === "file") {
             var selectedExt = String(selected.file.extension || selected.file.file_name || "").toLowerCase();
-            if (/\.dwg$/.test(selectedExt)) { showDwg(docId); return; }
+            if (/\.dwg$/.test(selectedExt)) { activateDwg(docId); return; }
             if (/\.pdf$/.test(selectedExt)) { showPdf(docId); return; }
         }
         var text = pageText(docId);
@@ -15831,8 +15850,45 @@ var API = "/api/documents/";
         activateDwg((event.detail || {}).docId);
     });
 
+    function onEditableSelection(docId) {
+        var selected = window.DdsEditableFormat
+            ? window.DdsEditableFormat.getSelected(docId) : null;
+        var ext = selected && selected.kind === "file"
+            ? String(selected.file.extension || selected.file.file_name || "").toLowerCase()
+            : "";
+        if (/\.dwg$/.test(ext)) {
+            setDwgAvailable(docId, true);
+            if (window.DdsDwgClient && window.DdsDwgClient.clear) window.DdsDwgClient.clear();
+            if (controllers[docId]) {
+                controllers[docId].destroy();
+                delete controllers[docId];
+            }
+            updateRail(docId, [], "loading");
+            if (getMode(docId) === "dwg") {
+                mountPreview(docId);
+                var preview = controllers[docId];
+                if (preview) preview.ensure();
+            }
+        } else {
+            setDwgAvailable(docId, false);
+            updateRail(docId, [], "unavailable");
+            if (getMode(docId) === "dwg") showPdf(docId);
+        }
+    }
+
+    function getMode(docId) {
+        var rec = record(docId);
+        return rec ? rec.viewMode : "render";
+    }
+
+    document.addEventListener("dds:editable-select", function (event) {
+        var detail = event.detail || {};
+        if (detail.docId) onEditableSelection(detail.docId);
+    });
+
     window.DdsWorkspace = {
         showNative: showNative,
+        refreshForSelection: onEditableSelection,
         setNativeAvailable: function (docId, available) {
             modeButtons(docId).forEach(function (button) {
                 if (button.dataset.viewMode !== "native") return;

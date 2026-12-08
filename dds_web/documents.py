@@ -91,9 +91,15 @@ def build_or_get_word_index(
     return cache.get_or_build(doc_id, page_number, file_hash, build)
 
 
-def resolve_dwg_source(ctx: Any, doc_id: str) -> Path:
-    """Return a DWG path, extracting the first DWG from a native archive."""
-    path = resolve_native_file(ctx, doc_id)
+def resolve_dwg_source(ctx: Any, doc_id: str, file_id: int | None = None) -> Path:
+    """Return the selected DWG path, extracting the first DWG from an archive."""
+    if not isinstance(file_id, int):
+        file_id = None
+    path = (
+        resolve_editable_file(ctx, doc_id, file_id)
+        if file_id is not None
+        else resolve_native_file(ctx, doc_id)
+    )
     if not is_archive(path):
         return path
     service = ArchiveService(

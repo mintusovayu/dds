@@ -63,7 +63,7 @@
             ? window.DdsEditableFormat.getSelected(docId) : null;
         if (selected && selected.kind === "file") {
             var selectedExt = String(selected.file.extension || selected.file.file_name || "").toLowerCase();
-            if (/\.dwg$/.test(selectedExt)) { showDwg(docId); return; }
+            if (/\.dwg$/.test(selectedExt)) { activateDwg(docId); return; }
             if (/\.pdf$/.test(selectedExt)) { showPdf(docId); return; }
         }
         var text = pageText(docId);
@@ -282,8 +282,45 @@
         activateDwg((event.detail || {}).docId);
     });
 
+    function onEditableSelection(docId) {
+        var selected = window.DdsEditableFormat
+            ? window.DdsEditableFormat.getSelected(docId) : null;
+        var ext = selected && selected.kind === "file"
+            ? String(selected.file.extension || selected.file.file_name || "").toLowerCase()
+            : "";
+        if (/\.dwg$/.test(ext)) {
+            setDwgAvailable(docId, true);
+            if (window.DdsDwgClient && window.DdsDwgClient.clear) window.DdsDwgClient.clear();
+            if (controllers[docId]) {
+                controllers[docId].destroy();
+                delete controllers[docId];
+            }
+            updateRail(docId, [], "loading");
+            if (getMode(docId) === "dwg") {
+                mountPreview(docId);
+                var preview = controllers[docId];
+                if (preview) preview.ensure();
+            }
+        } else {
+            setDwgAvailable(docId, false);
+            updateRail(docId, [], "unavailable");
+            if (getMode(docId) === "dwg") showPdf(docId);
+        }
+    }
+
+    function getMode(docId) {
+        var rec = record(docId);
+        return rec ? rec.viewMode : "render";
+    }
+
+    document.addEventListener("dds:editable-select", function (event) {
+        var detail = event.detail || {};
+        if (detail.docId) onEditableSelection(detail.docId);
+    });
+
     window.DdsWorkspace = {
         showNative: showNative,
+        refreshForSelection: onEditableSelection,
         setNativeAvailable: function (docId, available) {
             modeButtons(docId).forEach(function (button) {
                 if (button.dataset.viewMode !== "native") return;

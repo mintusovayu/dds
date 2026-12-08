@@ -123,10 +123,13 @@ async def _with_dwg_slot(
 
 
 async def _extract_layout(
-    deps: DocumentDeps, doc_id: str, layout: str
+    deps: DocumentDeps,
+    doc_id: str,
+    layout: str,
+    file_id: int | None = None,
 ) -> DwgSceneArtifact:
     service = _service(deps)
-    path = resolve_dwg_source(deps, doc_id)
+    path = resolve_dwg_source(deps, doc_id, file_id)
     loop = asyncio.get_running_loop()
     attempt = loop.run_in_executor(
         deps.scan_executor or deps.api_executor,
@@ -150,9 +153,11 @@ async def _extract_layout(
         raise HTTPException(status_code=500, detail="DWG scene extraction failed") from exc
 
 
-async def _extract_impl(deps: DocumentDeps, doc_id: str) -> DwgSceneArtifact:
+async def _extract_impl(
+    deps: DocumentDeps, doc_id: str, file_id: int | None = None
+) -> DwgSceneArtifact:
     service = _service(deps)
-    path = resolve_dwg_source(deps, doc_id)
+    path = resolve_dwg_source(deps, doc_id, file_id)
     loop = asyncio.get_running_loop()
     attempt = loop.run_in_executor(
         deps.scan_executor or deps.api_executor,
@@ -266,13 +271,14 @@ def _executor(deps: DocumentDeps) -> Executor | None:
 async def dwg_mesh(
     doc_id: str,
     max_triangles: int = Query(default=200_000, ge=1_000, le=1_000_000),
+    file_id: int | None = Query(default=None, ge=1),
     *,
     deps: DocumentDepsDep,
 ) -> DwgMeshArtifact:
     extractor = deps.dwg_mesh_extractor
     if extractor is None:
         raise HTTPException(status_code=503, detail="DWG 3D mesh недоступен.")
-    path = resolve_dwg_source(deps, doc_id)
+    path = resolve_dwg_source(deps, doc_id, file_id)
     limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
     stat = path.stat()
     cache_key = (str(path), stat.st_mtime_ns, stat.st_size, max_triangles)
@@ -407,6 +413,7 @@ async def dwg_image(
 async def dwg_pdf_pair(
     doc_id: str,
     layout: str = Query(default="Model", min_length=1, max_length=128),
+    file_id: int | None = Query(default=None, ge=1),
     *,
     deps: DocumentDepsDep,
 ) -> dict:
@@ -417,8 +424,9 @@ async def dwg_pdf_pair(
     client-side from the document render endpoint.
     """
     try:
-        resolve_native_file(deps, doc_id)
-        scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout))
+        scene = await _with_dwg_slot(
+            deps, lambda: _extract_layout(deps, doc_id, layout, file_id)
+        )
     except HTTPException as exc:
         return {"available": False, "reason": exc.detail}
     extents = scene.extents
@@ -442,10 +450,11 @@ async def dwg_underlay(
     handle: str,
     request: Request,
     layout: str = Query(default="Model", min_length=1, max_length=128),
+    file_id: int | None = Query(default=None, ge=1),
     *,
     deps: DocumentDepsDep,
 ) -> Response:
-    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout))
+    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
     entity = next(
         (
             item
@@ -522,16 +531,16 @@ async def dwg_metrics(*, deps: DocumentDepsDep) -> dict:
     return metrics.snapshot() if metrics is not None else {}
 
 
-# Known-inactive DWG text subsystem; ask before deletion (see docs/dead-code-known-inactive.md).
 @router.get("/documents/{doc_id}/dwg/bootstrap")
 async def dwg_bootstrap(
     doc_id: str,
     layout: str = Query(default="auto", min_length=1, max_length=128),
     limit: int = Query(default=50_000, ge=100, le=200_000),
+    file_id: int | None = Query(default=None, ge=1),
     *,
     deps: DocumentDepsDep,
 ) -> dict:
-    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout))
+    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
     service = _service(deps)
     limit = limit if isinstance(limit, int) else 50_000
     effective_layout = layout
@@ -565,11 +574,16 @@ async def dwg_bootstrap(
 
 
 @router.get("/documents/{doc_id}/dwg/meta")
-async def dwg_meta(doc_id: str, *, deps: DocumentDepsDep) -> dict:
+async def dwg_meta(
+    doc_id: str,
+    file_id: int | None = Query(default=None, ge=1),
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
     meta_extractor = getattr(deps, "dwg_meta_extractor", None)
     if meta_extractor is None:
         raise HTTPException(status_code=503, detail="DWG meta недоступен.")
-    path = resolve_dwg_source(deps, doc_id)
+    path = resolve_dwg_source(deps, doc_id, file_id)
     limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
     try:
         payload = await _with_dwg_slot(
@@ -607,10 +621,11 @@ async def dwg_scene(
     max_y: float | None = Query(default=None),
     limit: int = Query(default=20_000, ge=1, le=200_000),
     min_span: float = Query(default=0.0, ge=0.0),
+    file_id: int | None = Query(default=None, ge=1),
     *,
     deps: DocumentDepsDep,
 ) -> dict:
-    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout))
+    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
     try:
         service = _service(deps)
         supplied = [value is not None for value in (min_x, min_y, max_x, max_y)]
@@ -655,10 +670,11 @@ async def dwg_tile(
     layout: str = Query(default="Model", min_length=1, max_length=128),
     limit: int = Query(default=20_000, ge=1, le=200_000),
     min_span: float = Query(default=0.0, ge=0.0),
+    file_id: int | None = Query(default=None, ge=1),
     *,
     deps: DocumentDepsDep,
 ) -> dict:
-    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout))
+    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
     try:
         service = _service(deps)
         payload, truncated, _bbox = await asyncio.get_running_loop().run_in_executor(

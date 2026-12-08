@@ -221,6 +221,9 @@
         document.dispatchEvent(new CustomEvent("dds:editable-select", {
             detail: { docId: docId, selected: selected, format: labelFor(selected) }
         }));
+        if (window.DdsWorkspace && window.DdsWorkspace.refreshForSelection) {
+            window.DdsWorkspace.refreshForSelection(docId);
+        }
     }
 
     function toggleArchive(docId, archiveId) {
@@ -233,7 +236,7 @@
         if (info.status === "ready") { render(docId); return; }
         info.status = "loading";
         render(docId);
-        fetch("/api/documents/" + encodeURIComponent(docId) + "/archive/tree?file_id=" +
+        fetch("/api/documents/" + encodeURIComponent(docId) + "/editable/archive/tree?file_id=" +
             encodeURIComponent(archiveId), { credentials: "same-origin", signal: st.signal })
             .then(function (response) {
                 if (!response.ok) throw new Error("Архив недоступен");
@@ -303,6 +306,20 @@
                 chooseDefault(docId);
                 render(docId);
                 updateButton(docId);
+                var selectedKey = keyFor(st.selected);
+                if (selectedKey && selectedKey !== st.lastNotified) {
+                    st.lastNotified = selectedKey;
+                    document.dispatchEvent(new CustomEvent("dds:editable-select", {
+                        detail: {
+                            docId: docId,
+                            selected: st.selected,
+                            format: labelFor(st.selected)
+                        }
+                    }));
+                    if (window.DdsWorkspace && window.DdsWorkspace.refreshForSelection) {
+                        window.DdsWorkspace.refreshForSelection(docId);
+                    }
+                }
                 return st.files;
             })
             .catch(function (error) {
@@ -320,6 +337,12 @@
         return state(docId).selected;
     }
 
+    function getSourceQuery(docId) {
+        var selected = state(docId).selected;
+        if (!selected || selected.kind !== "file") return "";
+        return "file_id=" + encodeURIComponent(selected.file.id);
+    }
+
     function getFormat(docId) {
         return labelFor(state(docId).selected);
     }
@@ -335,6 +358,7 @@
         load: load,
         render: render,
         getSelected: getSelected,
+        getSourceQuery: getSourceQuery,
         getFormat: getFormat,
         updateButton: updateButton,
         clear: clear

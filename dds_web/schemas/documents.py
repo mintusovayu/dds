@@ -365,7 +365,7 @@ class ArchiveEntryResponse(BaseModel):
     kind: str = "file"
 
 
-class ArchiveTreeResponse(BaseModel):
+class EditableArchiveTreeResponse(BaseModel):
     available: bool
     count: int = 0
     entries: list[ArchiveEntryResponse] = Field(default_factory=list)

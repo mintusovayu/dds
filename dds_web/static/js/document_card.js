@@ -593,8 +593,7 @@
                 tags: tags,
                 layers: layers,
                 layerCount: layers.length,
-                layersStatus: layersStatus,
-                archive: true
+                layersStatus: layersStatus
             });
         } else {
             panel.innerHTML = setHtml;

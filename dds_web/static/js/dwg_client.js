@@ -11,8 +11,16 @@ var API = "/api/documents/";
         document.dispatchEvent(new CustomEvent(name, { detail: detail }));
     }
 
+    function sourceKey(docId) {
+        return window.DdsEditableFormat && window.DdsEditableFormat.getSourceQuery
+            ? window.DdsEditableFormat.getSourceQuery(docId) : "";
+    }
+
     function url(docId, suffix) {
-        return API + encodeURIComponent(docId) + "/dwg/" + suffix;
+        var base = API + encodeURIComponent(docId) + "/dwg/" + suffix;
+        var query = sourceKey(docId);
+        if (!query) return base;
+        return base + (base.indexOf("?") >= 0 ? "&" : "?") + query;
     }
 
     function jsonFetch(target, signal) {
@@ -30,14 +38,16 @@ var API = "/api/documents/";
 
     function meta(docId, opts) {
         opts = opts || {};
-        if (!opts.force && metaCache.has(docId)) {
-            return Promise.resolve(metaCache.get(docId));
+        var source = sourceKey(docId);
+        var cacheKey = docId + ":" + source;
+        if (!opts.force && metaCache.has(cacheKey)) {
+            return Promise.resolve(metaCache.get(cacheKey));
         }
-        var key = "meta:" + docId;
+        var key = "meta:" + cacheKey;
         if (!opts.force && inflight.has(key)) return inflight.get(key);
         var request = jsonFetch(url(docId, "meta"), opts.signal)
             .then(function (payload) {
-                metaCache.set(docId, payload);
+                metaCache.set(cacheKey, payload);
                 if (metaCache.size > 32) metaCache.delete(metaCache.keys().next().value);
                 return payload;
             })
@@ -48,8 +58,9 @@ var API = "/api/documents/";
 
     function scene(docId, layout, opts) {
         opts = opts || {};
-        var version = (metaCache.get(docId) || {}).extractor_version || "";
-        var key = "scene:" + docId + ":" + layout + ":" + version;
+        var source = sourceKey(docId);
+        var version = (metaCache.get(docId + ":" + source) || {}).extractor_version || "";
+        var key = "scene:" + docId + ":" + source + ":" + layout + ":" + version;
         if (!opts.force && sceneCache.has(key)) {
             return Promise.resolve(sceneCache.get(key));
         }
@@ -159,10 +170,13 @@ var API = "/api/documents/";
         cancel: cancel,
         status: status,
         defaultLayout: defaultLayout,
-        getMeta: function (docId) { return metaCache.get(docId) || null; },
+        getMeta: function (docId) {
+            return metaCache.get(docId + ":" + sourceKey(docId)) || null;
+        },
         getScene: function (docId, layout) {
-            var meta = metaCache.get(docId) || {};
-            return sceneCache.get("scene:" + docId + ":" + layout + ":" +
+            var source = sourceKey(docId);
+            var meta = metaCache.get(docId + ":" + source) || {};
+            return sceneCache.get("scene:" + docId + ":" + source + ":" + layout + ":" +
                 (meta.extractor_version || "")) || null;
         },
         clear: function () { metaCache.clear(); sceneCache.clear(); },

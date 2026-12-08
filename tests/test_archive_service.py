@@ -46,7 +46,7 @@ def test_archive_tree_route_lists_entries(tmp_path: Path) -> None:
     import asyncio
     from types import SimpleNamespace
 
-    from dds_web.routers.documents import document_archive_tree
+    from dds_web.routers.documents import document_editable_archive_tree
 
     archive = tmp_path / "set.zip"
     with zipfile.ZipFile(archive, "w") as source:
@@ -54,7 +54,7 @@ def test_archive_tree_route_lists_entries(tmp_path: Path) -> None:
         source.writestr("readme.txt", b"ok")
     repository = SimpleNamespace(for_doc=lambda _doc_id: ("doc", archive.name))
     deps = SimpleNamespace(rd_directory=str(tmp_path), native_file_repository=repository)
-    payload = asyncio.run(document_archive_tree("doc", deps=deps))
+    payload = asyncio.run(document_editable_archive_tree("doc", deps=deps))
     assert payload["available"] is True
     assert payload["count"] == 2
     assert payload["entries"][0]["kind"] == "dwg"

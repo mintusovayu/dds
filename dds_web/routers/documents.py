@@ -30,9 +30,9 @@ from ..documents import (
     resolve_runtime_path,
 )
 from ..schemas.documents import (
-    ArchiveTreeResponse,
     DocumentCardResponse,
     DocumentResponse,
+    EditableArchiveTreeResponse,
     HighlightBox,
     HighlightsRequest,
     HighlightsResponse,
@@ -448,10 +448,10 @@ async def native_document_preview(
 
 
 @router.get(
-    "/documents/{doc_id}/archive/tree",
-    response_model=ArchiveTreeResponse,
+    "/documents/{doc_id}/editable/archive/tree",
+    response_model=EditableArchiveTreeResponse,
 )
-async def document_archive_tree(
+async def document_editable_archive_tree(
     doc_id: str,
     file_id: int | None = Query(default=None, ge=1),
     *,
@@ -493,7 +493,7 @@ async def document_archive_tree(
 
 
 @router.get(
-    "/documents/{doc_id}/native/archive/entry",
+    "/documents/{doc_id}/native/editable/archive/entry",
     response_model=NativePreviewResponse,
 )
 async def native_archive_entry_preview(

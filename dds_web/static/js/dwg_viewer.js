@@ -140,7 +140,11 @@
     }
 
     function _api(docId, suffix) {
-        return "/api/documents/" + encodeURIComponent(docId) + "/dwg/" + suffix;
+        var base = "/api/documents/" + encodeURIComponent(docId) + "/dwg/" + suffix;
+        var source = window.DdsEditableFormat && window.DdsEditableFormat.getSourceQuery
+            ? window.DdsEditableFormat.getSourceQuery(docId) : "";
+        if (!source) return base;
+        return base + (base.indexOf("?") >= 0 ? "&" : "?") + source;
     }
 
     function _sceneWorker() {
