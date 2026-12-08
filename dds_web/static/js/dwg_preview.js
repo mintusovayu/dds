@@ -489,9 +489,17 @@
             var base = entity.color || (layer && layer.color) || "#d8dee9";
             var sourceWhite = /^#(?:fff|ffffff)$/i.test(String(base));
             var stamp = /ШТАМП|STAMP/i.test(String(entity.layer || ""));
+            var isFill = entity.geometry && (entity.geometry.kind === "fill" || entity.geometry.kind === "wipeout");
             var normal = paperMode && (sourceWhite || stamp) && sourceWhite ? "#1f2937" : base;
+            if (paperMode && sourceWhite && isFill) {
+                // True-white fill/wipeout is paper background; keep it white
+                // so nested HATCH loops remain holes instead of dark blobs.
+                normal = "#ffffff";
+            }
             var gray = grayList[index];
-            if (paperMode && sourceWhite) {
+            if (paperMode && sourceWhite && isFill) {
+                gray = "#ffffff";
+            } else if (paperMode && sourceWhite) {
                 gray = grayColor("#1f2937");
             } else if (!gray) {
                 gray = grayColor(normal);
@@ -586,6 +594,11 @@
             if (paperMode && entity.kind === "VIEWPORT") return;
             var layer = self.layers[entity.layer];
             if (entity.visible === false || (layer && !layer.visible)) return;
+            if (paperMode && entity.kind === "HATCH" && /^#(?:fff|ffffff)$/i.test(String(entity.color || ""))) {
+                // White hatch is a paper mask; drawing its 16 nested loops can
+                // overpaint the logo letters. Paper is already white.
+                return;
+            }
             var fill = entity.color || (layer && layer.color) || ink;
             entity._renderColor = self.gray
                 ? (entity._colorGray || grayColor(entity._colorNormal || entity.color))
