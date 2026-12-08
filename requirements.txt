@@ -86,3 +86,16 @@ python-multipart>=0.0.6
 # Извлечение текста, рендер страниц, построение индексов слов.
 pymupdf>=1.23.0
 pymorphy3>=2.0,<3
+
+# ---------------------------------------------------------------------
+# 6. Native Office preview (DOCX/XLSX/XLS)
+# ---------------------------------------------------------------------
+
+# DOCX → semantic HTML. BSD-2-Clause, no Word/LibreOffice dependency.
+mammoth>=1.8,<2
+
+# XLSX/XLSM reader. MIT.
+openpyxl>=3.1,<4
+
+# Legacy XLS reader. BSD-2-Clause.
+xlrd>=2.0,<3
