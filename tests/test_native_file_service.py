@@ -131,8 +131,8 @@ def test_shadow_builds_audit_but_keeps_legacy_native(tmp_path: Path) -> None:
     result = service.rebuild()
     assert result["audit"] == 2
     assert len(links.rows) == 2
-    # Legacy native matcher не распознаёт _NATIVE_EN, поэтому одна native.
-    assert len(native.rows) == 1
+    # Role-aware matcher recognises _NATIVE_EN as a translation native.
+    assert len(native.rows) == 2
 
 
 def test_v1_requires_link_repository(tmp_path: Path) -> None:

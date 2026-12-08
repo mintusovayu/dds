@@ -1,0 +1,99 @@
+"""Native preview: DOCX/XLSX/XLS and API envelope."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from dds_core.application.native_preview_service import (
+    NativePreviewError,
+    NativePreviewService,
+)
+
+
+def _docx(path: Path) -> Path:
+    from docx import Document
+
+    document = Document()
+    document.add_heading("Схема", level=1)
+    document.add_paragraph("Насос НАСОС-1")
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Поз."
+    table.cell(1, 0).text = "1"
+    document.save(path)
+    return path
+
+
+def _xlsx(path: Path) -> Path:
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Кабели"
+    sheet.append(["Марка", "Длина"])
+    sheet.append(["ВВГ", 12])
+    workbook.create_sheet("Второй").append(["x"])
+    workbook.save(path)
+    return path
+
+
+def _xls(path: Path) -> Path:
+    import xlwt
+
+    workbook = xlwt.Workbook()
+    sheet = workbook.add_sheet("Лист1")
+    sheet.write(0, 0, "Поз.")
+    sheet.write(1, 0, "1")
+    workbook.save(str(path))
+    return path
+
+
+def test_docx_to_semantic_html(tmp_path: Path) -> None:
+    preview = NativePreviewService().read(_docx(tmp_path / "a.docx"))
+    assert preview.kind == "office_html"
+    assert preview.provider == "mammoth-docx"
+    assert "Схема" in preview.html
+    assert "НАСОС-1" in preview.html
+    assert "<table" in preview.html
+
+
+def test_xlsx_sheets_and_values(tmp_path: Path) -> None:
+    preview = NativePreviewService().read(_xlsx(tmp_path / "a.xlsx"))
+    assert preview.kind == "office_sheet"
+    assert [sheet["name"] for sheet in preview.sheets] == ["Кабели", "Второй"]
+    assert "ВВГ" in preview.sheets[0]["html"]
+
+
+def test_xls_legacy_reader(tmp_path: Path) -> None:
+    preview = NativePreviewService().read(_xls(tmp_path / "a.xls"))
+    assert preview.provider == "xlrd"
+    assert "Поз." in preview.sheets[0]["html"]
+
+
+def test_legacy_doc_is_unsupported(tmp_path: Path) -> None:
+    path = tmp_path / "a.doc"
+    path.write_bytes(b"OLE")
+    with pytest.raises(NativePreviewError, match=r"\.doc"):
+        NativePreviewService().read(path)
+
+
+def test_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "a.xlsx"
+    path.write_bytes(b"x")
+    monkeypatch.setattr("dds_core.application.native_preview_service.MAX_FILE_BYTES", 0)
+    with pytest.raises(NativePreviewError, match="too large"):
+        NativePreviewService().read(path)
+
+
+def test_native_preview_route(tmp_path: Path) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from dds_web.routers.documents import native_document_preview
+
+    path = _xlsx(tmp_path / "route.xlsx")
+    repository = SimpleNamespace(for_doc=lambda _doc_id: ("doc", path.name))
+    deps = SimpleNamespace(rd_directory=str(tmp_path), native_file_repository=repository)
+    payload = asyncio.run(native_document_preview("doc", deps=deps))
+    assert payload["kind"] == "office_sheet"
+    assert payload["provider"] == "openpyxl"

@@ -2,38 +2,43 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
+from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
 from dds_core.domain.models import WordIndex
 from fastapi import HTTPException
 
 
-def resolve_document_file(ctx: Any, doc: Any) -> Path:
-    base_dir = Path(ctx.rd_directory).resolve()
-    file_path = (base_dir / doc.file_path).resolve()
-    if not file_path.is_relative_to(base_dir):
+def _resolve_runtime_path(ctx: Any, relative: str) -> Path:
+    raw = str(relative)
+    if Path(raw).is_absolute() or ".." in Path(raw).parts:
         raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
-    if not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Файл не найден на диске")
-    return file_path
+    base = Path(ctx.rd_directory)
+    candidate = base / raw
+    if candidate.is_file():
+        return candidate
+    raise HTTPException(status_code=404, detail="Файл не найден на диске")
+def resolve_document_file(ctx: Any, doc: Any) -> Path:
+    return _resolve_runtime_path(ctx, doc.file_path)
 
 
 def resolve_native_file(ctx: Any, doc_id: str) -> Path:
     """Возвращает безопасный путь к редактируемой копии документа."""
     repository = getattr(ctx, "native_file_repository", None)
-    if repository is None:
-        raise HTTPException(status_code=503, detail="Native-файлы недоступны.")
-    record = repository.for_doc(doc_id)
+    editable_repository = getattr(ctx, "editable_file_repository", None)
+    record = None
+    if editable_repository is not None:
+        record = editable_repository.primary_for_doc(doc_id)
+    if record is None and repository is not None:
+        record = repository.for_doc(doc_id)
     if record is None:
+        if repository is None and editable_repository is None:
+            raise HTTPException(status_code=503, detail="Native-файлы недоступны.")
         raise HTTPException(status_code=404, detail="Редактируемая копия не найдена")
-    base_dir = Path(ctx.rd_directory).resolve()
-    file_path = (base_dir / str(record[1])).resolve()
-    if not file_path.is_relative_to(base_dir):
-        raise HTTPException(status_code=403, detail="Недопустимый путь к native-файлу")
-    if not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Native-файл не найден на диске")
-    return file_path
+    return _resolve_runtime_path(ctx, str(record[1]))
 
 
 def build_or_get_word_index(
@@ -69,3 +74,20 @@ def build_or_get_word_index(
             document.close()
 
     return cache.get_or_build(doc_id, page_number, file_hash, build)
+
+
+def resolve_dwg_source(ctx: Any, doc_id: str) -> Path:
+    """Return a DWG path, extracting the first DWG from a native archive."""
+    path = resolve_native_file(ctx, doc_id)
+    if not is_archive(path):
+        return path
+    service = ArchiveService(
+        os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
+    )
+    try:
+        entry = service.first_dwg(path)
+        if entry is None:
+            raise HTTPException(status_code=404, detail="DWG inside archive not found")
+        return service.extract(path, entry.path)
+    except ArchiveError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

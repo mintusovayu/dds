@@ -44,12 +44,33 @@
         }
     }
 
+    function nativeContainer(docId) {
+        return document.getElementById("doc-native-" + docId);
+    }
+
     function showPdf(docId) {
         var text = pageText(docId);
         var dwg = container(docId);
+        var native = nativeContainer(docId);
         if (text) text.hidden = false;
         if (dwg) dwg.hidden = true;
+        if (native) native.hidden = true;
         markMode(docId, (window.ViewModeManager && window.ViewModeManager.getMode(docId)) || "render");
+    }
+
+    function showNative(docId) {
+        var text = pageText(docId);
+        var dwg = container(docId);
+        var native = nativeContainer(docId);
+        if (text) text.hidden = true;
+        if (dwg) dwg.hidden = true;
+        if (native) native.hidden = false;
+        markMode(docId, "native");
+        if (native && window.DdsNativePreview) {
+            var rec = record(docId);
+            window.DdsNativePreview.show(native, docId, rec && rec._abortController
+                ? rec._abortController.signal : undefined);
+        }
     }
 
     function showDwg(docId) {
@@ -101,6 +122,7 @@
         var rec = record(docId);
         var preview = window.DdsDwgPreview.mount(target, docId,
             (rec && rec.fileName) || "DWG", {
+                pdfUrl: "/api/documents/" + encodeURIComponent(docId) + "/pages/" + encodeURIComponent((rec && rec.page) || 0) + "/render",
                 onLayers: function (layers, info) {
                     updateRail(docId, layers, "ready");
                     if (info && info.layout) {
@@ -254,6 +276,14 @@
     });
 
     window.DdsWorkspace = {
+        showNative: showNative,
+        setNativeAvailable: function (docId, available) {
+            modeButtons(docId).forEach(function (button) {
+                if (button.dataset.viewMode !== "native") return;
+                button.hidden = !available;
+                button.disabled = !available;
+            });
+        },
         activateDwg: activateDwg,
         showPdf: showPdf,
         showDwg: showDwg,

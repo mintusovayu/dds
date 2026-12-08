@@ -86,6 +86,7 @@ def create_api_context(
         document_relation_service=document_relation_service,
         document_set_export_service=components.document_set_export_service,
         native_file_repository=components.native_file_repository,
+        editable_file_repository=components.editable_file_repository,
         database_maintenance_service=components.database_maintenance_service,
         database_mode="recovery" if db_override else "normal",
         active_db_path=components.db.get_db_path(),

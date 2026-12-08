@@ -471,11 +471,11 @@
                 var target = link.getAttribute("data-card-doc-id");
                 var targetName = link.getAttribute("data-card-file-name") || target;
                 if (target && window.DDSApp && window.DDSApp.openDocumentTab) {
-                    var options = {};
-                    if (link.getAttribute("data-preview-mode") === "dwg") {
-                        options.previewMode = "dwg";
-                    }
-                    window.DDSApp.openDocumentTab(target, targetName, 0, options);
+                    // Opening a document by its name always lands on
+                    // Render. DWG remains an explicit tab choice.
+                    window.DDSApp.openDocumentTab(target, targetName, 0, {
+                        previewMode: "render"
+                    });
                 }
             });
         });
@@ -593,7 +593,8 @@
                 tags: tags,
                 layers: layers,
                 layerCount: layers.length,
-                layersStatus: layersStatus
+                layersStatus: layersStatus,
+                archive: true
             });
         } else {
             panel.innerHTML = setHtml;
@@ -601,6 +602,14 @@
         panel.hidden = false;
         if (body) body.classList.remove("no-set");
         _bindCardInteractions(panel);
+        fetch("/api/documents/" + encodeURIComponent(docId) + "/archive/tree")
+                .then(function (response) { return response.ok ? response.json() : null; })
+                .then(function (payload) {
+                    if (payload && window.DdsDocumentRail) {
+                        window.DdsDocumentRail.updateArchive(docId, payload);
+                    }
+                })
+                .catch(function () { /* archive is optional */ });
         if (hasSet) {
             panel.querySelectorAll(".doc-card__related-tag").forEach(function (button) {
                 if (button.dataset.cardBound === "true") return;
@@ -648,6 +657,12 @@
     }
 
     function _renderHeaderActions(docId, data) {
+        var native = String((data && data.document && data.document.native_extension) || "").toLowerCase();
+        if (window.DdsWorkspace && window.DdsWorkspace.setNativeAvailable) {
+            window.DdsWorkspace.setNativeAvailable(
+                docId, /\.(?:docx|xlsx|xlsm|xls)$/.test(native)
+            );
+        }
         var target = document.getElementById("doc-header-downloads-" + docId);
         if (!target) return;
         var doc = data.document || {};

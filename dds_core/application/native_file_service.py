@@ -19,7 +19,7 @@ from ..domain.dwg_pdf_matching import (
 from ..domain.maintenance import IDwgPdfLinkRepository, INativeFileRepository
 from ..domain.repositories import IDocumentRepository
 from ..domain.scanning import IScanner
-from .native_file_matcher import match_native_files
+from .editable_matcher import match_editable_candidates, match_editable_files
 
 
 class NativeFileService:
@@ -33,6 +33,7 @@ class NativeFileService:
         rd_directory: str,
         dwg_pdf_link_repository: IDwgPdfLinkRepository | None = None,
         dwg_pdf_policy: str = core_config.DWG_PDF_MATCH_POLICY_DEFAULT,
+        editable_repository: object | None = None,
     ) -> None:
         if dwg_pdf_policy not in {"legacy", "shadow", "v1"}:
             raise ValueError("dwg_pdf_policy должен быть legacy, shadow или v1")
@@ -44,6 +45,7 @@ class NativeFileService:
         self._rd_directory = rd_directory
         self._dwg_pdf_link_repository = dwg_pdf_link_repository
         self._dwg_pdf_policy = dwg_pdf_policy
+        self._editable_repository = editable_repository
         self._lock = threading.Lock()
 
     def rebuild(self, on_progress: Callable[[int, int], None] | None = None) -> dict[str, int]:
@@ -69,10 +71,11 @@ class NativeFileService:
                 on_progress,
                 use_v1_native=self._dwg_pdf_policy == "v1",
             )
-        links = match_native_files(
+        candidates = match_editable_candidates(
             {path: meta.doc_id for path, meta in documents.items()},
             native_rel,
         )
+        links = self._primary_candidates(candidates)
         now = datetime.now(UTC).isoformat()
         rows: list[tuple] = []
         total_links = len(links)
@@ -95,6 +98,7 @@ class NativeFileService:
             if on_progress is not None:
                 on_progress(index, total_links)
         self._native_repository.replace_all(rows)
+        self._write_editable_candidates(candidates)
         return {"native": len(native_rel), "matched": len(rows), "skipped": 0}
 
     def _rebuild_with_audit(
@@ -138,7 +142,7 @@ class NativeFileService:
 
         if not use_v1_native:
             # shadow: audit уже записан, UI-таблица остаётся legacy.
-            legacy_links = match_native_files(
+            legacy_links = match_editable_files(
                 {path: meta.doc_id for path, meta in documents.items()},
                 native_rel,
             )
@@ -160,6 +164,7 @@ class NativeFileService:
                     )
                 )
             self._native_repository.replace_all(legacy_rows)
+            self._write_editable(legacy_rows)
             if on_progress is not None:
                 on_progress(len(matches), len(matches))
             return {
@@ -211,7 +216,7 @@ class NativeFileService:
         non_dwg = [
             path for path in native_rel if not path.lower().endswith(".dwg")
         ]
-        for link in match_native_files(
+        for link in match_editable_files(
             {path: meta.doc_id for path, meta in documents.items()},
             non_dwg,
         ):
@@ -234,6 +239,7 @@ class NativeFileService:
             )
             selected_doc_ids.add(link.doc_id)
         self._native_repository.replace_all(selected)
+        self._write_editable(selected)
         if on_progress is not None:
             on_progress(len(matches), len(matches))
         return {
@@ -243,6 +249,45 @@ class NativeFileService:
             "audit_unmatched": sum(1 for match in matches if not match.pdf_path),
             "skipped": 0,
         }
+
+    @staticmethod
+    def _primary_candidates(candidates: list[object]) -> list[object]:
+        chosen: dict[str, object] = {}
+        for item in candidates:
+            current = chosen.get(item.doc_id)
+            if current is None:
+                chosen[item.doc_id] = item
+                continue
+            current_archive = getattr(current, "role", "") == "archive"
+            item_archive = getattr(item, "role", "") == "archive"
+            if (current_archive and not item_archive) or (
+                current_archive == item_archive and item.confidence > current.confidence
+            ):
+                chosen[item.doc_id] = item
+        return list(chosen.values())
+
+    def _write_editable_candidates(self, candidates: list[object]) -> None:
+        repository = self._editable_repository
+        if repository is None:
+            return
+        primary = {item.doc_id: item for item in self._primary_candidates(candidates)}
+        rows = []
+        for item in candidates:
+            is_primary = 1 if primary.get(item.doc_id) is item else 0
+            rows.append((item.doc_id, item.file_path, item.extension, item.role,
+                         item.variant, is_primary, 0, item.match_kind,
+                         item.confidence, item.updated_at if hasattr(item, "updated_at") else ""))
+        repository.replace_all(rows)
+
+    def _write_editable(self, rows: list[tuple]) -> None:
+        repository = self._editable_repository
+        if repository is None:
+            return
+        repository.replace_all([
+            (row[0], row[1], row[2], "primary_native", "", 1,
+             row[3], row[4], row[5], row[6])
+            for row in rows
+        ])
 
     @staticmethod
     def _choose_native(

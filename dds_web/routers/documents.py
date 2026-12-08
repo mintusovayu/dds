@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import mimetypes
+import os
 import re
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
+from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
+from dds_core.application.native_preview_service import NativePreviewError, NativePreviewService
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.application.unix_render_client import render_via_unix_socket
 from dds_core.domain import config as core_config
@@ -367,6 +371,51 @@ async def download_document(
         filename=file_path.name,
         content_disposition_type="attachment",
     )
+
+
+@router.get("/documents/{doc_id}/native/preview")
+async def native_document_preview(
+    doc_id: str,
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
+    """Return semantic HTML for DOCX/XLSX/XLS native files."""
+    path = resolve_native_file(deps, doc_id)
+    if is_archive(path):
+        raise HTTPException(status_code=422, detail="Archive preview must use archive entries")
+    try:
+        return NativePreviewService().read(path).as_dict()
+    except NativePreviewError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/documents/{doc_id}/archive/tree")
+async def document_archive_tree(
+    doc_id: str,
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
+    """List archive entries without persisting archive metadata."""
+    try:
+        path = resolve_native_file(deps, doc_id)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return {"available": False, "count": 0, "entries": []}
+        raise
+    if not is_archive(path):
+        repo = getattr(deps, "editable_file_repository", None)
+        record = repo.archive_for_doc(doc_id) if repo is not None else None
+        if record is None:
+            return {"available": False, "count": 0, "entries": []}
+        path = Path(deps.rd_directory) / str(record[0])
+    service = ArchiveService(
+        os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
+    )
+    try:
+        entries = [entry.as_dict() for entry in service.entries(path)]
+    except ArchiveError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"available": True, "count": len(entries), "entries": entries}
 
 
 @router.get("/documents/{doc_id}/native")

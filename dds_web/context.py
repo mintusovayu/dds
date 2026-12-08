@@ -75,6 +75,7 @@ class APIContext:
         document_relation_service: IDocumentRelationService | None = None,
         document_set_export_service: IDocumentSetExportService | None = None,
         native_file_repository: INativeFileRepository | None = None,
+        editable_file_repository: object | None = None,
         database_maintenance_service: IDatabaseMaintenanceService | None = None,
         database_mode: str = "normal",
         active_db_path: str = "",
@@ -130,6 +131,7 @@ class APIContext:
         self.document_relation_service = document_relation_service
         self.document_set_export_service = document_set_export_service
         self.native_file_repository = native_file_repository
+        self.editable_file_repository = editable_file_repository
         self.database_maintenance_service = database_maintenance_service
         self.database_mode = database_mode
         self.active_db_path = active_db_path
@@ -266,6 +268,7 @@ class SearchDeps:
     native_file_repository: INativeFileRepository | None
     event_bus: IEventBus | None
     enrichment_cache: SearchEnrichmentCache | None = None
+    editable_file_repository: object | None = None
 
 
 @dataclass(frozen=True)
@@ -286,6 +289,7 @@ class DocumentDeps:
     document_set_export_service: IDocumentSetExportService | None
     native_file_repository: INativeFileRepository | None
     event_bus: IEventBus | None
+    editable_file_repository: object | None = None
     render_semaphore: asyncio.Semaphore | None = None
     render_socket: str | None = None
     dwg_scene_service: IDwgSceneService | None = None
@@ -329,6 +333,7 @@ def get_document_deps(ctx: APIContext = Depends(get_context)) -> DocumentDeps:
         document_relation_service=ctx.document_relation_service,
         document_set_export_service=ctx.document_set_export_service,
         native_file_repository=ctx.native_file_repository,
+        editable_file_repository=ctx.editable_file_repository,
         event_bus=ctx.event_bus,
         render_semaphore=ctx.render_semaphore,
         render_socket=ctx.render_socket,
@@ -356,6 +361,7 @@ def get_search_deps(ctx: APIContext = Depends(get_context)) -> SearchDeps:
         api_executor=ctx.api_executor,
         document_relation_service=ctx.document_relation_service,
         native_file_repository=ctx.native_file_repository,
+        editable_file_repository=ctx.editable_file_repository,
         event_bus=ctx.event_bus,
         enrichment_cache=ctx.search_enrichment_cache,
     )

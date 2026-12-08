@@ -56,6 +56,9 @@ from dds_core.infrastructure.sqlite_dwg_pdf_link_repository import (
     SqliteDwgPdfLinkRepository,
 )
 from dds_core.infrastructure.sqlite_dwg_text_repository import SqliteDwgTextRepository
+from dds_core.infrastructure.sqlite_editable_file_repository import (
+    SqliteEditableFileRepository,
+)
 from dds_core.infrastructure.sqlite_identifier_indexer import (
     SqliteIdentifierIndexer,
 )
@@ -122,6 +125,7 @@ class ApplicationComponents:
     document_set_export_service: DocumentSetExportService
     native_file_service: NativeFileService
     native_file_repository: SqliteNativeFileRepository
+    editable_file_repository: SqliteEditableFileRepository
     dwg_pdf_link_repository: SqliteDwgPdfLinkRepository
     database_maintenance_service: DatabaseMaintenanceService
     tqr_registry_path: str
@@ -289,6 +293,7 @@ def create_components(
     # application-слоя.
     document_repository = SqliteDocumentRepository(db)
     native_file_repository = SqliteNativeFileRepository(db)
+    editable_file_repository = SqliteEditableFileRepository(db)
     dwg_pdf_link_repository = SqliteDwgPdfLinkRepository(db)
     dwg_pdf_policy = os.environ.get(
         core_config.DWG_PDF_MATCH_POLICY_ENV,
@@ -305,6 +310,7 @@ def create_components(
         scanner=scanner,
         document_repository=document_repository,
         native_repository=native_file_repository,
+        editable_repository=editable_file_repository,
         rd_directory=rd_directory,
         dwg_pdf_link_repository=dwg_pdf_link_repository,
         dwg_pdf_policy=dwg_pdf_policy,
@@ -466,6 +472,7 @@ def create_components(
         document_set_export_service=document_set_export_service,
         native_file_service=native_file_service,
         native_file_repository=native_file_repository,
+        editable_file_repository=editable_file_repository,
         dwg_pdf_link_repository=dwg_pdf_link_repository,
         database_maintenance_service=database_maintenance_service,
         tqr_registry_path=(str(registry_path) if registry_path is not None else ""),

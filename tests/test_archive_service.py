@@ -1,0 +1,60 @@
+"""ArchiveService: lazy list/extract without archive metadata in DB."""
+
+from __future__ import annotations
+
+import zipfile
+from pathlib import Path
+
+import pytest
+from dds_core.application.archive_service import ArchiveError, ArchiveService
+
+
+def _zip(path: Path) -> Path:
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("01.dwg", b"DWG")
+        archive.writestr("02.pdf", b"PDF")
+    return path
+
+
+def test_lists_entries_and_finds_first_dwg(tmp_path: Path) -> None:
+    path = _zip(tmp_path / "set.zip")
+    service = ArchiveService(tmp_path / "cache")
+    entries = service.entries(path)
+    assert [entry.path for entry in entries][:2] == ["01.dwg", "02.pdf"]
+    assert entries[0].kind == "dwg"
+    assert service.first_dwg(path).path == "01.dwg"
+    extracted = service.extract(path, "01.dwg")
+    assert extracted.read_bytes() == b"DWG"
+    assert service.extract(path, "01.dwg") == extracted
+
+
+def test_rejects_path_traversal(tmp_path: Path) -> None:
+    path = _zip(tmp_path / "set.zip")
+    service = ArchiveService(tmp_path / "cache")
+    with pytest.raises(ArchiveError):
+        service.extract(path, "../escape.dwg")
+
+
+def test_non_archive_is_empty(tmp_path: Path) -> None:
+    path = tmp_path / "x.dwg"
+    path.write_bytes(b"DWG")
+    with pytest.raises(ArchiveError):
+        ArchiveService(tmp_path / "cache").entries(path)
+
+
+def test_archive_tree_route_lists_entries(tmp_path: Path) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from dds_web.routers.documents import document_archive_tree
+
+    archive = tmp_path / "set.zip"
+    with zipfile.ZipFile(archive, "w") as source:
+        source.writestr("01.dwg", b"DWG")
+        source.writestr("readme.txt", b"ok")
+    repository = SimpleNamespace(for_doc=lambda _doc_id: ("doc", archive.name))
+    deps = SimpleNamespace(rd_directory=str(tmp_path), native_file_repository=repository)
+    payload = asyncio.run(document_archive_tree("doc", deps=deps))
+    assert payload["available"] is True
+    assert payload["count"] == 2
+    assert payload["entries"][0]["kind"] == "dwg"

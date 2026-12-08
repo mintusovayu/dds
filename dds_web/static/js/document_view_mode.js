@@ -53,7 +53,7 @@
          */
         setMode: function (docId, mode, opts) {
             opts = opts || {};
-            if (mode !== "render" && mode !== "text" && mode !== "dwg") return;
+            if (mode !== "render" && mode !== "text" && mode !== "dwg" && mode !== "native") return;
             window.DDSApp.updateDocumentRecord(docId, { viewMode: mode });
             if (opts.persist !== false) {
                 try {
@@ -85,7 +85,8 @@
             switchEl.innerHTML =
                 '<button type="button" data-view-mode="render" aria-pressed="true">Рендер</button>' +
                 '<button type="button" data-view-mode="text" aria-pressed="false">Текст</button>' +
-                '<button type="button" data-view-mode="dwg" aria-pressed="false" hidden title="Показать DWG">DWG</button>';
+                '<button type="button" data-view-mode="dwg" aria-pressed="false" hidden title="Показать DWG">DWG</button>' +
+                '<button type="button" data-view-mode="native" aria-pressed="false" hidden title="Показать редактируемый документ">Native</button>';
             panelElement.insertBefore(switchEl, panelElement.firstChild);
 
             self._setActive(switchEl, self.getMode(docId));

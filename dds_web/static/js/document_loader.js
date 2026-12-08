@@ -66,6 +66,10 @@
                 window.DdsWorkspace.activateDwg(docId);
                 return;
             }
+            if (requestedMode === "native" && window.DdsWorkspace) {
+                window.DdsWorkspace.showNative(docId);
+                return;
+            }
             if (window.DdsWorkspace) window.DdsWorkspace.showPdf(docId);
 
             // Шаг 2: Обновление записи вкладки.
@@ -109,6 +113,10 @@
                     var viewMode = ViewModeManager.getMode(docId);
                     if (viewMode === "dwg" && window.DdsWorkspace) {
                         window.DdsWorkspace.activateDwg(docId);
+                        return;
+                    }
+                    if (viewMode === "native" && window.DdsWorkspace) {
+                        window.DdsWorkspace.showNative(docId);
                         return;
                     }
                     if (viewMode === "render") {

@@ -18,6 +18,22 @@
 
 .doc-dwg-surface[hidden] { display: none; }
 
+.doc-native-surface {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 16px 20px;
+    background: var(--bg-canvas, #fff);
+    color: var(--fg-primary);
+}
+
+.doc-native-surface[hidden] { display: none; }
+.doc-native-surface table { border-collapse: collapse; width: 100%; }
+.doc-native-surface td, .doc-native-surface th { border: 1px solid var(--border-color); padding: 4px 6px; }
+.doc-native-surface .native-sheet-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.doc-native-surface .native-sheet-tab { border: 1px solid var(--border-color); background: var(--bg-input); color: var(--fg-primary); padding: 4px 8px; border-radius: 4px; }
+.doc-native-surface .native-sheet-tab.is-active { background: var(--bg-selected); color: var(--fg-accent); }
+
 .dwg-embed {
     position: relative;
     display: flex;
@@ -80,6 +96,7 @@
 }
 
 .dwg-embed__canvas.is-panning { cursor: grabbing; }
+.dwg-embed__canvas.is-gray { filter: grayscale(1); }
 
 .dwg-embed__status {
     position: absolute;

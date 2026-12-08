@@ -679,6 +679,31 @@ CREATE TABLE IF NOT EXISTS document_native_files (
 """
 """Редактируемая копия PDF (одна лучшая на документ)."""
 
+_SCHEMA_DOCUMENT_EDITABLE_FILES = """
+CREATE TABLE IF NOT EXISTS document_editable_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+    file_path TEXT NOT NULL,
+    extension TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'primary_native',
+    variant TEXT NOT NULL DEFAULT '',
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    match_kind TEXT NOT NULL DEFAULT 'exact',
+    confidence REAL NOT NULL DEFAULT 0.0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(doc_id, file_path)
+)
+"""
+_SCHEMA_EDITABLE_FILES_PATH_UNIQUE_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS uq_document_editable_files_path
+ON document_editable_files (file_path)
+"""
+_SCHEMA_EDITABLE_FILES_PRIMARY_INDEX = """
+CREATE UNIQUE INDEX IF NOT EXISTS uq_document_editable_files_primary
+ON document_editable_files (doc_id) WHERE is_primary = 1
+"""
+
 _SCHEMA_NATIVE_PATH_UNIQUE_INDEX = """
 CREATE UNIQUE INDEX IF NOT EXISTS uq_document_native_files_path
 ON document_native_files (file_path)
@@ -1268,6 +1293,9 @@ class DatabaseManager:
             self._db.ensure_table("tqr_resolutions", _SCHEMA_TQR_RESOLUTIONS)
         if current_version == 0 or current_version >= 14:
             self._db.ensure_table("document_native_files", _SCHEMA_DOCUMENT_NATIVE_FILES)
+            self._db.ensure_table("document_editable_files", _SCHEMA_DOCUMENT_EDITABLE_FILES)
+            self._db.execute_write(_SCHEMA_EDITABLE_FILES_PATH_UNIQUE_INDEX)
+            self._db.execute_write(_SCHEMA_EDITABLE_FILES_PRIMARY_INDEX)
         if current_version == 0 or current_version >= 15:
             self._db.execute_write(_SCHEMA_NATIVE_PATH_UNIQUE_INDEX)
         if current_version == 0 or current_version >= 22:

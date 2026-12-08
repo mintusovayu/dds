@@ -20,12 +20,16 @@ NATIVE_FILE_EXTENSIONS: tuple[str, ...] = (
     ".vsdx",
     ".mpp",
     ".zip",
+    ".7z",
+    ".rar",
 )
 
 NATIVE_EXTENSION_PRIORITY: dict[str, int] = {
     ".dwg": 100,
     ".dxf": 95,
     ".zip": 90,
+    ".7z": 89,
+    ".rar": 88,
     ".xlsx": 80,
     ".xlsm": 78,
     ".xls": 75,
