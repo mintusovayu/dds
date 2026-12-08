@@ -82,7 +82,9 @@ async def update_settings(
                 detail=f"Каталог не существует: {request.rd_directory}",
             )
         dds_config["rd_directory"] = request.rd_directory
-        deps.rd_directory_setter(rd_path)
+        # Path-dependent services (native/relations/export) are built at
+        # startup; changing only the context path would leave them stale.
+        requires_restart = True
 
     if request.db_path is not None:
         db_value = request.db_path.strip()

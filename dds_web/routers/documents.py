@@ -16,7 +16,7 @@ from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.application.unix_render_client import render_via_unix_socket
 from dds_core.domain import config as core_config
 from dds_core.domain.events import CoordinateSystemAnomalyDetected
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
@@ -30,11 +30,14 @@ from ..documents import (
     resolve_runtime_path,
 )
 from ..schemas.documents import (
+    ArchiveTreeResponse,
     DocumentCardResponse,
     DocumentResponse,
     HighlightBox,
     HighlightsRequest,
     HighlightsResponse,
+    NativeFilesResponse,
+    NativePreviewResponse,
     PageTextBatchRequest,
     PageTextBatchResponse,
     PageTextResponse,
@@ -375,7 +378,10 @@ async def download_document(
     )
 
 
-@router.get("/documents/{doc_id}/native/files")
+@router.get(
+    "/documents/{doc_id}/native/files",
+    response_model=NativeFilesResponse,
+)
 async def native_document_files(
     doc_id: str,
     *,
@@ -404,7 +410,10 @@ async def native_document_files(
     return {"files": repository.list_for_doc(doc_id)}
 
 
-@router.get("/documents/{doc_id}/native/preview")
+@router.get(
+    "/documents/{doc_id}/native/preview",
+    response_model=NativePreviewResponse,
+)
 async def native_document_preview(
     doc_id: str,
     file_id: int | None = Query(default=None, ge=1),
@@ -433,7 +442,10 @@ async def native_document_preview(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.get("/documents/{doc_id}/archive/tree")
+@router.get(
+    "/documents/{doc_id}/archive/tree",
+    response_model=ArchiveTreeResponse,
+)
 async def document_archive_tree(
     doc_id: str,
     *,
@@ -498,6 +510,7 @@ async def download_native_document(
 async def thumbnail_document_page(
     doc_id: str,
     page_number: int,
+    request: Request,
     *,
     deps: DocumentDepsDep,
 ) -> Response:
@@ -507,6 +520,7 @@ async def thumbnail_document_page(
         page_number,
         dpi=96,
         deps=deps,
+        request=request,
     )
 
 
@@ -517,6 +531,7 @@ async def render_document_page(
     dpi: int = Query(default=300, ge=72, le=300),
     *,
     deps: DocumentDepsDep,
+    request: Request,
 ) -> Response:
     """Возвращает PNG-рендер страницы документа.
 
@@ -562,6 +577,12 @@ async def render_document_page(
             detail=f"Номер страницы вне диапазона: 0–{doc.page_count - 1}",
         )
     abs_path = resolve_document_file(deps, doc)
+    etag = f'"{doc.file_hash}-{page_number}-{dpi}"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": "private, no-cache"},
+        )
 
     # Сужение типа: mypy не сохраняет narrowing атрибута ``deps.text_extractor``
     # внутри вложенной функции ``_do_render``. Копируем в локальную
@@ -645,13 +666,12 @@ async def render_document_page(
         if acquired and semaphore is not None:
             semaphore.release()
 
-    etag = f'"{doc.file_hash}-{page_number}-{dpi}"'
     return Response(
         content=png_bytes,
         media_type="image/png",
         headers={
             "ETag": etag,
-            "Cache-Control": "private, max-age=86400",
+            "Cache-Control": "private, no-cache",
         },
     )
 

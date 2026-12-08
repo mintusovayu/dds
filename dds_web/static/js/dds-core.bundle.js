@@ -1620,6 +1620,19 @@
                         return;
                     }
 
+                    if (data.event === "scan.snapshot") {
+                        if (data.status === "running") {
+                            EventDispatcher.dispatch("progress", data);
+                        } else {
+                            EventDispatcher.dispatch("complete", data);
+                            if (data.phase === "secondary") {
+                                EventDispatcher.dispatch("secondary_completed", data);
+                            }
+                            self.disconnect();
+                        }
+                        return;
+                    }
+
                     // Разделение первичного и вторичного сканирования
                     if (data.phase === "secondary") {
                         // Вторичное сканирование

@@ -338,3 +338,47 @@ class HighlightsResponse(BaseModel):
             "Уровень уверенности диагностики: 'high' | 'medium' | 'none' | 'manual' | 'rotation'."
         ),
     )
+
+
+class NativeFileResponseItem(BaseModel):
+    id: int | None = None
+    doc_id: str | None = None
+    file_path: str | None = None
+    file_name: str | None = None
+    extension: str | None = None
+    role: str | None = None
+    variant: str | None = None
+    is_primary: bool = False
+    file_size: int | None = None
+    match_kind: str | None = None
+    confidence: float | None = None
+    updated_at: str | None = None
+
+
+class NativeFilesResponse(BaseModel):
+    files: list[NativeFileResponseItem] = Field(default_factory=list)
+
+
+class ArchiveEntryResponse(BaseModel):
+    path: str
+    size: int = 0
+    kind: str = "file"
+
+
+class ArchiveTreeResponse(BaseModel):
+    available: bool
+    count: int = 0
+    entries: list[ArchiveEntryResponse] = Field(default_factory=list)
+
+
+class NativeSheetResponse(BaseModel):
+    name: str
+    html: str
+
+
+class NativePreviewResponse(BaseModel):
+    kind: str
+    provider: str
+    html: str = ""
+    sheets: list[NativeSheetResponse] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)

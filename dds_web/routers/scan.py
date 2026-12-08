@@ -624,6 +624,10 @@ async def scan_progress_sse(
 
             if scan_task is not None and scan_task.done():
                 return
+            if scan_task is None and progress.status.value != "running":
+                # No live task and a terminal persistent state: the snapshot
+                # is the terminal message. Do not keep an idle stream open.
+                return
             # Keep idle streams open with heartbeats: otherwise EventSource
             # treats the clean EOF as an error and reconnects up to 5 times.
 

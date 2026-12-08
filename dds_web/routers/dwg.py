@@ -635,6 +635,7 @@ async def dwg_scene(
         raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
     except (DwgSceneContractError, ValueError) as exc:
         raise HTTPException(status_code=500, detail="DWG scene contract violation") from exc
+    payload = dict(payload)
     payload["doc_id"] = doc_id
     payload["truncated"] = truncated
     return payload
@@ -673,5 +674,6 @@ async def dwg_tile(
         raise HTTPException(status_code=500, detail="DWG scene contract violation") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="invalid DWG tile request") from exc
+    payload = dict(payload)
     payload.update({"doc_id": doc_id, "tile": {"z": z, "x": x, "y": y}, "truncated": truncated})
     return payload

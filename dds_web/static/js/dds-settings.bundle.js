@@ -1204,11 +1204,15 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
             var modal = document.createElement("div");
             modal.className = "settings-modal";
             modal.id = "settings-modal";
+            modal.setAttribute("role", "dialog");
+            modal.setAttribute("aria-modal", "true");
+            modal.setAttribute("aria-labelledby", "settings-title");
             var header = document.createElement("div");
             header.className = "settings-modal-header";
             header.innerHTML =
-                '<h2>Настройки</h2>' +
-                '<button id="settings-close-btn" class="settings-close-btn">✕</button>';
+                '<h2 id="settings-title">Настройки</h2>' +
+                '<button id="settings-close-btn" class="settings-close-btn" ' +
+                'aria-label="Закрыть настройки">✕</button>';
             var body = document.createElement("div");
             body.className = "settings-modal-body";
             body.id = "settings-modal-body";
@@ -1219,6 +1223,13 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
             this.render();
             this.bindEvents();
             this.loadSection(this.activeSection);
+            var self = this;
+            this._escapeHandler = function (event) {
+                if (event.key === "Escape") self.close();
+            };
+            document.addEventListener("keydown", this._escapeHandler);
+            var closeButton = document.getElementById("settings-close-btn");
+            if (closeButton) closeButton.focus();
         },
 
         close: function () {
@@ -1230,6 +1241,10 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
             var overlay = document.getElementById("settings-overlay");
             if (overlay) {
                 overlay.remove();
+            }
+            if (this._escapeHandler) {
+                document.removeEventListener("keydown", this._escapeHandler);
+                this._escapeHandler = null;
             }
         },
 
@@ -1244,11 +1259,16 @@ window.SettingsScanErrorState = window.SettingsScanErrorState || {
         _setActivityIconActive: function (isActive) {
             var settingsIcon = document.getElementById("activity-settings");
             if (!settingsIcon) return;
-            if (isActive) {
-                settingsIcon.classList.add("active");
-            } else {
-                settingsIcon.classList.remove("active");
-            }
+            if (!this._settingsIconHtml) this._settingsIconHtml = settingsIcon.innerHTML;
+            settingsIcon.classList.toggle("active", isActive);
+            settingsIcon.setAttribute("aria-expanded", isActive ? "true" : "false");
+            settingsIcon.setAttribute(
+                "aria-label", isActive ? "Закрыть настройки" : "Настройки"
+            );
+            settingsIcon.innerHTML = isActive
+                ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" ' +
+                  'class="icon" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>'
+                : this._settingsIconHtml;
         },
 
         render: function () {
