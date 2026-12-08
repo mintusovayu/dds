@@ -340,7 +340,7 @@ expansion, theme and density switches.
 A static glyph on a stateful control is a defect. State must also update
 when the mode changes programmatically (Escape, tab close, mode switch).
 
-## 15. Known-inactive DWG text subsystem
+## 15. DWG effective-text subsystem (removed)
 
 The ## DWG effective-text — removed
 

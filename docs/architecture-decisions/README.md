@@ -270,7 +270,7 @@ deprecation-запись может ссылаться на ADR, вводящи�
 | ADR-035 | DWG effective text, correlation and FTS | accepted | B |
 | ADR-036 | Read-only Canvas2D DWG viewer | accepted | C |
 | ADR-037 | Viewport scene queries and LOD priorities | accepted | D |
-| ADR-038 | Merge effective DWG text into document search | accepted | E |
+| ADR-038 | Merge effective DWG text into document search | superseded | E |
 
 ### Superseded
 
@@ -378,4 +378,4 @@ ADR не заменяет их; он **дополняет** их ответом 
 
 - [ADR-037: Viewport scene queries and LOD priorities](ADR-037-viewport-scene-query.md)
 
-- [ADR-038: Merge effective DWG text into document search](ADR-038-dwg-text-search-merge.md)
+- [ADR-038: Merge effective DWG text into document search (superseded)](ADR-038-dwg-text-search-merge.md)

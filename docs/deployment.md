@@ -28,7 +28,7 @@
 
 ```bash
 git clone https://github.com/your-org/dds.git
-cd dds/python
+cd dds
 ```
 
 ### Шаг 2: Создание виртуального окружения
@@ -657,3 +657,39 @@ server {
 [`docs/config-contract.md`](config-contract.md). Относительные пути
 разрешаются от каталога `config.json`, а не от текущего рабочего
 каталога.
+
+
+## DWG sidecar
+
+DWG preview requires the Rust sidecar:
+
+```text
+tools/dwg_extract/bin/dds-dwg-extract.exe   # Windows
+target/release/dds-dwg-extract              # Linux/CI
+```
+
+Set `DDS_DWG_EXTRACTOR_BIN` if the binary is outside `tools/dwg_extract/bin`.
+Build: `./tools/dwg_extract/build-windows.sh` (Windows cross-build on this station).
+
+## Схема БД
+
+```text
+CURRENT_SCHEMA_VERSION = 34
+```
+
+v34 удаляет неактивный контур `dwg_text_*`. Перед миграцией рабочей БД
+сделайте backup:
+
+```bash
+sqlite3 dds_database.db ".backup '/run/media/amin/Shared/dds_backup_before_v34.db'"
+```
+
+## Offline install (Windows)
+
+Target archive содержит `offline-native/` с 38 wheel-файлами:
+
+```powershell
+.\offline-native\install-runtime-offline.ps1
+```
+
+Скрипт использует `--no-index` и не обращается к сети.
