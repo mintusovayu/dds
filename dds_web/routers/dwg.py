@@ -540,7 +540,16 @@ async def dwg_bootstrap(
             candidate.name: sum(1 for entity in scene.entities if entity.layout == candidate.name)
             for candidate in scene.layouts
         }
-        effective_layout = max(counts, key=lambda name: counts[name])
+        paper = [
+            candidate.name
+            for candidate in scene.layouts
+            if candidate.kind == "paper" and counts.get(candidate.name, 0) > 0
+        ]
+        effective_layout = (
+            max(paper, key=lambda name: counts[name])
+            if paper
+            else max(counts, key=lambda name: counts[name])
+        )
     filtered, truncated = service.query(scene, effective_layout, None, limit)
     payload = filtered.to_payload() or {}
     payload["doc_id"] = doc_id

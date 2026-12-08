@@ -31,6 +31,11 @@ class FakeService:
 
     def extract_layout(self, path: str, layout: str):
         self.calls += 1
+        if layout == "auto":
+            layout = next(
+                (item.name for item in self.scene.layouts if item.kind == "paper"),
+                self.scene.layouts[0].name,
+            )
         filtered = self.scene.for_layout(layout)
         return filtered
 
@@ -106,6 +111,24 @@ def test_bootstrap_route(scene_factory, tmp_path: Path) -> None:
     payload = asyncio.run(dwg_bootstrap("doc", "Model", deps=deps))
     assert payload["entities"]
     assert payload["layouts"]
+
+
+def test_bootstrap_auto_prefers_paper_layout(scene_factory, tmp_path: Path) -> None:
+    import dataclasses
+
+    from dds_core.domain.dwg_scene import DwgSceneLayout
+
+    base = scene_factory()
+    paper_entity = dataclasses.replace(base.entities[0], handle="2", layout="Лист0", space="paper")
+    paper = dataclasses.replace(
+        base,
+        layouts=(*base.layouts, DwgSceneLayout("Лист0", "paper")),
+        entities=(*base.entities, paper_entity),
+    )
+    deps = _deps(tmp_path, paper)
+    payload = asyncio.run(dwg_bootstrap("doc", "auto", deps=deps))
+    assert payload["entities"]
+    assert {entity["layout"] for entity in payload["entities"]} == {"Лист0"}
 
 
 def test_missing_service_is_503(tmp_path: Path) -> None:
