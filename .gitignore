@@ -148,3 +148,8 @@ coverage*.json
 /.cargo-home/
 /.cargo-target/
 /.zig-cache/
+
+# Local target/deploy scratch (never commit)
+/.target-test/
+/.target-deploy/
+/.npm-cache/

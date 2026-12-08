@@ -203,3 +203,9 @@ def test_build_release_excludes_hidden_runtime_directories(tmp_path: Path) -> No
     assert "run.py" in names
     assert not any(name.startswith(".local-design/") for name in names)
     assert not any(name.startswith(".migration-v30/") for name in names)
+
+
+def test_build_requires_clean_worktree_when_requested(tmp_path: Path) -> None:
+    source = _source(tmp_path)
+    with pytest.raises(ReleaseError, match="worktree dirty"):
+        build_release(source, tmp_path / "dist", "1.0.0", require_clean=True)

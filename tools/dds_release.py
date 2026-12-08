@@ -93,7 +93,16 @@ def _backup(dds: dict[str, Any], backup_dir: str) -> dict[str, Any]:
 
 def command_build(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
-    result = build_release(root, args.output, args.version)
+    if args.version != APP_VERSION:
+        raise ReleaseError(
+            f"release version {args.version!r} does not match APP_VERSION {APP_VERSION!r}"
+        )
+    result = build_release(
+        root,
+        args.output,
+        args.version,
+        require_clean=not args.allow_dirty,
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
@@ -235,6 +244,11 @@ def main(argv: list[str] | None = None) -> int:
         help="release version; defaults to dds_core.domain.config.APP_VERSION",
     )
     build.add_argument("--output", default="dist")
+    build.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="allow building from a dirty git worktree (recorded in manifest)",
+    )
     build.set_defaults(func=command_build)
 
     verify = sub.add_parser("verify")

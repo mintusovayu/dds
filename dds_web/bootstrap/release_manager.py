@@ -145,10 +145,22 @@ def build_release(
     source_root: str | Path,
     output: str | Path,
     version: str,
+    *,
+    require_clean: bool = False,
 ) -> dict[str, Any]:
-    """Собирает воспроизводимый zip-архив и внешний SHA-256."""
+    """Собирает воспроизводимый zip-архив и внешний SHA-256.
+
+    ``require_clean`` включает обязательную проверку чистоты git-дерева.
+    CLI release manager включает её по умолчанию; низкоуровневый вызов
+    оставлен совместимым, чтобы тесты могли собирать архивы из temp-каталогов.
+    """
     version = _safe_version(version)
     root = Path(source_root).resolve()
+    metadata = _git_metadata(root)
+    if require_clean and metadata.get("git_dirty"):
+        raise ReleaseError(
+            "git worktree dirty: commit/stash changes or pass --allow-dirty"
+        )
     output_path = Path(output).resolve()
     output_path.mkdir(parents=True, exist_ok=True)
     files = collect_release_files(root)
@@ -156,7 +168,7 @@ def build_release(
         "format": 1,
         "version": version,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        **_git_metadata(root),
+        **metadata,
         "files": files,
     }
     manifest_bytes = json.dumps(
