@@ -602,14 +602,9 @@
         panel.hidden = false;
         if (body) body.classList.remove("no-set");
         _bindCardInteractions(panel);
-        fetch("/api/documents/" + encodeURIComponent(docId) + "/archive/tree")
-                .then(function (response) { return response.ok ? response.json() : null; })
-                .then(function (payload) {
-                    if (payload && window.DdsDocumentRail) {
-                        window.DdsDocumentRail.updateArchive(docId, payload);
-                    }
-                })
-                .catch(function () { /* archive is optional */ });
+        if (window.DdsEditableFormat) {
+            window.DdsEditableFormat.load(docId);
+        }
         if (hasSet) {
             panel.querySelectorAll(".doc-card__related-tag").forEach(function (button) {
                 if (button.dataset.cardBound === "true") return;
@@ -660,13 +655,8 @@
         var doc = data && data.document ? data.document : {};
         var native = String(doc.native_extension || "").toLowerCase();
         var editable = Array.isArray(doc.editable_files) ? doc.editable_files : [];
-        var hasOffice = editable.some(function (file) {
-            return /\.(?:docx|xlsx|xlsm|xls)$/i.test(String(file.extension || file.file_name || ""));
-        });
         if (window.DdsWorkspace && window.DdsWorkspace.setNativeAvailable) {
-            window.DdsWorkspace.setNativeAvailable(
-                docId, hasOffice || /\.(?:docx|xlsx|xlsm|xls)$/.test(native)
-            );
+            window.DdsWorkspace.setNativeAvailable(docId, true);
         }
         var target = document.getElementById("doc-header-downloads-" + docId);
         if (!target) return;

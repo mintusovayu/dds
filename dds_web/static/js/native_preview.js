@@ -100,6 +100,27 @@
         });
     }
 
+    function loadArchivePreview(container, docId, fileId, entryPath, signal) {
+        var query = "?file_id=" + encodeURIComponent(fileId) +
+            "&path=" + encodeURIComponent(entryPath);
+        return fetch(
+            "/api/documents/" + encodeURIComponent(docId) + "/native/archive/entry" + query,
+            { credentials: "same-origin", signal: signal }
+        ).then(function (response) {
+            if (!response.ok) {
+                return response.json().then(function (payload) {
+                    throw new Error((payload && payload.detail) || "Формат не поддерживается");
+                });
+            }
+            return response.json();
+        }).then(function (payload) {
+            if (signal && signal.aborted) return;
+            if (payload.kind === "office_html") container.innerHTML = payload.html || "";
+            else if (payload.kind === "office_sheet") renderSheets(container, payload.sheets || []);
+            else message(container, "Формат доступен только для скачивания.");
+        });
+    }
+
     function show(container, docId, signal) {
         if (!container) return Promise.resolve();
         if (controllers[docId]) controllers[docId].abort();
@@ -107,37 +128,38 @@
         controllers[docId] = controller;
         var requestSignal = signal || controller.signal;
         message(container, "Загрузка редактируемого документа…");
-        return fetch(
-            "/api/documents/" + encodeURIComponent(docId) + "/native/files",
-            { credentials: "same-origin", signal: requestSignal }
-        ).then(function (response) {
-            if (!response.ok) return null;
-            return response.json();
-        }).then(function (payload) {
+        var ensure = window.DdsEditableFormat
+            ? window.DdsEditableFormat.load(docId, requestSignal)
+            : Promise.resolve([]);
+        return ensure.then(function () {
             if (requestSignal.aborted) return;
-            var files = (payload && payload.files) || [];
-            var primary = files.find(function (file) { return file.is_primary; }) || files[0];
-            var selectedId = primary && officeExtension(primary.extension) ? primary.id : null;
-            container.innerHTML = "";
-            if (files.length) {
-                renderFiles(container, files, function (fileId) {
-                    container.innerHTML = "";
-                    message(container, "Загрузка редактируемого документа…");
-                    loadPreview(container, docId, fileId, requestSignal).catch(function (error) {
-                        if (error && error.name !== "AbortError") {
-                            message(container, (error && error.message) || "Не удалось открыть документ.");
-                        }
-                    });
-                });
+            var selected = window.DdsEditableFormat
+                ? window.DdsEditableFormat.getSelected(docId) : null;
+            if (!selected) {
+                message(container, "Нет редактируемого формата.");
+                return;
             }
-            return loadPreview(container, docId, selectedId, requestSignal);
+            container.innerHTML = "";
+            message(container, "Загрузка редактируемого документа…");
+            var request;
+            if (selected.kind === "entry") {
+                request = loadArchivePreview(
+                    container, docId, selected.archive.id,
+                    selected.entry.path, requestSignal
+                );
+            } else {
+                request = loadPreview(
+                    container, docId, selected.file.id, requestSignal
+                );
+            }
+            return request.catch(function (error) {
+                if (error && error.name !== "AbortError") {
+                    message(container, (error && error.message) || "Не удалось открыть документ.");
+                }
+            });
         }).catch(function (error) {
             if (error && error.name === "AbortError") return;
-            // Older API: fallback to the single primary preview.
-            return loadPreview(container, docId, null, requestSignal).catch(function (inner) {
-                if (inner && inner.name === "AbortError") return;
-                message(container, (inner && inner.message) || "Не удалось открыть документ.");
-            });
+            message(container, (error && error.message) || "Не удалось открыть документ.");
         });
     }
 

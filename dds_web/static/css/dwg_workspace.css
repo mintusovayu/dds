@@ -325,3 +325,50 @@
     font: 10px var(--font-mono);
     pointer-events: auto;
 }
+
+/* Editable-format tree: same rail typography and row rhythm as the set tree. */
+.editable-tree { display: grid; gap: 1px; padding: 2px 0 1px; }
+.editable-tree__row {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 5px;
+    align-items: center;
+    width: 100%;
+    min-height: 28px;
+    padding: 3px 5px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-secondary);
+    text-align: left;
+    cursor: pointer;
+    font: 11px var(--font-mono);
+}
+.editable-tree__folder-head { grid-template-columns: 20px 20px minmax(0, 1fr) auto; }
+.editable-tree__row:hover { background: var(--bg-hover); color: var(--fg-primary); }
+.editable-tree__row.is-active {
+    background: color-mix(in srgb, var(--bg-selected) 55%, transparent);
+    color: var(--fg-primary);
+    box-shadow: inset 2px 0 0 var(--fg-accent);
+}
+.editable-tree__lead { display: grid; place-items: center; color: var(--fg-muted); }
+.editable-tree__icon { width: 14px; height: 14px; }
+.editable-tree__chev { width: 12px; height: 12px; transition: transform .12s ease; }
+.editable-tree__folder.is-open > .editable-tree__folder-head .editable-tree__chev { transform: rotate(90deg); }
+.editable-tree__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.editable-tree__badge {
+    padding: 0 4px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 3px;
+    color: var(--fg-muted);
+    font: 9px/16px var(--font-mono);
+    letter-spacing: .03em;
+}
+.editable-tree__children { margin-left: 13px; padding-left: 8px; border-left: 1px solid var(--border-subtle); }
+.editable-tree__hint { padding: 3px 7px 4px; color: var(--fg-muted); font-size: 10px; line-height: 1.35; }
+.editable-tree__hint.is-error { color: var(--fg-error); }

@@ -59,6 +59,13 @@
     }
 
     function showNative(docId) {
+        var selected = window.DdsEditableFormat
+            ? window.DdsEditableFormat.getSelected(docId) : null;
+        if (selected && selected.kind === "file") {
+            var selectedExt = String(selected.file.extension || selected.file.file_name || "").toLowerCase();
+            if (/\.dwg$/.test(selectedExt)) { showDwg(docId); return; }
+            if (/\.pdf$/.test(selectedExt)) { showPdf(docId); return; }
+        }
         var text = pageText(docId);
         var dwg = container(docId);
         var native = nativeContainer(docId);
@@ -281,7 +288,11 @@
             modeButtons(docId).forEach(function (button) {
                 if (button.dataset.viewMode !== "native") return;
                 button.hidden = !available;
-                button.disabled = !available;
+                if (window.DdsEditableFormat) {
+                    window.DdsEditableFormat.updateButton(docId);
+                } else {
+                    button.disabled = !available;
+                }
             });
         },
         activateDwg: activateDwg,

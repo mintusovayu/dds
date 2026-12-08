@@ -453,22 +453,28 @@ async def native_document_preview(
 )
 async def document_archive_tree(
     doc_id: str,
+    file_id: int | None = Query(default=None, ge=1),
     *,
     deps: DocumentDepsDep,
 ) -> dict:
     """List archive entries without persisting archive metadata."""
     try:
-        path = resolve_native_file(deps, doc_id)
+        if isinstance(file_id, int):
+            path = resolve_editable_file(deps, doc_id, file_id)
+        else:
+            path = resolve_native_file(deps, doc_id)
+            if not is_archive(path):
+                repo = getattr(deps, "editable_file_repository", None)
+                record = repo.archive_for_doc(doc_id) if repo is not None else None
+                if record is None:
+                    return {"available": False, "count": 0, "entries": []}
+                path = resolve_runtime_path(deps, str(record[0]))
     except HTTPException as exc:
         if exc.status_code == 404:
             return {"available": False, "count": 0, "entries": []}
         raise
     if not is_archive(path):
-        repo = getattr(deps, "editable_file_repository", None)
-        record = repo.archive_for_doc(doc_id) if repo is not None else None
-        if record is None:
-            return {"available": False, "count": 0, "entries": []}
-        path = resolve_runtime_path(deps, str(record[0]))
+        return {"available": False, "count": 0, "entries": []}
     service = ArchiveService(
         os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
     )
@@ -484,6 +490,48 @@ async def document_archive_tree(
     except ArchiveError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"available": True, "count": len(entries), "entries": entries}
+
+
+@router.get(
+    "/documents/{doc_id}/native/archive/entry",
+    response_model=NativePreviewResponse,
+)
+async def native_archive_entry_preview(
+    doc_id: str,
+    file_id: int = Query(ge=1),
+    path: str = Query(min_length=1, max_length=1024),
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
+    """Extract and preview a supported file from a selected archive."""
+    archive = resolve_editable_file(deps, doc_id, file_id)
+    if not is_archive(archive):
+        raise HTTPException(status_code=422, detail="Выбранный файл не является архивом")
+    service = ArchiveService(
+        os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
+    )
+    try:
+        executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
+        if executor is None:
+            extracted = service.extract(archive, path)
+        else:
+            extracted = await asyncio.get_running_loop().run_in_executor(
+                executor, service.extract, archive, path
+            )
+        if executor is None:
+            preview = NativePreviewService().read(extracted)
+        else:
+            preview = await asyncio.get_running_loop().run_in_executor(
+                executor, NativePreviewService().read, extracted
+            )
+        payload = preview.as_dict()
+        payload["warnings"] = [
+            str(getattr(warning, "message", warning))
+            for warning in payload.get("warnings", [])
+        ]
+        return payload
+    except (ArchiveError, NativePreviewError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/documents/{doc_id}/native")

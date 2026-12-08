@@ -121,7 +121,7 @@
         var setOpen = isOpen(docId, "set", false);
         var tagsOpen = isOpen(docId, "tags", false);
         var layersOpen = isOpen(docId, "layers", false);
-        var archiveOpen = isOpen(docId, "archive", false);
+        var editableOpen = isOpen(docId, "editable", false);
         var tags = opts.tags || [];
         var html = '<div class="doc-rail" data-doc-id="' + escapeHtml(docId) + '">' +
             '<section class="doc-rail__section' + (setOpen ? " is-open" : "") +
@@ -147,16 +147,18 @@
             '<div class="doc-rail__body" data-layers-body="1">' +
             layersBody(opts.layers || [], opts.layersStatus || "idle") +
             "</div></section>" +
-            (opts.archive ?
-                '<section class="doc-rail__section' + (archiveOpen ? " is-open" : "") +
-                '" data-rail-section="archive">' +
-                sectionHeader("archive", "Архив", 0, "archive", archiveOpen) +
-                '<div class="doc-rail__body" data-archive-body="1">' +
-                '<div class="doc-rail__hint">Загрузка архива…</div></div></section>' : "") +
+            '<section class="doc-rail__section' + (editableOpen ? " is-open" : "") +
+            '" data-rail-section="editable">' +
+            sectionHeader("editable", "Редактируемый формат", 0, "archive", editableOpen) +
+            '<div class="doc-rail__body" data-editable-body="1">' +
+            '<div class="doc-rail__hint">Загрузка редактируемых копий…</div></div></section>' +
             "</div>";
         panel.innerHTML = html;
         panel.dataset.setKey = opts.setKey || "";
         _bind(panel, docId);
+        if (window.DdsEditableFormat) {
+            window.DdsEditableFormat.load(docId);
+        }
     }
 
     function _bind(panel, docId) {
@@ -262,7 +264,7 @@
     }
 
     function clearState(docId) {
-        ["set", "tags", "layers", "archive"].forEach(function (section) {
+        ["set", "tags", "layers", "editable"].forEach(function (section) {
             try { window.localStorage.removeItem(stateKey(docId, section)); } catch (e) { /* ignore */ }
         });
     }

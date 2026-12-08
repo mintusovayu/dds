@@ -1713,7 +1713,18 @@ def test_document_archive_rail_lists_entries(admin_page: Page) -> None:
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
     )
     admin_page.route(
-        "**/api/documents/dwg-archive/archive/tree",
+        "**/api/documents/dwg-archive/native/files",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "files": [{
+                "id": 7, "doc_id": doc_id, "file_path": "TDM/1800-0000-270-DIA-013-2_NATIVE.zip",
+                "file_name": "1800-0000-270-DIA-013-2_NATIVE.zip", "extension": ".zip",
+                "role": "archive", "variant": "", "is_primary": True, "file_size": 10,
+                "match_kind": "exact", "confidence": 0.99, "updated_at": ""
+            }]
+        })),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-archive/archive/tree?file_id=7",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "available": True,
             "count": 3,
@@ -1729,12 +1740,13 @@ def test_document_archive_rail_lists_entries(admin_page: Page) -> None:
         [doc_id, "1800-0000-270-DIA-013-2_NATIVE.zip"],
     )
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])", timeout=15000)
-    section = admin_page.locator("[data-rail-section='archive']")
+    section = admin_page.locator("[data-rail-section='editable']")
     section.locator(".doc-rail__head").click()
-    admin_page.wait_for_selector("[data-archive-body] .doc-rail__archive-row", timeout=10000)
-    assert section.locator(".doc-rail__count").inner_text() == "3"
-    assert section.locator(".doc-rail__archive-row").count() == 3
-    assert section.locator(".doc-rail__archive-row.is-dwg").count() == 1
+    admin_page.wait_for_selector("[data-editable-archive]", timeout=10000)
+    section.locator("[data-archive-toggle]").click()
+    admin_page.wait_for_selector("[data-editable-key]", timeout=10000)
+    assert section.locator(".doc-rail__count").inner_text() == "1"
+    assert section.locator("[data-editable-key]").count() == 3
 
 
 def test_native_office_tab_renders_html(admin_page: Page) -> None:
@@ -1749,7 +1761,18 @@ def test_native_office_tab_renders_html(admin_page: Page) -> None:
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
     )
     admin_page.route(
-        "**/api/documents/native-office/native/preview",
+        "**/api/documents/native-office/native/files",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "files": [{
+                "id": 5, "doc_id": doc_id, "file_path": "TDM/native.docx",
+                "file_name": "native.docx", "extension": ".docx", "role": "primary_native",
+                "variant": "", "is_primary": True, "file_size": 10, "match_kind": "exact",
+                "confidence": 0.99, "updated_at": ""
+            }]
+        })),
+    )
+    admin_page.route(
+        "**/api/documents/native-office/native/preview*",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({
             "kind": "office_html",
             "provider": "mammoth-docx",
