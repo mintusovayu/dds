@@ -58,3 +58,49 @@ def test_archive_tree_route_lists_entries(tmp_path: Path) -> None:
     assert payload["available"] is True
     assert payload["count"] == 2
     assert payload["entries"][0]["kind"] == "dwg"
+
+
+def _zip_with(path: Path, name: str, data: bytes) -> Path:
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(name, data)
+    return path
+
+
+def test_rejects_zip_bomb_ratio(tmp_path: Path) -> None:
+    path = _zip_with(tmp_path / "bomb.zip", "zeros.dwg", b"\0" * (2 * 1024 * 1024))
+    with pytest.raises(ArchiveError, match="ratio"):
+        ArchiveService(tmp_path / "cache").entries(path)
+
+
+def test_rejects_too_many_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dds_core.application.archive_service._MAX_ENTRIES", 2)
+    path = tmp_path / "many.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        for index in range(3):
+            archive.writestr(f"{index}.pdf", b"x")
+    with pytest.raises(ArchiveError, match="too many"):
+        ArchiveService(tmp_path / "cache").entries(path)
+
+
+@pytest.mark.parametrize("name", ["../evil.pdf", "C:\\evil.pdf", "/evil.pdf", "\\\\server\\x.pdf"])
+def test_rejects_unsafe_names(tmp_path: Path, name: str) -> None:
+    path = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(name, b"x")
+    with pytest.raises(ArchiveError):
+        ArchiveService(tmp_path / "cache").entries(path)
+
+
+def test_extract_cache_is_bounded(tmp_path: Path) -> None:
+    path = tmp_path / "set.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("a.dwg", b"a" * 100)
+        archive.writestr("b.dwg", b"b" * 100)
+    cache = tmp_path / "cache"
+    service = ArchiveService(cache, max_cache_bytes=150)
+    first = service.extract(path, "a.dwg")
+    second = service.extract(path, "b.dwg")
+    assert first != second
+    assert second.is_file()
+    total = sum(item.stat().st_size for item in (cache / "archives").rglob("*") if item.is_file())
+    assert total <= 150
