@@ -186,8 +186,18 @@ def _docx_layout(path: Path) -> tuple[str, str]:
         return "", ""
     if width <= 0:
         return "", ""
+    margins = root.find(f".//{ns}pgMar")
+    padding = "0"
+    if margins is not None:
+        values = []
+        for key in ("top", "right", "bottom", "left"):
+            try:
+                values.append(str(max(0, int(margins.get(f"{ns}{key}", "0")) // 15)))
+            except ValueError:
+                values.append("0")
+        padding = " ".join(values)
     return (
-        f'<div class="office-docx-page" style="max-width:{width}px">',
+        f'<div class="office-docx-page" style="max-width:{width}px;padding:{padding}px">',
         "</div>",
     )
 

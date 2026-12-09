@@ -354,6 +354,7 @@ def test_docx_page_width_and_comments(tmp_path: Path) -> None:
         )
     preview = OfficePreviewService().read(path)
     assert "office-docx-page" in preview.html
+    assert "padding:" in preview.html
     assert "COMMENT-TEXT" in preview.html
     assert "Reviewer" in preview.html
 
