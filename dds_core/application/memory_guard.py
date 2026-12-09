@@ -9,14 +9,55 @@ class MemoryLimitError(RuntimeError):
     """The process crossed the configured memory limit."""
 
 
+def _windows_rss_mb() -> float | None:
+    """Return working-set size via PSAPI on Windows."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _Counters(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        counters = _Counters()
+        counters.cb = ctypes.sizeof(counters)
+        windll = getattr(ctypes, "WinDLL", None)
+        if windll is None:
+            return None
+        kernel32 = windll("kernel32", use_last_error=True)
+        psapi = windll("psapi", use_last_error=True)
+        if not psapi.GetProcessMemoryInfo(
+            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
+        ):
+            return None
+        return round(float(counters.WorkingSetSize) / (1024.0 * 1024.0), 1)
+    except Exception:
+        return None
+
+
 def rss_mb() -> float | None:
     """Return process RSS in MiB, or ``None`` when unavailable."""
+    if os.name == "nt":
+        return _windows_rss_mb()
     try:
         import resource
 
         value = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
         # Linux reports KiB, macOS bytes.
-        return round(value / (1024.0 * 1024.0) if os.uname().sysname == "Darwin" else value / 1024.0, 1)
+        return round(
+            value / (1024.0 * 1024.0) if os.uname().sysname == "Darwin" else value / 1024.0,
+            1,
+        )
     except Exception:
         return None
 
