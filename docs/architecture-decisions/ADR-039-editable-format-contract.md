@@ -147,3 +147,9 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
 - Внутренние импорты разделены на `..` application-siblings и
   `...domain`.
 - Static/architecture tests переведены на новые пути.
+
+## Завершение группировки
+
+- `dwg_asset_service` и `dwg_extraction_service` перенесены
+  в `application/dwg/`; старые пути — wrappers.
+- ed
