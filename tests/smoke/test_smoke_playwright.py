@@ -3198,3 +3198,29 @@ def test_open_set_marks_target_section_open(admin_page: Page) -> None:
         }"""
     )
     assert result is True
+
+
+def test_search_gutters_use_one_token(admin_page: Page) -> None:
+    """R-UI-06: все зазоры поиска равны 12px."""
+    page = admin_page
+    page.click("#search-submit")
+    page.wait_for_timeout(900)
+    values = page.evaluate(
+        """() => {
+            const f = document.querySelector('#filters-sidebar').getBoundingClientRect();
+            const card = document.querySelector('#search-results-container .card').getBoundingClientRect();
+            const status = document.querySelector('.status-bar').getBoundingClientRect();
+            return {
+                left: f.x,
+                gap: card.x - f.right,
+                right: window.innerWidth - card.right,
+                bottom: status.y - card.bottom,
+                filterBottom: f.bottom,
+                cardBottom: card.bottom
+            };
+        }"""
+    )
+    for key in ("left", "gap", "right"):
+        assert abs(values[key] - 12) <= 1, (key, values)
+    assert values["bottom"] >= 11
+    assert abs(values["filterBottom"] - values["cardBottom"]) <= 1

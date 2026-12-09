@@ -28,3 +28,9 @@ from the empty-table fallback.
 ## R-UI-05. Render mode is labelled `pdf`
 
 The document view switch uses the exact label `pdf` for the render mode.
+
+## R-UI-06. One search gutter
+
+Every search surface uses `--space-3` (12px): outer left, outer right,
+outer top, filters↔results gap, and the gap above the status bar. Filters
+end exactly at the results panel bottom.
