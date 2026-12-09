@@ -30,6 +30,10 @@ from ..schemas.documents import (
 router = APIRouter()
 
 
+class EncryptedPDFError(RuntimeError):
+    """PDF is password-protected and cannot be rendered without a password."""
+
+
 @router.get(
     "/documents/{doc_id}/pages/{page_number}",
     response_model=PageTextResponse,
@@ -294,6 +298,8 @@ async def render_document_page(
             status_code=400,
             detail=f"Номер страницы вне диапазона: 0–{doc.page_count - 1}",
         )
+    if doc.file_size > core_config.MAX_DOCUMENT_SIZE_MB * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDF слишком большой для рендера.")
     abs_path = resolve_document_file(deps, doc)
     etag = f'"{doc.file_hash}-{page_number}-{dpi}"'
     if request.headers.get("if-none-match") == etag:
@@ -315,6 +321,8 @@ async def render_document_page(
     def _do_render() -> bytes:
         document = text_extractor.open_document(str(abs_path))
         try:
+            if getattr(document, "is_encrypted", lambda: False)():
+                raise EncryptedPDFError("PDF защищён паролем.")
             return document.render_page(page_number, dpi)
         finally:
             document.close()
@@ -378,6 +386,8 @@ async def render_document_page(
         raise HTTPException(status_code=504, detail="Рендер не завершился.") from None
     except HTTPException:
         raise
+    except EncryptedPDFError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ошибка рендера: {e}") from e
     finally:
