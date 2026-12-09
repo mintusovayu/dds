@@ -382,3 +382,5 @@ ADR не заменяет их; он **дополняет** их ответом 
 - [ADR-038: Merge effective DWG text into document search (superseded)](ADR-038-dwg-text-search-merge.md)
 
 - [ADR-039: Единый контракт «Редактируемый формат»](ADR-039-editable-format-contract.md)
+
+- [ADR-041: Cache, memory and preview error contract](ADR-041-cache-memory-and-error-contract.md)
