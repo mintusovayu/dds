@@ -277,6 +277,7 @@
             if (error && error.name === "AbortError") return null;
             self.setStatus(error.code === "unavailable" ? "DWG для документа недоступен" : (error.message || "Ошибка DWG"));
             self._pdfFallback();
+            self._showPdfImage();
             return null;
         });
         return this.loading;
@@ -397,7 +398,19 @@
             if (self.destroyed || self._layoutRequest !== request) return;
             self.setStatus(error.message || "Ошибка листа");
             self._pdfFallback();
+            self._showPdfImage();
         });
+    };
+
+    Preview.prototype._showPdfImage = function () {
+        if (!this.opts.pdfUrl || this._pdfFallbackImage) return;
+        var image = document.createElement("img");
+        image.className = "dwg-embed__pdf-fallback";
+        image.alt = "PDF-рендер документа";
+        image.src = this.opts.pdfUrl;
+        image.style.cssText = "max-width:100%;max-height:70vh;display:block;margin:12px auto";
+        this.container.appendChild(image);
+        this._pdfFallbackImage = image;
     };
 
     Preview.prototype._pdfFallback = function () {
