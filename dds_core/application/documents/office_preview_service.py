@@ -675,7 +675,7 @@ def _xls(path: Path) -> NativePreview:
     _check_legacy_xls(path)
     import xlrd
 
-    workbook = xlrd.open_workbook(str(path), on_demand=True)
+    workbook = xlrd.open_workbook(str(path), on_demand=True, formatting_info=True)
     sheets: list[dict[str, str]] = []
     warnings: list[str] = []
     try:

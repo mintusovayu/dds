@@ -259,11 +259,13 @@ def test_xls_merged_and_date_cells(tmp_path: Path) -> None:
     path = tmp_path / "legacy.xls"
     wb = xlwt.Workbook()
     ws = wb.add_sheet("Лист1")
-    ws.write(0, 0, "MERGED")
+    ws.write_merge(0, 1, 0, 1, "MERGED")
     ws.write(2, 0, datetime.date(2026, 12, 9), xlwt.easyxf(num_format_str="YYYY-MM-DD"))
     wb.save(str(path))
     preview = OfficePreviewService().read(path)
     html = preview.sheets[0]["html"]
+    assert 'colspan="2"' in html
+    assert 'rowspan="2"' in html
     assert "2026-12-09" in html
 
 
