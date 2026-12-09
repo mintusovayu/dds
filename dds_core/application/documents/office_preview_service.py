@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import re
+import zipfile
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
@@ -16,8 +17,15 @@ from typing import Any
 from urllib.parse import urlsplit
 
 MAX_FILE_BYTES = 64 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
+MAX_ZIP_ENTRIES = 1000
+MAX_COMPRESSION_RATIO = 100
+MAX_HTML_BYTES = 8 * 1024 * 1024
+MAX_CELL_CHARS = 4096
+MAX_SHEETS = 50
 MAX_ROWS = 2000
 MAX_COLUMNS = 100
+_OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
 
@@ -48,6 +56,63 @@ def _check_size(path: Path) -> None:
         raise OfficePreviewError("native file not found")
     if path.stat().st_size > MAX_FILE_BYTES:
         raise OfficePreviewError("native file is too large")
+
+
+def _preflight_ooxml(path: Path) -> None:
+    """Reject OOXML zip bombs and malformed containers before parsing."""
+    if path.suffix.lower() not in {".docx", ".xlsx", ".xlsm"}:
+        return
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise OfficePreviewError("native file is not a valid OOXML container") from exc
+    if len(infos) > MAX_ZIP_ENTRIES:
+        raise OfficePreviewError("OOXML container has too many entries")
+    total = 0
+    compressed_total = 0
+    for info in infos:
+        name = info.filename.replace("\\", "/")
+        if info.flag_bits & 0x1:
+            raise OfficePreviewError("encrypted OOXML container is not supported")
+        if (info.external_attr >> 16) & 0o170000 == 0o120000:
+            raise OfficePreviewError("OOXML container contains a symlink")
+        if name.startswith("../") or "/../" in name or name.startswith("/"):
+            raise OfficePreviewError("unsafe OOXML entry name")
+        size = max(0, int(info.file_size))
+        compressed = max(0, int(info.compress_size))
+        if size and size > max(1, compressed) * MAX_COMPRESSION_RATIO:
+            raise OfficePreviewError("OOXML compression ratio is too large")
+        total += size
+        compressed_total += compressed
+        if total > MAX_UNCOMPRESSED_BYTES:
+            raise OfficePreviewError("OOXML container is too large")
+    if compressed_total and total > compressed_total * MAX_COMPRESSION_RATIO:
+        raise OfficePreviewError("OOXML compression ratio is too large")
+
+
+def _check_legacy_xls(path: Path) -> None:
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(8)
+    except OSError as exc:
+        raise OfficePreviewError("native file cannot be read") from exc
+    if header != _OLE_MAGIC:
+        raise OfficePreviewError("native file is not a valid XLS container")
+
+
+def _cap_html(value: str, warnings: list[str]) -> str:
+    if len(value.encode("utf-8")) <= MAX_HTML_BYTES:
+        return value
+    warnings.append("HTML truncated by size limit")
+    return value[: MAX_HTML_BYTES // 2]
+
+
+def _cell(value: object) -> str:
+    text = "" if value is None else str(value)
+    if len(text) > MAX_CELL_CHARS:
+        text = text[:MAX_CELL_CHARS] + "…"
+    return html.escape(text)
 
 
 _ALLOWED_TAGS = {
@@ -157,21 +222,23 @@ def _sanitize(value: str) -> str:
 def _docx(path: Path) -> NativePreview:
     import mammoth
 
+    _preflight_ooxml(path)
     with path.open("rb") as source:
         result = mammoth.convert_to_html(source)
-    html_value = _sanitize(result.value)
     warnings = [message for message in (result.messages or []) if str(message)]
+    html_value = _cap_html(_sanitize(result.value), warnings)
     return NativePreview("office_html", "mammoth-docx", html_value, warnings=warnings[:20])
 
 
 def _xlsx(path: Path) -> NativePreview:
+    _preflight_ooxml(path)
     from openpyxl import load_workbook
 
     workbook = load_workbook(path, read_only=True, data_only=True)
     sheets: list[dict[str, str]] = []
     warnings: list[str] = []
     try:
-        for worksheet in workbook.worksheets:
+        for worksheet in workbook.worksheets[:MAX_SHEETS]:
             rows = []
             for row_index, row in enumerate(worksheet.iter_rows(values_only=True), 1):
                 if row_index > MAX_ROWS:
@@ -179,41 +246,35 @@ def _xlsx(path: Path) -> NativePreview:
                     break
                 cells = []
                 for value in row[:MAX_COLUMNS]:
-                    cells.append(
-                        "<td>" + html.escape("" if value is None else str(value)) + "</td>"
-                    )
+                    cells.append("<td>" + _cell(value) + "</td>")
                 rows.append("<tr>" + "".join(cells) + "</tr>")
-            sheets.append(
-                {
-                    "name": worksheet.title,
-                    "html": "<table>" + "".join(rows) + "</table>",
-                }
-            )
+            sheet_html = _cap_html("<table>" + "".join(rows) + "</table>", warnings)
+            sheets.append({"name": worksheet.title, "html": sheet_html})
     finally:
         workbook.close()
     return NativePreview("office_sheet", "openpyxl", sheets=sheets, warnings=warnings)
 
 
 def _xls(path: Path) -> NativePreview:
+    _check_legacy_xls(path)
     import xlrd
 
     workbook = xlrd.open_workbook(str(path), on_demand=True)
     sheets: list[dict[str, str]] = []
     warnings: list[str] = []
     try:
-        for sheet in workbook.sheets():
+        for sheet in workbook.sheets()[:MAX_SHEETS]:
             rows = []
             for row_index in range(min(sheet.nrows, MAX_ROWS)):
                 cells = []
                 for column in range(min(sheet.ncols, MAX_COLUMNS)):
                     value = sheet.cell_value(row_index, column)
-                    cells.append(
-                        "<td>" + html.escape("" if value is None else str(value)) + "</td>"
-                    )
+                    cells.append("<td>" + _cell(value) + "</td>")
                 rows.append("<tr>" + "".join(cells) + "</tr>")
             if sheet.nrows > MAX_ROWS:
                 warnings.append("sheet truncated by row limit")
-            sheets.append({"name": sheet.name, "html": "<table>" + "".join(rows) + "</table>"})
+            sheet_html = _cap_html("<table>" + "".join(rows) + "</table>", warnings)
+            sheets.append({"name": sheet.name, "html": sheet_html})
     finally:
         workbook.release_resources()
     return NativePreview("office_sheet", "xlrd", sheets=sheets, warnings=warnings)

@@ -693,6 +693,7 @@ OPERATION_TIMEOUTS: dict[str, float] = {
     # Предпросмотр документа (рендер и подсветка)
     "render.page": 30.0,
     "render.highlights": 30.0,
+    "office.preview": 15.0,
     # Аутентификация
     "auth.login": 10.0,
     # SSE

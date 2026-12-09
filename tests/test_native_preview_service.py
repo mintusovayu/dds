@@ -157,3 +157,47 @@ def test_docx_editable_is_available_when_primary_is_dwg(tmp_path: Path) -> None:
     payload = asyncio.run(native_document_preview("d", file_id=2, deps=deps))
     assert payload["kind"] == "office_html"
     assert "НАСОС-1" in payload["html"]
+
+
+def test_docx_rejects_ooxml_zip_bomb(tmp_path: Path) -> None:
+    import zipfile
+
+    path = tmp_path / "bomb.docx"
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", b"<Types/>")
+        archive.writestr("word/document.xml", b"\0" * (2 * 1024 * 1024))
+    with pytest.raises(OfficePreviewError, match="ratio"):
+        OfficePreviewService().read(path)
+
+
+def test_docx_rejects_too_many_ooxml_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import zipfile
+
+    monkeypatch.setattr(
+        "dds_core.application.documents.office_preview_service.MAX_ZIP_ENTRIES", 2
+    )
+    path = tmp_path / "many.docx"
+    with zipfile.ZipFile(path, "w") as archive:
+        for index in range(3):
+            archive.writestr(f"part{index}.xml", b"<x/>")
+    with pytest.raises(OfficePreviewError, match="too many"):
+        OfficePreviewService().read(path)
+
+
+def test_docx_rejects_unsafe_ooxml_name(tmp_path: Path) -> None:
+    import zipfile
+
+    path = tmp_path / "unsafe.docx"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("../evil.xml", b"<x/>")
+    with pytest.raises(OfficePreviewError, match="unsafe"):
+        OfficePreviewService().read(path)
+
+
+def test_xls_rejects_non_ole_header(tmp_path: Path) -> None:
+    path = tmp_path / "fake.xls"
+    path.write_bytes(b"not an OLE file")
+    with pytest.raises(OfficePreviewError, match="XLS"):
+        OfficePreviewService().read(path)

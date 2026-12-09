@@ -9,7 +9,13 @@ import tempfile
 from pathlib import Path
 
 from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
-from dds_core.application.office_preview_service import OfficePreviewError, OfficePreviewService
+from dds_core.application.office_preview_service import (
+    NativePreview,
+    OfficePreviewError,
+    OfficePreviewService,
+)
+from dds_core.application.timeout_guard import run_with_timeout
+from dds_core.domain import config as core_config
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
@@ -22,6 +28,32 @@ from ..schemas.documents import (
 )
 
 router = APIRouter()
+
+
+async def _read_office(path: Path, deps: DocumentDepsDep) -> NativePreview:
+    """Read Office preview in the preview pool with a hard timeout."""
+    executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
+    if executor is None:
+        return OfficePreviewService().read(path)
+    loop = asyncio.get_running_loop()
+    future = loop.run_in_executor(executor, OfficePreviewService().read, path)
+    event_bus = getattr(deps, "event_bus", None)
+    try:
+        if event_bus is not None:
+            return await run_with_timeout(
+                future,
+                operation="office.preview",
+                event_bus=event_bus,
+                context=path.name,
+                recovery_action="Предпросмотр файла прерван по таймауту.",
+            )
+        timeout = core_config.OPERATION_TIMEOUTS.get("office.preview", 15.0)
+        return await asyncio.wait_for(future, timeout=timeout)
+    except TimeoutError:
+        raise HTTPException(
+            status_code=504, detail="Предпросмотр файла не завершился."
+        ) from None
+
 
 @router.get(
     "/documents/{doc_id}/editable/files",
@@ -84,14 +116,8 @@ async def native_document_preview(
     )
     if is_archive(path):
         raise HTTPException(status_code=422, detail="Archive preview must use archive entries")
-    executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
     try:
-        if executor is None:
-            preview = OfficePreviewService().read(path)
-        else:
-            preview = await asyncio.get_running_loop().run_in_executor(
-                executor, OfficePreviewService().read, path
-            )
+        preview = await _read_office(path, deps)
         payload = preview.as_dict()
         payload["warnings"] = [
             str(getattr(warning, "message", warning))
@@ -207,12 +233,7 @@ async def native_archive_entry_preview(
             extracted = await asyncio.get_running_loop().run_in_executor(
                 executor, service.extract, archive, path
             )
-        if executor is None:
-            preview = OfficePreviewService().read(extracted)
-        else:
-            preview = await asyncio.get_running_loop().run_in_executor(
-                executor, OfficePreviewService().read, extracted
-            )
+        preview = await _read_office(extracted, deps)
         payload = preview.as_dict()
         payload["warnings"] = [
             str(getattr(warning, "message", warning))
