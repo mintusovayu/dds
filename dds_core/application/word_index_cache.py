@@ -109,6 +109,7 @@ class WordIndexCache:
         self._max_size = max_size
         self._hits = 0
         self._misses = 0
+        self._evictions = 0
         self._build_locks: dict[tuple[str, int, str], threading.Lock] = {}
         self._build_locks_guard = threading.Lock()
 
@@ -208,6 +209,7 @@ class WordIndexCache:
             self._cache.move_to_end(key)
             while len(self._cache) > self._max_size:
                 self._cache.popitem(last=False)
+                self._evictions += 1
 
     def get_or_build(
         self,
@@ -297,6 +299,7 @@ class WordIndexCache:
                 "max_size": self._max_size,
                 "hits": self._hits,
                 "misses": self._misses,
+                "evictions": self._evictions,
             }
 
     @property

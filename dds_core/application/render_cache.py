@@ -28,6 +28,7 @@ class PageRenderCache:
         self._build_locks_guard = threading.Lock()
         self.hits = 0
         self.misses = 0
+        self.evictions = 0
 
     def get(self, key: tuple[str, int, int]) -> bytes | None:
         with self._lock:
@@ -52,6 +53,7 @@ class PageRenderCache:
             while len(self._items) > self._max_entries or self._bytes > self._max_bytes:
                 _, evicted = self._items.popitem(last=False)
                 self._bytes -= len(evicted)
+                self.evictions += 1
 
     def get_or_build(
         self,
@@ -85,3 +87,16 @@ class PageRenderCache:
     def __len__(self) -> int:
         with self._lock:
             return len(self._items)
+
+    def stats(self) -> dict[str, int]:
+        """Return cache occupancy and hit/eviction counters."""
+        with self._lock:
+            return {
+                "entries": len(self._items),
+                "bytes": self._bytes,
+                "max_entries": self._max_entries,
+                "max_bytes": self._max_bytes,
+                "hits": self.hits,
+                "misses": self.misses,
+                "evictions": self.evictions,
+            }

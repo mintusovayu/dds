@@ -19,6 +19,7 @@ class SearchEnrichmentCache:
         self._lock = threading.Lock()
         self._flags: OrderedDict[str, tuple[float, Flags]] = OrderedDict()
         self._native: OrderedDict[str, tuple[float, tuple[Any, ...]]] = OrderedDict()
+        self.evictions = 0
 
     def get_flags(self, doc_id: str) -> Flags | None:
         with self._lock:
@@ -56,6 +57,16 @@ class SearchEnrichmentCache:
             target.move_to_end(doc_id)
             while len(target) > self._max_entries:
                 target.popitem(last=False)
+                self.evictions += 1
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "flags": len(self._flags),
+                "native": len(self._native),
+                "max_entries": self._max_entries,
+                "evictions": self.evictions,
+            }
 
     def clear(self) -> None:
         with self._lock:
