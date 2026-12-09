@@ -48,8 +48,20 @@ def test_supervisor_ui_e2e(tmp_path: Path, monkeypatch) -> None:
                     browser = p.chromium.launch()
                     page = browser.new_page(viewport={"width": 1440, "height": 900})
                     page.goto(f"http://127.0.0.1:{server.server_address[1]}/")
-                    assert page.locator("#operation-card").count() == 1
-                    assert page.locator("#restore").count() == 1
+                    for element_id in (
+                        "operation-card",
+                        "restore",
+                        "diag-rss",
+                        "boot-theme",
+                        "retry",
+                        "backup",
+                        "backup-select",
+                        "action-token",
+                        "operation-shell",
+                        "status-phase",
+                    ):
+                        assert page.locator(f"#{element_id}").count() == 1, element_id
+                    assert page.locator(".boot-danger").count() == 1
                     assert page.locator("#diag-rss").count() == 1
                     assert page.locator("#boot-theme option").count() == 7
                     for theme in ("dark", "coffee", "green", "nord", "ocean", "paper", "contrast"):
