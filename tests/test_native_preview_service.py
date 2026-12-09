@@ -299,3 +299,21 @@ def test_large_docx_uses_bounded_text_mode(
     assert preview.provider == "python-docx-text"
     assert "LARGE-BODY" in preview.html
     assert any("images omitted" in warning for warning in preview.warnings)
+
+
+def test_xlsx_cell_colors_are_preserved(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+
+    path = tmp_path / "style.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "COLOR"
+    ws["A1"].fill = PatternFill("solid", fgColor="FFCC00")
+    ws["A1"].font = Font(bold=True, color="FF0000")
+    wb.save(path)
+    preview = OfficePreviewService().read(path)
+    html = preview.sheets[0]["html"]
+    assert "background-color:#ffcc00" in html
+    assert "color:#ff0000" in html
+    assert "font-weight:bold" in html

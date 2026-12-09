@@ -344,21 +344,39 @@ def _xlsx(path: Path) -> NativePreview:
                         if (rr, cc) != (row, col):
                             covered.add((rr, cc))
             rows = []
-            for row_index, row in enumerate(worksheet.iter_rows(values_only=True), 1):
+            for row_index, row in enumerate(worksheet.iter_rows(), 1):
                 if row_index > MAX_ROWS:
                     warnings.append("sheet truncated by row limit")
                     break
                 cells = []
-                for column, value in enumerate(row[:MAX_COLUMNS], 1):
+                for column, cell in enumerate(row[:MAX_COLUMNS], 1):
                     if (row_index, column) in covered:
                         continue
+                    value = cell.value
+                    style = []
+                    fill = getattr(cell.fill, "fgColor", None)
+                    color = str(getattr(fill, "rgb", "") or "")
+                    if getattr(cell.fill, "patternType", None) == "solid" and color and color != "00000000":
+                        style.append(f"background-color:#{color[-6:].lower()}")
+                    font_color = str(getattr(getattr(cell.font, "color", None), "rgb", "") or "")
+                    if font_color and font_color != "00000000":
+                        style.append(f"color:#{font_color[-6:].lower()}")
+                    if getattr(cell.font, "bold", False):
+                        style.append("font-weight:bold")
+                    if getattr(cell.font, "italic", False):
+                        style.append("font-style:italic")
+                    if cell.is_date and hasattr(value, "isoformat"):
+                        value = value.isoformat()[:10]
+                    style_attr = f' style="{";".join(style)}"' if style else ""
                     span = merged.get((row_index, column))
                     attrs = ""
                     if span:
                         attrs = f' colspan="{span[1]}" rowspan="{span[0]}"'
-                    cells.append("<td" + attrs + ">" + _cell(value) + "</td>")
+                    cells.append("<td" + attrs + style_attr + ">" + _cell(value) + "</td>")
                 height = worksheet.row_dimensions[row_index].height
                 height_attr = f' style="height:{height}pt"' if height else ""
+                if (row_index, 1) in covered:
+                    continue
                 rows.append("<tr" + height_attr + ">" + "".join(cells) + "</tr>")
             sheet_html = _cap_html(colgroup + "<table>" + "".join(rows) + "</table>")
             sheets.append({"name": worksheet.title, "html": sheet_html})
