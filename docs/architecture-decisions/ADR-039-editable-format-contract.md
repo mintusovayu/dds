@@ -139,3 +139,11 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
   в `application/search/`.
 - Старые пути — compatibility wrappers.
 - Static frontend contracts переведены на канонические пути.
+
+## Реализация цикла 10
+
+- Все `scan_*.py` физически перенесены в `application/scan/`.
+- Старые пути — compatibility wrappers.
+- Внутренние импорты разделены на `..` application-siblings и
+  `...domain`.
+- Static/architecture tests переведены на новые пути.

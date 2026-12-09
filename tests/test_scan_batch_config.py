@@ -7,7 +7,7 @@ from pathlib import Path
 from dds_core.domain import config
 
 WORKER = (
-    Path(__file__).resolve().parents[1] / "dds_core" / "application" / "scan_extract_worker.py"
+    Path(__file__).resolve().parents[1] / "dds_core" / "application" / "scan" / "scan_extract_worker.py"
 ).read_text(encoding="utf-8")
 
 

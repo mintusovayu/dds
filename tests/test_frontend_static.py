@@ -382,7 +382,7 @@ def test_stage3_term_dictionary_contract() -> None:
         root / "dds_core" / "application" / "search" / "suggestion_service.py"
     ).read_text(encoding="utf-8")
     orchestrator = (
-        root / "dds_core" / "application" / "scan_orchestrator.py"
+        root / "dds_core" / "application" / "scan" / "scan_orchestrator.py"
     ).read_text(encoding="utf-8")
     assert (root / "docs" / "architecture-decisions" / "ADR-020-suggestion-terms.md").is_file()
     assert "suggestion_term" in database
@@ -431,7 +431,7 @@ def test_tag_card_contract() -> None:
         encoding="utf-8"
     )
     orchestrator = (
-        root / "dds_core" / "application" / "scan_orchestrator.py"
+        root / "dds_core" / "application" / "scan" / "scan_orchestrator.py"
     ).read_text(encoding="utf-8")
     assert (root / "docs" / "architecture-decisions" / "ADR-024-tag-cards.md").is_file()
     assert 'id="tag-card"' in template
