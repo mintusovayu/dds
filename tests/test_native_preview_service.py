@@ -437,3 +437,20 @@ def test_xlsx_percent_number_format(tmp_path: Path) -> None:
     wb.save(path)
     preview = OfficePreviewService().read(path)
     assert "25%" in preview.sheets[0]["html"]
+
+
+def test_xlsx_chart_summary_is_rendered(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+    from openpyxl.chart import BarChart, Reference
+
+    path = tmp_path / "chart.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    for row in (("A", 1), ("B", 2)):
+        ws.append(row)
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=2), titles_from_data=False)
+    ws.add_chart(chart, "D2")
+    wb.save(path)
+    preview = OfficePreviewService().read(path)
+    assert "office-sheet-chart" in preview.sheets[0]["html"]

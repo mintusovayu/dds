@@ -520,10 +520,36 @@ def _xlsx(path: Path) -> NativePreview:
                     f'<img class="office-sheet-image" src="data:image/png;base64,{encoded}"'
                     f' alt="{html.escape(worksheet.title)}">'
                 )
+            chart_sections = []
+            for chart in list(getattr(worksheet, "_charts", []))[:10]:
+                title = ""
+                try:
+                    title = "".join(chart.title.tx.rich.p[0].r[0].t) if chart.title else ""
+                except (AttributeError, IndexError, TypeError):
+                    title = ""
+                names = []
+                for series in list(getattr(chart, "series", []))[:20]:
+                    try:
+                        names.append(str(series.tx.strRef.f or ""))
+                    except AttributeError:
+                        names.append("")
+                chart_sections.append(
+                    '<section class="office-sheet-chart"><h4>Chart</h4>'
+                    f"<p>{html.escape(title)}</p><ul>"
+                    + "".join(f"<li>{html.escape(name)}</li>" for name in names if name)
+                    + "</ul></section>"
+                )
+            if chart_sections:
+                warnings.append("sheet charts shown as summaries, not images")
             if gallery:
                 warnings.append("sheet images shown after table")
             sheet_html = _cap_html(
-                colgroup + "<table>" + "".join(rows) + "</table>" + "".join(gallery)
+                colgroup
+                + "<table>"
+                + "".join(rows)
+                + "</table>"
+                + "".join(gallery)
+                + "".join(chart_sections)
             )
             sheets.append({"name": worksheet.title, "html": sheet_html})
     finally:
