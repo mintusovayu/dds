@@ -90,3 +90,9 @@ def test_secondary_completed_event_is_used_for_matching_scan() -> None:
     progress = ScanStatusService(_RunningState(), _Store()).get_status(None, None)
     assert progress.status.value == "completed"
     assert progress.phase.value == "secondary"
+
+
+def test_status_source_is_explicit() -> None:
+    service = ScanStatusService(_State(), _Store())
+    _progress, source = service.resolve_status(None, None)
+    assert source in {"state", "state+events", "last_progress", "events", "idle"}

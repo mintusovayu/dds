@@ -28,8 +28,16 @@ class ScanStatusService:
         current_pipeline: ScanPipeline | None,
         last_progress: ScanProgress | None,
     ) -> ScanProgress:
+        return self.resolve_status(current_pipeline, last_progress)[0]
+
+    def resolve_status(
+        self,
+        current_pipeline: ScanPipeline | None,
+        last_progress: ScanProgress | None,
+    ) -> tuple[ScanProgress, str]:
+        """Return progress plus the authoritative source name."""
         if current_pipeline is not None:
-            return current_pipeline.get_progress()
+            return current_pipeline.get_progress(), "pipeline"
 
         # scan_state is authoritative. The event journal is only a
         # fallback for live progress of the same scan id.
@@ -40,7 +48,7 @@ class ScanStatusService:
                 if not self._heartbeat_is_fresh():
                     state_progress.status = ScanStatus.INTERRUPTED
                     state_progress.stage = "stale"
-                    return state_progress
+                    return state_progress, "state"
                 event_progress = self._progress_from_event_store(
                     expected_scan_id=int(state[0])
                 )
@@ -51,15 +59,15 @@ class ScanStatusService:
                     ScanStatus.INTERRUPTED,
                     ScanStatus.ERROR,
                 ):
-                    return event_progress
-            return state_progress
+                    return event_progress, "state+events"
+            return state_progress, "state"
 
         if last_progress is not None:
-            return last_progress
+            return last_progress, "last_progress"
         event_progress = self._progress_from_event_store(None)
         if event_progress is not None:
-            return event_progress
-        return ScanProgress(status=ScanStatus.IDLE)
+            return event_progress, "events"
+        return ScanProgress(status=ScanStatus.IDLE), "idle"
 
     def _progress_from_state(self, state: tuple) -> ScanProgress:
         scan_id = int(state[0])
