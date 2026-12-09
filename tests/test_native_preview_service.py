@@ -231,3 +231,21 @@ def test_xlsx_merged_cells_are_preserved(tmp_path: Path) -> None:
     preview = OfficePreviewService().read(path)
     assert 'colspan="2"' in preview.sheets[0]["html"]
     assert 'rowspan="2"' in preview.sheets[0]["html"]
+
+
+def test_xlsx_widths_heights_and_hidden_sheets(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    path = tmp_path / "layout.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "A"
+    ws.column_dimensions["A"].width = 30
+    ws.row_dimensions[1].height = 25
+    hidden = wb.create_sheet("Hidden")
+    hidden.sheet_state = "hidden"
+    wb.save(path)
+    preview = OfficePreviewService().read(path)
+    assert "colgroup" in preview.sheets[0]["html"]
+    assert "height:25" in preview.sheets[0]["html"]
+    assert any("hidden sheet" in warning for warning in preview.warnings)

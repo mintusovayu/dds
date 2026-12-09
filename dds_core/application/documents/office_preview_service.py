@@ -285,6 +285,20 @@ def _xlsx(path: Path) -> NativePreview:
     warnings: list[str] = []
     try:
         for worksheet in workbook.worksheets[:MAX_SHEETS]:
+            if worksheet.sheet_state != "visible":
+                warnings.append(f"hidden sheet skipped: {worksheet.title}")
+                continue
+            max_col = min(worksheet.max_column or 0, MAX_COLUMNS)
+            if (worksheet.max_column or 0) > MAX_COLUMNS:
+                warnings.append("sheet truncated by column limit")
+            colgroup = "<colgroup>" + "".join(
+                (
+                    f'<col style="width:{(worksheet.column_dimensions[chr(64 + c)].width or 8) * 7:.0f}px">'
+                    if c <= 26
+                    else "<col>"
+                )
+                for c in range(1, max_col + 1)
+            ) + "</colgroup>"
             merged = {}
             for cell_range in worksheet.merged_cells.ranges:
                 merged[(cell_range.min_row, cell_range.min_col)] = (
@@ -311,8 +325,10 @@ def _xlsx(path: Path) -> NativePreview:
                     if span:
                         attrs = f' colspan="{span[1]}" rowspan="{span[0]}"'
                     cells.append("<td" + attrs + ">" + _cell(value) + "</td>")
-                rows.append("<tr>" + "".join(cells) + "</tr>")
-            sheet_html = _cap_html("<table>" + "".join(rows) + "</table>", warnings)
+                height = worksheet.row_dimensions[row_index].height
+                height_attr = f' style="height:{height}pt"' if height else ""
+                rows.append("<tr" + height_attr + ">" + "".join(cells) + "</tr>")
+            sheet_html = _cap_html(colgroup + "<table>" + "".join(rows) + "</table>", warnings)
             sheets.append({"name": worksheet.title, "html": sheet_html})
     finally:
         workbook.close()
