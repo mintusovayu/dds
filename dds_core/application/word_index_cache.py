@@ -33,6 +33,7 @@ LRU-кэш индексов слов страниц.
 
 from __future__ import annotations
 
+import sys
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
@@ -76,7 +77,7 @@ class WordIndexCache:
         _misses: Счётчик промахов (для диагностики).
     """
 
-    def __init__(self, max_size: int) -> None:
+    def __init__(self, max_size: int, max_bytes: int = 128 * 1024 * 1024) -> None:
         """Инициализирует кэш.
 
         Операции:
@@ -107,6 +108,8 @@ class WordIndexCache:
         self._cache: OrderedDict[tuple[str, int, str], WordIndex] = OrderedDict()
         self._lock = threading.Lock()
         self._max_size = max_size
+        self._max_bytes = max(1, int(max_bytes))
+        self._bytes = 0
         self._hits = 0
         self._misses = 0
         self._evictions = 0
@@ -204,11 +207,20 @@ class WordIndexCache:
                 мутация после сохранения запрещена.
         """
         key = (doc_id, page_number, file_hash)
+        weight = sys.getsizeof(index)
         with self._lock:
+            old = self._cache.get(key)
+            if old is not None:
+                self._bytes -= sys.getsizeof(old)
             self._cache[key] = index
             self._cache.move_to_end(key)
-            while len(self._cache) > self._max_size:
-                self._cache.popitem(last=False)
+            self._bytes += weight
+            while (
+                len(self._cache) > self._max_size
+                or (self._bytes > self._max_bytes and len(self._cache) > 1)
+            ):
+                _key, evicted = self._cache.popitem(last=False)
+                self._bytes -= sys.getsizeof(evicted)
                 self._evictions += 1
 
     def get_or_build(
@@ -300,6 +312,8 @@ class WordIndexCache:
                 "hits": self._hits,
                 "misses": self._misses,
                 "evictions": self._evictions,
+                "bytes": self._bytes,
+                "max_bytes": self._max_bytes,
             }
 
     @property

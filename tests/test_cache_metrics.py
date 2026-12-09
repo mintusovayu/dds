@@ -29,3 +29,11 @@ def test_search_enrichment_cache_reports_evictions() -> None:
     cache.put_flags("a", (True, False, False))
     cache.put_flags("b", (True, False, False))
     assert cache.stats()["evictions"] == 1
+
+
+def test_word_index_cache_respects_byte_budget() -> None:
+    cache = WordIndexCache(max_size=10, max_bytes=1)
+    cache.put("a", 0, "h", object())  # type: ignore[arg-type]
+    cache.put("b", 0, "h", object())  # type: ignore[arg-type]
+    stats = cache.get_stats()
+    assert stats["size"] == 1
