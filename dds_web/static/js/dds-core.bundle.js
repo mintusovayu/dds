@@ -12269,6 +12269,10 @@ var API = "/api/documents/";
             document.removeEventListener("dds:fullscreen-change", this._fullscreenListener);
         }
         if (this.loading && this.loading.abort) this.loading.abort();
+        if (this._pdfFallbackImage) {
+            this._pdfFallbackImage.src = "";
+            this._pdfFallbackImage = null;
+        }
         this.container.innerHTML = "";
         delete previews[this.docId];
     };

@@ -56,6 +56,8 @@ def compress_database(
             if out:
                 dst.write(out)
                 dst.flush()
+            if timeout_seconds is not None and time.monotonic() - started > timeout_seconds:
+                raise TimeoutError("backup compression timed out")
         if progress is not None:
             progress("compression", total, total)
         return str(target_path)
@@ -248,6 +250,11 @@ def create_compressed_backup(
         if progress is not None:
             progress("verify", 0, 1)
         verify_started = time.monotonic()
+        if (
+            verify_timeout_seconds is not None
+            and time.monotonic() - verify_started > verify_timeout_seconds
+        ):
+            raise TimeoutError("backup verification timed out")
         raw_checked = inspect_sqlite(str(plain))
         if (
             verify_timeout_seconds is not None

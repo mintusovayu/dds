@@ -226,10 +226,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(403, {"detail": "Требуется action token."})
                 return
             try:
-                self._send_json(
-                    200,
-                    {"candidates": _fast_backup_candidates(state.db_path)},
-                )
+                self._send_json(200, {"candidates": _fast_backup_candidates(state.db_path)})
             except Exception as exc:
                 self._send_json(500, {"detail": f"Ошибка списка backup: {exc}"})
             return
@@ -238,7 +235,6 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(403, {"detail": "Требуется action token."})
                 return
             from dds_core.infrastructure.database_backup import create_compressed_backup
-
             backup_dir = str(Path(state.db_path).resolve().parent / "backups")
             started = state.start_action(
                 "backup",
@@ -246,11 +242,13 @@ class _Handler(BaseHTTPRequestHandler):
                     state.db_path,
                     backup_dir,
                     keep=int(getattr(state, "backup_keep", 0) or 0),
+                    progress=lambda stage, done, total: setattr(
+                        state, "action_message", f"{stage}: {int(done * 100 / total)}%" if total else stage
+                    ),
                 ),
             )
             self._send_json(
-                202 if started else 409,
-                {"message": "Backup запущен." if started else "Действие уже выполняется."},
+                202 if started else 409, {"message": "Backup запущен." if started else "Действие уже выполняется."}
             )
             return
         if path == "/api/bootstrap/restore" and method == "POST":
