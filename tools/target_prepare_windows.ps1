@@ -764,7 +764,9 @@ try {
         [Environment]::SetEnvironmentVariable('DDS_SHX_FONT_DIR', (Join-Path $ddsAssets 'fonts\shx'), 'Machine')
         [Environment]::SetEnvironmentVariable('DDS_STRICT_LAYOUT', '1', 'Machine')
         [Environment]::SetEnvironmentVariable('DDS_BUILD_HASH', $script:ReleaseVersion, 'Machine')
+        [Environment]::SetEnvironmentVariable('DDS_RD_TRUSTED_PREFIXES', '3D Модели', 'Machine')
         $env:DDS_STRICT_LAYOUT = '1'
+        $env:DDS_RD_TRUSTED_PREFIXES = '3D Модели'
         $env:DDS_SHX_FONT_DIR = (Join-Path $ddsAssets 'fonts\shx')
         Write-Ok 'config/env updated'
 

@@ -123,3 +123,39 @@ def test_native_file_rejects_absolute_path(tmp_path: Path) -> None:
     with pytest.raises(HTTPException) as exc:
         resolve_native_file(ctx, "d")
     assert exc.value.status_code == 403
+
+
+def test_runtime_path_allows_absolute_path_inside_root(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from dds_web.document_paths import resolve_runtime_path
+
+    root = tmp_path / "rd"
+    root.mkdir()
+    target = root / "doc.pdf"
+    target.write_bytes(b"pdf")
+    ctx = SimpleNamespace(rd_directory=str(root))
+    assert resolve_runtime_path(ctx, str(target)) == target
+
+
+def test_runtime_path_trusted_prefix_only_with_explicit_env(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+
+    from dds_web.document_paths import resolve_runtime_path
+
+    root = tmp_path / "rd"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (outside / "doc.pdf").write_bytes(b"pdf")
+    (root / "3D").symlink_to(outside, target_is_directory=True)
+    ctx = SimpleNamespace(rd_directory=str(root))
+    monkeypatch.delenv("DDS_RD_TRUSTED_PREFIXES", raising=False)
+    with pytest.raises(Exception) as exc:
+        resolve_runtime_path(ctx, "3D/doc.pdf")
+    assert "Недопустимый путь" in str(exc.value)
+    monkeypatch.setenv("DDS_RD_TRUSTED_PREFIXES", "3D")
+    resolved = resolve_runtime_path(ctx, "3D/doc.pdf")
+    assert resolved.read_bytes() == b"pdf"

@@ -264,13 +264,26 @@
             -point[1] * STATE.view.scale + STATE.view.oy];
     }
 
+    function _eventPoint(event, canvas) {
+        var rect = canvas.getBoundingClientRect();
+        var sx = rect.width ? canvas.clientWidth / rect.width : 1;
+        var sy = rect.height ? canvas.clientHeight / rect.height : 1;
+        if (typeof event.offsetX === "number") {
+            return [event.offsetX, event.offsetY];
+        }
+        return [(event.clientX - rect.left) * sx, (event.clientY - rect.top) * sy];
+    }
+
     function _zoomAt(factor, anchorX, anchorY) {
         if (!STATE.view) return;
         var x = anchorX === undefined ? STATE.canvas.clientWidth / 2 : anchorX;
         var y = anchorY === undefined ? STATE.canvas.clientHeight / 2 : anchorY;
-        STATE.view.ox = x - (x - STATE.view.ox) * factor;
-        STATE.view.oy = y - (y - STATE.view.oy) * factor;
-        STATE.view.scale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
+        var worldX = (x - STATE.view.ox) / STATE.view.scale;
+        var worldY = (STATE.view.oy - y) / STATE.view.scale;
+        var nextScale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
+        STATE.view.scale = nextScale;
+        STATE.view.ox = x - worldX * nextScale;
+        STATE.view.oy = y + worldY * nextScale;
         _draw();
         _scheduleVisible();
     }
@@ -1517,13 +1530,14 @@
         canvas.addEventListener("wheel", function (event) {
             event.preventDefault();
             if (!STATE.view) return;
-            var rect = canvas.getBoundingClientRect();
-            var x = event.clientX - rect.left;
-            var y = event.clientY - rect.top;
+            var point = _eventPoint(event, canvas);
             var factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
-            STATE.view.ox = x - (x - STATE.view.ox) * factor;
-            STATE.view.oy = y - (y - STATE.view.oy) * factor;
-            STATE.view.scale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
+            var worldX = (point[0] - STATE.view.ox) / STATE.view.scale;
+            var worldY = (STATE.view.oy - point[1]) / STATE.view.scale;
+            var nextScale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
+            STATE.view.scale = nextScale;
+            STATE.view.ox = point[0] - worldX * nextScale;
+            STATE.view.oy = point[1] + worldY * nextScale;
             _markInteracting();
             _draw();
             _scheduleVisible();

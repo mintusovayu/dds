@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -10,21 +11,70 @@ from typing import Any
 from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
 from fastapi import HTTPException
 
+_logger = logging.getLogger("dds.paths")
+
+
+def _within(base: str, candidate: str) -> bool:
+    try:
+        return os.path.commonpath([base, os.path.normcase(candidate)]) == base
+    except (OSError, ValueError):
+        return False
+
 
 def resolve_runtime_path(ctx: Any, relative: str) -> Path:
-    """Resolve a runtime path under rd_directory without symlink escape."""
+    """Resolve a runtime path under rd_directory without symlink escape.
+
+    Absolute paths are accepted only when they resolve inside ``rd_directory``.
+    Relative paths are joined to the configured root.  The resolved path must
+    stay inside the root; otherwise the request is rejected with 403.
+    """
     raw = str(relative)
-    if Path(raw).is_absolute() or ".." in Path(raw).parts:
-        raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
     base = Path(ctx.rd_directory)
-    try:
-        base_real = os.path.normcase(os.path.realpath(str(base)))
-        candidate = os.path.realpath(os.path.join(base_real, raw))
-        if os.path.commonpath([base_real, os.path.normcase(candidate)]) != base_real:
+    base_real = os.path.normcase(os.path.realpath(str(base)))
+    raw_path = Path(raw)
+    if raw_path.is_absolute():
+        candidate_input = raw
+    else:
+        if ".." in raw_path.parts:
             raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
+        candidate_input = os.path.join(base_real, raw)
+    try:
+        candidate = os.path.realpath(candidate_input)
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=403, detail="Недопустимый путь к файлу") from exc
-    resolved = Path(candidate)
+    selected = candidate
+    if not _within(base_real, candidate):
+        # Some read-only libraries contain junctions that resolve outside
+        # the nominal root (for example 3D\...\PlotFiles).  Permit them
+        # only when the operator explicitly lists the logical prefix.
+        prefixes = [
+            item.strip().replace("/", "\\")
+            for item in os.environ.get("DDS_RD_TRUSTED_PREFIXES", "").split(";")
+            if item.strip()
+        ]
+        logical = os.path.normcase(os.path.abspath(candidate_input))
+        if any(
+            os.path.normcase(raw.replace("/", "\\")).startswith(
+                os.path.normcase(prefix.rstrip("\\") + "\\")
+            )
+            and _within(base_real, logical)
+            for prefix in prefixes
+        ):
+            selected = logical
+            _logger.warning(
+                "path_trusted_junction raw=%r resolved=%r",
+                raw,
+                candidate,
+            )
+        else:
+            _logger.warning(
+                "path_outside_rd raw=%r base=%r resolved=%r",
+                raw,
+                base_real,
+                candidate,
+            )
+            raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
+    resolved = Path(selected)
     if not resolved.is_file():
         raise HTTPException(status_code=404, detail="Файл не найден на диске")
     return resolved

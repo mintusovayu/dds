@@ -59,6 +59,16 @@
             (paths[name] || "") + "</svg>";
     }
 
+    function _eventPoint(event, canvas) {
+        var rect = canvas.getBoundingClientRect();
+        var sx = rect.width ? canvas.clientWidth / rect.width : 1;
+        var sy = rect.height ? canvas.clientHeight / rect.height : 1;
+        if (typeof event.offsetX === "number") {
+            return [event.offsetX, event.offsetY];
+        }
+        return [(event.clientX - rect.left) * sx, (event.clientY - rect.top) * sy];
+    }
+
     function Preview(container, docId, fileName, opts) {
         this.container = container;
         this.docId = docId;
@@ -122,9 +132,8 @@
         this.ctx = this.canvas.getContext("2d");
         this.canvas.addEventListener("wheel", function (event) {
             event.preventDefault();
-            var rect = self.canvas.getBoundingClientRect();
-            self.zoom(event.deltaY > 0 ? 0.9 : 1.1,
-                event.clientX - rect.left, event.clientY - rect.top);
+            var point = _eventPoint(event, self.canvas);
+            self.zoom(event.deltaY > 0 ? 0.9 : 1.1, point[0], point[1]);
         }, { passive: false });
         var drag = null;
         this.canvas.addEventListener("pointerdown", function (event) {
@@ -424,9 +433,14 @@
         var height = this.canvas.clientHeight;
         x = x === undefined ? width / 2 : x;
         y = y === undefined ? height / 2 : y;
-        this.view.ox = x - (x - this.view.ox) * factor;
-        this.view.oy = y - (y - this.view.oy) * factor;
-        this.view.scale = Math.max(1e-12, Math.min(1e9, this.view.scale * factor));
+        // Keep the world point under the cursor fixed.  Computing it
+        // explicitly avoids accumulating error from screen-space deltas.
+        var worldX = (x - this.view.ox) / this.view.scale;
+        var worldY = (this.view.oy - y) / this.view.scale;
+        var nextScale = Math.max(1e-12, Math.min(1e9, this.view.scale * factor));
+        this.view.scale = nextScale;
+        this.view.ox = x - worldX * nextScale;
+        this.view.oy = y + worldY * nextScale;
         this.userAdjusted = true;
         this.draw();
     };
