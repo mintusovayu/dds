@@ -3112,3 +3112,11 @@ def test_search_layout_stable_across_themes_and_keyboard(admin_page: Page) -> No
     page.locator("#filter-object").focus()
     page.keyboard.press("Tab")
     assert page.evaluate("document.activeElement.closest('#filters-sidebar') !== null")
+
+
+def test_search_layout_screenshot(admin_page: Page, tmp_path) -> None:
+    """Автоматический screenshot нового search layout."""
+    page = admin_page
+    target = tmp_path / "search-layout.png"
+    page.screenshot(path=str(target), full_page=False)
+    assert target.stat().st_size > 10_000
