@@ -384,6 +384,11 @@ def _xlsx(path: Path) -> NativePreview:
     from openpyxl import load_workbook
 
     workbook = load_workbook(path, read_only=False, data_only=True)
+    formula_workbook = (
+        load_workbook(path, read_only=False, data_only=False)
+        if path.stat().st_size <= 8 * 1024 * 1024
+        else None
+    )
     sheets: list[dict[str, str]] = []
     warnings: list[str] = []
     try:
@@ -432,6 +437,14 @@ def _xlsx(path: Path) -> NativePreview:
                     if (row_index, column) in covered:
                         continue
                     value = cell.value
+                    formula = False
+                    if value is None and formula_workbook is not None:
+                        raw = formula_workbook[worksheet.title][cell.coordinate].value
+                        if isinstance(raw, str) and raw.startswith("="):
+                            value = raw
+                            formula = True
+                            if "formulas shown without cached values" not in warnings:
+                                warnings.append("formulas shown without cached values")
                     style = []
                     fill = getattr(cell.fill, "fgColor", None)
                     color = str(getattr(fill, "rgb", "") or "")
@@ -456,6 +469,11 @@ def _xlsx(path: Path) -> NativePreview:
                         classes.append("office-freeze-col")
                     if classes:
                         attrs += f' class="{" ".join(classes)}"'
+                    if formula:
+                        if ' class="' in attrs:
+                            attrs = attrs.replace('class="', 'class="office-formula ', 1)
+                        else:
+                            attrs += ' class="office-formula"'
                     cells.append("<td" + attrs + style_attr + ">" + _cell(value) + "</td>")
                 height = worksheet.row_dimensions[row_index].height
                 height_attr = f' style="height:{height}pt"' if height else ""
@@ -489,6 +507,8 @@ def _xlsx(path: Path) -> NativePreview:
             sheets.append({"name": worksheet.title, "html": sheet_html})
     finally:
         workbook.close()
+        if formula_workbook is not None:
+            formula_workbook.close()
     return NativePreview("office_sheet", "openpyxl", sheets=sheets, warnings=warnings)
 
 

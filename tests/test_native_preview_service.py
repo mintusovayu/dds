@@ -386,3 +386,20 @@ def test_xlsx_freeze_panes_marked(tmp_path: Path) -> None:
     html = preview.sheets[0]["html"]
     assert "office-freeze-row" in html
     assert "office-freeze-col" in html
+
+
+def test_xlsx_formula_without_cache_is_visible(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    path = tmp_path / "formula.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = 2
+    ws["A2"] = 3
+    ws["A3"] = "=SUM(A1:A2)"
+    wb.save(path)
+    preview = OfficePreviewService().read(path)
+    html = preview.sheets[0]["html"]
+    assert "=SUM(A1:A2)" in html
+    assert "office-formula" in html
+    assert any("without cached" in warning for warning in preview.warnings)
