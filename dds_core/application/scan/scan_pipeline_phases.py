@@ -6,7 +6,7 @@ import asyncio
 import logging
 import time
 
-from ...domain.events import FileProcessingFailed
+from ...domain.events import FileProcessingFailed, ScanPhaseCompleted
 from ...domain.models import HashOutcome, HashResult
 from ..async_utils import run_blocking_in_executor
 from .scan_extract_worker import ExtractWorker
@@ -48,7 +48,17 @@ async def hash_worker_pool(pipeline: ScanPipelinePorts, scan_id: int) -> None:
         )
 
         hash_progress = pipeline._tracker.get_progress()
-        pipeline._accounting.stage_durations_ms["hashing"] = (time.monotonic() - hash_started) * 1000
+        hash_duration = (time.monotonic() - hash_started) * 1000
+        pipeline._accounting.stage_durations_ms["hashing"] = hash_duration
+        pipeline._event_bus.publish(
+            ScanPhaseCompleted(
+                correlation_id=pipeline._correlation_id,
+                source="ScanPipeline",
+                scan_id=scan_id,
+                phase="hashing",
+                duration_ms=hash_duration,
+            )
+        )
         pipeline._hash_snapshot = hash_progress
         _logger.info(
             "Хеширование завершено: пропущено=%d, дубликатов=%d, ошибок=%d, за %.2f с",
@@ -210,9 +220,17 @@ async def extract_worker_pool(pipeline: ScanPipelinePorts, scan_id: int) -> None
         )
 
         extract_progress = pipeline._tracker.get_progress()
-        pipeline._accounting.stage_durations_ms["extracting"] = (
-            time.monotonic() - extract_started
-        ) * 1000
+        extract_duration = (time.monotonic() - extract_started) * 1000
+        pipeline._accounting.stage_durations_ms["extracting"] = extract_duration
+        pipeline._event_bus.publish(
+            ScanPhaseCompleted(
+                correlation_id=pipeline._correlation_id,
+                source="ScanPipeline",
+                scan_id=scan_id,
+                phase="extracting",
+                duration_ms=extract_duration,
+            )
+        )
         pipeline._extract_snapshot = extract_progress
         _logger.info(
             "Извлечение и запись завершены: indexed=%d, errors=%d, processed=%d/%d, за %.2f с",

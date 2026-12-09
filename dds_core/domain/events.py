@@ -979,3 +979,13 @@ class EventStreamGap(Event):
             }
         )
         return data
+
+
+@dataclass(frozen=True)
+class ScanPhaseCompleted(Event):
+    """A timed scan phase completed."""
+
+    event_type: ClassVar[str] = "scan.phase.completed"
+    scan_id: int = 0
+    phase: str = ""
+    duration_ms: float = 0.0
