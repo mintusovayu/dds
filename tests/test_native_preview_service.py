@@ -370,3 +370,19 @@ def test_docx_generates_toc_from_headings(tmp_path: Path) -> None:
     assert "office-docx-toc" in preview.html
     assert "SECTION-ONE" in preview.html
     assert "office-heading-1" in preview.html
+
+
+def test_xlsx_freeze_panes_marked(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    path = tmp_path / "freeze.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "HEADER"
+    ws["B2"] = "VALUE"
+    ws.freeze_panes = "B2"
+    wb.save(path)
+    preview = OfficePreviewService().read(path)
+    html = preview.sheets[0]["html"]
+    assert "office-freeze-row" in html
+    assert "office-freeze-col" in html

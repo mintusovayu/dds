@@ -391,6 +391,14 @@ def _xlsx(path: Path) -> NativePreview:
             if worksheet.sheet_state != "visible":
                 warnings.append(f"hidden sheet skipped: {worksheet.title}")
                 continue
+            freeze_row = 0
+            freeze_col = 0
+            if worksheet.freeze_panes:
+                from openpyxl.utils import coordinate_to_tuple
+
+                freeze_row, freeze_col = coordinate_to_tuple(worksheet.freeze_panes)
+                freeze_row -= 1
+                freeze_col -= 1
             max_col = min(worksheet.max_column or 0, MAX_COLUMNS)
             if (worksheet.max_column or 0) > MAX_COLUMNS:
                 warnings.append("sheet truncated by column limit")
@@ -443,12 +451,20 @@ def _xlsx(path: Path) -> NativePreview:
                     attrs = ""
                     if span:
                         attrs = f' colspan="{span[1]}" rowspan="{span[0]}"'
+                    classes = []
+                    if column <= freeze_col:
+                        classes.append("office-freeze-col")
+                    if classes:
+                        attrs += f' class="{" ".join(classes)}"'
                     cells.append("<td" + attrs + style_attr + ">" + _cell(value) + "</td>")
                 height = worksheet.row_dimensions[row_index].height
                 height_attr = f' style="height:{height}pt"' if height else ""
                 if (row_index, 1) in covered:
                     continue
-                rows.append("<tr" + height_attr + ">" + "".join(cells) + "</tr>")
+                row_class = ' class="office-freeze-row"' if row_index <= freeze_row else ""
+                rows.append(
+                    "<tr" + row_class + height_attr + ">" + "".join(cells) + "</tr>"
+                )
             gallery = []
             image_bytes = 0
             for image in list(getattr(worksheet, "_images", []))[:20]:

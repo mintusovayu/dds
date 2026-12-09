@@ -379,3 +379,5 @@
 .doc-native-surface .native-sheet-body.is-fit table { min-width: 0; width: 100%; }
 .doc-native-surface .native-sheet-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
 .doc-native-surface .native-sheet-toolbar .btn { font-size: var(--font-size-xs); padding: 4px 8px; }
+.doc-native-surface .native-sheet-body .office-freeze-row td { position: sticky; top: 0; z-index: 2; }
+.doc-native-surface .native-sheet-body .office-freeze-col { position: sticky; left: 0; z-index: 2; background: var(--bg-subtle); }
