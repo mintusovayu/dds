@@ -6,6 +6,7 @@ import asyncio
 from concurrent.futures import Executor
 from dataclasses import dataclass
 
+from dds_core.application.cache_budget import CacheBudget
 from dds_core.application.document_relation_service import DocumentRelationService
 from dds_core.application.highlights_service import HighlightsService
 from dds_core.application.render_cache import PageRenderCache
@@ -50,9 +51,11 @@ def create_api_context(
     degraded_reason: str,
     recovery_source: str,
 ) -> RuntimeContext:
+    cache_budget = CacheBudget(name="preview")
     render_cache = PageRenderCache(
         max_entries=core_config.RENDER_CACHE_ENTRIES,
         max_bytes=core_config.RENDER_CACHE_MAX_BYTES,
+        budget=cache_budget,
     )
     file_names_exporter = SqliteFileNamesExporter(components.db)
     tqr_registry_importer = TqrRegistryImporter(components.db)
@@ -61,6 +64,7 @@ def create_api_context(
     highlights_service = HighlightsService()
     word_index_cache = WordIndexCache(
         max_size=core_config.WORD_INDEX_CACHE_SIZE,
+        budget=cache_budget,
     )
     print("INFO:     Сервисы предпросмотра документа созданы")
 

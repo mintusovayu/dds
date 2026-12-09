@@ -6,6 +6,8 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable
 
+from .cache_budget import CacheBudget
+
 
 class PageRenderCache:
     """Потокобезопасный LRU-кэш PNG по ключу (file_hash, page, dpi).
@@ -18,9 +20,11 @@ class PageRenderCache:
         self,
         max_entries: int = 32,
         max_bytes: int = 128 * 1024 * 1024,
+        budget: CacheBudget | None = None,
     ) -> None:
         self._max_entries = max(1, int(max_entries))
         self._max_bytes = max(1, int(max_bytes))
+        self._budget = budget
         self._bytes = 0
         self._items: OrderedDict[tuple[str, int, int], bytes] = OrderedDict()
         self._lock = threading.Lock()
@@ -43,16 +47,22 @@ class PageRenderCache:
     def put(self, key: tuple[str, int, int], value: bytes) -> None:
         if len(value) > self._max_bytes:
             return
+        if self._budget is not None and not self._budget.reserve(len(value)):
+            return
         with self._lock:
             old = self._items.pop(key, None)
             if old is not None:
                 self._bytes -= len(old)
+                if self._budget is not None:
+                    self._budget.release(len(old))
             self._items[key] = value
             self._bytes += len(value)
             self._items.move_to_end(key)
             while len(self._items) > self._max_entries or self._bytes > self._max_bytes:
                 _, evicted = self._items.popitem(last=False)
                 self._bytes -= len(evicted)
+                if self._budget is not None:
+                    self._budget.release(len(evicted))
                 self.evictions += 1
 
     def get_or_build(
@@ -81,6 +91,8 @@ class PageRenderCache:
 
     def clear(self) -> None:
         with self._lock:
+            if self._budget is not None:
+                self._budget.release(self._bytes)
             self._items.clear()
             self._bytes = 0
 

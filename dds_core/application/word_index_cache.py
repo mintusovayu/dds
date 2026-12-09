@@ -39,6 +39,7 @@ from collections import OrderedDict
 from collections.abc import Callable
 
 from ..domain.models import WordIndex
+from .cache_budget import CacheBudget
 
 
 class WordIndexCache:
@@ -77,7 +78,12 @@ class WordIndexCache:
         _misses: Счётчик промахов (для диагностики).
     """
 
-    def __init__(self, max_size: int, max_bytes: int = 128 * 1024 * 1024) -> None:
+    def __init__(
+        self,
+        max_size: int,
+        max_bytes: int = 128 * 1024 * 1024,
+        budget: CacheBudget | None = None,
+    ) -> None:
         """Инициализирует кэш.
 
         Операции:
@@ -109,6 +115,7 @@ class WordIndexCache:
         self._lock = threading.Lock()
         self._max_size = max_size
         self._max_bytes = max(1, int(max_bytes))
+        self._budget = budget
         self._bytes = 0
         self._hits = 0
         self._misses = 0
@@ -208,10 +215,15 @@ class WordIndexCache:
         """
         key = (doc_id, page_number, file_hash)
         weight = sys.getsizeof(index)
+        if self._budget is not None and not self._budget.reserve(weight):
+            return
         with self._lock:
             old = self._cache.get(key)
             if old is not None:
-                self._bytes -= sys.getsizeof(old)
+                old_size = sys.getsizeof(old)
+                self._bytes -= old_size
+                if self._budget is not None:
+                    self._budget.release(old_size)
             self._cache[key] = index
             self._cache.move_to_end(key)
             self._bytes += weight
@@ -220,7 +232,10 @@ class WordIndexCache:
                 or (self._bytes > self._max_bytes and len(self._cache) > 1)
             ):
                 _key, evicted = self._cache.popitem(last=False)
-                self._bytes -= sys.getsizeof(evicted)
+                evicted_size = sys.getsizeof(evicted)
+                self._bytes -= evicted_size
+                if self._budget is not None:
+                    self._budget.release(evicted_size)
                 self._evictions += 1
 
     def get_or_build(

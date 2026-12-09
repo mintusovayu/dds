@@ -82,3 +82,14 @@ def test_render_worker_cleanup_loop_runs(tmp_path) -> None:
         return cache.calls
 
     assert asyncio.run(scenario()) >= 1
+
+
+def test_shared_cache_budget_rejects_over_limit() -> None:
+    from dds_core.application.cache_budget import CacheBudget
+
+    budget = CacheBudget(limit_bytes=10)
+    assert budget.reserve(8) is True
+    assert budget.reserve(5) is False
+    budget.release(8)
+    assert budget.reserve(10) is True
+    assert budget.stats()["rejections"] == 1
