@@ -245,6 +245,11 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
                         <div class="boot-metric"><div class="boot-metric__label">Повтор</div><div class="boot-metric__value" id="next-restart">—</div></div>
                     </div>
                     <div class="boot-progress-note" id="progress-note">Supervisor удерживает внешний порт и ждёт готовности worker.</div>
+                    <div class="boot-operation" id="operation-card">
+                        <div class="boot-operation-head"><b id="op-title">Текущая операция</b><span id="op-percent">—</span></div>
+                        <div class="boot-operation-bar"><i id="operation-bar"></i></div>
+                        <div class="boot-operation-meta"><span id="op-stage">—</span><span id="op-bytes">—</span></div>
+                    </div>
                     <div class="boot-crash alert alert--error" id="crash-alert" hidden></div>
                 </section>
 
@@ -260,13 +265,23 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
                     </div>
                     <div class="boot-action-row boot-action-row--spaced">
                         <button id="backup" class="btn btn--ghost btn--sm" type="button">Создать backup</button>
-                        <button id="restore" class="btn btn--ghost btn--sm" type="button">Восстановить backup</button>
                     </div>
                     <div class="form-group form-group--spaced">
                         <select id="backup-select" class="input"><option value="">— выберите backup —</option></select>
                     </div>
                     <div class="boot-result" id="action-result">Действия выполняются в фоне supervisor.</div>
                     <div class="boot-actions-note">Обычные API недоступны до готовности приложения.</div>
+                    <details class="boot-danger">
+                        <summary>Опасная зона · восстановление backup</summary>
+                        <p>Restore требует выбора backup и подтверждения. Во время активной операции он недоступен. Текущая БД сохраняется как corrupt.</p>
+                        <button id="restore" class="btn btn--ghost btn--sm" type="button">Восстановить backup</button>
+                    </details>
+                    <div class="boot-diag" aria-label="Диагностика">
+                        <div>RSS <b id="diag-rss">—</b></div>
+                        <div>Cache <b id="diag-cache">—</b></div>
+                        <div>Open files <b id="diag-files">—</b></div>
+                        <div>Disk free <b id="diag-disk">—</b></div>
+                    </div>
                 </section>
             </div>
 
@@ -327,7 +342,19 @@ function render(state) {
     document.getElementById("phase-badge").className = "boot-phase-badge" + (ready ? " is-ok" : failed ? " is-error" : "");
     document.getElementById("hero-title").textContent = ready ? "DDS готов" : failed ? "Требуется внимание" : "DDS запускается";
     document.getElementById("hero-message").textContent = state.message || (ready ? "Приложение готово к работе." : "Идёт подготовка приложения.");
-    document.getElementById("progress-bar").style.width = (phaseProgress[phase] || 8) + "%";
+    var progressValue = Number(state.progress);
+    var barWidth = isFinite(progressValue) && progressValue >= 0
+        ? Math.min(100, progressValue) : (phaseProgress[phase] || 8);
+    document.getElementById("progress-bar").style.width = barWidth + "%";
+    document.getElementById("operation-bar").style.width = barWidth + "%";
+    document.getElementById("op-percent").textContent = isFinite(progressValue)
+        ? Math.round(progressValue) + "%" : "—";
+    document.getElementById("op-title").textContent = state.action ? "Текущая операция: " + state.action : "Текущая операция";
+    document.getElementById("op-stage").textContent = state.stage || "нет активной стадии";
+    var done = Number(state.bytes_done || 0);
+    var total = Number(state.bytes_total || 0);
+    document.getElementById("op-bytes").textContent = total
+        ? (done / (1024 ** 3)).toFixed(1) + " / " + (total / (1024 ** 3)).toFixed(1) + " ГБ" : "—";
     document.getElementById("elapsed").textContent = fmtSeconds(state.elapsed_seconds);
     document.getElementById("worker-state").textContent = state.worker_alive ? "работает" : "остановлен";
     document.getElementById("restart-count").textContent = state.restart_count || 0;
@@ -340,6 +367,13 @@ function render(state) {
     document.getElementById("status-phase").textContent = "DDS · " + label.toLowerCase();
     document.getElementById("status-worker").textContent = "worker: " + (state.worker_pid || "—");
     document.getElementById("side-state").textContent = label + (ready ? " · готово" : "");
+    var busy = !!state.action;
+    ["retry", "migrate", "backup", "restore"].forEach(function (id) {
+        var button = document.getElementById(id);
+        if (button) button.disabled = busy;
+    });
+    document.getElementById("diag-rss").textContent = state.rss_mb ? state.rss_mb + " МБ" : "—";
+    document.getElementById("diag-cache").textContent = state.cache_mb ? state.cache_mb + " МБ" : "—";
     document.getElementById("side-dot").className = "boot-status-dot" + (failed ? " is-error" : (!ready ? " is-busy" : ""));
     document.getElementById("phase-badge").querySelector(".boot-phase-badge__dot").style.background = "currentColor";
     var statusDot = document.getElementById("status-dot");

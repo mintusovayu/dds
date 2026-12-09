@@ -517,3 +517,34 @@ def test_action_token_file_rotates_without_restart(tmp_path, monkeypatch) -> Non
     assert handler._action_allowed() is False
     handler.headers["X-DDS-Supervisor-Token"] = "second"
     assert handler._action_allowed() is True
+
+
+def test_maintenance_redesign_contains_all_operational_elements() -> None:
+    from dds_web.bootstrap.supervisor_maintenance import _maintenance_html
+
+    html = _maintenance_html(
+        {
+            "phase": "database",
+            "message": "backup: сжатие 42%",
+            "ready": False,
+            "stage": "compress",
+            "progress": 42.0,
+            "bytes_done": 42,
+            "bytes_total": 100,
+            "action": "backup",
+        }
+    )
+    for element in (
+        'id="operation-card"',
+        'id="operation-bar"',
+        'id="op-stage"',
+        'id="op-bytes"',
+        "Опасная зона",
+        'id="restore"',
+        'id="diag-rss"',
+        'id="diag-cache"',
+        'id="diag-disk"',
+        "Текущая операция",
+    ):
+        assert element in html
+    assert "backup: сжатие 42%" in html
