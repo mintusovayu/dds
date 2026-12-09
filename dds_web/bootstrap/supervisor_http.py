@@ -150,18 +150,19 @@ class _Handler(BaseHTTPRequestHandler):
             "dwg_workspace.css",
             "responsive.css",
             "supervisor.css",
+            "supervisor.js",
         } and not (name.startswith("theme-") and name.endswith(".css")):
             self._send_json(404, {"detail": "asset not found"})
             return
-        css_root = Path(__file__).resolve().parents[1] / "static" / "css"
-        target = css_root / name
+        static_root = Path(__file__).resolve().parents[1] / "static"
+        target = static_root / ("js" if name.endswith(".js") else "css") / name
         try:
             body = target.read_bytes()
         except OSError:
             self._send_json(404, {"detail": "asset not found"})
             return
         self.send_response(200)
-        self.send_header("Content-Type", "text/css; charset=utf-8")
+        self.send_header("Content-Type", ("application/javascript" if name.endswith(".js") else "text/css") + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
@@ -210,7 +211,7 @@ class _Handler(BaseHTTPRequestHandler):
                 state.snapshot() if self._action_allowed() else state.public_snapshot(),
             )
             return
-        if path.startswith("/static/css/") and method == "GET":
+        if path.startswith(("/static/css/", "/static/js/")) and method == "GET":
             self._serve_css(path)
             return
         if path == "/api/bootstrap/retry" and method == "POST":

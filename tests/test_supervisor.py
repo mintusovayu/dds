@@ -562,6 +562,9 @@ def test_all_theme_stylesheets_are_served(tmp_path: Path) -> None:
         status, body = _get(f"http://127.0.0.1:{port}/static/css/supervisor.css")
         assert status == 200
         assert b"boot-sidebar" in body
+        status, body = _get(f"http://127.0.0.1:{port}/static/js/supervisor.js")
+        assert status == 200
+        assert b"__SUPERVISOR_STATE__" in body
     finally:
         supervisor.shutdown()
         supervisor.server_close()
