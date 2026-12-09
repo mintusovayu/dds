@@ -10,6 +10,7 @@ from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.application.unix_render_client import render_via_unix_socket
 from dds_core.domain import config as core_config
 from dds_core.domain.events import CoordinateSystemAnomalyDetected
+from dds_web.api_errors import ApiError, ErrorCode
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 
@@ -304,7 +305,7 @@ async def render_document_page(
             detail=f"Номер страницы вне диапазона: 0–{doc.page_count - 1}",
         )
     if doc.file_size > core_config.MAX_DOCUMENT_SIZE_MB * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="PDF слишком большой для рендера.")
+        raise ApiError(413, ErrorCode.PDF_TOO_LARGE, "PDF слишком большой для рендера.")
     abs_path = resolve_document_file(deps, doc)
     etag = f'"{doc.file_hash}-{page_number}-{dpi}"'
     if request.headers.get("if-none-match") == etag:
@@ -392,7 +393,7 @@ async def render_document_page(
     except HTTPException:
         raise
     except EncryptedPDFError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise ApiError(422, ErrorCode.PDF_ENCRYPTED, str(exc)) from exc
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Ошибка рендера: {e}") from e
     finally:

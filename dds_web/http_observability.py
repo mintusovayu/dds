@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from dds_core.domain.database import DatabasePoolTimeoutError
 from dds_core.domain.events import RequestCompleted, RequestStarted
+from dds_web.api_errors import ApiError
 from dds_web.auth import LoginRequiredException
 from dds_web.origin_guard import OriginGuardMiddleware
 from dds_web.security import SecurityHeadersMiddleware, is_safe_redirect_path
@@ -70,6 +71,14 @@ async def db_pool_timeout_handler(
         status_code=503,
         content={"detail": str(exc)},
         headers={"Retry-After": "1"},
+    )
+
+
+async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "code": exc.code},
+        headers={"X-Correlation-ID": getattr(request.state, "correlation_id", "")},
     )
 
 
@@ -164,5 +173,6 @@ def configure_http_app(app: Any, api_router: Any, pages_router: Any) -> None:
         DatabasePoolTimeoutError,
         db_pool_timeout_handler,
     )
+    app.add_exception_handler(ApiError, api_error_handler)
     app.include_router(api_router)
     app.include_router(pages_router)

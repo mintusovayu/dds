@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
+from dds_web.api_errors import ApiError, ErrorCode
 from fastapi import HTTPException
 
 _logger = logging.getLogger("dds.paths")
@@ -36,12 +37,12 @@ def resolve_runtime_path(ctx: Any, relative: str) -> Path:
         candidate_input = raw
     else:
         if ".." in raw_path.parts:
-            raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
+            raise ApiError(403, ErrorCode.PATH_FORBIDDEN, "Недопустимый путь к файлу")
         candidate_input = os.path.join(base_real, raw)
     try:
         candidate = os.path.realpath(candidate_input)
     except (OSError, ValueError) as exc:
-        raise HTTPException(status_code=403, detail="Недопустимый путь к файлу") from exc
+        raise ApiError(403, ErrorCode.PATH_FORBIDDEN, "Недопустимый путь к файлу") from exc
     selected = candidate
     if not _within(base_real, candidate):
         # Some read-only libraries contain junctions that resolve outside
@@ -73,10 +74,10 @@ def resolve_runtime_path(ctx: Any, relative: str) -> Path:
                 base_real,
                 candidate,
             )
-            raise HTTPException(status_code=403, detail="Недопустимый путь к файлу")
+            raise ApiError(403, ErrorCode.PATH_FORBIDDEN, "Недопустимый путь к файлу")
     resolved = Path(selected)
     if not resolved.is_file():
-        raise HTTPException(status_code=404, detail="Файл не найден на диске")
+        raise ApiError(404, ErrorCode.FILE_NOT_FOUND, "Файл не найден на диске")
     return resolved
 
 
