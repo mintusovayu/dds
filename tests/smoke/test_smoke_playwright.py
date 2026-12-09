@@ -3053,3 +3053,34 @@ def test_search_file_type_badge_and_extension_hidden(
         not text.endswith(".pdf")
         for text in page.locator(".search-result-link").all_inner_texts()
     )
+
+
+def test_search_filters_are_compact_and_search_only(admin_page: Page) -> None:
+    """Фильтры живут внутри вкладки поиска и не занимают колонку у документа."""
+    page = admin_page
+    assert page.locator("#panel-search #filters-sidebar").count() == 1
+    assert page.locator("body > .app-container > #filters-sidebar").count() == 0
+    rail = page.locator("#filters-sidebar").bounding_box()
+    editor = page.locator(".editor-content").bounding_box()
+    assert rail is not None and editor is not None
+    assert rail["width"] <= 200
+    assert page.locator("#filters-sidebar").is_visible()
+    assert page.locator("#search-input").bounding_box()["width"] > editor["width"] * 0.45
+
+
+def test_document_tab_hides_filters_and_uses_full_width(
+    admin_page: Page, seeded_document: dict[str, Any]
+) -> None:
+    """При открытии документа панель фильтров скрыта, документ шире search-rail."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".doc-title-block", timeout=15000)
+    assert page.locator("#panel-search").is_hidden()
+    assert page.locator("#filters-sidebar").is_hidden()
+    doc_panel = page.locator(".tab-panel.active:not(#panel-search)").bounding_box()
+    editor = page.locator(".editor-content").bounding_box()
+    assert doc_panel is not None and editor is not None
+    assert doc_panel["width"] >= editor["width"] - 40
