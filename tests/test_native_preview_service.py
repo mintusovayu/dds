@@ -201,3 +201,33 @@ def test_xls_rejects_non_ole_header(tmp_path: Path) -> None:
     path.write_bytes(b"not an OLE file")
     with pytest.raises(OfficePreviewError, match="XLS"):
         OfficePreviewService().read(path)
+
+
+def test_docx_extracts_header_and_footer(tmp_path: Path) -> None:
+    from docx import Document
+
+    path = tmp_path / "header.docx"
+    document = Document()
+    section = document.sections[0]
+    section.header.paragraphs[0].text = "HEADER-TEXT"
+    section.footer.paragraphs[0].text = "FOOTER-TEXT"
+    document.add_paragraph("BODY-TEXT")
+    document.save(path)
+    preview = OfficePreviewService().read(path)
+    assert "HEADER-TEXT" in preview.html
+    assert "FOOTER-TEXT" in preview.html
+    assert "BODY-TEXT" in preview.html
+
+
+def test_xlsx_merged_cells_are_preserved(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    path = tmp_path / "merged.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "MERGED"
+    ws.merge_cells("A1:B2")
+    wb.save(path)
+    preview = OfficePreviewService().read(path)
+    assert 'colspan="2"' in preview.sheets[0]["html"]
+    assert 'rowspan="2"' in preview.sheets[0]["html"]

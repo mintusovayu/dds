@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html
 import re
+import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -24,7 +25,7 @@ MAX_HTML_BYTES = 8 * 1024 * 1024
 MAX_CELL_CHARS = 4096
 MAX_SHEETS = 50
 MAX_ROWS = 2000
-MAX_COLUMNS = 100
+MAX_COLUMNS = 300
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
@@ -99,6 +100,50 @@ def _check_legacy_xls(path: Path) -> None:
         raise OfficePreviewError("native file cannot be read") from exc
     if header != _OLE_MAGIC:
         raise OfficePreviewError("native file is not a valid XLS container")
+
+
+def _xml_text(value: bytes) -> str:
+    try:
+        root = ET.fromstring(value)
+    except ET.ParseError:
+        return ""
+    return " ".join("".join(root.itertext()).split())
+
+
+def _docx_extras(path: Path) -> tuple[str, str]:
+    """Extract headers, footers and notes that mammoth does not expose."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            headers = [
+                _xml_text(archive.read(name))
+                for name in sorted(names)
+                if re.fullmatch(r"word/header\d+\.xml", name)
+            ]
+            footers = [
+                _xml_text(archive.read(name))
+                for name in sorted(names)
+                if re.fullmatch(r"word/footer\d+\.xml", name)
+            ]
+            notes = [
+                _xml_text(archive.read(name))
+                for name in ("word/footnotes.xml", "word/endnotes.xml")
+                if name in names
+            ]
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return "", ""
+    headers = list(dict.fromkeys(text for text in headers if text))
+    footers = list(dict.fromkeys(text for text in footers if text))
+    notes = list(dict.fromkeys(text for text in notes if text))
+    head = "".join(
+        f'<section class="office-docx-extra office-docx-header"><p>{html.escape(text)}</p></section>'
+        for text in headers
+    )
+    foot = "".join(
+        f'<section class="office-docx-extra office-docx-footer"><p>{html.escape(text)}</p></section>'
+        for text in [*notes, *footers]
+    )
+    return head, foot
 
 
 def _cap_html(value: str, warnings: list[str]) -> str:
@@ -226,7 +271,8 @@ def _docx(path: Path) -> NativePreview:
     with path.open("rb") as source:
         result = mammoth.convert_to_html(source)
     warnings = [message for message in (result.messages or []) if str(message)]
-    html_value = _cap_html(_sanitize(result.value), warnings)
+    head, foot = _docx_extras(path)
+    html_value = _cap_html(head + _sanitize(result.value) + foot, warnings)
     return NativePreview("office_html", "mammoth-docx", html_value, warnings=warnings[:20])
 
 
@@ -234,19 +280,37 @@ def _xlsx(path: Path) -> NativePreview:
     _preflight_ooxml(path)
     from openpyxl import load_workbook
 
-    workbook = load_workbook(path, read_only=True, data_only=True)
+    workbook = load_workbook(path, read_only=False, data_only=True)
     sheets: list[dict[str, str]] = []
     warnings: list[str] = []
     try:
         for worksheet in workbook.worksheets[:MAX_SHEETS]:
+            merged = {}
+            for cell_range in worksheet.merged_cells.ranges:
+                merged[(cell_range.min_row, cell_range.min_col)] = (
+                    max(1, cell_range.max_row - cell_range.min_row + 1),
+                    max(1, cell_range.max_col - cell_range.min_col + 1),
+                )
+            covered = set()
+            for (row, col), (rowspan, colspan) in merged.items():
+                for rr in range(row, row + rowspan):
+                    for cc in range(col, col + colspan):
+                        if (rr, cc) != (row, col):
+                            covered.add((rr, cc))
             rows = []
             for row_index, row in enumerate(worksheet.iter_rows(values_only=True), 1):
                 if row_index > MAX_ROWS:
                     warnings.append("sheet truncated by row limit")
                     break
                 cells = []
-                for value in row[:MAX_COLUMNS]:
-                    cells.append("<td>" + _cell(value) + "</td>")
+                for column, value in enumerate(row[:MAX_COLUMNS], 1):
+                    if (row_index, column) in covered:
+                        continue
+                    span = merged.get((row_index, column))
+                    attrs = ""
+                    if span:
+                        attrs = f' colspan="{span[1]}" rowspan="{span[0]}"'
+                    cells.append("<td" + attrs + ">" + _cell(value) + "</td>")
                 rows.append("<tr>" + "".join(cells) + "</tr>")
             sheet_html = _cap_html("<table>" + "".join(rows) + "</table>", warnings)
             sheets.append({"name": worksheet.title, "html": sheet_html})
