@@ -27,7 +27,7 @@ MAX_HTML_BYTES = 8 * 1024 * 1024
 MAX_CELL_CHARS = 4096
 MAX_SHEETS = 50
 MAX_ROWS = 2000
-MAX_COLUMNS = 300
+MAX_COLUMNS = 500
 _OLE_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
@@ -422,12 +422,10 @@ def _xlsx(path: Path) -> NativePreview:
             max_col = min(worksheet.max_column or 0, MAX_COLUMNS)
             if (worksheet.max_column or 0) > MAX_COLUMNS:
                 warnings.append("sheet truncated by column limit")
+            from openpyxl.utils import get_column_letter
+
             colgroup = "<colgroup>" + "".join(
-                (
-                    f'<col style="width:{(worksheet.column_dimensions[chr(64 + c)].width or 8) * 7:.0f}px">'
-                    if c <= 26
-                    else "<col>"
-                )
+                f'<col style="width:{(worksheet.column_dimensions[get_column_letter(c)].width or 8) * 7:.0f}px">'
                 for c in range(1, max_col + 1)
             ) + "</colgroup>"
             merged = {}
