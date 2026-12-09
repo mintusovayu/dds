@@ -344,12 +344,30 @@ def _xls(path: Path) -> NativePreview:
     warnings: list[str] = []
     try:
         for sheet in workbook.sheets()[:MAX_SHEETS]:
+            merged = {}
+            for rlo, rhi, clo, chi in getattr(sheet, "merged_cells", []):
+                merged[(rlo + 1, clo + 1)] = (rhi - rlo, chi - clo)
+            covered = set()
+            for (row, col), (rowspan, colspan) in merged.items():
+                for rr in range(row, row + rowspan):
+                    for cc in range(col, col + colspan):
+                        if (rr, cc) != (row, col):
+                            covered.add((rr, cc))
             rows = []
             for row_index in range(min(sheet.nrows, MAX_ROWS)):
                 cells = []
                 for column in range(min(sheet.ncols, MAX_COLUMNS)):
+                    if (row_index + 1, column + 1) in covered:
+                        continue
                     value = sheet.cell_value(row_index, column)
-                    cells.append("<td>" + _cell(value) + "</td>")
+                    cell_type = sheet.cell_type(row_index, column)
+                    if cell_type == xlrd.XL_CELL_DATE:
+                        value = xlrd.xldate.xldate_as_datetime(value, workbook.datemode).date().isoformat()
+                    span = merged.get((row_index + 1, column + 1))
+                    attrs = ""
+                    if span:
+                        attrs = f' colspan="{span[1]}" rowspan="{span[0]}"'
+                    cells.append("<td" + attrs + ">" + _cell(value) + "</td>")
                 rows.append("<tr>" + "".join(cells) + "</tr>")
             if sheet.nrows > MAX_ROWS:
                 warnings.append("sheet truncated by row limit")

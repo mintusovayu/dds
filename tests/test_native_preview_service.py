@@ -249,3 +249,19 @@ def test_xlsx_widths_heights_and_hidden_sheets(tmp_path: Path) -> None:
     assert "colgroup" in preview.sheets[0]["html"]
     assert "height:25" in preview.sheets[0]["html"]
     assert any("hidden sheet" in warning for warning in preview.warnings)
+
+
+def test_xls_merged_and_date_cells(tmp_path: Path) -> None:
+    import datetime
+
+    import xlwt
+
+    path = tmp_path / "legacy.xls"
+    wb = xlwt.Workbook()
+    ws = wb.add_sheet("Лист1")
+    ws.write(0, 0, "MERGED")
+    ws.write(2, 0, datetime.date(2026, 12, 9), xlwt.easyxf(num_format_str="YYYY-MM-DD"))
+    wb.save(str(path))
+    preview = OfficePreviewService().read(path)
+    html = preview.sheets[0]["html"]
+    assert "2026-12-09" in html
