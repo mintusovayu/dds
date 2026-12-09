@@ -379,7 +379,7 @@ def test_stage3_term_dictionary_contract() -> None:
         root / "dds_core" / "infrastructure" / "sqlite_suggestion_term_repository.py"
     ).read_text(encoding="utf-8")
     service = (
-        root / "dds_core" / "application" / "search_suggestion_service.py"
+        root / "dds_core" / "application" / "search" / "suggestion_service.py"
     ).read_text(encoding="utf-8")
     orchestrator = (
         root / "dds_core" / "application" / "scan_orchestrator.py"
@@ -401,7 +401,7 @@ def test_stage4_quality_contract() -> None:
         encoding="utf-8"
     )
     service = (
-        root / "dds_core" / "application" / "search_suggestion_service.py"
+        root / "dds_core" / "application" / "search" / "suggestion_service.py"
     ).read_text(encoding="utf-8")
     router = (root / "dds_web" / "routers" / "search.py").read_text(
         encoding="utf-8"

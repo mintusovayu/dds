@@ -132,3 +132,10 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
 - `dwg_scene_service`, spatial index и viewport cache перенесены
   в `application/dwg/`.
 - Старые пути — compatibility wrappers.
+
+## Реализация цикла 9
+
+- `search_engine` и `search_suggestion_service` физически перенесены
+  в `application/search/`.
+- Старые пути — compatibility wrappers.
+- Static frontend contracts переведены на канонические пути.
