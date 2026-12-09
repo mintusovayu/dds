@@ -3491,6 +3491,8 @@
                         self._fallbackToThumbnail(pageNumber, signal);
                     } else if (error.status === 500 || error.status === 504) {
                         self._fallbackToText(pageNumber, signal);
+                    } else if (error.status === 413 || error.status === 422) {
+                        self._fallbackToText(pageNumber, signal);
                     } else {
                         container.innerHTML =
                             '<div class="alert alert--error">' +
@@ -11573,6 +11575,35 @@ var API = "/api/documents/";
     };
 }());
 
+/* ---- dwg_zoom_math.js ---- */
+/**
+ * Pure zoom-anchor math for the DWG canvas.
+ */
+(function (root) {
+    "use strict";
+
+    function anchor(view, factor, x, y) {
+        var scale = Number(view.scale);
+        var worldX = (x - view.ox) / scale;
+        var worldY = (view.oy - y) / scale;
+        var nextScale = Math.max(1e-12, Math.min(1e9, scale * factor));
+        return {
+            scale: nextScale,
+            ox: x - worldX * nextScale,
+            oy: y + worldY * nextScale
+        };
+    }
+
+    function worldPoint(view, x, y) {
+        return {
+            x: (x - view.ox) / view.scale,
+            y: (view.oy - y) / view.scale
+        };
+    }
+
+    root.DDSDwgZoomMath = { anchor: anchor, worldPoint: worldPoint };
+}(typeof window !== "undefined" ? window : globalThis));
+
 /* ---- dwg_preview.js ---- */
 /**
  * Embedded DWG preview: lazy client, prefetch, canvas controller.
@@ -12011,12 +12042,10 @@ var API = "/api/documents/";
         y = y === undefined ? height / 2 : y;
         // Keep the world point under the cursor fixed.  Computing it
         // explicitly avoids accumulating error from screen-space deltas.
-        var worldX = (x - this.view.ox) / this.view.scale;
-        var worldY = (this.view.oy - y) / this.view.scale;
-        var nextScale = Math.max(1e-12, Math.min(1e9, this.view.scale * factor));
-        this.view.scale = nextScale;
-        this.view.ox = x - worldX * nextScale;
-        this.view.oy = y + worldY * nextScale;
+        var next = window.DDSDwgZoomMath.anchor(this.view, factor, x, y);
+        this.view.scale = next.scale;
+        this.view.ox = next.ox;
+        this.view.oy = next.oy;
         this.userAdjusted = true;
         this.draw();
     };
@@ -12256,6 +12285,25 @@ var API = "/api/documents/";
         container.appendChild(hint);
     }
 
+    function showFallback(container, docId, selected, text) {
+        message(container, text || "Предпросмотр недоступен.");
+        var url = "";
+        if (selected && selected.kind === "entry") {
+            url = "/api/documents/" + encodeURIComponent(docId) +
+                "/editable/archives/" + encodeURIComponent(selected.archive.id) +
+                "/entries/download?path=" + encodeURIComponent(selected.entry.path);
+        } else if (selected && selected.file && selected.file.id) {
+            url = "/api/documents/" + encodeURIComponent(docId) +
+                "/editable/download?file_id=" + encodeURIComponent(selected.file.id);
+        }
+        if (!url) return;
+        var link = document.createElement("a");
+        link.className = "btn btn--ghost btn--sm";
+        link.href = url;
+        link.textContent = "Скачать оригинал";
+        container.appendChild(link);
+    }
+
     function renderSheets(container, sheets) {
         container.innerHTML = "";
         if (!sheets || !sheets.length) {
@@ -12396,7 +12444,12 @@ var API = "/api/documents/";
             }
             return request.catch(function (error) {
                 if (error && error.name !== "AbortError") {
-                    message(container, (error && error.message) || "Не удалось открыть документ.");
+                    showFallback(
+                        container,
+                        docId,
+                        selected,
+                        (error && error.message) || "Не удалось открыть документ."
+                    );
                 }
             });
         }).catch(function (error) {
@@ -13071,12 +13124,10 @@ var API = "/api/documents/";
         if (!STATE.view) return;
         var x = anchorX === undefined ? STATE.canvas.clientWidth / 2 : anchorX;
         var y = anchorY === undefined ? STATE.canvas.clientHeight / 2 : anchorY;
-        var worldX = (x - STATE.view.ox) / STATE.view.scale;
-        var worldY = (STATE.view.oy - y) / STATE.view.scale;
-        var nextScale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
-        STATE.view.scale = nextScale;
-        STATE.view.ox = x - worldX * nextScale;
-        STATE.view.oy = y + worldY * nextScale;
+        var next = window.DDSDwgZoomMath.anchor(STATE.view, factor, x, y);
+        STATE.view.scale = next.scale;
+        STATE.view.ox = next.ox;
+        STATE.view.oy = next.oy;
         _draw();
         _scheduleVisible();
     }
@@ -14325,12 +14376,12 @@ var API = "/api/documents/";
             if (!STATE.view) return;
             var point = _eventPoint(event, canvas);
             var factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
-            var worldX = (point[0] - STATE.view.ox) / STATE.view.scale;
-            var worldY = (STATE.view.oy - point[1]) / STATE.view.scale;
-            var nextScale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
-            STATE.view.scale = nextScale;
-            STATE.view.ox = point[0] - worldX * nextScale;
-            STATE.view.oy = point[1] + worldY * nextScale;
+            var next = window.DDSDwgZoomMath.anchor(
+                STATE.view, factor, point[0], point[1]
+            );
+            STATE.view.scale = next.scale;
+            STATE.view.ox = next.ox;
+            STATE.view.oy = next.oy;
             _markInteracting();
             _draw();
             _scheduleVisible();

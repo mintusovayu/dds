@@ -278,12 +278,10 @@
         if (!STATE.view) return;
         var x = anchorX === undefined ? STATE.canvas.clientWidth / 2 : anchorX;
         var y = anchorY === undefined ? STATE.canvas.clientHeight / 2 : anchorY;
-        var worldX = (x - STATE.view.ox) / STATE.view.scale;
-        var worldY = (STATE.view.oy - y) / STATE.view.scale;
-        var nextScale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
-        STATE.view.scale = nextScale;
-        STATE.view.ox = x - worldX * nextScale;
-        STATE.view.oy = y + worldY * nextScale;
+        var next = window.DDSDwgZoomMath.anchor(STATE.view, factor, x, y);
+        STATE.view.scale = next.scale;
+        STATE.view.ox = next.ox;
+        STATE.view.oy = next.oy;
         _draw();
         _scheduleVisible();
     }
@@ -1532,12 +1530,12 @@
             if (!STATE.view) return;
             var point = _eventPoint(event, canvas);
             var factor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
-            var worldX = (point[0] - STATE.view.ox) / STATE.view.scale;
-            var worldY = (STATE.view.oy - point[1]) / STATE.view.scale;
-            var nextScale = Math.min(1e9, Math.max(1e-12, STATE.view.scale * factor));
-            STATE.view.scale = nextScale;
-            STATE.view.ox = point[0] - worldX * nextScale;
-            STATE.view.oy = point[1] + worldY * nextScale;
+            var next = window.DDSDwgZoomMath.anchor(
+                STATE.view, factor, point[0], point[1]
+            );
+            STATE.view.scale = next.scale;
+            STATE.view.ox = next.ox;
+            STATE.view.oy = next.oy;
             _markInteracting();
             _draw();
             _scheduleVisible();

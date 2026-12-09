@@ -435,12 +435,10 @@
         y = y === undefined ? height / 2 : y;
         // Keep the world point under the cursor fixed.  Computing it
         // explicitly avoids accumulating error from screen-space deltas.
-        var worldX = (x - this.view.ox) / this.view.scale;
-        var worldY = (this.view.oy - y) / this.view.scale;
-        var nextScale = Math.max(1e-12, Math.min(1e9, this.view.scale * factor));
-        this.view.scale = nextScale;
-        this.view.ox = x - worldX * nextScale;
-        this.view.oy = y + worldY * nextScale;
+        var next = window.DDSDwgZoomMath.anchor(this.view, factor, x, y);
+        this.view.scale = next.scale;
+        this.view.ox = next.ox;
+        this.view.oy = next.oy;
         this.userAdjusted = true;
         this.draw();
     };

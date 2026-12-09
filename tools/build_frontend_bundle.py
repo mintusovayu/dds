@@ -37,6 +37,7 @@ CORE_FILES = (
     "dwg_ruler.js",
     "dwg_tile_plan.js",
     "dwg_client.js",
+    "dwg_zoom_math.js",
     "dwg_preview.js",
     "native_preview.js",
     "editable_format.js",
