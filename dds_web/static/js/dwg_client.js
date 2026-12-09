@@ -31,7 +31,11 @@ var API = "/api/documents/";
                     unavailable.code = "unavailable";
                     throw unavailable;
                 }
-                if (!response.ok) throw new Error("DWG HTTP " + response.status);
+                if (!response.ok) {
+                    var failure = new Error("DWG HTTP " + response.status);
+                    failure.code = "DWG-" + response.status;
+                    throw failure;
+                }
                 return response.json();
             });
     }

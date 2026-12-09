@@ -3131,3 +3131,70 @@ def test_monitor_page_renders_for_admin(admin_page: Page) -> None:
     page.wait_for_timeout(800)
     assert page.locator("#monitor-cards .monitor-card").count() >= 5
     assert "SSE" in page.locator("#monitor-connection").inner_text()
+
+
+def test_search_filters_align_results_bottom(admin_page: Page) -> None:
+    """R-UI-01: фильтры заканчиваются на нижней границе результатов."""
+    page = admin_page
+    page.click("#search-submit")
+    page.wait_for_timeout(900)
+    rail = page.locator("#filters-sidebar").bounding_box()
+    card = page.locator("#search-results-container .card").bounding_box()
+    status = page.locator(".status-bar").bounding_box()
+    assert rail and card and status
+    assert abs((rail["y"] + rail["height"]) - (card["y"] + card["height"])) <= 2
+    assert rail["y"] + rail["height"] <= status["y"] + 1
+
+
+def test_page_size_keeps_pagination_visible(admin_page: Page) -> None:
+    """R-UI-04: смена количества строк не прячет пагинацию."""
+    page = admin_page
+    page.click("#search-submit")
+    page.wait_for_timeout(900)
+    if page.locator("#search-page-size").count() == 0:
+        pytest.skip("smoke corpus has a single results page")
+    page.select_option("#search-page-size", "25")
+    page.wait_for_timeout(1000)
+    pager = page.locator("#search-pagination")
+    assert pager.is_visible()
+    assert page.locator(".search-doc-row").count() == 25
+    box = pager.bounding_box()
+    status = page.locator(".status-bar").bounding_box()
+    assert box and status
+    assert box["y"] + box["height"] <= status["y"] + 1
+
+
+def test_render_mode_is_labelled_pdf(
+    admin_page: Page, seeded_document: dict[str, Any]
+) -> None:
+    """R-UI-05: кнопка режима рендера называется pdf."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".doc-title-block", timeout=15000)
+    label = page.locator('.doc-view-row [data-view-mode="render"]').first
+    assert label.inner_text().strip() == "pdf"
+
+
+def test_open_set_marks_target_section_open(admin_page: Page) -> None:
+    """R-UI-02: openSet открывает секцию комплекта для целевой карточки."""
+    page = admin_page
+    result = page.evaluate(
+        """() => {
+            const docId = 'unit-set-open';
+            window.DdsDocumentRail.openSet(docId);
+            const panel = document.createElement('div');
+            document.body.appendChild(panel);
+            window.DdsDocumentRail.render(panel, {
+                docId: docId, setHtml: '<div>set</div>', setCount: 1
+            });
+            const open = panel.querySelector('[data-rail-section="set"]')
+                .classList.contains('is-open');
+            panel.remove();
+            window.DdsDocumentRail.clearState(docId);
+            return open;
+        }"""
+    )
+    assert result is True

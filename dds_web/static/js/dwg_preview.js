@@ -276,8 +276,7 @@
             self.loading = null;
             if (error && error.name === "AbortError") return null;
             self.setStatus(error.code === "unavailable" ? "DWG для документа недоступен" : (error.message || "Ошибка DWG"));
-            self._pdfFallback();
-            self._showPdfImage();
+            self._pdfFallback(error);
             return null;
         });
         return this.loading;
@@ -397,31 +396,23 @@
         }).catch(function (error) {
             if (self.destroyed || self._layoutRequest !== request) return;
             self.setStatus(error.message || "Ошибка листа");
-            self._pdfFallback();
-            self._showPdfImage();
+            self._pdfFallback(error);
         });
     };
 
-    Preview.prototype._showPdfImage = function () {
-        if (!this.opts.pdfUrl || this._pdfFallbackImage) return;
-        var image = document.createElement("img");
-        image.className = "dwg-embed__pdf-fallback";
-        image.alt = "PDF-рендер документа";
-        image.src = this.opts.pdfUrl;
-        image.style.cssText = "max-width:100%;max-height:70vh;display:block;margin:12px auto";
-        this.container.appendChild(image);
-        this._pdfFallbackImage = image;
-    };
-
-    Preview.prototype._pdfFallback = function () {
-        if (!this.opts.pdfUrl || !this.statusEl) return;
-        var link = document.createElement("a");
+    Preview.prototype._pdfFallback = function (error) {
+        if (!this.statusEl) return;
+        var code = error && error.code ? String(error.code) : "DWG-500";
+        var link = document.createElement("button");
+        link.type = "button";
         link.className = "dwg-embed__fallback";
-        link.href = this.opts.pdfUrl;
-        link.target = "_blank";
-        link.rel = "noopener";
         link.textContent = "Открыть PDF";
-        this.statusEl.appendChild(document.createTextNode(" "));
+        link.addEventListener("click", function () {
+            if (window.DdsWorkspace && window.DdsWorkspace.showPdf) {
+                window.DdsWorkspace.showPdf(this.docId);
+            }
+        }.bind(this));
+        this.statusEl.textContent = "Ошибка " + code + ": " + ((error && error.message) || "DWG недоступен") + " ";
         this.statusEl.appendChild(link);
     };
 
@@ -662,10 +653,6 @@
             document.removeEventListener("dds:fullscreen-change", this._fullscreenListener);
         }
         if (this.loading && this.loading.abort) this.loading.abort();
-        if (this._pdfFallbackImage) {
-            this._pdfFallbackImage.src = "";
-            this._pdfFallbackImage = null;
-        }
         this.container.innerHTML = "";
         delete previews[this.docId];
     };

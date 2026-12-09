@@ -2139,7 +2139,7 @@
             var switchEl = document.createElement("div");
             switchEl.className = "page-view-switch";
             switchEl.innerHTML =
-                '<button type="button" data-view-mode="render" aria-pressed="true">Рендер</button>' +
+                '<button type="button" data-view-mode="render" aria-pressed="true">pdf</button>' +
                 '<button type="button" data-view-mode="text" aria-pressed="false">Текст</button>' +
                 '<button type="button" data-view-mode="native" aria-pressed="false" hidden title="Показать редактируемый документ">Native</button>';
             panelElement.insertBefore(switchEl, panelElement.firstChild);
@@ -6220,6 +6220,7 @@
         // Фильтры последнего запроса — нужны для lazy-загрузки страниц.
         lastApiFilters: null,
         lastTotal: 0,
+        autoReflowPending: false,
         // Keyset cursors by page; page 1 is always offset-based.
         cursors: {},
         // Данные дочерних строк, которые ещё не построены.
@@ -7111,6 +7112,20 @@
 
             // 6. Заполнить таблицу результатов.
             renderResultsTable(data.results, actualQuery === "");
+
+            // 6a. Auto sizing must use the first real row height, not
+            // the empty-table fallback. Re-run page 1 once if it grew.
+            var measuredSize = computeResultsPageSize();
+            if (!pageSizeOverride && SearchState.currentPage === 1 &&
+                measuredSize > SearchState.resultsPerPage &&
+                !SearchState.autoReflowPending) {
+                SearchState.autoReflowPending = true;
+                SearchState.resultsPerPage = measuredSize;
+                SearchRequestState.pageSize = measuredSize;
+                performSearch(actualQuery, 1);
+                return;
+            }
+            SearchState.autoReflowPending = false;
 
             // 7. Отрисовать пагинацию и подогнать число строк под экран.
             renderPaginationControls(data.total, SearchState.currentPage);
@@ -11423,7 +11438,11 @@ var API = "/api/documents/";
                     unavailable.code = "unavailable";
                     throw unavailable;
                 }
-                if (!response.ok) throw new Error("DWG HTTP " + response.status);
+                if (!response.ok) {
+                    var failure = new Error("DWG HTTP " + response.status);
+                    failure.code = "DWG-" + response.status;
+                    throw failure;
+                }
                 return response.json();
             });
     }
@@ -11883,8 +11902,7 @@ var API = "/api/documents/";
             self.loading = null;
             if (error && error.name === "AbortError") return null;
             self.setStatus(error.code === "unavailable" ? "DWG для документа недоступен" : (error.message || "Ошибка DWG"));
-            self._pdfFallback();
-            self._showPdfImage();
+            self._pdfFallback(error);
             return null;
         });
         return this.loading;
@@ -12004,31 +12022,23 @@ var API = "/api/documents/";
         }).catch(function (error) {
             if (self.destroyed || self._layoutRequest !== request) return;
             self.setStatus(error.message || "Ошибка листа");
-            self._pdfFallback();
-            self._showPdfImage();
+            self._pdfFallback(error);
         });
     };
 
-    Preview.prototype._showPdfImage = function () {
-        if (!this.opts.pdfUrl || this._pdfFallbackImage) return;
-        var image = document.createElement("img");
-        image.className = "dwg-embed__pdf-fallback";
-        image.alt = "PDF-рендер документа";
-        image.src = this.opts.pdfUrl;
-        image.style.cssText = "max-width:100%;max-height:70vh;display:block;margin:12px auto";
-        this.container.appendChild(image);
-        this._pdfFallbackImage = image;
-    };
-
-    Preview.prototype._pdfFallback = function () {
-        if (!this.opts.pdfUrl || !this.statusEl) return;
-        var link = document.createElement("a");
+    Preview.prototype._pdfFallback = function (error) {
+        if (!this.statusEl) return;
+        var code = error && error.code ? String(error.code) : "DWG-500";
+        var link = document.createElement("button");
+        link.type = "button";
         link.className = "dwg-embed__fallback";
-        link.href = this.opts.pdfUrl;
-        link.target = "_blank";
-        link.rel = "noopener";
         link.textContent = "Открыть PDF";
-        this.statusEl.appendChild(document.createTextNode(" "));
+        link.addEventListener("click", function () {
+            if (window.DdsWorkspace && window.DdsWorkspace.showPdf) {
+                window.DdsWorkspace.showPdf(this.docId);
+            }
+        }.bind(this));
+        this.statusEl.textContent = "Ошибка " + code + ": " + ((error && error.message) || "DWG недоступен") + " ";
         this.statusEl.appendChild(link);
     };
 
@@ -12269,10 +12279,6 @@ var API = "/api/documents/";
             document.removeEventListener("dds:fullscreen-change", this._fullscreenListener);
         }
         if (this.loading && this.loading.abort) this.loading.abort();
-        if (this._pdfFallbackImage) {
-            this._pdfFallbackImage.src = "";
-            this._pdfFallbackImage = null;
-        }
         this.container.innerHTML = "";
         delete previews[this.docId];
     };
@@ -14836,10 +14842,15 @@ var API = "/api/documents/";
         });
     }
 
+    function openSet(docId) {
+        remember(docId, "set", true);
+    }
+
     window.DdsDocumentRail = {
         render: render,
         updateLayers: updateLayers,
-        clearState: clearState
+        clearState: clearState,
+        openSet: openSet
     };
 }());
 
@@ -15317,8 +15328,11 @@ var API = "/api/documents/";
                 var target = link.getAttribute("data-card-doc-id");
                 var targetName = link.getAttribute("data-card-file-name") || target;
                 if (target && window.DDSApp && window.DDSApp.openDocumentTab) {
-                    // Opening a document by its name always lands on
-                    // Render. DWG remains an explicit tab choice.
+                    // The target card must keep the set rail open and
+                    // show the clicked document as the current item.
+                    if (window.DdsDocumentRail && window.DdsDocumentRail.openSet) {
+                        window.DdsDocumentRail.openSet(target);
+                    }
                     window.DDSApp.openDocumentTab(target, targetName, 0, {
                         previewMode: "render"
                     });
@@ -15464,6 +15478,14 @@ var API = "/api/documents/";
             });
         }
         _fitSetRevisionBadges(panel);
+        var activeItem = panel.querySelector(".doc-card__set-item.is-current");
+        if (activeItem) {
+            var activeLink = activeItem.querySelector(".doc-card__link");
+            if (activeLink && activeLink.focus) activeLink.focus({preventScroll: true});
+            if (activeItem.scrollIntoView) {
+                activeItem.scrollIntoView({block: "nearest", inline: "nearest"});
+            }
+        }
     }
 
 

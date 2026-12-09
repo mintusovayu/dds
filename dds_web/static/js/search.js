@@ -318,6 +318,7 @@
         // Фильтры последнего запроса — нужны для lazy-загрузки страниц.
         lastApiFilters: null,
         lastTotal: 0,
+        autoReflowPending: false,
         // Keyset cursors by page; page 1 is always offset-based.
         cursors: {},
         // Данные дочерних строк, которые ещё не построены.
@@ -1209,6 +1210,20 @@
 
             // 6. Заполнить таблицу результатов.
             renderResultsTable(data.results, actualQuery === "");
+
+            // 6a. Auto sizing must use the first real row height, not
+            // the empty-table fallback. Re-run page 1 once if it grew.
+            var measuredSize = computeResultsPageSize();
+            if (!pageSizeOverride && SearchState.currentPage === 1 &&
+                measuredSize > SearchState.resultsPerPage &&
+                !SearchState.autoReflowPending) {
+                SearchState.autoReflowPending = true;
+                SearchState.resultsPerPage = measuredSize;
+                SearchRequestState.pageSize = measuredSize;
+                performSearch(actualQuery, 1);
+                return;
+            }
+            SearchState.autoReflowPending = false;
 
             // 7. Отрисовать пагинацию и подогнать число строк под экран.
             renderPaginationControls(data.total, SearchState.currentPage);

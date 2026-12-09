@@ -471,8 +471,11 @@
                 var target = link.getAttribute("data-card-doc-id");
                 var targetName = link.getAttribute("data-card-file-name") || target;
                 if (target && window.DDSApp && window.DDSApp.openDocumentTab) {
-                    // Opening a document by its name always lands on
-                    // Render. DWG remains an explicit tab choice.
+                    // The target card must keep the set rail open and
+                    // show the clicked document as the current item.
+                    if (window.DdsDocumentRail && window.DdsDocumentRail.openSet) {
+                        window.DdsDocumentRail.openSet(target);
+                    }
                     window.DDSApp.openDocumentTab(target, targetName, 0, {
                         previewMode: "render"
                     });
@@ -618,6 +621,14 @@
             });
         }
         _fitSetRevisionBadges(panel);
+        var activeItem = panel.querySelector(".doc-card__set-item.is-current");
+        if (activeItem) {
+            var activeLink = activeItem.querySelector(".doc-card__link");
+            if (activeLink && activeLink.focus) activeLink.focus({preventScroll: true});
+            if (activeItem.scrollIntoView) {
+                activeItem.scrollIntoView({block: "nearest", inline: "nearest"});
+            }
+        }
     }
 
 

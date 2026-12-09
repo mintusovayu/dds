@@ -784,3 +784,12 @@ body.search-panel-active #tag-results-wrapper {
         border-radius: 0;
     }
 }
+
+/* Search layout: filters stretch to the results panel bottom. */
+.search-workspace { align-items: stretch; min-height: calc(100vh - var(--statusbar-height) - 92px); }
+.search-main { display: flex; flex-direction: column; min-height: 0; }
+#panel-search .search-filters { align-self: stretch; height: auto; max-height: none; }
+#search-results-container:not(.hidden) { display: flex; flex: 1 1 auto; min-height: 0; }
+#search-results-container .card { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+#search-results-wrapper { flex: 1 1 auto; min-height: 0; overflow: auto; }
+#search-pagination { position: sticky; bottom: 0; z-index: 4; flex: 0 0 auto; background: var(--bg-panel); }

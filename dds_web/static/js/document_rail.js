@@ -248,9 +248,14 @@
         });
     }
 
+    function openSet(docId) {
+        remember(docId, "set", true);
+    }
+
     window.DdsDocumentRail = {
         render: render,
         updateLayers: updateLayers,
-        clearState: clearState
+        clearState: clearState,
+        openSet: openSet
     };
 }());
