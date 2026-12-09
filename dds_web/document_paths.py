@@ -10,7 +10,6 @@ from typing import Any
 
 from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
 from dds_web.api_errors import ApiError, ErrorCode
-from fastapi import HTTPException
 
 _logger = logging.getLogger("dds.paths")
 
@@ -101,8 +100,8 @@ def resolve_editable_primary(ctx: Any, doc_id: str) -> Path:
         record = repository.for_doc(doc_id)
     if record is None:
         if repository is None and editable_repository is None:
-            raise HTTPException(status_code=503, detail="Редактируемые копии недоступны.")
-        raise HTTPException(status_code=404, detail="Редактируемая копия не найдена")
+            raise ApiError(503, ErrorCode.EDITABLE_UNAVAILABLE, "Редактируемые копии недоступны.")
+        raise ApiError(404, ErrorCode.FILE_NOT_FOUND, "Редактируемая копия не найдена")
     return _resolve_runtime_path(ctx, str(record[1]))
 
 
@@ -111,14 +110,14 @@ def resolve_editable_file(ctx: Any, doc_id: str, file_id: int | None = None) -> 
     repository = getattr(ctx, "editable_file_repository", None)
     if repository is None:
         if file_id is not None:
-            raise HTTPException(status_code=503, detail="Редактируемые копии недоступны.")
+            raise ApiError(503, ErrorCode.EDITABLE_UNAVAILABLE, "Редактируемые копии недоступны.")
         return resolve_editable_primary(ctx, doc_id)
     if file_id is None:
         return resolve_editable_primary(ctx, doc_id)
     for item in repository.list_for_doc(doc_id):
         if int(item.get("id") or 0) == file_id:
             return resolve_runtime_path(ctx, str(item.get("file_path") or ""))
-    raise HTTPException(status_code=404, detail="Редактируемая копия не найдена")
+    raise ApiError(404, ErrorCode.FILE_NOT_FOUND, "Редактируемая копия не найдена")
 
 
 def resolve_dwg_source(ctx: Any, doc_id: str, file_id: int | None = None) -> Path:
@@ -138,10 +137,10 @@ def resolve_dwg_source(ctx: Any, doc_id: str, file_id: int | None = None) -> Pat
     try:
         entry = service.first_dwg(path)
         if entry is None:
-            raise HTTPException(status_code=404, detail="DWG inside archive not found")
+            raise ApiError(404, ErrorCode.DWG_NOT_FOUND, "DWG inside archive not found")
         return service.extract(path, entry.path)
     except ArchiveError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise ApiError(422, ErrorCode.ARCHIVE_INVALID, str(exc)) from exc
 
 
 # Compatibility aliases; new code should use editable terminology.

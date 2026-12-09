@@ -24,6 +24,7 @@ from dds_core.domain.dwg_scene import (
     DwgSceneArtifact,
     IDwgSceneService,
 )
+from dds_web.api_errors import ApiError, ErrorCode
 from fastapi import APIRouter, HTTPException
 
 from ..context import DocumentDeps
@@ -64,7 +65,7 @@ def _check_pixmap_limits(pixmap: object) -> None:
 def _asset_service(deps: DocumentDeps) -> DwgAssetService:
     service = getattr(deps, "dwg_asset_service", None)
     if service is None:
-        raise HTTPException(status_code=503, detail="DWG asset renderer недоступен.")
+        raise ApiError(503, ErrorCode.DWG_UNAVAILABLE, "DWG asset renderer недоступен.")
     return service
 
 
@@ -101,7 +102,7 @@ def _resolve_underlay_path(deps: DocumentDeps, doc_id: str, raw: str) -> Path:
 def _service(deps: DocumentDeps) -> IDwgSceneService:
     service = deps.dwg_scene_service
     if service is None:
-        raise HTTPException(status_code=503, detail="DWG viewer недоступен.")
+        raise ApiError(503, ErrorCode.DWG_UNAVAILABLE, "DWG viewer недоступен.")
     return service
 
 
@@ -134,13 +135,13 @@ async def _extract_layout(
     try:
         return await asyncio.wait_for(attempt, timeout=service.timeout_seconds + 5)
     except TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="DWG scene extraction timeout") from exc
+        raise ApiError(504, ErrorCode.DWG_TIMEOUT, "DWG scene extraction timeout") from exc
     except DwgSceneNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="DWG file not found") from exc
+        raise ApiError(404, ErrorCode.DWG_NOT_FOUND, "DWG file not found") from exc
     except DwgSceneTooLargeError as exc:
-        raise HTTPException(status_code=413, detail="DWG file is too large") from exc
+        raise ApiError(413, ErrorCode.DWG_TOO_LARGE, "DWG file is too large") from exc
     except DwgSceneTimeoutError as exc:
-        raise HTTPException(status_code=504, detail="DWG scene extraction timeout") from exc
+        raise ApiError(504, ErrorCode.DWG_TIMEOUT, "DWG scene extraction timeout") from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
     except DwgSceneError as exc:
@@ -164,13 +165,13 @@ async def _extract_impl(
             timeout=getattr(service, "timeout_seconds", 120) + 5,
         )
     except TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="DWG scene extraction timeout") from exc
+        raise ApiError(504, ErrorCode.DWG_TIMEOUT, "DWG scene extraction timeout") from exc
     except DwgSceneNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="DWG file not found") from exc
+        raise ApiError(404, ErrorCode.DWG_NOT_FOUND, "DWG file not found") from exc
     except DwgSceneTooLargeError as exc:
-        raise HTTPException(status_code=413, detail="DWG file is too large") from exc
+        raise ApiError(413, ErrorCode.DWG_TOO_LARGE, "DWG file is too large") from exc
     except DwgSceneTimeoutError as exc:
-        raise HTTPException(status_code=504, detail="DWG scene extraction timeout") from exc
+        raise ApiError(504, ErrorCode.DWG_TIMEOUT, "DWG scene extraction timeout") from exc
     except DwgSceneError as exc:
         raise HTTPException(status_code=500, detail="DWG scene extraction failed") from exc
     except HTTPException:

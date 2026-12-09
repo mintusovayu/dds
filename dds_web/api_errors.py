@@ -17,6 +17,11 @@ class ErrorCode(StrEnum):
     ARCHIVE_INVALID = "archive_invalid"
     EDITABLE_UNAVAILABLE = "editable_unavailable"
     PREVIEW_UNAVAILABLE = "preview_unavailable"
+    DWG_UNAVAILABLE = "dwg_unavailable"
+    DWG_NOT_FOUND = "dwg_not_found"
+    DWG_TOO_LARGE = "dwg_too_large"
+    DWG_TIMEOUT = "dwg_timeout"
+    ASSET_NOT_FOUND = "asset_not_found"
 
 
 class ApiError(HTTPException):
