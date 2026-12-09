@@ -39,6 +39,7 @@ from dds_web.bootstrap.runtime_layout import (
     runtime_layout_errors,
 )
 from dds_web.bootstrap.startup_status import write_startup_status
+from dds_web.bootstrap.startup_telemetry import record_startup_event
 
 
 class StartupReporter:
@@ -234,6 +235,7 @@ def _preflight_database(
                     "INFO:     Миграция выполняется автоматически "
                     f"(mode={migration_mode}); интерактивное подтверждение не требуется."
                 )
+            record_startup_event("backup.started", db_path=str(db_path))
             backup_dir = Path(db_path).parent / "backups"
             backup_keep = int(dds_config.get("backup_keep") or 0)
             try:
@@ -288,21 +290,39 @@ def _preflight_database(
                     f"{backup.get('backup', '')} "
                     f"(quick_check={backup.get('quick_check', '?')})"
                 )
+                record_startup_event(
+                    "backup.completed",
+                    backup=str(backup.get("backup", "")),
+                    quick_check=str(backup.get("quick_check", "")),
+                )
             except Exception as exc:
                 report.stop_heartbeat()
+                record_startup_event("backup.failed", error=str(exc))
                 print(f"WARNING:  Backup перед миграцией не создан: {exc}")
                 print("          Миграция отменена; DDS запустится в recovery-режиме.")
                 return {"ok": False, "error": f"migration backup: {exc}"}
 
             report.stage("database", "применение миграции")
             report.start_heartbeat()
+            migration_started = time.time()
+            record_startup_event("migration.started", schema_before=manager.get_schema_version())
             try:
                 manager.migrate(
                     progress=lambda version, detail: report.stage(
                         "migration", f"{detail} (v{version})"
                     )
                 )
+                record_startup_event(
+                    "migration.completed",
+                    schema_after=manager.get_schema_version(),
+                    duration_ms=round((time.time() - migration_started) * 1000, 1),
+                )
             except Exception as exc:
+                record_startup_event(
+                    "migration.failed",
+                    error=str(exc),
+                    duration_ms=round((time.time() - migration_started) * 1000, 1),
+                )
                 print(f"WARNING:  Не удалось обновить БД: {exc}")
                 print("          DDS запустится с безопасной recovery-БД.")
                 return {"ok": False, "error": f"migration: {exc}"}

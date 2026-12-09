@@ -21,6 +21,7 @@ from ..process_metrics import collect_process_metrics
 from ..runtime_snapshot import build_runtime_snapshot
 from ..supervisor_client import fetch_supervisor_telemetry
 from ..render_telemetry import read_render_events
+from ..bootstrap.startup_telemetry import read_startup_events
 
 router = APIRouter()
 
@@ -202,6 +203,7 @@ async def runtime_snapshot(
     )
     snapshot["supervisor"] = supervisor
     snapshot["render_worker"] = await asyncio.to_thread(read_render_events)
+    snapshot["startup"] = await asyncio.to_thread(read_startup_events)
     return snapshot
 
 

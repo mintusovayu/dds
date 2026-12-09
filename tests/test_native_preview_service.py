@@ -488,3 +488,4 @@ def test_docx_page_break_is_marked(tmp_path: Path) -> None:
     assert "office-page-break" in preview.html
     assert "BEFORE" in preview.html
     assert "AFTER" in preview.html
+

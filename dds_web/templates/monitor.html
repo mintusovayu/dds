@@ -35,6 +35,10 @@
     <div class="monitor__timeline" id="monitor-supervisor"></div>
   </section>
   <section class="monitor__panel">
+    <div class="monitor__bar"><strong>Startup / migration events</strong></div>
+    <div class="monitor__timeline" id="monitor-startup"></div>
+  </section>
+  <section class="monitor__panel">
     <div class="monitor__bar"><strong>Render worker events</strong></div>
     <div class="monitor__timeline" id="monitor-render"></div>
   </section>
@@ -93,6 +97,13 @@
       card("Render worker", ((data.render_worker || {}).events || []).length, (data.render_worker || {}).available ? "telemetry file" : "нет файла"),
     ].join("");
     var sup = (data.supervisor || {}).events || [];
+    var startupEvents = (data.startup || {}).events || [];
+    $("monitor-startup").innerHTML = startupEvents.length ? startupEvents.slice(-20).reverse().map(function (e) {
+      return '<div class="monitor-row"><span class="monitor-row__time">' + esc(new Date((e.timestamp || 0) * 1000).toLocaleTimeString()) +
+        '</span><span class="monitor-row__type">' + esc(e.event_type || "") + '</span><span class="monitor-row__msg">' +
+        esc((e.schema_after != null ? "schema " + e.schema_after + " · " : "") + (e.duration_ms || 0) + " ms · " + (e.error || "")) +
+        '</span></div>';
+    }).join("") : '<div class="monitor-row"><span></span><span></span><span class="monitor-row__msg">Нет startup-событий.</span></div>';
     var renderEvents = (data.render_worker || {}).events || [];
     $("monitor-render").innerHTML = renderEvents.length ? renderEvents.slice(-20).reverse().map(function (e) {
       return '<div class="monitor-row"><span class="monitor-row__time">' + esc(new Date((e.timestamp || 0) * 1000).toLocaleTimeString()) +
