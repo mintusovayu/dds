@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block title %}Мониторинг DDS{% endblock %}
+{% block tabs %}
+<div class="tab active"><span class="tab__label">Мониторинг</span></div>
+{% endblock %}
+{% block content %}
+<div class="monitor" id="monitor-root">
+  <header class="monitor__head">
+    <div>
+      <div class="monitor__kicker">DDS · runtime</div>
+      <h1>Мониторинг</h1>
+      <p class="monitor__sub">События, железо, БД, кэши, supervisor и render-worker.</p>
+    </div>
+    <div class="monitor__actions">
+      <label class="monitor__toggle"><input type="checkbox" id="monitor-pause"> пауза</label>
+      <button type="button" class="btn btn--sm" id="monitor-refresh">Обновить</button>
+    </div>
+  </header>
+  <section class="monitor__cards" id="monitor-cards"></section>
+  <section class="monitor__panel">
+    <div class="monitor__bar">
+      <strong>Timeline</strong>
+      <span id="monitor-connection" class="monitor__dot">подключение…</span>
+      <select id="monitor-severity" class="input monitor__select">
+        <option value="">все уровни</option><option>info</option><option>warning</option><option>error</option><option>debug</option>
+      </select>
+      <select id="monitor-source" class="input monitor__select">
+        <option value="">все источники</option><option>scan</option><option>db</option><option>http</option><option>supervisor</option><option>render</option>
+      </select>
+    </div>
+    <div class="monitor__timeline" id="monitor-timeline"></div>
+  </section>
+  <section class="monitor__panel">
+    <div class="monitor__bar"><strong>Supervisor events</strong></div>
+    <div class="monitor__timeline" id="monitor-supervisor"></div>
+  </section>
+  <section class="monitor__panel">
+    <div class="monitor__bar"><strong>Render worker events</strong></div>
+    <div class="monitor__timeline" id="monitor-render"></div>
+  </section>
+</div>
+<style>
+.monitor{max-width:1500px;margin:0 auto;padding:20px 22px 32px;color:var(--fg-primary)}
+.monitor__head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:16px}
+.monitor__kicker{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--fg-muted)}
+.monitor h1{margin:2px 0 4px;font-size:24px}
+.monitor__sub{margin:0;color:var(--fg-muted);font-size:12px}
+.monitor__actions{display:flex;gap:8px;align-items:center}
+.monitor__toggle{font-size:11px;color:var(--fg-muted)}
+.monitor__cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px}
+.monitor-card{border:1px solid var(--border-color);border-radius:8px;background:var(--bg-sidebar);padding:10px 12px}
+.monitor-card__label{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--fg-muted)}
+.monitor-card__value{font-size:18px;font-weight:650;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.monitor-card__hint{font-size:10px;color:var(--fg-muted);margin-top:2px}
+.monitor__panel{border:1px solid var(--border-color);border-radius:8px;background:var(--bg-sidebar);margin-bottom:12px;overflow:hidden}
+.monitor__bar{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border-color);font-size:12px}
+.monitor__select{width:auto;min-width:130px;padding:4px 8px;height:30px;font-size:11px}
+.monitor__dot{margin-left:auto;font-size:10px;color:var(--fg-muted)}
+.monitor__dot.is-ok{color:var(--color-success,#46c46f)}
+.monitor__timeline{max-height:310px;overflow:auto;font-size:11px}
+.monitor-row{display:grid;grid-template-columns:78px 92px 1fr;gap:10px;padding:7px 12px;border-bottom:1px solid color-mix(in srgb,var(--border-color) 55%,transparent)}
+.monitor-row__time{color:var(--fg-muted);font-variant-numeric:tabular-nums}
+.monitor-row__type{color:var(--fg-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.monitor-row__msg{min-width:0;overflow-wrap:anywhere}
+.monitor-row--error .monitor-row__msg{color:var(--fg-error,#ef6b6b)}
+.monitor-row--warning .monitor-row__msg{color:var(--fg-warning,#d7a44b)}
+.monitor-row__sev{border-radius:3px;padding:1px 5px;font-size:9px;margin-right:6px;background:var(--bg-hover)}
+@media(max-width:700px){.monitor{padding:12px}.monitor__head{display:block}.monitor-row{grid-template-columns:64px 1fr}.monitor-row__type{display:none}}
+</style>
+<script>
+(function () {
+  "use strict";
+  var events = [];
+  var source = null;
+  var max = 300;
+  function $(id) { return document.getElementById(id); }
+  function esc(value) { var d = document.createElement("div"); d.textContent = value == null ? "" : String(value); return d.innerHTML; }
+  function card(label, value, hint) {
+    return '<div class="monitor-card"><div class="monitor-card__label">' + esc(label) +
+      '</div><div class="monitor-card__value">' + esc(value) + '</div><div class="monitor-card__hint">' +
+      esc(hint || "") + '</div></div>';
+  }
+  function renderCards(data) {
+    var p = data.process || {}, db = data.database || {}, q = data.query || {};
+    $("monitor-cards").innerHTML = [
+      card("RSS", (p.rss_mb || 0) + " МБ", "peak " + (p.rss_peak_mb || "—")),
+      card("CPU", (p.cpu_user_seconds || 0) + " c", "system " + (p.cpu_system_seconds || 0) + " c"),
+      card("Threads / FD", (p.threads || "—") + " / " + (p.open_files || "—"), "pid " + (p.pid || "—")),
+      card("DB", db.quick_check || db.state || "—", "schema " + (db.schema_version || "—")),
+      card("Query p95", (q.p95_ms || q.p95 || "—") + " мс", "samples " + (q.samples || "—")),
+      card("Scan", (data.scan || {}).status || "—", (data.scan || {}).phase || ""),
+      card("Telemetry", (data.telemetry || {}).size || 0, "dropped " + ((data.telemetry || {}).dropped || 0)),
+      card("Render worker", ((data.render_worker || {}).events || []).length, (data.render_worker || {}).available ? "telemetry file" : "нет файла"),
+    ].join("");
+    var sup = (data.supervisor || {}).events || [];
+    var renderEvents = (data.render_worker || {}).events || [];
+    $("monitor-render").innerHTML = renderEvents.length ? renderEvents.slice(-20).reverse().map(function (e) {
+      return '<div class="monitor-row"><span class="monitor-row__time">' + esc(new Date((e.timestamp || 0) * 1000).toLocaleTimeString()) +
+        '</span><span class="monitor-row__type">' + esc(e.event_type || "") + '</span><span class="monitor-row__msg">' +
+        esc((e.page != null ? "page " + e.page + " · " : "") + (e.duration_ms || 0) + " ms · " + (e.bytes || 0) + " bytes") +
+        '</span></div>';
+    }).join("") : '<div class="monitor-row"><span></span><span></span><span class="monitor-row__msg">Нет событий render-worker.</span></div>';
+    $("monitor-supervisor").innerHTML = sup.length ? sup.map(function (e) {
+      return '<div class="monitor-row"><span class="monitor-row__time">' + esc(new Date((e.timestamp || 0) * 1000).toLocaleTimeString()) +
+        '</span><span class="monitor-row__type">' + esc(e.event_type || "") + '</span><span class="monitor-row__msg">' + esc(e.message || "") + '</span></div>';
+    }).join("") : '<div class="monitor-row"><span></span><span></span><span class="monitor-row__msg">Нет событий supervisor.</span></div>';
+  }
+  function row(e) {
+    var payload = e.payload || {};
+    var msg = payload.message || payload.error || payload.path || payload.file || JSON.stringify(payload);
+    var sev = e.severity || "info";
+    return '<div class="monitor-row monitor-row--' + esc(sev) + '"><span class="monitor-row__time">' +
+      esc(new Date((e.ts || 0) * 1000).toLocaleTimeString()) + '</span><span class="monitor-row__type">' +
+      esc(e.event_type || "") + '</span><span class="monitor-row__msg"><span class="monitor-row__sev">' +
+      esc(sev) + '</span>' + esc(msg) + '</span></div>';
+  }
+  function renderTimeline() {
+    var sev = $("monitor-severity").value, src = $("monitor-source").value;
+    var list = events.filter(function (e) {
+      if (sev && e.severity !== sev) return false;
+      if (src && (e.source || "").indexOf(src) !== 0 && (e.event_type || "").indexOf(src) !== 0) return false;
+      return true;
+    }).slice(-max).reverse();
+    $("monitor-timeline").innerHTML = list.length ? list.map(row).join("") :
+      '<div class="monitor-row"><span></span><span></span><span class="monitor-row__msg">Нет событий.</span></div>';
+  }
+  function add(e) {
+    events.push(e); if (events.length > 1000) events = events.slice(-1000);
+    renderTimeline();
+  }
+  async function snapshot() {
+    try {
+      var r = await fetch("/api/runtime/snapshot", {cache: "no-store"});
+      if (!r.ok) throw new Error(r.status);
+      renderCards(await r.json());
+    } catch (e) {
+      $("monitor-connection").textContent = "snapshot недоступен";
+    }
+  }
+  function connect() {
+    if (!window.EventSource) return;
+    if (source) source.close();
+    source = new EventSource("/api/telemetry/stream");
+    source.onopen = function () { $("monitor-connection").textContent = "SSE подключён"; $("monitor-connection").className = "monitor__dot is-ok"; };
+    source.onerror = function () { $("monitor-connection").textContent = "SSE переподключение"; $("monitor-connection").className = "monitor__dot"; };
+    source.onmessage = function (msg) { try { add(JSON.parse(msg.data)); } catch (e) {} };
+    source.addEventListener("gap", function () { $("monitor-connection").textContent = "SSE gap"; });
+  }
+  $("monitor-refresh").addEventListener("click", snapshot);
+  $("monitor-severity").addEventListener("change", renderTimeline);
+  $("monitor-source").addEventListener("change", renderTimeline);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { if (source) source.close(); } else { connect(); snapshot(); }
+  });
+  snapshot(); connect();
+  setInterval(function () { if (!$("monitor-pause").checked && !document.hidden) snapshot(); }, 5000);
+})();
+</script>
+{% endblock %}

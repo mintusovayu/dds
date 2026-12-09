@@ -145,6 +145,7 @@ from dds_core.domain import config as core_config
 from .auth import (
     AUTO_LOGIN_OPT_OUT_COOKIE_NAME,
     SESSION_COOKIE_NAME,
+    AdminSessionDep,
     AuthServiceProtocol,
     LoginRequiredDep,
     extract_all_tokens,
@@ -417,6 +418,20 @@ async def index_page(
             "database_mode": getattr(deps, "database_mode", "normal"),
             "database_warning": getattr(deps, "degraded_reason", ""),
         },
+    )
+
+
+@pages_router.get("/monitor", response_class=HTMLResponse)
+async def monitor_page(
+    request: Request,
+    *,
+    session: AdminSessionDep,
+) -> HTMLResponse:
+    """Отдельный экран мониторинга для администратора."""
+    return templates.TemplateResponse(
+        request=request,
+        name="monitor.html",
+        context={"title": "Мониторинг DDS", "session": session},
     )
 
 

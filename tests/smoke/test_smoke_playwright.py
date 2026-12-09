@@ -3120,3 +3120,14 @@ def test_search_layout_screenshot(admin_page: Page, tmp_path) -> None:
     target = tmp_path / "search-layout.png"
     page.screenshot(path=str(target), full_page=False)
     assert target.stat().st_size > 10_000
+
+
+def test_monitor_page_renders_for_admin(admin_page: Page) -> None:
+    """Отдельный экран мониторинга: карточки и timeline."""
+    page = admin_page
+    page.goto("/monitor")
+    page.wait_for_selector("#monitor-root", timeout=10000)
+    assert page.locator("h1").inner_text() == "Мониторинг"
+    page.wait_for_timeout(800)
+    assert page.locator("#monitor-cards .monitor-card").count() >= 5
+    assert "SSE" in page.locator("#monitor-connection").inner_text()
