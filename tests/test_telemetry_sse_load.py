@@ -59,3 +59,34 @@ async def test_100_sse_clients_read_one_event() -> None:
         )
     server.should_exit = True
     thread.join(timeout=10)
+
+
+@pytest.mark.asyncio
+async def test_slow_sse_client_does_not_break_stream() -> None:
+    ring = TelemetryRing(max_events=50)
+    for index in range(60):
+        ring.append(ScanStarted(scan_id=index))
+    app = FastAPI()
+    app.include_router(system.router, prefix="/api")
+    app.dependency_overrides[get_system_deps] = lambda: SimpleNamespace(telemetry_ring=ring)
+    app.dependency_overrides[require_admin] = lambda: SimpleNamespace(user="test")
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.02)
+    async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
+        async with client.stream("GET", "/api/telemetry/stream?lastEventId=0") as response:
+            assert response.status_code == 200
+            await asyncio.sleep(0.8)
+            async for line in response.aiter_lines():
+                if line.startswith("data: "):
+                    break
+    server.should_exit = True
+    thread.join(timeout=10)

@@ -64,6 +64,7 @@ import json
 import logging
 import os
 import re
+import sys
 
 from ..domain.database import IDatabase
 from ..domain.models import (
@@ -164,6 +165,8 @@ class ModuleLoader:
         """
         self._db = db
         self._modules_directory = modules_directory
+        if modules_directory and modules_directory not in sys.path:
+            sys.path.insert(0, modules_directory)
         self._loaded_modules: dict[str, IModule] = {}
 
     # ------------------------------------------------------------------
