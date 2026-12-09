@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-MAX_FILE_BYTES = 64 * 1024 * 1024
+MAX_FILE_BYTES = 256 * 1024 * 1024
+LARGE_DOCX_TEXT_BYTES = 64 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
 MAX_ZIP_ENTRIES = 1000
 MAX_COMPRESSION_RATIO = 100
@@ -265,10 +266,40 @@ def _sanitize(value: str) -> str:
     return "".join(parser.parts)
 
 
+def _docx_text_preview(path: Path, warnings: list[str]) -> NativePreview:
+    """Bounded text/table fallback for large DOCX without media inflation."""
+    from docx import Document
+
+    document = Document(str(path))
+    parts: list[str] = []
+    for paragraph in document.paragraphs:
+        text = paragraph.text.strip()
+        if text:
+            parts.append("<p>" + html.escape(text) + "</p>")
+    for table in document.tables:
+        rows = []
+        for row in table.rows:
+            rows.append(
+                "<tr>"
+                + "".join("<td>" + _cell(cell.text) + "</td>" for cell in row.cells)
+                + "</tr>"
+            )
+        parts.append("<table>" + "".join(rows) + "</table>")
+    warnings.append("large DOCX: text/tables only, images omitted")
+    return NativePreview(
+        "office_html",
+        "python-docx-text",
+        _cap_html("".join(parts)),
+        warnings=warnings[:20],
+    )
+
+
 def _docx(path: Path) -> NativePreview:
     import mammoth
 
     _preflight_ooxml(path)
+    if path.stat().st_size > LARGE_DOCX_TEXT_BYTES:
+        return _docx_text_preview(path, warnings=[])
     with path.open("rb") as source:
         result = mammoth.convert_to_html(source)
     warnings = [message for message in (result.messages or []) if str(message)]

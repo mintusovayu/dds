@@ -281,3 +281,21 @@ def test_oversized_html_is_not_silently_truncated(
     )
     with pytest.raises(OfficePreviewError, match="too large"):
         OfficePreviewService().read(path)
+
+
+def test_large_docx_uses_bounded_text_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from docx import Document
+
+    path = tmp_path / "large.docx"
+    document = Document()
+    document.add_paragraph("LARGE-BODY")
+    document.save(path)
+    monkeypatch.setattr(
+        "dds_core.application.documents.office_preview_service.LARGE_DOCX_TEXT_BYTES", 1
+    )
+    preview = OfficePreviewService().read(path)
+    assert preview.provider == "python-docx-text"
+    assert "LARGE-BODY" in preview.html
+    assert any("images omitted" in warning for warning in preview.warnings)
