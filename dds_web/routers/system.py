@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from dds_core.domain import config as core_config
@@ -18,6 +18,7 @@ from ..config_io import read_config_file
 from ..context import SystemDepsDep
 from ..observability import collect_metrics, parse_thresholds
 from ..process_metrics import collect_process_metrics
+from ..runtime_snapshot import build_runtime_snapshot
 
 router = APIRouter()
 
@@ -179,6 +180,23 @@ async def system_alerts(
     """Только алерты, вычисленные по тем же метрикам."""
     metrics = await system_metrics(request=request, deps=deps, session=session)
     return {"alerts": metrics.get("alerts", [])}
+
+
+@router.get("/runtime/snapshot")
+async def runtime_snapshot(
+    *,
+    request: Request,
+    deps: SystemDepsDep,
+    session: AdminSessionDep,
+) -> dict[str, object]:
+    """One runtime envelope for dashboards and telemetry clients."""
+    metrics = await system_metrics(request=request, deps=deps, session=session)
+    diagnostics = await get_diagnostics(deps=deps, session=session)
+    ring = deps.telemetry_ring
+    telemetry = ring.stats() if ring is not None else {}
+    return build_runtime_snapshot(
+        metrics=metrics, diagnostics=diagnostics, telemetry=telemetry
+    )
 
 
 @router.get("/telemetry/stream")
