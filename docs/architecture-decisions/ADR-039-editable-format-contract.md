@@ -126,3 +126,9 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
   перенесены в `application/documents/`.
 - Старые пути — compatibility wrappers.
 - Facades и публичные импорты сохранены.
+
+## Реализация цикла 8 (DWG grouping)
+
+- `dwg_scene_service`, spatial index и viewport cache перенесены
+  в `application/dwg/`.
+- Старые пути — compatibility wrappers.
