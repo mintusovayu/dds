@@ -3084,3 +3084,31 @@ def test_document_tab_hides_filters_and_uses_full_width(
     editor = page.locator(".editor-content").bounding_box()
     assert doc_panel is not None and editor is not None
     assert doc_panel["width"] >= editor["width"] - 40
+
+
+def test_search_layout_stable_across_themes_and_keyboard(admin_page: Page) -> None:
+    """Компактные фильтры и широкий поиск сохраняют геометрию во всех темах."""
+    page = admin_page
+    results = []
+    for theme in ("dark", "coffee", "green", "nord", "ocean", "paper", "contrast"):
+        page.evaluate("(t) => window.ThemeManager.applyTheme(t)", theme)
+        page.wait_for_timeout(60)
+        values = page.evaluate(
+            """() => {
+                const rail = document.querySelector('#filters-sidebar').getBoundingClientRect();
+                const input = document.querySelector('#search-input').getBoundingClientRect();
+                const editor = document.querySelector('.editor-content').getBoundingClientRect();
+                return {rail: rail.width, input: input.width, editor: editor.width,
+                        overflow: document.documentElement.scrollWidth > window.innerWidth + 1};
+            }"""
+        )
+        assert values["rail"] <= 200, (theme, values)
+        assert values["input"] > values["editor"] * 0.45, (theme, values)
+        assert not values["overflow"], theme
+        results.append(values["rail"])
+    page.evaluate("window.ThemeManager.applyTheme('dark')")
+    assert max(results) - min(results) <= 1
+
+    page.locator("#filter-object").focus()
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.closest('#filters-sidebar') !== null")
