@@ -139,7 +139,7 @@ class DwgSceneService:
             except DwgExtractorError as exc:
                 if "timed out" in str(exc).lower():
                     raise DwgSceneTimeoutError("DWG scene extraction timed out") from exc
-                raise DwgSceneError("DWG scene extraction failed") from exc
+                raise DwgSceneError(f"DWG scene extraction failed: {exc}") from exc
             if artifact.file_sha256 != digest:
                 raise DwgSceneError("scene SHA does not match source")
             artifact = self._enrich(artifact)
@@ -316,7 +316,7 @@ class DwgSceneService:
             except DwgExtractorError as exc:
                 if "timed out" in str(exc).lower():
                     raise DwgSceneTimeoutError("DWG scene extraction timed out") from exc
-                raise DwgSceneError("DWG scene extraction failed") from exc
+                raise DwgSceneError(f"DWG scene extraction failed: {exc}") from exc
             if artifact.file_sha256 != digest:
                 raise DwgSceneError("scene SHA does not match source")
             artifact = self._enrich(artifact)
