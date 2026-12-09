@@ -190,7 +190,7 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
             <div class="boot-side-label">Этапы</div>
             <div class="boot-steps" id="steps">
                 <div class="boot-step" data-phase="config"><span class="boot-step__dot"></span><span>Конфигурация</span></div>
-                <div class="boot-step" data-phase="database"><span class="boot-step__dot"></span><span>Проверка базы</span></div>
+                <div class="boot-step" data-phase="database"><span class="boot-step__dot"></span><span>Подготовка базы</span></div>
                 <div class="boot-step" data-phase="migration"><span class="boot-step__dot"></span><span>Миграция схемы</span></div>
                 <div class="boot-step" data-phase="application"><span class="boot-step__dot"></span><span>Компоненты</span></div>
                 <div class="boot-step" data-phase="server"><span class="boot-step__dot"></span><span>Веб-сервер</span></div>
@@ -293,7 +293,7 @@ const phaseOrder = ["config", "worker_starting", "database", "migration", "appli
 const phaseLabels = {
     config: "Конфигурация",
     worker_starting: "Запуск worker",
-    database: "Проверка базы",
+    database: "Подготовка базы",
     migration: "Миграция схемы",
     application: "Инициализация",
     server: "Веб-сервер",

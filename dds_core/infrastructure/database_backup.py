@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .database_diagnostics import inspect_sqlite
@@ -22,13 +23,29 @@ def _gzip_compress(source: Path, target: Path) -> None:
         shutil.copyfileobj(src, dst, length=1024 * 1024)
 
 
-def compress_database(source: str, target: str) -> str:
+def compress_database(
+    source: str,
+    target: str,
+    *,
+    progress: Callable[[str, int, int], None] | None = None,
+) -> str:
     """Сжимает готовый SQLite-файл в .xz (stdlib lzma)."""
     source_path = Path(source)
     target_path = Path(target)
     if target_path.suffix.lower() == ".xz":
+        total = source_path.stat().st_size
+        done = 0
         with source_path.open("rb") as src, lzma.open(target_path, "wb", preset=6) as dst:
-            shutil.copyfileobj(src, dst, length=1024 * 1024)
+            while True:
+                chunk = src.read(1024 * 1024 * 8)
+                if not chunk:
+                    break
+                dst.write(chunk)
+                done += len(chunk)
+                if progress is not None:
+                    progress("compression", done, total)
+        if progress is not None:
+            progress("compression", total, total)
         return str(target_path)
     # Fallback для старых вызовов: gzip.
     gzip_target = target_path.with_suffix(".gz")
@@ -162,6 +179,7 @@ def create_compressed_backup(
     backup_dir: str,
     *,
     keep: int = 0,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> dict:
     """Создаёт сжатый backup работающей БД и проверяет его."""
     source_path = Path(db_path)
@@ -186,6 +204,8 @@ def create_compressed_backup(
         stamp = f"{stamp}_{suffix}"
     plain = directory / f".dds_backup_{stamp}.db"
     compressed = directory / f"dds_backup_{stamp}.db.xz"
+    if progress is not None:
+        progress("snapshot", 0, source_size)
     source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True, timeout=30)
     target = sqlite3.connect(str(plain))
     try:
@@ -194,7 +214,9 @@ def create_compressed_backup(
         target.close()
         source.close()
     try:
-        result_path = compress_database(str(plain), str(compressed))
+        result_path = compress_database(str(plain), str(compressed), progress=progress)
+        if progress is not None:
+            progress("verify", 0, 1)
         check_path = directory / f".dds_backup_{stamp}.check.db"
         materialize_source(result_path, str(check_path))
         checked = inspect_sqlite(str(check_path))

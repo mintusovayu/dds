@@ -47,6 +47,7 @@ class StartupReporter:
     def __init__(self, status_path: str | None = None) -> None:
         self._started = time.monotonic()
         self._stage = "инициализация"
+        self._detail = ""
         self._status_path = status_path
         self._ready = False
         self._error = ""
@@ -60,6 +61,7 @@ class StartupReporter:
     def stage(self, name: str, detail: str = "") -> None:
         with self._lock:
             self._stage = name
+            self._detail = detail
             suffix = f": {detail}" if detail else ""
             print(f"[{self._elapsed():7.1f}s] {name}{suffix}", flush=True)
             write_startup_status(
@@ -79,15 +81,17 @@ class StartupReporter:
             while not self._stop.wait(interval):
                 with self._lock:
                     stage = self._stage
+                    detail = self._detail
                     elapsed = self._elapsed()
+                message = detail or "операция выполняется"
                 print(
-                    f"[{elapsed:7.1f}s] ... выполняется: {stage}",
+                    f"[{elapsed:7.1f}s] ... {message} (elapsed {elapsed:.0f}s)",
                     flush=True,
                 )
                 write_startup_status(
                     self._status_path,
                     phase=stage,
-                    message="heartbeat",
+                    message=message,
                     ready=self._ready,
                     error=self._error,
                 )
@@ -189,18 +193,47 @@ def _preflight_database(
             try:
                 from dds_core.infrastructure.database_backup import create_compressed_backup
 
-                report.stage("database", "backup перед миграцией")
+                size_gb = Path(db_path).stat().st_size / (1024 ** 3)
+                report.stage(
+                    "database",
+                    f"backup: снимок базы {size_gb:.1f} ГБ и сжатие xz (может занять 20–40 минут)",
+                )
+                report.start_heartbeat(interval=15.0)
+                last_progress = {"key": ""}
+
+                def backup_progress(stage: str, done: int, total: int) -> None:
+                    if stage == "compression" and total:
+                        pct = int(done * 100 / total)
+                        key = f"compression:{pct}"
+                        message = (
+                            f"backup: сжатие базы xz — {pct}% "
+                            f"({done / (1024 ** 3):.1f} из {total / (1024 ** 3):.1f} ГБ)"
+                        )
+                    elif stage == "verify":
+                        key = "verify"
+                        message = "backup: проверка сжатого backup"
+                    else:
+                        key = "snapshot"
+                        message = "backup: создание SQLite-снимка"
+                    if key == last_progress["key"]:
+                        return
+                    last_progress["key"] = key
+                    report.stage("database", message)
+
                 backup = create_compressed_backup(
                     db_path,
                     str(backup_dir),
                     keep=backup_keep,
+                    progress=backup_progress,
                 )
+                report.stop_heartbeat()
                 print(
                     "INFO:     Backup перед миграцией: "
                     f"{backup.get('backup', '')} "
                     f"(quick_check={backup.get('quick_check', '?')})"
                 )
             except Exception as exc:
+                report.stop_heartbeat()
                 print(f"WARNING:  Backup перед миграцией не создан: {exc}")
                 print("          Миграция отменена; DDS запустится в recovery-режиме.")
                 return {"ok": False, "error": f"migration backup: {exc}"}

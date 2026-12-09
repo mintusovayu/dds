@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import time
 from pathlib import Path
 
 from dds_core.infrastructure.database import CURRENT_SCHEMA_VERSION, DatabaseManager
@@ -16,6 +18,19 @@ def test_reporter_prints_stages(capsys) -> None:
     output = capsys.readouterr().out
     assert "database: проверка" in output
     assert "s]" in output
+
+
+def test_heartbeat_keeps_actionable_backup_message(tmp_path: Path) -> None:
+    status = tmp_path / "startup-status.json"
+    reporter = StartupReporter(str(status))
+    reporter.stage("database", "backup: сжатие базы xz — 42%")
+    reporter.start_heartbeat(interval=0.01)
+    time.sleep(0.05)
+    reporter.stop_heartbeat()
+    payload = json.loads(status.read_text(encoding="utf-8"))
+    assert payload["phase"] == "database"
+    assert "сжатие базы" in payload["message"]
+    assert "heartbeat" not in payload["message"]
 
 
 def test_migration_progress_callback(tmp_path: Path) -> None:
