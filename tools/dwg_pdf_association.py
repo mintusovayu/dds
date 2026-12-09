@@ -2,7 +2,7 @@
 
 Правило: каждая DWG получает не более одной PDF. Сначала точное
 совпадение нормализованного имени, затем ограниченный similarity-fallback
-(как в native_file_matcher), иначе DWG помечается unmatched.
+(как в editable_matcher), иначе DWG помечается unmatched.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 from pathlib import Path, PurePosixPath
 
-from dds_core.application.native_file_matcher import match_native_files
+from dds_core.application.editable_matcher import match_editable_files
 
 _PREFIX_LENGTHS = (8, 16, 24, 32, 48)
 _VARIANT_RE = re.compile(
@@ -211,7 +211,7 @@ def run(inventory: Path, output: Path) -> dict[str, object]:
     unmatched = [r for r in associations if not r["pdf_path"]]
 
     # Сравнение с текущим DDS-матчером (направление PDF → native).
-    dds = match_native_files({p: p for p in pdf}, dwg)
+    dds = match_editable_files({p: p for p in pdf}, dwg)
     dds_map = {m.file_path: m.doc_id for m in dds}
     dds_unmatched = [p for p in dwg if p not in dds_map]
     same = sum(1 for r in matched if dds_map.get(str(r["dwg_path"])) == r["pdf_path"])
@@ -229,7 +229,7 @@ def run(inventory: Path, output: Path) -> dict[str, object]:
         {
             "dwg_path": m.file_path,
             "pdf_path": m.doc_id,
-            "method": m.match_kind,
+            "method": m.method,
             "confidence": m.confidence,
         }
         for m in dds
