@@ -31,6 +31,23 @@ The document view switch uses the exact label `pdf` for the render mode.
 
 ## R-UI-06. One search gutter
 
-Every search surface uses `--space-3` (12px): outer left, outer right,
+Every search surface uses `--space-3` (10px): outer left, outer right,
 outer top, filters↔results gap, and the gap above the status bar. Filters
-end exactly at the results panel bottom.
+end exactly at the results panel bottom. The settings button is inset by
+the same 10px from the filter panel and status bar.
+
+## R-UI-07. Filter labels match result-name typography
+
+`WBS`, `Дисциплина`, `Тип документа`, `Имя файла` use the same font family,
+size and weight as the file name in the results table. Color remains the
+filter-label color.
+
+## R-UI-08. View switch typography is shared
+
+`pdf`, `Текст` and `DWG` use identical font family, size, weight and line
+height. The active state changes color only.
+
+## R-UI-09. Settings button inset
+
+The settings button is inset by the search gutter from the filter panel
+border and status bar; it must not cross panel lines.

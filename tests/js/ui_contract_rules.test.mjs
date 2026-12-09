@@ -43,6 +43,7 @@ test("R-UI-05 render label is pdf", () => {
 
 test("R-UI-06 search uses one 12px gutter", () => {
   const css = read("dds_web/static/css/design.css");
+  assert.match(css, /body\.search-panel-active \{ --space-3: 10px; \}/);
   assert.match(css, /body\.search-panel-active \.editor-content\s*\{[^}]*padding:\s*var\(--space-3\)/);
   assert.match(css, /\.search-workspace\s*\{[^}]*gap:\s*var\(--space-3\)/);
 });

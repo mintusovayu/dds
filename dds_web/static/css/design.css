@@ -807,3 +807,27 @@ body.search-panel-active .editor-content {
     height: auto;
     max-height: none;
 }
+
+/* R-UI-06: search gutter is 10px, scoped to the search workspace. */
+body.search-panel-active { --space-3: 10px; }
+body.search-panel-active .editor-content { padding: var(--space-3); }
+.search-workspace { gap: var(--space-3); }
+body.search-panel-active #panel-search .search-filters { padding: var(--space-2-5); }
+body.search-panel-active #panel-search .sidebar__content { padding: 0; }
+body.search-panel-active #panel-search .filter-standard-section {
+    padding-left: 0;
+    border-left: 0;
+}
+body.search-panel-active #panel-search .sidebar__section { margin-bottom: var(--space-3); }
+body.search-panel-active .filter-standard-section .sidebar__section-title,
+body.search-panel-active .filter-name-section .sidebar__section-title {
+    font-size: var(--font-size-sm);
+    font-weight: 400;
+    letter-spacing: normal;
+    text-transform: none;
+}
+.page-view-switch button { font-weight: 400; text-transform: none; }
+body.search-panel-active .settings-fab {
+    left: calc(var(--space-3) * 2);
+    bottom: calc(var(--statusbar-height) + var(--space-3) * 2);
+}

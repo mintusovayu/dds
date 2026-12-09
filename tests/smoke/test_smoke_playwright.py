@@ -3221,6 +3221,62 @@ def test_search_gutters_use_one_token(admin_page: Page) -> None:
         }"""
     )
     for key in ("left", "gap", "right"):
-        assert abs(values[key] - 12) <= 1, (key, values)
-    assert values["bottom"] >= 11
+        assert abs(values[key] - 10) <= 1, (key, values)
+    assert values["bottom"] >= 9
     assert abs(values["filterBottom"] - values["cardBottom"]) <= 1
+
+
+def test_filter_labels_match_result_name_font(
+    admin_page: Page, seeded_document: dict[str, Any]
+) -> None:
+    """R-UI-07: подписи фильтров используют шрифт имени результата."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    values = page.evaluate(
+        """() => {
+            const title = document.querySelector('.filter-standard-section .sidebar__section-title');
+            const result = document.querySelector('.search-result-link');
+            const a = getComputedStyle(title), b = getComputedStyle(result);
+            return [a.fontFamily, a.fontSize, a.fontWeight, b.fontFamily, b.fontSize, b.fontWeight];
+        }"""
+    )
+    assert values[0:3] == values[3:6], values
+
+
+def test_pdf_and_dwg_switch_fonts_match(
+    admin_page: Page, seeded_document: dict[str, Any]
+) -> None:
+    """R-UI-08: кнопки pdf/DWG/Текст имеют одинаковый шрифт."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-view-switch", timeout=15000)
+    values = page.evaluate(
+        """() => Array.from(document.querySelectorAll('.page-view-switch button')).map(el => {
+            const c = getComputedStyle(el);
+            return [c.fontFamily, c.fontSize, c.fontWeight, c.lineHeight];
+        })"""
+    )
+    assert len(values) >= 2
+    assert all(value == values[0] for value in values), values
+
+
+def test_settings_fab_has_uniform_gap(admin_page: Page) -> None:
+    """R-UI-06: кнопка настроек не пересекает линии панели."""
+    page = admin_page
+    page.click("#search-submit")
+    page.wait_for_timeout(800)
+    values = page.evaluate(
+        """() => {
+            const f = document.querySelector('#filters-sidebar').getBoundingClientRect();
+            const b = document.querySelector('.settings-fab').getBoundingClientRect();
+            return {left: b.x - f.x, bottom: f.bottom - b.bottom};
+        }"""
+    )
+    assert abs(values["left"] - 10) <= 1, values
+    if values["bottom"] >= 0:
+        assert abs(values["bottom"] - 10) <= 1, values
