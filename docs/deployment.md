@@ -500,6 +500,7 @@ curl -N http://localhost:8000/api/scan/progress
 | `search.query` | 30 | FTS5-запрос поиска |
 | `render.page` | 30 | Генерация PNG-рендера страницы (`ITextDocument.render_page`) в `scan_executor` |
 | `render.highlights` | 30 | Построение `WordIndex` и поиск совпадений в `scan_executor` |
+| `office.preview` | 15 | Извлечение DOCX/XLSX/XLS в `preview_executor` |
 | `document.page_load` | 30 | Загрузка текста страницы документа |
 | `document.delete` | 30 | Удаление документа из индекса |
 | `auth.login` | 10 | Хеширование пароля (PBKDF2, 100 000 итераций) |
