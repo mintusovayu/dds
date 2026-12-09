@@ -108,6 +108,13 @@ async def dwg_bootstrap(
     deps: DocumentDepsDep,
 ) -> dict:
     scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
+    if not scene.layouts or not scene.entities:
+        payload = scene.to_payload() or {}
+        payload["doc_id"] = doc_id
+        payload["truncated"] = False
+        payload["empty"] = True
+        payload["message"] = "DWG не содержит отображаемых примитивов."
+        return payload
     service = _service(deps)
     limit = limit if isinstance(limit, int) else 50_000
     effective_layout = layout

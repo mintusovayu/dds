@@ -51,3 +51,6 @@ def test_real_scene_and_cache(tmp_path: Path) -> None:
     )
     model = first.for_layout("Model")
     assert model.entities
+    auto = service.extract_layout(str(SAMPLE), "auto")
+    assert auto.entities
+    assert auto.layouts

@@ -24,6 +24,7 @@ from dds_core.domain.dwg_scene import (
     DwgSceneArtifact,
     IDwgSceneService,
 )
+from dds_core.domain.events import DwgSceneFailed
 from dds_web.api_errors import ApiError, ErrorCode
 from fastapi import APIRouter, HTTPException
 
@@ -145,6 +146,15 @@ async def _extract_layout(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
     except DwgSceneError as exc:
+        if deps.event_bus is not None:
+            deps.event_bus.publish(
+                DwgSceneFailed(
+                    source="DwgSceneService",
+                    doc_id=doc_id,
+                    layout="all",
+                    reason=str(exc),
+                )
+            )
         raise HTTPException(status_code=500, detail="DWG scene extraction failed") from exc
 
 
@@ -173,6 +183,15 @@ async def _extract_impl(
     except DwgSceneTimeoutError as exc:
         raise ApiError(504, ErrorCode.DWG_TIMEOUT, "DWG scene extraction timeout") from exc
     except DwgSceneError as exc:
+        if deps.event_bus is not None:
+            deps.event_bus.publish(
+                DwgSceneFailed(
+                    source="DwgSceneService",
+                    doc_id=doc_id,
+                    layout="all",
+                    reason=str(exc),
+                )
+            )
         raise HTTPException(status_code=500, detail="DWG scene extraction failed") from exc
     except HTTPException:
         raise

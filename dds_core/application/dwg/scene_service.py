@@ -131,9 +131,10 @@ class DwgSceneService:
                         self._layout_weights[key] = self._artifact_weight(disk_cached)
                         self._layout_bytes += self._layout_weights[key]
                     return disk_cached
+            extractor_layout = None if layout in {"", "auto"} else layout
             try:
                 artifact = self._extractor.extract(
-                    str(source), limits=self._limits, layout=layout
+                    str(source), limits=self._limits, layout=extractor_layout
                 )
             except DwgExtractorError as exc:
                 if "timed out" in str(exc).lower():

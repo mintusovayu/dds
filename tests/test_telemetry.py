@@ -68,3 +68,14 @@ def test_ring_events_after_and_gap() -> None:
     events, gap = ring.events_after(99)
     assert events == []
     assert gap is False
+
+
+def test_http_500_is_error_and_dwg_is_error() -> None:
+    from dds_core.domain.events import DwgSceneFailed, RequestCompleted
+
+    ring = TelemetryRing()
+    ring.append(RequestCompleted(path="/api/dwg", status_code=500))
+    ring.append(DwgSceneFailed(doc_id="x", layout="auto", reason="version"))
+    events = ring.snapshot()
+    assert events[0]["severity"] == "error"
+    assert events[1]["severity"] == "error"

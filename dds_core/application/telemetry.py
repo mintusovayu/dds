@@ -18,6 +18,7 @@ SEVERITY_BY_PREFIX = (
     ("file.processing_failed", "warning"),
     ("background_task.failed", "error"),
     ("module.load_failed", "error"),
+    ("dwg.", "error"),
     ("coord.anomaly_detected", "warning"),
     ("http.", "debug"),
 )
@@ -58,6 +59,17 @@ class TelemetryEvent:
                 "event_id",
             }
         }
+        severity = severity_for(event.event_type)
+        if event.event_type.startswith("http."):
+            status = payload.get("status_code", payload.get("status"))
+            try:
+                code = int(status or 0)
+            except (TypeError, ValueError):
+                code = 0
+            if code >= 500:
+                severity = "error"
+            elif code >= 400:
+                severity = "warning"
         return cls(
             schema_version=1,
             event_id=event_id,
@@ -65,7 +77,7 @@ class TelemetryEvent:
             ts=float(event.timestamp or time.time()),
             source=event.source,
             stage=event.stage,
-            severity=severity_for(event.event_type),
+            severity=severity,
             correlation_id=event.correlation_id,
             payload=payload,
         )

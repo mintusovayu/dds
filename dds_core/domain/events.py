@@ -989,3 +989,13 @@ class ScanPhaseCompleted(Event):
     scan_id: int = 0
     phase: str = ""
     duration_ms: float = 0.0
+
+
+@dataclass(frozen=True)
+class DwgSceneFailed(Event):
+    """DWG scene extraction failed with a diagnostic reason."""
+
+    event_type: ClassVar[str] = "dwg.scene.failed"
+    doc_id: str = ""
+    layout: str = ""
+    reason: str = ""
