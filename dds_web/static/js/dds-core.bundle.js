@@ -12341,16 +12341,37 @@ var API = "/api/documents/";
         container.appendChild(hint);
     }
 
-    function showFallback(container, docId, selected, text) {
-        var url = "";
+    function downloadUrl(docId, selected) {
         if (selected && selected.kind === "entry") {
-            url = "/api/documents/" + encodeURIComponent(docId) +
+            return "/api/documents/" + encodeURIComponent(docId) +
                 "/editable/archives/" + encodeURIComponent(selected.archive.id) +
                 "/entries/download?path=" + encodeURIComponent(selected.entry.path);
-        } else if (selected && selected.file && selected.file.id) {
-            url = "/api/documents/" + encodeURIComponent(docId) +
+        }
+        if (selected && selected.file && selected.file.id) {
+            return "/api/documents/" + encodeURIComponent(docId) +
                 "/editable/download?file_id=" + encodeURIComponent(selected.file.id);
         }
+        return "";
+    }
+
+    function showNotice(container, text, url) {
+        var notice = document.createElement("div");
+        notice.className = "native-preview__notice";
+        var label = document.createElement("span");
+        label.textContent = text;
+        notice.appendChild(label);
+        if (url) {
+            var link = document.createElement("a");
+            link.className = "btn btn--ghost btn--sm";
+            link.href = url;
+            link.textContent = "Скачать оригинал";
+            notice.appendChild(link);
+        }
+        container.insertBefore(notice, container.firstChild);
+    }
+
+    function showFallback(container, docId, selected, text) {
+        var url = downloadUrl(docId, selected);
         if (window.DdsPreviewFallback) {
             window.DdsPreviewFallback.show(container, text, url);
         } else {
@@ -12464,6 +12485,15 @@ var API = "/api/documents/";
                 renderSheets(container, payload.sheets || []);
             } else {
                 message(container, "Формат доступен только для скачивания.");
+            }
+            var notices = payload.warnings || [];
+            if (notices.some(function (w) { return /images omitted/i.test(String(w)); })) {
+                showNotice(
+                    container,
+                    "Крупный DOCX: показаны только текст и таблицы, изображения опущены.",
+                    downloadUrl(docId, window.DdsEditableFormat
+                        ? window.DdsEditableFormat.getSelected(docId) : null)
+                );
             }
         });
     }
