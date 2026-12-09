@@ -1008,6 +1008,8 @@
                         self._fallbackToThumbnail(pageNumber, signal);
                     } else if (error.status === 500 || error.status === 504) {
                         self._fallbackToText(pageNumber, signal);
+                    } else if (error.status === 413 || error.status === 422) {
+                        self._fallbackToText(pageNumber, signal);
                     } else {
                         container.innerHTML =
                             '<div class="alert alert--error">' +

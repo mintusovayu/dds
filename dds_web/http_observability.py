@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 import time
+import uuid
 from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
 from urllib.parse import quote
@@ -29,10 +31,19 @@ async def events_middleware(
     stats = getattr(request.app.state, "request_stats", None)
     start_time = time.monotonic()
     status_code = 500
+    headers = getattr(request, "headers", {})
+    supplied = headers.get("X-Correlation-ID", "") if hasattr(headers, "get") else ""
+    correlation_id = (
+        supplied if re.fullmatch(r"[A-Za-z0-9._-]{8,128}", supplied) else uuid.uuid4().hex
+    )
+    if getattr(request, "state", None) is not None:
+        request.state.correlation_id = correlation_id
     if publish_http:
         event_bus.publish(RequestStarted(method=request.method, path=request.url.path))
     try:
         response = await call_next(request)
+        if hasattr(response, "headers"):
+            response.headers["X-Correlation-ID"] = correlation_id
         status_code = response.status_code
         return response
     finally:
