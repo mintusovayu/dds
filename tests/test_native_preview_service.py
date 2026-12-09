@@ -317,3 +317,20 @@ def test_xlsx_cell_colors_are_preserved(tmp_path: Path) -> None:
     assert "background-color:#ffcc00" in html
     assert "color:#ff0000" in html
     assert "font-weight:bold" in html
+
+
+def test_xlsx_images_are_rendered(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+    from openpyxl.drawing.image import Image as XLImage
+    from PIL import Image
+
+    image_path = tmp_path / "pic.png"
+    Image.new("RGB", (4, 4), "red").save(image_path)
+    path = tmp_path / "image.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = "IMAGE"
+    ws.add_image(XLImage(str(image_path)), "C3")
+    wb.save(path)
+    preview = OfficePreviewService().read(path)
+    assert 'class="office-sheet-image"' in preview.sheets[0]["html"]

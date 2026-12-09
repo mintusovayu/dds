@@ -7,6 +7,7 @@ renderer-neutral payload for the web layer.
 
 from __future__ import annotations
 
+import base64
 import html
 import re
 import xml.etree.ElementTree as ET
@@ -378,7 +379,27 @@ def _xlsx(path: Path) -> NativePreview:
                 if (row_index, 1) in covered:
                     continue
                 rows.append("<tr" + height_attr + ">" + "".join(cells) + "</tr>")
-            sheet_html = _cap_html(colgroup + "<table>" + "".join(rows) + "</table>")
+            gallery = []
+            image_bytes = 0
+            for image in list(getattr(worksheet, "_images", []))[:20]:
+                try:
+                    data = image._data()
+                except Exception:
+                    continue
+                if len(data) > 2 * 1024 * 1024 or image_bytes + len(data) > 8 * 1024 * 1024:
+                    warnings.append("sheet image skipped by size limit")
+                    continue
+                image_bytes += len(data)
+                encoded = base64.b64encode(data).decode("ascii")
+                gallery.append(
+                    f'<img class="office-sheet-image" src="data:image/png;base64,{encoded}"'
+                    f' alt="{html.escape(worksheet.title)}">'
+                )
+            if gallery:
+                warnings.append("sheet images shown after table")
+            sheet_html = _cap_html(
+                colgroup + "<table>" + "".join(rows) + "</table>" + "".join(gallery)
+            )
             sheets.append({"name": worksheet.title, "html": sheet_html})
     finally:
         workbook.close()
