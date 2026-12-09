@@ -70,7 +70,7 @@
     powershell -ExecutionPolicy Bypass -File .\target_prepare_windows.ps1 `
       -DdsRoot C:\DDS\app `
       -CorpusRoot D:\РД `
-      -ReleaseZip C:\DDS\DDS_CUTOVER\dds-1.2.208.zip `
+      -ReleaseZip C:\DDS\DDS_CUTOVER\dds-1.2.209.zip `
       -Port 8000
 
 .EXAMPLE
@@ -99,7 +99,7 @@ param(
     [int]$Port = 0,
     [string]$DocId = '',
     [string]$ExpectedSidecarSha256 = 'dedee6545c870cb946a5b2d1306fe13c2184ae1bc7b2213e93c8c5c93f594198',
-    [string]$ExpectedReleaseSha256 = 'b83344429dce2f9a0bde621d79c98a0072a547ed5640245d72fd1542e9741591',
+    [string]$ExpectedReleaseSha256 = '5b56aabcbd7a19098df6fd08846d004651c84177c52a157e5d002a024eb3d76c',
     [switch]$SkipDeploy,
     [int]$AuditTimeoutSeconds = 180,
     [switch]$OpenBrowser
