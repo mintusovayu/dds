@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 
 class MemoryLimitError(RuntimeError):
@@ -139,3 +142,41 @@ _BUDGET = MemoryBudget()
 def reserve_memory(estimated_bytes: int) -> _Reservation:
     """Reserve estimated memory for one preview/render operation."""
     return _BUDGET.reserve(estimated_bytes)
+
+
+
+def _concurrency(name: str, default: int = 4) -> int:
+    try:
+        return max(1, int(os.environ.get(name, str(default))))
+    except ValueError:
+        return default
+
+
+_PREVIEW_SLOTS = asyncio.Semaphore(_concurrency("DDS_PREVIEW_CONCURRENCY"))
+_ARCHIVE_SLOTS = asyncio.Semaphore(_concurrency("DDS_ARCHIVE_CONCURRENCY"))
+
+
+@asynccontextmanager
+async def preview_slot(timeout: float = 5.0) -> AsyncIterator[None]:
+    """Bound concurrent Office previews in this process."""
+    try:
+        await asyncio.wait_for(_PREVIEW_SLOTS.acquire(), timeout=timeout)
+    except TimeoutError as exc:
+        raise MemoryLimitError("Очередь preview перегружена.") from exc
+    try:
+        yield
+    finally:
+        _PREVIEW_SLOTS.release()
+
+
+@asynccontextmanager
+async def archive_slot(timeout: float = 5.0) -> AsyncIterator[None]:
+    """Bound concurrent archive extractions in this process."""
+    try:
+        await asyncio.wait_for(_ARCHIVE_SLOTS.acquire(), timeout=timeout)
+    except TimeoutError as exc:
+        raise MemoryLimitError("Очередь распаковки перегружена.") from exc
+    try:
+        yield
+    finally:
+        _ARCHIVE_SLOTS.release()

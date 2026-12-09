@@ -45,3 +45,17 @@ def test_memory_budget_rejects_single_oversize() -> None:
 
     with pytest.raises(MemoryLimitError):
         MemoryBudget(limit_mb=1).reserve(2 * 1024 * 1024)
+
+
+def test_preview_and_archive_slots_are_reentrant() -> None:
+    import asyncio
+
+    from dds_core.application.memory_guard import archive_slot, preview_slot
+
+    async def scenario() -> None:
+        async with preview_slot():
+            pass
+        async with archive_slot():
+            pass
+
+    asyncio.run(scenario())
