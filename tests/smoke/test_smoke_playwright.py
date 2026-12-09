@@ -3280,3 +3280,39 @@ def test_settings_fab_has_uniform_gap(admin_page: Page) -> None:
     assert abs(values["left"] - 10) <= 1, values
     if values["bottom"] >= 0:
         assert abs(values["bottom"] - 10) <= 1, values
+
+
+def test_document_card_gutters_are_10px(
+    admin_page: Page, seeded_document: dict[str, Any]
+) -> None:
+    """R-UI-06: все зазоры карточки документа равны 10px."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".doc-title-block", timeout=15000)
+    values = page.evaluate(
+        """() => {
+            const panel = document.querySelector('.tab-panel.active:not(#panel-search)');
+            const pick = (sel, prop) => {
+                const el = panel.querySelector(sel);
+                return el ? getComputedStyle(el)[prop] : null;
+            };
+            return {
+                cardPadding: pick(':scope > .card', 'paddingTop'),
+                bodyGap: pick('.doc-body', 'gap'),
+                headerGap: pick('.doc-header', 'gap'),
+                headerMargin: pick('.doc-header', 'marginBottom'),
+                docCardPadding: pick('.doc-card', 'paddingTop'),
+                docCardMargin: pick('.doc-card', 'marginTop'),
+                navGap: pick('.doc-nav-controls', 'gap'),
+                navMargin: pick('.doc-nav-controls', 'marginBottom'),
+                viewGap: pick('.doc-view-row', 'gap'),
+                setPadding: pick('.doc-set-panel', 'paddingTop'),
+                pagePadding: pick('.page-text', 'paddingTop'),
+            };
+        }"""
+    )
+    for key, value in values.items():
+        assert value == "10px", (key, values)

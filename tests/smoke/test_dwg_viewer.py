@@ -1309,7 +1309,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
         })"""
     )
     assert frame_gaps == {
-        "body": "12px", "relations": "12px", "cardTop": "12px"
+        "body": "10px", "relations": "10px", "cardTop": "10px"
     }, frame_gaps
 
     # Fullscreen is the existing document fullscreen, not a browser modal.

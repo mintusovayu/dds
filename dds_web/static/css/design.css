@@ -831,3 +831,33 @@ body.search-panel-active .settings-fab {
     left: calc(var(--space-3) * 2);
     bottom: calc(var(--statusbar-height) + var(--space-3) * 2);
 }
+
+/* R-UI-06: every gap inside a document card uses the same 10px gutter. */
+.tab-panel[data-panel-id^="doc-"] { --space-3: 10px; }
+.tab-panel[data-panel-id^="doc-"] > .card {
+    padding: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+.tab-panel[data-panel-id^="doc-"] .doc-body { gap: var(--space-3); }
+.tab-panel[data-panel-id^="doc-"] .doc-header {
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+.tab-panel[data-panel-id^="doc-"] .doc-title-block .card__title { margin-bottom: var(--space-3); }
+.tab-panel[data-panel-id^="doc-"] .doc-card {
+    margin: var(--space-3) 0;
+    padding: var(--space-3);
+}
+.tab-panel[data-panel-id^="doc-"] .doc-card__section { margin-top: var(--space-3); }
+.tab-panel[data-panel-id^="doc-"] .doc-card__section h4 { margin: 0 0 var(--space-3); }
+.tab-panel[data-panel-id^="doc-"] .doc-nav-controls {
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+.tab-panel[data-panel-id^="doc-"] .doc-view-row { gap: var(--space-3); }
+.tab-panel[data-panel-id^="doc-"] .doc-set-panel { padding: var(--space-3); }
+.tab-panel[data-panel-id^="doc-"] .doc-page-controls { gap: var(--space-3); }
+.tab-panel[data-panel-id^="doc-"] .page-text { padding: var(--space-3); }
+
+body:not(.search-panel-active) { --space-3: 10px; }
+body:not(.search-panel-active) .editor-content { padding: var(--space-3); }
