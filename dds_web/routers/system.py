@@ -14,14 +14,14 @@ from fastapi.responses import StreamingResponse
 
 from ..auth import AdminSessionDep
 from ..bootstrap.config_contract import resolve_path_value
+from ..bootstrap.startup_telemetry import read_startup_events
 from ..config_io import read_config_file
 from ..context import SystemDepsDep
 from ..observability import collect_metrics, parse_thresholds
 from ..process_metrics import collect_process_metrics
+from ..render_telemetry import read_render_events
 from ..runtime_snapshot import build_runtime_snapshot
 from ..supervisor_client import fetch_supervisor_telemetry
-from ..render_telemetry import read_render_events
-from ..bootstrap.startup_telemetry import read_startup_events
 
 router = APIRouter()
 

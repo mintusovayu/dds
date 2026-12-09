@@ -81,12 +81,14 @@ async def test_slow_sse_client_does_not_break_stream() -> None:
         if server.started:
             break
         time.sleep(0.02)
-    async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
-        async with client.stream("GET", "/api/telemetry/stream?lastEventId=0") as response:
-            assert response.status_code == 200
-            await asyncio.sleep(0.8)
-            async for line in response.aiter_lines():
-                if line.startswith("data: "):
-                    break
+    async with (
+        httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client,
+        client.stream("GET", "/api/telemetry/stream?lastEventId=0") as response,
+    ):
+        assert response.status_code == 200
+        await asyncio.sleep(0.8)
+        async for line in response.aiter_lines():
+            if line.startswith("data: "):
+                break
     server.should_exit = True
     thread.join(timeout=10)
