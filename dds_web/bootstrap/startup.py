@@ -379,6 +379,12 @@ async def _startup_runtime_impl(
                 core_config.SESSION_CLEANUP_INTERVAL_SECONDS,
             )
         )
+        telemetry_collector = getattr(runtime_context, "telemetry_collector", None)
+        if telemetry_collector is not None:
+            app.state.telemetry_task = app.state.background_tasks.start(
+                "telemetry", telemetry_collector.run()
+            )
+            print("INFO:     Telemetry collector запущен")
         print("INFO:     Фоновая очистка сессий запущена")
         if scan_event_store is not None:
             app.state.scan_event_cleanup_task = app.state.background_tasks.start(

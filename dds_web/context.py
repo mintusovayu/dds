@@ -20,6 +20,7 @@ from dds_core.application.search_engine import SearchEngine
 from dds_core.application.search_enrichment_cache import SearchEnrichmentCache
 from dds_core.application.search_suggestion_service import SearchSuggestionService
 from dds_core.application.tag_lookup_service import TagLookupService
+from dds_core.application.telemetry import TelemetryCollector, TelemetryRing
 from dds_core.application.word_index_cache import WordIndexCache
 from dds_core.domain.documents import ITextExtractor
 from dds_core.domain.dwg_scene import (
@@ -95,6 +96,8 @@ class APIContext:
         render_socket: str | None = None,
         search_enrichment_cache: SearchEnrichmentCache | None = None,
         cache_budget: CacheBudget | None = None,
+        telemetry_ring: TelemetryRing | None = None,
+        telemetry_collector: TelemetryCollector | None = None,
         rb_doc_card_importer: RbDocCardImporterProtocol | None = None,
         search_suggestion_service: SearchSuggestionService | None = None,
         tag_lookup_service: TagLookupService | None = None,
@@ -151,6 +154,8 @@ class APIContext:
         self.render_socket = render_socket
         self.search_enrichment_cache = search_enrichment_cache
         self.cache_budget = cache_budget
+        self.telemetry_ring = telemetry_ring
+        self.telemetry_collector = telemetry_collector
         self.rb_doc_card_importer = rb_doc_card_importer
         self._scan_task: asyncio.Task[None] | None = None
         self._scan_lock = asyncio.Lock()
@@ -251,6 +256,7 @@ class SystemDeps:
     render_cache: PageRenderCache | None = None
     enrichment_cache: SearchEnrichmentCache | None = None
     cache_budget: CacheBudget | None = None
+    telemetry_ring: TelemetryRing | None = None
 
 
 @dataclass(frozen=True)
@@ -440,6 +446,7 @@ def get_system_deps(ctx: APIContext = Depends(get_context)) -> SystemDeps:
         render_cache=ctx.render_cache,
         enrichment_cache=ctx.search_enrichment_cache,
         cache_budget=ctx.cache_budget,
+        telemetry_ring=ctx.telemetry_ring,
     )
 
 

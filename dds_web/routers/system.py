@@ -176,6 +176,21 @@ async def system_alerts(
     return {"alerts": metrics.get("alerts", [])}
 
 
+@router.get("/telemetry/events")
+async def telemetry_events(
+    *,
+    deps: SystemDepsDep,
+    session: AdminSessionDep,
+    limit: int = 200,
+) -> dict[str, object]:
+    """Recent telemetry envelopes and bounded-ring statistics."""
+    _ = session
+    ring = deps.telemetry_ring
+    if ring is None:
+        return {"events": [], "stats": {}}
+    return {"events": ring.snapshot(limit), "stats": ring.stats()}
+
+
 @router.get("/diagnostics")
 async def get_diagnostics(
     *,

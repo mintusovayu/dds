@@ -16,3 +16,40 @@ def test_telemetry_envelope_and_ring() -> None:
     assert events[1]["severity"] == "error"
     assert events[0]["payload"]["scan_id"] == 7
     assert ring.stats()["size"] == 2
+
+
+def test_collector_consumes_events() -> None:
+    import asyncio
+
+    from dds_core.application.telemetry import TelemetryCollector
+
+    class _Sub:
+        def __init__(self):
+            self.queue = asyncio.Queue()
+
+        async def get(self):
+            return await self.queue.get()
+
+    class _Bus:
+        def __init__(self):
+            self.sub = _Sub()
+
+        def subscribe(self, *_args, **_kwargs):
+            return self.sub
+
+    async def scenario():
+        bus = _Bus()
+        ring = TelemetryRing(max_events=2)
+        collector = TelemetryCollector(bus, ring)
+        task = asyncio.create_task(collector.run())
+        await asyncio.sleep(0)
+        bus.sub.queue.put_nowait(ScanStarted(scan_id=1))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        return ring.snapshot()
+
+    assert asyncio.run(scenario())[0]["payload"]["scan_id"] == 1

@@ -102,3 +102,22 @@ class TelemetryRing:
                 "max_events": self._max_events,
                 "dropped": self.dropped,
             }
+
+
+class TelemetryCollector:
+    """Consume all bus events into a bounded ring."""
+
+    def __init__(self, bus: Any, ring: TelemetryRing) -> None:
+        self._bus = bus
+        self.ring = ring
+        self._subscription: Any = None
+        self._task: Any = None
+
+    async def run(self) -> None:
+        self._subscription = self._bus.subscribe(None, max_queue_size=1000)
+        try:
+            while True:
+                event = await self._subscription.get()
+                self.ring.append(event)
+        except Exception:
+            return

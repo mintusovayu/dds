@@ -11,6 +11,7 @@ from dds_core.application.document_relation_service import DocumentRelationServi
 from dds_core.application.highlights_service import HighlightsService
 from dds_core.application.render_cache import PageRenderCache
 from dds_core.application.search_enrichment_cache import SearchEnrichmentCache
+from dds_core.application.telemetry import TelemetryCollector, TelemetryRing
 from dds_core.application.word_index_cache import WordIndexCache
 from dds_core.domain import config as core_config
 from dds_core.domain.event_bus import IEventBus
@@ -31,6 +32,7 @@ class RuntimeContext:
     api_context: APIContext
     word_index_cache: WordIndexCache
     document_relation_service: DocumentRelationService
+    telemetry_collector: TelemetryCollector
 
 
 def create_api_context(
@@ -52,6 +54,8 @@ def create_api_context(
     recovery_source: str,
 ) -> RuntimeContext:
     cache_budget = CacheBudget(name="preview")
+    telemetry_ring = TelemetryRing()
+    telemetry_collector = TelemetryCollector(event_bus, telemetry_ring)
     render_cache = PageRenderCache(
         max_entries=core_config.RENDER_CACHE_ENTRIES,
         max_bytes=core_config.RENDER_CACHE_MAX_BYTES,
@@ -107,6 +111,8 @@ def create_api_context(
         scan_event_store=scan_event_store,
         render_socket=render_socket,
         cache_budget=cache_budget,
+        telemetry_ring=telemetry_ring,
+        telemetry_collector=telemetry_collector,
         search_enrichment_cache=SearchEnrichmentCache(
             max_entries=core_config.SEARCH_ENRICHMENT_CACHE_SIZE,
             ttl_seconds=core_config.SEARCH_ENRICHMENT_CACHE_TTL_SECONDS,
@@ -139,4 +145,6 @@ def create_api_context(
             else None
         ),
     )
-    return RuntimeContext(api_context, word_index_cache, document_relation_service)
+    return RuntimeContext(
+        api_context, word_index_cache, document_relation_service, telemetry_collector
+    )

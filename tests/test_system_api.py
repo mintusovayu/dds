@@ -114,6 +114,10 @@ def test_diagnostics_collects_stats(tmp_path: Path) -> None:
         render_cache=render_cache,
         enrichment_cache=enrichment,
         cache_budget=SimpleNamespace(stats=lambda: {"used": 5, "limit": 10}),
+        telemetry_ring=SimpleNamespace(
+            snapshot=lambda _limit: [{"event_type": "scan.started"}],
+            stats=lambda: {"size": 1},
+        ),
     )
     with _client(deps) as client:
         response = client.get("/api/diagnostics")
