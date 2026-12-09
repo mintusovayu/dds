@@ -37,7 +37,7 @@ def test_extract_rejects_actual_size_over_cap(
     path = tmp_path / "big.zip"
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("a.dwg", b"0123456789")
-    monkeypatch.setattr("dds_core.infrastructure.archive_service._MAX_DWG", 4)
+    monkeypatch.setattr("dds_core.infrastructure.archive_readers._MAX_DWG", 4)
     with pytest.raises(ArchiveError, match="too large"):
         ArchiveService(tmp_path / "cache").extract(path, "a.dwg")
 

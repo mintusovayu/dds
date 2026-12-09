@@ -73,7 +73,7 @@ def test_rejects_zip_bomb_ratio(tmp_path: Path) -> None:
 
 
 def test_rejects_too_many_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("dds_core.infrastructure.archive_service._MAX_ENTRIES", 2)
+    monkeypatch.setattr("dds_core.infrastructure.archive_readers._MAX_ENTRIES", 2)
     path = tmp_path / "many.zip"
     with zipfile.ZipFile(path, "w") as archive:
         for index in range(3):
@@ -126,3 +126,17 @@ def test_archive_entry_download_route(tmp_path: Path) -> None:
     )
     assert Path(response.path).read_bytes() == b"ok"
     assert response.filename == "readme.txt"
+
+
+def test_zip_reader_is_independent_adapter(tmp_path: Path) -> None:
+    from dds_core.infrastructure.archive_readers import ZipArchiveReader
+
+    path = tmp_path / "reader.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("drawing.dwg", b"DWG")
+    reader = ZipArchiveReader()
+    entries = reader.entries(path)
+    assert entries[0].path == "drawing.dwg"
+    target = tmp_path / "out.dwg"
+    reader.extract(path, "drawing.dwg", target)
+    assert target.read_bytes() == b"DWG"
