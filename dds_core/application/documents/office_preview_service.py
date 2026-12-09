@@ -183,6 +183,16 @@ def _docx_extras(path: Path) -> tuple[str, str]:
                 for name in ("word/footnotes.xml", "word/endnotes.xml")
                 if name in names
             ]
+            textboxes: list[str] = []
+            try:
+                document = ET.fromstring(archive.read("word/document.xml"))
+                vml = "{urn:schemas-microsoft-com:vml}"
+                for textbox in document.iter(f"{vml}textbox"):
+                    text = " ".join("".join(textbox.itertext()).split())
+                    if text:
+                        textboxes.append(text)
+            except (KeyError, ET.ParseError):
+                textboxes = []
             comments: list[str] = []
             if "word/comments.xml" in names:
                 try:
@@ -210,6 +220,11 @@ def _docx_extras(path: Path) -> tuple[str, str]:
         f'<section class="office-docx-extra office-docx-footer"><p>{html.escape(text)}</p></section>'
         for text in [*notes, *footers]
     )
+    if textboxes:
+        head += "".join(
+            f'<section class="office-docx-textbox"><p>{html.escape(text)}</p></section>'
+            for text in textboxes
+        )
     if comments:
         foot += '<section class="office-docx-comments"><h4>Comments</h4>' + "".join(comments) + "</section>"
     return head, foot
@@ -459,6 +474,12 @@ def _xlsx(path: Path) -> NativePreview:
                         style.append("font-style:italic")
                     if cell.is_date and hasattr(value, "isoformat"):
                         value = value.isoformat()[:10]
+                    elif isinstance(value, (int, float)):
+                        number_format = str(cell.number_format or "")
+                        if "%" in number_format:
+                            value = f"{value * 100:g}%"
+                        elif number_format in {"0.00", "#,##0.00"}:
+                            value = f"{value:,.2f}"
                     style_attr = f' style="{";".join(style)}"' if style else ""
                     span = merged.get((row_index, column))
                     attrs = ""

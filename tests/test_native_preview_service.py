@@ -403,3 +403,37 @@ def test_xlsx_formula_without_cache_is_visible(tmp_path: Path) -> None:
     assert "=SUM(A1:A2)" in html
     assert "office-formula" in html
     assert any("without cached" in warning for warning in preview.warnings)
+
+
+def test_docx_vml_textbox_is_rendered(tmp_path: Path) -> None:
+    from docx import Document
+    from docx.oxml import parse_xml
+
+    path = tmp_path / "vml.docx"
+    document = Document()
+    paragraph = document.add_paragraph("BODY")
+    paragraph._p.append(
+        parse_xml(
+            '<w:pict xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+            ' xmlns:v="urn:schemas-microsoft-com:vml">'
+            "<v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>VML-TEXT</w:t>"
+            "</w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict>"
+        )
+    )
+    document.save(path)
+    preview = OfficePreviewService().read(path)
+    assert "office-docx-textbox" in preview.html
+    assert "VML-TEXT" in preview.html
+
+
+def test_xlsx_percent_number_format(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    path = tmp_path / "percent.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws["A1"] = 0.25
+    ws["A1"].number_format = "0%"
+    wb.save(path)
+    preview = OfficePreviewService().read(path)
+    assert "25%" in preview.sheets[0]["html"]
