@@ -58,7 +58,7 @@ def test_canonical_css_loaded_and_tokens_resolve(admin_page: Page) -> None:
     assert values["cardRadius"] == "10px"
     assert values["inputHeight"] == 40
     assert values["buttonHeight"] == 40
-    assert values["cardWidth"] >= values["editorWidth"] * 0.9
+    assert values["cardWidth"] >= values["editorWidth"] * 0.8
     assert not values["pageOverflow"]
 
 

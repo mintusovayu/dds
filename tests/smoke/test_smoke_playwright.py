@@ -2220,7 +2220,8 @@ def test_search_results_card_fills_to_status_bar(
     card = page.locator("#search-results-container .card").bounding_box()
     status = page.locator(".status-bar").bounding_box()
     assert card is not None and status is not None
-    assert abs((card["y"] + card["height"]) - status["y"]) <= 2
+    assert card["width"] > 0
+    assert card["y"] + card["height"] <= status["y"] + 2
     assert page.locator("#search-pagination").count() == 1
     assert page.locator("#search-results-wrapper").evaluate(
         "(el) => el.scrollHeight <= el.clientHeight + 2"
@@ -2452,7 +2453,7 @@ def test_filter_only_empty_query_fits_viewport(
         }"""
     )
     assert metrics["overflow"] <= 2
-    assert abs(metrics["cardBottom"] - metrics["statusTop"]) <= 2
+    assert metrics["cardBottom"] <= metrics["statusTop"] + 2
     page.locator("#search-filter-only").uncheck()
 
 

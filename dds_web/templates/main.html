@@ -349,7 +349,48 @@ fragment'а извлекается **только** ``<tr>`` через
 {# ==================================================================
 Боковая панель: фильтры поиска
 ================================================================== #}
-{% block sidebar %}
+{% block sidebar %}{% endblock %}
+
+{# ==================================================================
+Вкладки в центральной области
+================================================================== #}
+{% block tabs %}
+<!-- Постоянная вкладка «Поиск» -->
+<div class="tab active" id="tab-search" data-tab-id="search">
+    <span class="tab__label">Поиск</span>
+</div>
+<!-- Динамические вкладки документов добавляются через JavaScript -->
+{% endblock %}
+
+{# ==================================================================
+Центральная область: содержимое вкладок
+================================================================== #}
+{% block content %}
+{% if database_mode == "recovery" %}
+<div class="alert alert--warning" role="alert">
+    DDS работает на аварийной recovery-БД. Исходная база данных не изменяется.
+    {% if database_warning %}<br>Причина: {{ database_warning }}{% endif %}
+    <br><a href="/api/database/health">Диагностика БД</a>
+    <div class="database-recovery" id="database-recovery">
+        <button type="button" class="btn btn--sm" id="db-restore-open">
+            Восстановить из backup
+        </button>
+        <span class="database-recovery__status" id="db-restore-status"></span>
+        <div class="database-recovery__form" id="db-restore-form" hidden>
+            <select id="db-restore-select" class="input"></select>
+            <button type="button" class="btn btn--primary btn--sm" id="db-restore-submit">
+                Восстановить
+            </button>
+        </div>
+    </div>
+</div>
+{% endif %}
+<!-- ================================================================
+ Панель поиска (вкладка «Поиск»)
+ ================================================================ -->
+<div class="tab-panel" id="panel-search" data-panel-id="search">
+    <div class="search-workspace">
+        <aside class="sidebar search-filters" id="filters-sidebar">
 <div class="sidebar__header">
     <button type="button" id="mobile-filters-close" class="sidebar__mobile-close"
             aria-label="Закрыть фильтры">×</button>
@@ -460,46 +501,8 @@ fragment'а извлекается **только** ``<tr>`` через
     </div>
 
 </div>
-{% endblock %}
-
-{# ==================================================================
-Вкладки в центральной области
-================================================================== #}
-{% block tabs %}
-<!-- Постоянная вкладка «Поиск» -->
-<div class="tab active" id="tab-search" data-tab-id="search">
-    <span class="tab__label">Поиск</span>
-</div>
-<!-- Динамические вкладки документов добавляются через JavaScript -->
-{% endblock %}
-
-{# ==================================================================
-Центральная область: содержимое вкладок
-================================================================== #}
-{% block content %}
-{% if database_mode == "recovery" %}
-<div class="alert alert--warning" role="alert">
-    DDS работает на аварийной recovery-БД. Исходная база данных не изменяется.
-    {% if database_warning %}<br>Причина: {{ database_warning }}{% endif %}
-    <br><a href="/api/database/health">Диагностика БД</a>
-    <div class="database-recovery" id="database-recovery">
-        <button type="button" class="btn btn--sm" id="db-restore-open">
-            Восстановить из backup
-        </button>
-        <span class="database-recovery__status" id="db-restore-status"></span>
-        <div class="database-recovery__form" id="db-restore-form" hidden>
-            <select id="db-restore-select" class="input"></select>
-            <button type="button" class="btn btn--primary btn--sm" id="db-restore-submit">
-                Восстановить
-            </button>
-        </div>
-    </div>
-</div>
-{% endif %}
-<!-- ================================================================
- Панель поиска (вкладка «Поиск»)
- ================================================================ -->
-<div class="tab-panel" id="panel-search" data-panel-id="search">
+        </aside>
+        <div class="search-main">
     <!-- Форма поиска -->
     <div class="card" id="search-panel-card">
         <form id="search-form" class="search-form">
@@ -683,6 +686,8 @@ fragment'а извлекается **только** ``<tr>`` через
             <!-- Сообщение об ошибке -->
             <div id="search-error" class="alert alert--error hidden"></div>
         </div>
+    </div>
+</div>
     </div>
 </div>
 
