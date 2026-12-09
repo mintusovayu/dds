@@ -356,3 +356,17 @@ def test_docx_page_width_and_comments(tmp_path: Path) -> None:
     assert "office-docx-page" in preview.html
     assert "COMMENT-TEXT" in preview.html
     assert "Reviewer" in preview.html
+
+
+def test_docx_generates_toc_from_headings(tmp_path: Path) -> None:
+    from docx import Document
+
+    path = tmp_path / "toc.docx"
+    document = Document()
+    document.add_heading("SECTION-ONE", level=1)
+    document.add_paragraph("BODY")
+    document.save(path)
+    preview = OfficePreviewService().read(path)
+    assert "office-docx-toc" in preview.html
+    assert "SECTION-ONE" in preview.html
+    assert "office-heading-1" in preview.html

@@ -112,6 +112,34 @@ def _xml_text(value: bytes) -> str:
     return " ".join("".join(root.itertext()).split())
 
 
+def _with_toc(value: str) -> str:
+    """Add a simple contents block derived from rendered headings."""
+    pattern = re.compile(r"<h([1-6])>(.*?)</h\1>", re.S | re.I)
+    items: list[str] = []
+    counter = 0
+
+    def _rewrite(match: re.Match[str]) -> str:
+        nonlocal counter
+        counter += 1
+        level = int(match.group(1))
+        label = re.sub(r"<[^>]+>", "", match.group(2)).strip()
+        anchor = f"office-heading-{counter}"
+        items.append(
+            f'<li class="office-toc-level-{level}"><a href="#{anchor}">{html.escape(label)}</a></li>'
+        )
+        return f'<h{level} id="{anchor}">{match.group(2)}</h{level}>'
+
+    body = pattern.sub(_rewrite, value)
+    if not items:
+        return value
+    return (
+        '<nav class="office-docx-toc"><h4>Contents</h4><ul>'
+        + "".join(items)
+        + "</ul></nav>"
+        + body
+    )
+
+
 def _docx_layout(path: Path) -> tuple[str, str]:
     """Return a page-width wrapper from the first section properties."""
     try:
@@ -345,7 +373,9 @@ def _docx(path: Path) -> NativePreview:
     warnings = [message for message in (result.messages or []) if str(message)]
     head, foot = _docx_extras(path)
     page_open, page_close = _docx_layout(path)
-    html_value = _cap_html(head + page_open + _sanitize(result.value) + page_close + foot)
+    html_value = _cap_html(
+        head + page_open + _with_toc(_sanitize(result.value)) + page_close + foot
+    )
     return NativePreview("office_html", "mammoth-docx", html_value, warnings=warnings[:20])
 
 
