@@ -107,7 +107,13 @@ def test_file_names_export_conflict(tmp_path: Path) -> None:
 
 
 def test_diagnostics_collects_stats(tmp_path: Path) -> None:
-    deps = _deps(tmp_path)
+    render_cache = SimpleNamespace(stats=lambda: {"entries": 1, "evictions": 2})
+    enrichment = SimpleNamespace(stats=lambda: {"flags": 3, "evictions": 4})
+    deps = _deps(
+        tmp_path,
+        render_cache=render_cache,
+        enrichment_cache=enrichment,
+    )
     with _client(deps) as client:
         response = client.get("/api/diagnostics")
     assert response.status_code == 200
@@ -115,6 +121,8 @@ def test_diagnostics_collects_stats(tmp_path: Path) -> None:
     assert data["event_bus"] == {"queue": 0}
     assert data["search_capabilities"] == ["fts5"]
     assert data["db_pool"] == {"size": 1}
+    assert data["render_cache"] == {"entries": 1, "evictions": 2}
+    assert data["search_enrichment_cache"] == {"flags": 3, "evictions": 4}
     _close(deps)
 
 

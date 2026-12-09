@@ -245,6 +245,8 @@ class SystemDeps:
     rb_doc_card_importer: RbDocCardImporterProtocol | None = None
     tag_lookup_service: TagLookupService | None = None
     sse_event_bus: IEventBus | None = None
+    render_cache: PageRenderCache | None = None
+    enrichment_cache: SearchEnrichmentCache | None = None
 
 
 @dataclass(frozen=True)
@@ -431,6 +433,8 @@ def get_system_deps(ctx: APIContext = Depends(get_context)) -> SystemDeps:
         tqr_registry_importer=ctx.tqr_registry_importer,
         scan_error_repository=ctx.scan_error_repository,
         rb_doc_card_importer=ctx.rb_doc_card_importer,
+        render_cache=ctx.render_cache,
+        enrichment_cache=ctx.search_enrichment_cache,
     )
 
 

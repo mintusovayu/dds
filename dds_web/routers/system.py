@@ -197,4 +197,8 @@ async def get_diagnostics(
     result["db_pool"] = deps.scan_orchestrator.get_pool_stats()
     if deps.word_index_cache is not None:
         result["word_index_cache"] = deps.word_index_cache.get_stats()
+    if deps.render_cache is not None:
+        result["render_cache"] = deps.render_cache.stats()
+    if deps.enrichment_cache is not None:
+        result["search_enrichment_cache"] = deps.enrichment_cache.stats()
     return result
