@@ -5,10 +5,9 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from dds_core.application.documents.office_preview_service import OfficePreviewService
 from docx import Document
 from openpyxl import Workbook
-
-from dds_core.application.documents.office_preview_service import OfficePreviewService
 
 
 def test_16_concurrent_office_previews(tmp_path: Path) -> None:

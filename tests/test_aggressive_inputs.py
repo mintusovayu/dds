@@ -7,11 +7,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from dds_core.infrastructure.archive_service import ArchiveError, ArchiveService
 from dds_core.application.documents.office_preview_service import (
     OfficePreviewError,
     OfficePreviewService,
 )
+from dds_core.infrastructure.archive_service import ArchiveError, ArchiveService
 from dds_core.infrastructure.pymupdf_text_extractor import PyMuPDFTextExtractor
 from dds_web.document_paths import resolve_runtime_path
 from fastapi import HTTPException

@@ -13,7 +13,7 @@ from dds_web.supervisor_client import fetch_supervisor_telemetry
 @contextmanager
 def _server() -> Iterator[str]:
     class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             body = b'{"events": [{"event_type": "worker.ready"}]}'
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

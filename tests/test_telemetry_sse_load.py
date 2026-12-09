@@ -13,10 +13,10 @@ import pytest
 import uvicorn
 from dds_core.application.telemetry import TelemetryRing
 from dds_core.domain.events import ScanStarted
-from fastapi import FastAPI
 from dds_web.auth import require_admin
 from dds_web.context import get_system_deps
 from dds_web.routers import system
+from fastapi import FastAPI
 
 
 @pytest.mark.asyncio

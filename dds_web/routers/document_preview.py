@@ -8,7 +8,6 @@ import os
 import tempfile
 from pathlib import Path
 
-from dds_web.bootstrap.archive_factory import ArchiveError, ArchiveService, is_archive
 from dds_core.application.memory_guard import (
     MemoryLimitError,
     archive_slot,
@@ -24,6 +23,7 @@ from dds_core.application.office_preview_service import (
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.domain import config as core_config
 from dds_web.api_errors import ApiError, ErrorCode
+from dds_web.bootstrap.archive_factory import ArchiveError, ArchiveService, is_archive
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
