@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
-from dds_core.application.memory_guard import MemoryLimitError, check_memory_limit
+from dds_core.application.memory_guard import MemoryLimitError, check_memory_limit, reserve_memory
 from dds_core.application.office_preview_service import (
     NativePreview,
     OfficePreviewError,
@@ -44,17 +44,26 @@ async def _read_office(path: Path, deps: DocumentDepsDep) -> NativePreview:
     loop = asyncio.get_running_loop()
     future = loop.run_in_executor(executor, OfficePreviewService().read, path)
     event_bus = getattr(deps, "event_bus", None)
+    estimate = max(8 * 1024 * 1024, path.stat().st_size * 2)
+    try:
+        with reserve_memory(estimate):
+            return await _await_office(future, event_bus, path)
+    except MemoryLimitError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+async def _await_office(future: object, event_bus: object, path: Path) -> NativePreview:
     try:
         if event_bus is not None:
             return await run_with_timeout(
-                future,
+                future,  # type: ignore[arg-type]
                 operation="office.preview",
-                event_bus=event_bus,
+                event_bus=event_bus,  # type: ignore[arg-type]
                 context=path.name,
                 recovery_action="Предпросмотр файла прерван по таймауту.",
             )
         timeout = core_config.OPERATION_TIMEOUTS.get("office.preview", 15.0)
-        return await asyncio.wait_for(future, timeout=timeout)
+        return await asyncio.wait_for(future, timeout=timeout)  # type: ignore[arg-type]
     except TimeoutError:
         raise HTTPException(
             status_code=504, detail="Предпросмотр файла не завершился."
@@ -233,12 +242,13 @@ async def native_archive_entry_preview(
     )
     try:
         executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
-        if executor is None:
-            extracted = service.extract(archive, path)
-        else:
-            extracted = await asyncio.get_running_loop().run_in_executor(
-                executor, service.extract, archive, path
-            )
+        with reserve_memory(64 * 1024 * 1024):
+            if executor is None:
+                extracted = service.extract(archive, path)
+            else:
+                extracted = await asyncio.get_running_loop().run_in_executor(
+                    executor, service.extract, archive, path
+                )
         preview = await _read_office(extracted, deps)
         payload = preview.as_dict()
         payload["warnings"] = [
@@ -246,6 +256,8 @@ async def native_archive_entry_preview(
             for warning in payload.get("warnings", [])
         ]
         return payload
+    except MemoryLimitError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (ArchiveError, OfficePreviewError) as exc:
         raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
 

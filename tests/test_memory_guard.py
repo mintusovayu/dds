@@ -28,3 +28,20 @@ def test_windows_rss_path(monkeypatch) -> None:
     monkeypatch.setattr(guard.os, "name", "nt")
     monkeypatch.setattr(guard, "_windows_rss_mb", lambda: 42.0)
     assert guard.rss_mb() == 42.0
+
+
+def test_memory_budget_reserves_and_releases() -> None:
+    from dds_core.application.memory_guard import MemoryBudget
+
+    budget = MemoryBudget(limit_mb=1)
+    with budget.reserve(512 * 1024), pytest.raises(MemoryLimitError):
+        budget.reserve(600 * 1024)
+    with budget.reserve(900 * 1024):
+        pass
+
+
+def test_memory_budget_rejects_single_oversize() -> None:
+    from dds_core.application.memory_guard import MemoryBudget
+
+    with pytest.raises(MemoryLimitError):
+        MemoryBudget(limit_mb=1).reserve(2 * 1024 * 1024)

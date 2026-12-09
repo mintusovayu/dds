@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import mimetypes
 
-from dds_core.application.memory_guard import MemoryLimitError, check_memory_limit
+from dds_core.application.memory_guard import MemoryLimitError, check_memory_limit, reserve_memory
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.application.unix_render_client import render_via_unix_socket
 from dds_core.domain import config as core_config
@@ -325,13 +325,14 @@ async def render_document_page(
     cache_key = (doc.file_hash, page_number, dpi)
 
     def _do_render() -> bytes:
-        document = text_extractor.open_document(str(abs_path))
-        try:
-            if getattr(document, "is_encrypted", lambda: False)():
-                raise EncryptedPDFError("PDF защищён паролем.")
-            return document.render_page(page_number, dpi)
-        finally:
-            document.close()
+        with reserve_memory(64 * 1024 * 1024):
+            document = text_extractor.open_document(str(abs_path))
+            try:
+                if getattr(document, "is_encrypted", lambda: False)():
+                    raise EncryptedPDFError("PDF защищён паролем.")
+                return document.render_page(page_number, dpi)
+            finally:
+                document.close()
 
     async def _render_png() -> bytes:
         if cache is not None:
@@ -392,6 +393,8 @@ async def render_document_page(
         raise HTTPException(status_code=504, detail="Рендер не завершился.") from None
     except HTTPException:
         raise
+    except MemoryLimitError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except EncryptedPDFError as exc:
         raise ApiError(422, ErrorCode.PDF_ENCRYPTED, str(exc)) from exc
     except Exception as e:

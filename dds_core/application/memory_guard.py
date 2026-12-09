@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 
 
 class MemoryLimitError(RuntimeError):
@@ -80,3 +81,61 @@ def check_memory_limit(limit_mb: int | None = None) -> None:
         raise MemoryLimitError(
             f"Память процесса {current:.0f} МБ превышает лимит {limit_mb} МБ."
         )
+
+
+class MemoryBudget:
+    """Process-wide reservation budget for preview/render operations."""
+
+    def __init__(self, limit_mb: int | None = None) -> None:
+        self._limit_mb = limit_mb
+        self._reserved = 0
+        self._lock = threading.Lock()
+
+    @property
+    def limit_mb(self) -> int:
+        if self._limit_mb is not None:
+            return self._limit_mb
+        try:
+            return int(os.environ.get("DDS_MEMORY_LIMIT_MB", "0"))
+        except ValueError:
+            return 0
+
+    def reserve(self, estimated_bytes: int) -> _Reservation:
+        limit = self.limit_mb
+        if limit <= 0:
+            return _Reservation(self, 0)
+        estimate = max(0, int(estimated_bytes))
+        with self._lock:
+            if estimate > limit * 1024 * 1024:
+                raise MemoryLimitError(
+                    f"Операция требует {estimate / (1024 ** 2):.0f} МБ, "
+                    f"лимит {limit} МБ."
+                )
+            if self._reserved + estimate > limit * 1024 * 1024:
+                raise MemoryLimitError("Недостаточно свободного memory budget.")
+            self._reserved += estimate
+        return _Reservation(self, estimate)
+
+    def release(self, amount: int) -> None:
+        with self._lock:
+            self._reserved = max(0, self._reserved - amount)
+
+
+class _Reservation:
+    def __init__(self, budget: MemoryBudget, amount: int) -> None:
+        self._budget = budget
+        self._amount = amount
+
+    def __enter__(self) -> _Reservation:
+        return self
+
+    def __exit__(self, *_args: object) -> None:
+        self._budget.release(self._amount)
+
+
+_BUDGET = MemoryBudget()
+
+
+def reserve_memory(estimated_bytes: int) -> _Reservation:
+    """Reserve estimated memory for one preview/render operation."""
+    return _BUDGET.reserve(estimated_bytes)
