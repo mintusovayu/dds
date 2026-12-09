@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import time
@@ -77,13 +78,68 @@ def audit(root: Path, output: Path) -> list[dict]:
     return rows
 
 
+def capture_screenshots(rows: list[dict], output: Path) -> dict[str, str]:
+    """Render each saved preview and return screenshot hashes."""
+    from playwright.sync_api import sync_playwright
+
+    target = output / "screenshots"
+    target.mkdir(exist_ok=True)
+    hashes: dict[str, str] = {}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 900, "height": 1200})
+        for index, row in enumerate(rows, 1):
+            if not row.get("ok") or not row.get("html_file"):
+                continue
+            page.goto(Path(row["html_file"]).resolve().as_uri(), wait_until="load")
+            page.add_style_tag(
+                content="body{background:#fff;color:#111;font-family:sans-serif;padding:24px}"
+                "table{border-collapse:collapse;max-width:100%}"
+                "td,th{border:1px solid #bbb;padding:2px 5px;font-size:11px}"
+                "img{max-width:100%;height:auto}"
+            )
+            png = target / f"{index:03d}.png"
+            page.screenshot(path=str(png), clip={"x": 0, "y": 0, "width": 900, "height": 1200})
+            hashes[row["file"]] = hashlib.sha256(png.read_bytes()).hexdigest()
+        browser.close()
+    (output / "screenshots.sha256.json").write_text(
+        json.dumps(hashes, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return hashes
+
+
+def compare_baseline(hashes: dict[str, str], baseline_path: Path) -> list[str]:
+    baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+    return sorted(
+        name
+        for name in set(hashes) | set(baseline)
+        if hashes.get(name) != baseline.get(name)
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("testdata/target-sample-300"))
     parser.add_argument("--output", type=Path, default=Path("reports/office-audit"))
+    parser.add_argument("--screenshots", action="store_true")
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--update-baseline", action="store_true")
     args = parser.parse_args()
     rows = audit(args.root, args.output)
-    print(json.dumps({"total": len(rows), "ok": sum(r["ok"] for r in rows)}, ensure_ascii=False))
+    result = {"total": len(rows), "ok": sum(r["ok"] for r in rows)}
+    if args.screenshots:
+        hashes = capture_screenshots(rows, args.output)
+        baseline_path = args.baseline or (args.output / "screenshots.sha256.json")
+        if args.baseline and baseline_path.is_file() and not args.update_baseline:
+            changed = compare_baseline(hashes, baseline_path)
+            result["changed"] = changed
+            if changed:
+                raise SystemExit(json.dumps(result, ensure_ascii=False))
+        elif args.update_baseline:
+            baseline_path.write_text(
+                json.dumps(hashes, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+    print(json.dumps(result, ensure_ascii=False))
 
 
 if __name__ == "__main__":
