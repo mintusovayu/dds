@@ -1,0 +1,83 @@
+"""Browser E2E for the supervisor maintenance UI."""
+
+from __future__ import annotations
+
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from dds_web.bootstrap.supervisor import SupervisorState, _Handler
+from playwright.sync_api import sync_playwright
+
+
+class _ChildHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *_args) -> None:
+        return
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def test_supervisor_ui_e2e(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("DDS_SUPERVISOR_ACTION_TOKEN", raising=False)
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
+        Path.home() / ".cache" / "ms-playwright"
+    )
+    child = ThreadingHTTPServer(("127.0.0.1", _free_port()), _ChildHandler)
+    threading.Thread(target=child.serve_forever, daemon=True).start()
+    state = SupervisorState(tmp_path / "status.json", child.server_address[1])
+    _Handler.supervisor = state
+    server = ThreadingHTTPServer(("127.0.0.1", _free_port()), _Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        errors: list[BaseException] = []
+
+        def _run_browser() -> None:
+            try:
+                with sync_playwright() as p:
+                    browser = p.chromium.launch()
+                    page = browser.new_page(viewport={"width": 1440, "height": 900})
+                    page.goto(f"http://127.0.0.1:{server.server_address[1]}/")
+                    assert page.locator("#operation-card").count() == 1
+                    assert page.locator("#restore").count() == 1
+                    assert page.locator("#diag-rss").count() == 1
+                    assert page.locator("#boot-theme option").count() == 7
+                    for theme in ("dark", "coffee", "green", "nord", "ocean", "paper", "contrast"):
+                        page.select_option("#boot-theme", theme)
+                        assert page.get_attribute("#theme-stylesheet", "href") == (
+                            f"/static/css/theme-{theme}.css"
+                        )
+                    page.evaluate(
+                        """render({phase:'database', message:'backup', ready:false,
+                        action:'backup', stage:'compress', progress:42,
+                        bytes_done:42, bytes_total:100})"""
+                    )
+                    assert page.locator("#retry").is_disabled()
+                    assert page.locator("#backup").is_disabled()
+                    assert page.locator("#op-stage").inner_text() == "compress"
+                    assert "42" in page.locator("#op-percent").inner_text()
+                    browser.close()
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=_run_browser)
+        thread.start()
+        thread.join(timeout=30)
+        assert not thread.is_alive(), "browser E2E timed out"
+        if errors:
+            raise errors[0]
+    finally:
+        server.shutdown()
+        server.server_close()
+        child.shutdown()
+        child.server_close()
