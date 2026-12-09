@@ -56,3 +56,7 @@ R-UI-06 also covers the document card: editor outer padding, card padding/margin
 `.doc-body`, `.doc-header`, title block, `.doc-card`, section headings,
 `.doc-nav-controls`, `.doc-view-row`, `.doc-set-panel`, page controls and
 page text padding.
+
+R-UI-06 also covers the name-only filter gap, the fullscreen settings
+button inset (10px from the fullscreen frame and status bar), and the
+white filter-label colour matching the active `Поиск` tab.

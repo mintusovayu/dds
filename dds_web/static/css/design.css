@@ -861,3 +861,21 @@ body.search-panel-active .settings-fab {
 
 body:not(.search-panel-active) { --space-3: 10px; }
 body:not(.search-panel-active) .editor-content { padding: var(--space-3); }
+
+/* R-UI-06: name-only section starts at the shared gutter. */
+body.search-panel-active #panel-search .filter-name-section {
+    margin-top: 0;
+    padding: 0;
+    border-left: 0;
+}
+body.search-panel-active .filter-standard-section .sidebar__section-title,
+body.search-panel-active .filter-name-section .sidebar__section-title {
+    color: var(--fg-primary);
+}
+
+/* R-UI-06: fullscreen settings button keeps the 10px inset. */
+body.doc-fullscreen-active .settings-fab {
+    left: calc(8px + var(--space-3));
+    bottom: calc(var(--statusbar-height) + var(--space-3));
+    z-index: 2100;
+}

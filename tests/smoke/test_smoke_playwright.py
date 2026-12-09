@@ -3316,3 +3316,55 @@ def test_document_card_gutters_are_10px(
     )
     for key, value in values.items():
         assert value == "10px", (key, values)
+
+
+def test_filter_name_gap_and_label_color(admin_page: Page) -> None:
+    """R-UI-06: имя файла начинается через 10px; подписи белые как вкладка."""
+    page = admin_page
+    page.click("#search-submit")
+    page.wait_for_timeout(800)
+    values = page.evaluate(
+        """() => {
+            const name = document.querySelector('.filter-name-section').getBoundingClientRect();
+            const all = Array.from(document.querySelectorAll('#filters-sidebar .sidebar__section'));
+            const previous = all[all.indexOf(document.querySelector('.filter-name-section')) - 1]
+                .getBoundingClientRect();
+            const title = getComputedStyle(document.querySelector('.filter-standard-section .sidebar__section-title')).color;
+            const tab = getComputedStyle(document.querySelector('.tab.active .tab__label')).color;
+            return {gap: name.y - previous.bottom, title, tab};
+        }"""
+    )
+    assert abs(values["gap"] - 10) <= 1, values
+    assert values["title"] == values["tab"], values
+
+
+def test_fullscreen_settings_keeps_10px_gap(
+    admin_page: Page, seeded_document: dict[str, Any]
+) -> None:
+    """R-UI-06: в fullscreen кнопка настроек имеет зазор 10px."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".doc-title-block", timeout=15000)
+    panel_id = page.locator(".tab-panel.active:not(#panel-search)").get_attribute(
+        "data-panel-id"
+    ).replace("doc-", "")
+    page.locator("#doc-page-fullscreen-" + panel_id).click()
+    page.wait_for_timeout(500)
+    values = page.evaluate(
+        """() => {
+            const f = document.querySelector('.tab-panel.is-fullscreen').getBoundingClientRect();
+            const g = document.querySelector('.settings-fab').getBoundingClientRect();
+            const s = document.querySelector('.status-bar').getBoundingClientRect();
+            return {
+                left: g.x - (f.x + 8),
+                bottom: s.y - g.bottom,
+                z: getComputedStyle(document.querySelector('.settings-fab')).zIndex
+            };
+        }"""
+    )
+    assert abs(values["left"] - 10) <= 1, values
+    assert abs(values["bottom"] - 10) <= 1, values
+    assert int(values["z"]) >= 2000

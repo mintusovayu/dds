@@ -47,3 +47,9 @@ test("R-UI-06 search uses one 12px gutter", () => {
   assert.match(css, /body\.search-panel-active \.editor-content\s*\{[^}]*padding:\s*var\(--space-3\)/);
   assert.match(css, /\.search-workspace\s*\{[^}]*gap:\s*var\(--space-3\)/);
 });
+
+test("R-UI-06 name section and fullscreen settings", () => {
+  const css = read("dds_web/static/css/design.css");
+  assert.match(css, /#panel-search \.filter-name-section\s*\{[^}]*margin-top:\s*0/);
+  assert.match(css, /body\.doc-fullscreen-active \.settings-fab\s*\{[^}]*z-index:\s*2100/);
+});
