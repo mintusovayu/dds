@@ -12368,8 +12368,32 @@ var API = "/api/documents/";
         tabs.className = "native-sheet-tabs";
         var body = document.createElement("div");
         body.className = "native-sheet-body";
+        var toolbar = document.createElement("div");
+        toolbar.className = "native-sheet-toolbar";
+        var fit = document.createElement("button");
+        fit.type = "button"; fit.className = "btn btn--ghost btn--sm";
+        fit.textContent = "По ширине"; fit.setAttribute("aria-pressed", "false");
+        var copy = document.createElement("button");
+        copy.type = "button"; copy.className = "btn btn--ghost btn--sm";
+        copy.textContent = "Копировать лист";
+        toolbar.appendChild(fit); toolbar.appendChild(copy);
+        container.appendChild(toolbar);
         container.appendChild(tabs);
         container.appendChild(body);
+        fit.addEventListener("click", function () {
+            var active = body.classList.toggle("is-fit");
+            fit.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+        copy.addEventListener("click", function () {
+            var table = body.querySelector("table");
+            if (!table || !navigator.clipboard) return;
+            var text = Array.from(table.querySelectorAll("tr")).map(function (row) {
+                return Array.from(row.querySelectorAll("td,th")).map(function (cell) {
+                    return cell.innerText;
+                }).join("\t");
+            }).join("\n");
+            navigator.clipboard.writeText(text);
+        });
 
         function select(index) {
             tabs.querySelectorAll(".native-sheet-tab").forEach(function (button, i) {

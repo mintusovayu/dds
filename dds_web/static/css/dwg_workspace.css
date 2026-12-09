@@ -372,3 +372,10 @@
 .editable-tree__children { margin-left: 13px; padding-left: 8px; border-left: 1px solid var(--border-subtle); }
 .editable-tree__hint { padding: 3px 7px 4px; color: var(--fg-muted); font-size: 10px; line-height: 1.35; }
 .editable-tree__hint.is-error { color: var(--fg-error); }
+
+.doc-native-surface .native-sheet-body { overflow: auto; max-height: 72vh; border: 1px solid var(--border-color); border-radius: 6px; }
+.doc-native-surface .native-sheet-body table { border-collapse: collapse; min-width: max-content; background: var(--bg-panel); }
+.doc-native-surface .native-sheet-body tr:first-child td { position: sticky; top: 0; background: var(--bg-subtle); z-index: 1; }
+.doc-native-surface .native-sheet-body.is-fit table { min-width: 0; width: 100%; }
+.doc-native-surface .native-sheet-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.doc-native-surface .native-sheet-toolbar .btn { font-size: var(--font-size-xs); padding: 4px 8px; }
