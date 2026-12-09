@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -18,21 +17,39 @@ import time
 import zipfile
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-ARCHIVE_EXTENSIONS = frozenset({".zip", ".7z", ".rar"})
-_MAX_ENTRIES = 500
-_MAX_UNCOMPRESSED = 200 * 1024 * 1024
-_MAX_DWG = 64 * 1024 * 1024
-_MAX_RATIO = 100
-_MAX_LIST_BYTES = 2 * 1024 * 1024
-_CACHE_MAX_BYTES = 512 * 1024 * 1024
-_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
-_CHUNK = 1024 * 1024
+from .archive_cache import ArchiveCache
+from .archive_policy import (
+    ARCHIVE_EXTENSIONS,
+    CACHE_MAX_BYTES,
+    CACHE_TTL_SECONDS,
+    ArchiveError,
+)
+from .archive_policy import (
+    CHUNK as _CHUNK,
+)
+from .archive_policy import (
+    MAX_DWG as _MAX_DWG,
+)
+from .archive_policy import (
+    MAX_ENTRIES as _MAX_ENTRIES,
+)
+from .archive_policy import (
+    MAX_LIST_BYTES as _MAX_LIST_BYTES,
+)
+from .archive_policy import (
+    MAX_RATIO as _MAX_RATIO,
+)
+from .archive_policy import (
+    MAX_UNCOMPRESSED as _MAX_UNCOMPRESSED,
+)
+from .archive_policy import (
+    safe_name as _safe_name,
+)
 
-
-class ArchiveError(RuntimeError):
-    """The archive cannot be read or is unsafe."""
+_CACHE_MAX_BYTES = CACHE_MAX_BYTES
+_CACHE_TTL_SECONDS = CACHE_TTL_SECONDS
 
 
 @dataclass(frozen=True)
@@ -56,23 +73,6 @@ def _kind(path: str) -> str:
     if suffix == ".pdf":
         return "pdf"
     return "file"
-
-
-def _safe_name(name: str) -> str:
-    value = str(name).replace("\\", "/")
-    if not value or "\x00" in value:
-        raise ArchiveError("unsafe archive entry")
-    if value.startswith("//") or re.match(r"^[A-Za-z]:", value):
-        raise ArchiveError("unsafe archive entry")
-    pure = PurePosixPath(value)
-    if pure.is_absolute():
-        raise ArchiveError("unsafe archive entry")
-    parts = [part for part in pure.parts if part not in ("", ".")]
-    if not parts or any(part == ".." for part in parts):
-        raise ArchiveError("unsafe archive entry")
-    if any(len(part) > 255 for part in parts):
-        raise ArchiveError("unsafe archive entry")
-    return "/".join(parts)
 
 
 def _sha256_file(path: Path) -> str:
@@ -140,9 +140,12 @@ class ArchiveService:
         cache_ttl_seconds: int = _CACHE_TTL_SECONDS,
     ) -> None:
         self.cache_directory = Path(cache_directory)
-        self.cache_root = self.cache_directory / "archives"
-        self._max_cache_bytes = max(0, int(max_cache_bytes))
-        self._cache_ttl = max(0, int(cache_ttl_seconds))
+        self._cache = ArchiveCache(
+            self.cache_directory / "archives",
+            max_bytes=max_cache_bytes,
+            ttl_seconds=cache_ttl_seconds,
+        )
+        self.cache_root = self._cache.root
 
     def _zip_entries(self, path: Path) -> Iterable[ArchiveEntry]:
         try:
@@ -224,7 +227,7 @@ class ArchiveService:
         return entries
 
     def entries(self, path: str | Path) -> list[ArchiveEntry]:
-        self._cleanup_cache()
+        self._cache.cleanup()
         archive = Path(path)
         suffix = archive.suffix.lower()
         if suffix == ".zip":
@@ -240,40 +243,6 @@ class ArchiveService:
             if entry.kind == "dwg":
                 return entry
         return None
-
-    def _cache_path(self, archive_hash: str, entry_path: str, suffix: str) -> Path:
-        entry_hash = hashlib.sha256(entry_path.encode("utf-8")).hexdigest()[:32]
-        safe_suffix = suffix if re.fullmatch(r"\.[a-z0-9]{1,10}", suffix) else ".bin"
-        return self.cache_root / archive_hash / f"{entry_hash}{safe_suffix}"
-
-    def _cleanup_cache(self) -> None:
-        if self._max_cache_bytes <= 0 and self._cache_ttl <= 0:
-            return
-        now = time.time()
-        files: list[tuple[float, int, Path]] = []
-        total = 0
-        for path in self.cache_root.rglob("*"):
-            if not path.is_file() or path.name.endswith(".tmp") or path.name.startswith("."):
-                continue
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            if self._cache_ttl and now - stat.st_mtime > self._cache_ttl:
-                path.unlink(missing_ok=True)
-                continue
-            files.append((stat.st_mtime, stat.st_size, path))
-            total += stat.st_size
-        if self._max_cache_bytes <= 0:
-            return
-        for _mtime, size, path in sorted(files):
-            if total <= self._max_cache_bytes:
-                break
-            try:
-                path.unlink()
-                total -= size
-            except OSError:
-                pass
 
     def _zip_extract(self, archive: Path, entry_path: str, temporary: Path) -> None:
         try:
@@ -351,14 +320,14 @@ class ArchiveService:
             raise ArchiveError("not an archive")
         safe_entry = _safe_name(entry_path)
         try:
-            archive_hash = _sha256_file(archive)
+            archive_hash = self._cache.hash_file(archive)
         except OSError as exc:
             raise ArchiveError("archive cannot be read") from exc
-        destination = self._cache_path(archive_hash, safe_entry, Path(safe_entry).suffix.lower())
+        destination = self._cache.path(archive_hash, safe_entry, Path(safe_entry).suffix.lower())
         now = time.time()
         if destination.is_file():
             try:
-                if not self._cache_ttl or now - destination.stat().st_mtime <= self._cache_ttl:
+                if not self._cache.ttl or now - destination.stat().st_mtime <= self._cache.ttl:
                     destination.touch()
                     return destination
             except OSError:
@@ -383,5 +352,5 @@ class ArchiveService:
         except BaseException:
             temporary.unlink(missing_ok=True)
             raise
-        self._cleanup_cache()
+        self._cache.cleanup()
         return destination
