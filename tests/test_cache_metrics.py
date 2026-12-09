@@ -53,3 +53,32 @@ def test_disk_render_cache_cleanup_by_age(tmp_path) -> None:
     os.utime(path, (old, old))
     assert cache.cleanup(max_age_seconds=1) == 1
     assert not path.exists()
+
+
+def test_render_worker_cleanup_loop_runs(tmp_path) -> None:
+    import asyncio
+
+    from dds_core.infrastructure.disk_render_cache import DiskRenderCache
+    from dds_web.bootstrap.render_worker import _cleanup_loop
+
+    class _Cache(DiskRenderCache):
+        def __init__(self):
+            super().__init__(tmp_path, max_bytes=1024)
+            self.calls = 0
+
+        def cleanup(self, *_args, **_kwargs):
+            self.calls += 1
+            return 0
+
+    async def scenario() -> int:
+        cache = _Cache()
+        task = asyncio.create_task(_cleanup_loop(cache, 0.01))
+        await asyncio.sleep(0.035)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        return cache.calls
+
+    assert asyncio.run(scenario()) >= 1

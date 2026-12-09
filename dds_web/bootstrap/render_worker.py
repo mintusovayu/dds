@@ -52,6 +52,16 @@ def _render(path: str, page: int, dpi: int) -> bytes:
         document.close()
 
 
+async def _cleanup_loop(cache: DiskRenderCache, interval: float) -> None:
+    """Periodically enforce render-cache TTL and byte budget."""
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            await asyncio.to_thread(cache.cleanup)
+        except Exception:
+            continue
+
+
 async def _serve(
     socket_path: str,
     cache_dir: str,
@@ -63,9 +73,17 @@ async def _serve(
         lambda r, w: _handle(r, w, semaphore, cache),
         path=socket_path,
     )
+    cleanup_task = asyncio.create_task(_cleanup_loop(cache, 3600.0))
     print(f"INFO:     render-worker слушает {socket_path}")
-    async with server:
-        await server.serve_forever()
+    try:
+        async with server:
+            await server.serve_forever()
+    finally:
+        cleanup_task.cancel()
+        try:
+            await cleanup_task
+        except asyncio.CancelledError:
+            pass
 
 
 def main() -> None:
