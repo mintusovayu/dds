@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
+from dds_web.bootstrap.archive_factory import ArchiveError, ArchiveService, is_archive
 from dds_web.api_errors import ApiError, ErrorCode
 
 _logger = logging.getLogger("dds.paths")

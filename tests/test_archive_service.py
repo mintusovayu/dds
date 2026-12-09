@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from dds_core.application.archive_service import ArchiveError, ArchiveService
+from dds_core.infrastructure.archive_service import ArchiveError, ArchiveService
 
 
 def _zip(path: Path) -> Path:
@@ -73,7 +73,7 @@ def test_rejects_zip_bomb_ratio(tmp_path: Path) -> None:
 
 
 def test_rejects_too_many_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("dds_core.application.archive_service._MAX_ENTRIES", 2)
+    monkeypatch.setattr("dds_core.infrastructure.archive_service._MAX_ENTRIES", 2)
     path = tmp_path / "many.zip"
     with zipfile.ZipFile(path, "w") as archive:
         for index in range(3):

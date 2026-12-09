@@ -8,7 +8,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
+from dds_web.bootstrap.archive_factory import ArchiveError, ArchiveService, is_archive
 from dds_core.application.memory_guard import (
     MemoryLimitError,
     archive_slot,
