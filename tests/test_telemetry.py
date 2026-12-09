@@ -53,3 +53,18 @@ def test_collector_consumes_events() -> None:
         return ring.snapshot()
 
     assert asyncio.run(scenario())[0]["payload"]["scan_id"] == 1
+
+
+def test_ring_events_after_and_gap() -> None:
+    ring = TelemetryRing(max_events=5)
+    for index in range(3):
+        ring.append(ScanStarted(scan_id=index))
+    events, gap = ring.events_after(0)
+    assert len(events) == 3
+    assert gap is False
+    events, gap = ring.events_after(1)
+    assert [item["event_id"] for item in events] == [2, 3]
+    assert gap is False
+    events, gap = ring.events_after(99)
+    assert events == []
+    assert gap is False

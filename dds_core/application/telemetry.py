@@ -90,6 +90,15 @@ class TelemetryRing:
             self._events.append(item)
             return item
 
+    def events_after(self, last_id: int, limit: int = 500) -> tuple[list[dict[str, Any]], bool]:
+        last_id = max(0, int(last_id))
+        with self._lock:
+            items = [item for item in self._events if item.event_id > last_id]
+            if items:
+                items = items[-max(1, int(limit)) :]
+            gap = bool(items) and items[0].event_id > last_id + 1
+        return [item.__dict__.copy() for item in items], gap
+
     def snapshot(self, limit: int = 200) -> list[dict[str, Any]]:
         with self._lock:
             items = list(self._events)[-max(0, int(limit)) :]

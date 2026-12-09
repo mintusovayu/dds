@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import AsyncIterator
 import time
 from pathlib import Path
 
 from dds_core.domain import config as core_config
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 
 from ..auth import AdminSessionDep
 from ..bootstrap.config_contract import resolve_path_value
@@ -176,6 +179,51 @@ async def system_alerts(
     """Только алерты, вычисленные по тем же метрикам."""
     metrics = await system_metrics(request=request, deps=deps, session=session)
     return {"alerts": metrics.get("alerts", [])}
+
+
+@router.get("/telemetry/stream")
+async def telemetry_stream(
+    *,
+    request: Request,
+    deps: SystemDepsDep,
+    session: AdminSessionDep,
+    last_event_id: int = Query(0, alias="lastEventId", ge=0),
+) -> StreamingResponse:
+    """SSE stream of telemetry envelopes with gap markers."""
+    _ = session
+    ring = deps.telemetry_ring
+    if ring is None:
+        raise HTTPException(status_code=503, detail="Telemetry недоступна.")
+
+    async def _events() -> AsyncIterator[str]:
+        last = last_event_id
+        header = request.headers.get("Last-Event-ID", "")
+        if header.isdigit():
+            last = max(last, int(header))
+        idle = 0.0
+        while True:
+            if await request.is_disconnected():
+                return
+            events, gap = ring.events_after(last)
+            if gap:
+                yield "event: gap\ndata: {}\n\n"
+            if events:
+                for event in events:
+                    last = int(event["event_id"])
+                    yield f"id: {last}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+                idle = 0.0
+            else:
+                await asyncio.sleep(0.5)
+                idle += 0.5
+                if idle >= 15:
+                    yield ": heartbeat\n\n"
+                    idle = 0.0
+
+    return StreamingResponse(
+        _events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/telemetry/events")
