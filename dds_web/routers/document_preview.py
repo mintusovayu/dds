@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
+from dds_core.application.memory_guard import MemoryLimitError, check_memory_limit
 from dds_core.application.office_preview_service import (
     NativePreview,
     OfficePreviewError,
@@ -32,6 +33,10 @@ router = APIRouter()
 
 async def _read_office(path: Path, deps: DocumentDepsDep) -> NativePreview:
     """Read Office preview in the preview pool with a hard timeout."""
+    try:
+        check_memory_limit()
+    except MemoryLimitError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
     if executor is None:
         return OfficePreviewService().read(path)

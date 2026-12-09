@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import mimetypes
 
+from dds_core.application.memory_guard import MemoryLimitError, check_memory_limit
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.application.unix_render_client import render_via_unix_socket
 from dds_core.domain import config as core_config
@@ -55,6 +56,10 @@ async def get_page_text(
     как часть ключа LRU-кэша (шаг 3.2): это обеспечивает
     автоинвалидацию кэша при переиндексации файла.
     """
+    try:
+        check_memory_limit()
+    except MemoryLimitError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     event_bus = require_event_bus(deps)
     loop = asyncio.get_running_loop()
     doc = await loop.run_in_executor(
