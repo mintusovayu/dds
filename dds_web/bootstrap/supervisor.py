@@ -53,6 +53,7 @@ class SupervisorState:
         self.ready = False
         self.error = ""
         self.tail: collections.deque[str] = collections.deque(maxlen=80)
+        self.events: collections.deque[dict] = collections.deque(maxlen=500)
         self.restart_count = 0
         self.restart_requested = False
         self.last_crash_error = ""
@@ -119,6 +120,7 @@ class SupervisorState:
             self.action = name
             self.action_message = "выполняется"
             self.action_result = None
+            self._event("action.started", name)
 
         def run() -> None:
             try:
@@ -126,15 +128,22 @@ class SupervisorState:
                 with self.lock:
                     self.action_result = result if isinstance(result, dict) else {"result": result}
                     self.action_message = "готово"
+                    self._event("action.completed", self.action or "action")
             except Exception as exc:
                 with self.lock:
                     self.action_message = f"ошибка: {exc}"
+                    self._event("action.failed", str(exc))
             finally:
                 with self.lock:
                     self.action = ""
 
         threading.Thread(target=run, daemon=True).start()
         return True
+
+    def _event(self, event_type: str, message: str) -> None:
+        self.events.append(
+            {"event_type": event_type, "message": message, "timestamp": time.time()}
+        )
 
     def request_restart(self) -> None:
         with self.lock:
@@ -332,6 +341,7 @@ def run_supervisor(config_path: str, host: str, port: int) -> None:
                 args=(current_child.stdout, state, log_file),
                 daemon=True,
             ).start()
+        state._event("worker.starting", f"pid={current_child.pid}")
         write_startup_status(
             status_path,
             phase="worker_starting",
@@ -417,6 +427,7 @@ def run_supervisor(config_path: str, host: str, port: int) -> None:
             if not state.ready and _probe_ready(internal_port):
                 state.ready = True
                 state.restart_count = 0
+                state._event("worker.ready", "application worker ready")
                 write_startup_status(
                     status_path,
                     phase="ready",

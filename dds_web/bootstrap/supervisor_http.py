@@ -205,20 +205,18 @@ class _Handler(BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/bootstrap/telemetry" and method == "GET":
+            self._send_json(200, {"events": list(state.events)})
+            return
         if path == "/api/bootstrap/status":
-            self._send_json(
-                200,
-                state.snapshot() if self._action_allowed() else state.public_snapshot(),
-            )
+            self._send_json(200, state.snapshot() if self._action_allowed() else state.public_snapshot())
             return
         if path.startswith(("/static/css/", "/static/js/")) and method == "GET":
             self._serve_css(path)
             return
         if path == "/api/bootstrap/retry" and method == "POST":
             if not self._action_allowed():
-                self._send_json(
-                    403, {"detail": "Требуется action token supervisor."}
-                )
+                self._send_json(403, {"detail": "Требуется action token supervisor."})
                 return
             state.request_restart()
             self._send_json(202, {"message": "Перезапуск application worker запрошен."})
