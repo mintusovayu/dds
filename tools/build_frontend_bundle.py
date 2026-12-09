@@ -39,6 +39,7 @@ CORE_FILES = (
     "dwg_client.js",
     "dwg_zoom_math.js",
     "dwg_preview.js",
+    "preview_fallback.js",
     "native_preview.js",
     "editable_format.js",
     "dwg_viewer.js",

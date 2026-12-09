@@ -12295,6 +12295,31 @@ var API = "/api/documents/";
     };
 }());
 
+/* ---- preview_fallback.js ---- */
+/**
+ * Shared fallback UI for unavailable previews.
+ */
+(function (root) {
+    "use strict";
+
+    function show(container, text, url) {
+        if (!container) return;
+        container.textContent = "";
+        var hint = document.createElement("p");
+        hint.className = "native-preview__hint";
+        hint.textContent = text || "Предпросмотр недоступен.";
+        container.appendChild(hint);
+        if (!url) return;
+        var link = document.createElement("a");
+        link.className = "btn btn--ghost btn--sm";
+        link.href = url;
+        link.textContent = "Скачать оригинал";
+        container.appendChild(link);
+    }
+
+    root.DdsPreviewFallback = { show: show };
+}(typeof window !== "undefined" ? window : globalThis));
+
 /* ---- native_preview.js ---- */
 /**
  * Native Office preview renderer: DOCX HTML and XLSX/XLS sheet tables.
@@ -12313,7 +12338,6 @@ var API = "/api/documents/";
     }
 
     function showFallback(container, docId, selected, text) {
-        message(container, text || "Предпросмотр недоступен.");
         var url = "";
         if (selected && selected.kind === "entry") {
             url = "/api/documents/" + encodeURIComponent(docId) +
@@ -12323,12 +12347,11 @@ var API = "/api/documents/";
             url = "/api/documents/" + encodeURIComponent(docId) +
                 "/editable/download?file_id=" + encodeURIComponent(selected.file.id);
         }
-        if (!url) return;
-        var link = document.createElement("a");
-        link.className = "btn btn--ghost btn--sm";
-        link.href = url;
-        link.textContent = "Скачать оригинал";
-        container.appendChild(link);
+        if (window.DdsPreviewFallback) {
+            window.DdsPreviewFallback.show(container, text, url);
+        } else {
+            message(container, text || "Предпросмотр недоступен.");
+        }
     }
 
     function renderSheets(container, sheets) {

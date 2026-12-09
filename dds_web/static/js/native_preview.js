@@ -15,7 +15,6 @@
     }
 
     function showFallback(container, docId, selected, text) {
-        message(container, text || "Предпросмотр недоступен.");
         var url = "";
         if (selected && selected.kind === "entry") {
             url = "/api/documents/" + encodeURIComponent(docId) +
@@ -25,12 +24,11 @@
             url = "/api/documents/" + encodeURIComponent(docId) +
                 "/editable/download?file_id=" + encodeURIComponent(selected.file.id);
         }
-        if (!url) return;
-        var link = document.createElement("a");
-        link.className = "btn btn--ghost btn--sm";
-        link.href = url;
-        link.textContent = "Скачать оригинал";
-        container.appendChild(link);
+        if (window.DdsPreviewFallback) {
+            window.DdsPreviewFallback.show(container, text, url);
+        } else {
+            message(container, text || "Предпросмотр недоступен.");
+        }
     }
 
     function renderSheets(container, sheets) {
