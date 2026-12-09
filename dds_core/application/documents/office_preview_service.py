@@ -112,6 +112,35 @@ def _xml_text(value: bytes) -> str:
     return " ".join("".join(root.itertext()).split())
 
 
+_PAGE_BREAK_MARKER = "__DDS_PAGE_BREAK__"
+
+
+def _docx_with_page_markers(path: Path) -> Path | None:
+    """Create a temporary copy with page breaks replaced by text markers."""
+    import tempfile
+
+    try:
+        with zipfile.ZipFile(path) as source:
+            document = source.read("word/document.xml")
+            if b'w:type="page"' not in document:
+                return None
+            replacement = (
+                '<w:p><w:r><w:t>' + _PAGE_BREAK_MARKER + "</w:t></w:r></w:p>"
+            ).encode()
+            updated = re.sub(rb'<w:br[^>]*w:type="page"[^>]*/>', replacement, document)
+            if updated == document:
+                return None
+            directory = Path(tempfile.mkdtemp(prefix="dds-docx-"))
+            target = directory / "preview.docx"
+            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
+                for info in source.infolist():
+                    data = updated if info.filename == "word/document.xml" else source.read(info)
+                    out.writestr(info, data)
+            return target
+    except (OSError, KeyError, zipfile.BadZipFile):
+        return None
+
+
 def _with_toc(value: str) -> str:
     """Add a simple contents block derived from rendered headings."""
     pattern = re.compile(r"<h([1-6])>(.*?)</h\1>", re.S | re.I)
@@ -383,13 +412,24 @@ def _docx(path: Path) -> NativePreview:
     _preflight_ooxml(path)
     if path.stat().st_size > LARGE_DOCX_TEXT_BYTES:
         return _docx_text_preview(path, warnings=[])
-    with path.open("rb") as source:
-        result = mammoth.convert_to_html(source)
+    marked = _docx_with_page_markers(path)
+    source_path = marked or path
+    try:
+        with source_path.open("rb") as source:
+            result = mammoth.convert_to_html(source)
+    finally:
+        if marked is not None:
+            import shutil
+
+            shutil.rmtree(marked.parent, ignore_errors=True)
     warnings = [message for message in (result.messages or []) if str(message)]
     head, foot = _docx_extras(path)
     page_open, page_close = _docx_layout(path)
+    body = _sanitize(result.value).replace(
+        _PAGE_BREAK_MARKER, '<hr class="office-page-break">'
+    )
     html_value = _cap_html(
-        head + page_open + _with_toc(_sanitize(result.value)) + page_close + foot
+        head + page_open + _with_toc(body) + page_close + foot
     )
     return NativePreview("office_html", "mammoth-docx", html_value, warnings=warnings[:20])
 

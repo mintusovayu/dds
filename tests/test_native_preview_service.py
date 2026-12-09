@@ -469,3 +469,18 @@ def test_xlsx_widths_beyond_column_z(tmp_path: Path) -> None:
     html = preview.sheets[0]["html"]
     assert html.count("<col ") >= 30
     assert "width:140px" in html
+
+
+def test_docx_page_break_is_marked(tmp_path: Path) -> None:
+    from docx import Document
+
+    path = tmp_path / "pagebreak.docx"
+    document = Document()
+    document.add_paragraph("BEFORE")
+    document.add_page_break()
+    document.add_paragraph("AFTER")
+    document.save(path)
+    preview = OfficePreviewService().read(path)
+    assert "office-page-break" in preview.html
+    assert "BEFORE" in preview.html
+    assert "AFTER" in preview.html
