@@ -299,6 +299,7 @@ def run_supervisor(config_path: str, host: str, port: int) -> None:
         **os.environ,
         "DDS_STARTUP_STATUS_FILE": str(status_path),
         "DDS_SUPERVISOR_CHILD": "1",
+        "DDS_SUPERVISOR_TELEMETRY_URL": f"http://127.0.0.1:{port}",
     }
     cmd = _child_command(config_path, internal_port)
     current_child: subprocess.Popen[str] | None = None

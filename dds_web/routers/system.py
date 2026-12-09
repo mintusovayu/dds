@@ -19,6 +19,7 @@ from ..context import SystemDepsDep
 from ..observability import collect_metrics, parse_thresholds
 from ..process_metrics import collect_process_metrics
 from ..runtime_snapshot import build_runtime_snapshot
+from ..supervisor_client import fetch_supervisor_telemetry
 
 router = APIRouter()
 
@@ -194,9 +195,12 @@ async def runtime_snapshot(
     diagnostics = await get_diagnostics(deps=deps, session=session)
     ring = deps.telemetry_ring
     telemetry = ring.stats() if ring is not None else {}
-    return build_runtime_snapshot(
+    supervisor = await asyncio.to_thread(fetch_supervisor_telemetry)
+    snapshot = build_runtime_snapshot(
         metrics=metrics, diagnostics=diagnostics, telemetry=telemetry
     )
+    snapshot["supervisor"] = supervisor
+    return snapshot
 
 
 @router.get("/telemetry/stream")
