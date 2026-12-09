@@ -37,3 +37,19 @@ def test_word_index_cache_respects_byte_budget() -> None:
     cache.put("b", 0, "h", object())  # type: ignore[arg-type]
     stats = cache.get_stats()
     assert stats["size"] == 1
+
+
+def test_disk_render_cache_cleanup_by_age(tmp_path) -> None:
+    from dds_core.infrastructure.disk_render_cache import DiskRenderCache
+
+    cache = DiskRenderCache(tmp_path, max_bytes=1024)
+    path = cache._path("key")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"png")
+    import os
+    import time
+
+    old = time.time() - 10
+    os.utime(path, (old, old))
+    assert cache.cleanup(max_age_seconds=1) == 1
+    assert not path.exists()

@@ -54,6 +54,40 @@ class DiskRenderCache:
             self._cleanup()
             return data
 
+    def cleanup(self, max_age_seconds: float = 7 * 24 * 60 * 60) -> int:
+        """Remove expired files and enforce the byte budget."""
+        if max_age_seconds <= 0 and self._max_bytes <= 0:
+            return 0
+        removed = 0
+        now = time.time()
+        files: list[tuple[float, int, Path]] = []
+        total = 0
+        for path in self._root.rglob("*.png"):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            if max_age_seconds > 0 and now - st.st_mtime > max_age_seconds:
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+                continue
+            files.append((st.st_mtime, st.st_size, path))
+            total += st.st_size
+        if self._max_bytes > 0:
+            for _mtime, size, path in sorted(files):
+                if total <= self._max_bytes:
+                    break
+                try:
+                    path.unlink()
+                    removed += 1
+                    total -= size
+                except OSError:
+                    pass
+        return removed
+
     def _cleanup(self) -> None:
         if self._max_bytes <= 0:
             return

@@ -224,6 +224,7 @@ class ArchiveService:
         return entries
 
     def entries(self, path: str | Path) -> list[ArchiveEntry]:
+        self._cleanup_cache()
         archive = Path(path)
         suffix = archive.suffix.lower()
         if suffix == ".zip":
