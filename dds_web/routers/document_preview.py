@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 from dds_core.application.archive_service import ArchiveError, ArchiveService, is_archive
-from dds_core.application.native_preview_service import NativePreviewError, NativePreviewService
+from dds_core.application.office_preview_service import OfficePreviewError, OfficePreviewService
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
@@ -87,10 +87,10 @@ async def native_document_preview(
     executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
     try:
         if executor is None:
-            preview = NativePreviewService().read(path)
+            preview = OfficePreviewService().read(path)
         else:
             preview = await asyncio.get_running_loop().run_in_executor(
-                executor, NativePreviewService().read, path
+                executor, OfficePreviewService().read, path
             )
         payload = preview.as_dict()
         payload["warnings"] = [
@@ -98,7 +98,7 @@ async def native_document_preview(
             for warning in payload.get("warnings", [])
         ]
         return payload
-    except NativePreviewError as exc:
+    except OfficePreviewError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
@@ -208,10 +208,10 @@ async def native_archive_entry_preview(
                 executor, service.extract, archive, path
             )
         if executor is None:
-            preview = NativePreviewService().read(extracted)
+            preview = OfficePreviewService().read(extracted)
         else:
             preview = await asyncio.get_running_loop().run_in_executor(
-                executor, NativePreviewService().read, extracted
+                executor, OfficePreviewService().read, extracted
             )
         payload = preview.as_dict()
         payload["warnings"] = [
@@ -219,7 +219,7 @@ async def native_archive_entry_preview(
             for warning in payload.get("warnings", [])
         ]
         return payload
-    except (ArchiveError, NativePreviewError) as exc:
+    except (ArchiveError, OfficePreviewError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

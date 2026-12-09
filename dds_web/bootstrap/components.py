@@ -16,10 +16,10 @@ from dds_core.application.dependency_checker import DependencyChecker
 from dds_core.application.document_cache import DocumentCache
 from dds_core.application.document_metadata_service import DocumentMetadataService
 from dds_core.application.document_relation_service import DocumentRelationService
+from dds_core.application.editable_file_service import EditableFileService
 from dds_core.application.indexer import TextIndexer
 from dds_core.application.module_lifecycle import ModuleLifecycle
 from dds_core.application.module_loader import ModuleLoader
-from dds_core.application.native_file_service import NativeFileService
 from dds_core.application.reference_data_initializer import ReferenceDataInitializer
 from dds_core.application.reference_data_service import ReferenceDataService
 from dds_core.application.scan_orchestrator import ScanOrchestrator
@@ -121,7 +121,7 @@ class ApplicationComponents:
     document_metadata_service: DocumentMetadataService
     document_relation_service: DocumentRelationService
     document_set_export_service: DocumentSetExportService
-    native_file_service: NativeFileService
+    native_file_service: EditableFileService
     native_file_repository: SqliteNativeFileRepository
     editable_file_repository: SqliteEditableFileRepository
     dwg_pdf_link_repository: SqliteDwgPdfLinkRepository
@@ -317,7 +317,7 @@ def create_components(
         print(f"WARNING:  Неизвестная политика DWG→PDF {dwg_pdf_policy!r}; используется legacy.")
         dwg_pdf_policy = "legacy"
     database_maintenance_service = DatabaseMaintenanceService(SqliteDatabaseMaintenance())
-    native_file_service = NativeFileService(
+    native_file_service = EditableFileService(
         scanner=scanner,
         document_repository=document_repository,
         native_repository=native_file_repository,

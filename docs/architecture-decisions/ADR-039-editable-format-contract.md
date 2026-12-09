@@ -100,3 +100,15 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
 - `dwg_scene.py` contains mesh/bootstrap/meta/scene/tiles.
 - `dwg_assets.py` contains image/underlay/pdf-pair/plotstyle/metrics.
 - Public imports and routes preserved via re-exports.
+
+## Реализация цикла 6
+
+- Канонические application-сервисы переименованы:
+  `editable_file_service.py`, `office_preview_service.py`.
+- Legacy-модули `native_file_service.py` и `native_preview_service.py`
+  оставлены compatibility wrappers.
+- Добавлены переходные фасады:
+  `application/scan/`, `application/dwg/`,
+  `application/documents/`, `application/search/`.
+- Перенос физических модулей в подпакеты остаётся отдельным
+  механическим шагом.

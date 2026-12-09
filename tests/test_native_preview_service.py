@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from dds_core.application.native_preview_service import (
-    NativePreviewError,
-    NativePreviewService,
+from dds_core.application.office_preview_service import (
+    OfficePreviewError,
+    OfficePreviewService,
 )
 
 
@@ -49,7 +49,7 @@ def _xls(path: Path) -> Path:
 
 
 def test_docx_to_semantic_html(tmp_path: Path) -> None:
-    preview = NativePreviewService().read(_docx(tmp_path / "a.docx"))
+    preview = OfficePreviewService().read(_docx(tmp_path / "a.docx"))
     assert preview.kind == "office_html"
     assert preview.provider == "mammoth-docx"
     assert "Схема" in preview.html
@@ -58,14 +58,14 @@ def test_docx_to_semantic_html(tmp_path: Path) -> None:
 
 
 def test_xlsx_sheets_and_values(tmp_path: Path) -> None:
-    preview = NativePreviewService().read(_xlsx(tmp_path / "a.xlsx"))
+    preview = OfficePreviewService().read(_xlsx(tmp_path / "a.xlsx"))
     assert preview.kind == "office_sheet"
     assert [sheet["name"] for sheet in preview.sheets] == ["Кабели", "Второй"]
     assert "ВВГ" in preview.sheets[0]["html"]
 
 
 def test_xls_legacy_reader(tmp_path: Path) -> None:
-    preview = NativePreviewService().read(_xls(tmp_path / "a.xls"))
+    preview = OfficePreviewService().read(_xls(tmp_path / "a.xls"))
     assert preview.provider == "xlrd"
     assert "Поз." in preview.sheets[0]["html"]
 
@@ -73,16 +73,16 @@ def test_xls_legacy_reader(tmp_path: Path) -> None:
 def test_legacy_doc_is_unsupported(tmp_path: Path) -> None:
     path = tmp_path / "a.doc"
     path.write_bytes(b"OLE")
-    with pytest.raises(NativePreviewError, match=r"\.doc"):
-        NativePreviewService().read(path)
+    with pytest.raises(OfficePreviewError, match=r"\.doc"):
+        OfficePreviewService().read(path)
 
 
 def test_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "a.xlsx"
     path.write_bytes(b"x")
-    monkeypatch.setattr("dds_core.application.native_preview_service.MAX_FILE_BYTES", 0)
-    with pytest.raises(NativePreviewError, match="too large"):
-        NativePreviewService().read(path)
+    monkeypatch.setattr("dds_core.application.office_preview_service.MAX_FILE_BYTES", 0)
+    with pytest.raises(OfficePreviewError, match="too large"):
+        OfficePreviewService().read(path)
 
 
 def test_native_preview_route(tmp_path: Path) -> None:
@@ -100,7 +100,7 @@ def test_native_preview_route(tmp_path: Path) -> None:
 
 
 def test_sanitizer_blocks_javascript_links_and_scripts() -> None:
-    from dds_core.application.native_preview_service import _sanitize
+    from dds_core.application.office_preview_service import _sanitize
 
     value = (
         '<p>ok</p><a href="javascript:alert(1)">bad</a>'
