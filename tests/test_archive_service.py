@@ -104,3 +104,25 @@ def test_extract_cache_is_bounded(tmp_path: Path) -> None:
     assert second.is_file()
     total = sum(item.stat().st_size for item in (cache / "archives").rglob("*") if item.is_file())
     assert total <= 150
+
+
+def test_archive_entry_download_route(tmp_path: Path) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from dds_web.routers.document_preview import editable_archive_entry_download
+
+    archive = tmp_path / "set.zip"
+    with zipfile.ZipFile(archive, "w") as source:
+        source.writestr("readme.txt", b"ok")
+    repo = SimpleNamespace(
+        list_for_doc=lambda _doc_id: [
+            {"id": 7, "file_path": archive.name}
+        ]
+    )
+    deps = SimpleNamespace(rd_directory=str(tmp_path), editable_file_repository=repo)
+    response = asyncio.run(
+        editable_archive_entry_download("doc", 7, path="readme.txt", deps=deps)
+    )
+    assert Path(response.path).read_bytes() == b"ok"
+    assert response.filename == "readme.txt"

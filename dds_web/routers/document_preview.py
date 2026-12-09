@@ -244,6 +244,36 @@ async def native_archive_entry_preview(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.get(
+    "/documents/{doc_id}/editable/archives/{archive_id}/entries/download",
+)
+async def editable_archive_entry_download(
+    doc_id: str,
+    archive_id: int,
+    path: str = Query(min_length=1, max_length=1024),
+    *,
+    deps: DocumentDepsDep,
+) -> FileResponse:
+    """Download an extracted archive entry when preview is unavailable."""
+    archive = resolve_editable_file(deps, doc_id, archive_id)
+    if not is_archive(archive):
+        raise HTTPException(status_code=422, detail="Выбранный файл не является архивом")
+    service = ArchiveService(
+        os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
+    )
+    try:
+        extracted = service.extract(archive, path)
+    except ArchiveError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    media_type, _ = mimetypes.guess_type(str(extracted))
+    return FileResponse(
+        path=str(extracted),
+        media_type=media_type or "application/octet-stream",
+        filename=Path(path.replace("\\", "/")).name,
+        content_disposition_type="attachment",
+    )
+
+
 @router.get("/documents/{doc_id}/editable/download")
 @router.get("/documents/{doc_id}/native", include_in_schema=False)
 async def download_native_document(

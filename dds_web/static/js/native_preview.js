@@ -14,6 +14,25 @@
         container.appendChild(hint);
     }
 
+    function showFallback(container, docId, selected, text) {
+        message(container, text || "Предпросмотр недоступен.");
+        var url = "";
+        if (selected && selected.kind === "entry") {
+            url = "/api/documents/" + encodeURIComponent(docId) +
+                "/editable/archives/" + encodeURIComponent(selected.archive.id) +
+                "/entries/download?path=" + encodeURIComponent(selected.entry.path);
+        } else if (selected && selected.file && selected.file.id) {
+            url = "/api/documents/" + encodeURIComponent(docId) +
+                "/editable/download?file_id=" + encodeURIComponent(selected.file.id);
+        }
+        if (!url) return;
+        var link = document.createElement("a");
+        link.className = "btn btn--ghost btn--sm";
+        link.href = url;
+        link.textContent = "Скачать оригинал";
+        container.appendChild(link);
+    }
+
     function renderSheets(container, sheets) {
         container.innerHTML = "";
         if (!sheets || !sheets.length) {
@@ -154,7 +173,12 @@
             }
             return request.catch(function (error) {
                 if (error && error.name !== "AbortError") {
-                    message(container, (error && error.message) || "Не удалось открыть документ.");
+                    showFallback(
+                        container,
+                        docId,
+                        selected,
+                        (error && error.message) || "Не удалось открыть документ."
+                    );
                 }
             });
         }).catch(function (error) {
