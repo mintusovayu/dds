@@ -334,3 +334,25 @@ def test_xlsx_images_are_rendered(tmp_path: Path) -> None:
     wb.save(path)
     preview = OfficePreviewService().read(path)
     assert 'class="office-sheet-image"' in preview.sheets[0]["html"]
+
+
+def test_docx_page_width_and_comments(tmp_path: Path) -> None:
+    import zipfile
+
+    from docx import Document
+
+    path = tmp_path / "layout.docx"
+    document = Document()
+    document.add_paragraph("BODY")
+    document.save(path)
+    with zipfile.ZipFile(path, "a") as archive:
+        archive.writestr(
+            "word/comments.xml",
+            '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:comment w:id="0" w:author="Reviewer"><w:p><w:r><w:t>COMMENT-TEXT</w:t></w:r></w:p>'
+            "</w:comment></w:comments>",
+        )
+    preview = OfficePreviewService().read(path)
+    assert "office-docx-page" in preview.html
+    assert "COMMENT-TEXT" in preview.html
+    assert "Reviewer" in preview.html

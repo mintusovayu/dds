@@ -112,6 +112,29 @@ def _xml_text(value: bytes) -> str:
     return " ".join("".join(root.itertext()).split())
 
 
+def _docx_layout(path: Path) -> tuple[str, str]:
+    """Return a page-width wrapper from the first section properties."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            root = ET.fromstring(archive.read("word/document.xml"))
+    except (OSError, KeyError, ET.ParseError, zipfile.BadZipFile):
+        return "", ""
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    size = root.find(f".//{ns}pgSz")
+    if size is None:
+        return "", ""
+    try:
+        width = int(size.get(f"{ns}w", "0")) // 15
+    except ValueError:
+        return "", ""
+    if width <= 0:
+        return "", ""
+    return (
+        f'<div class="office-docx-page" style="max-width:{width}px">',
+        "</div>",
+    )
+
+
 def _docx_extras(path: Path) -> tuple[str, str]:
     """Extract headers, footers and notes that mammoth does not expose."""
     try:
@@ -132,6 +155,20 @@ def _docx_extras(path: Path) -> tuple[str, str]:
                 for name in ("word/footnotes.xml", "word/endnotes.xml")
                 if name in names
             ]
+            comments: list[str] = []
+            if "word/comments.xml" in names:
+                try:
+                    root = ET.fromstring(archive.read("word/comments.xml"))
+                    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+                    for comment in root.iter(f"{ns}comment"):
+                        text = " ".join("".join(comment.itertext()).split())
+                        author = comment.get(f"{ns}author", "")
+                        if text:
+                            comments.append(
+                                f"<p><strong>{html.escape(author)}</strong>: {html.escape(text)}</p>"
+                            )
+                except ET.ParseError:
+                    comments = []
     except (OSError, KeyError, zipfile.BadZipFile):
         return "", ""
     headers = list(dict.fromkeys(text for text in headers if text))
@@ -145,6 +182,8 @@ def _docx_extras(path: Path) -> tuple[str, str]:
         f'<section class="office-docx-extra office-docx-footer"><p>{html.escape(text)}</p></section>'
         for text in [*notes, *footers]
     )
+    if comments:
+        foot += '<section class="office-docx-comments"><h4>Comments</h4>' + "".join(comments) + "</section>"
     return head, foot
 
 
@@ -305,7 +344,8 @@ def _docx(path: Path) -> NativePreview:
         result = mammoth.convert_to_html(source)
     warnings = [message for message in (result.messages or []) if str(message)]
     head, foot = _docx_extras(path)
-    html_value = _cap_html(head + _sanitize(result.value) + foot)
+    page_open, page_close = _docx_layout(path)
+    html_value = _cap_html(head + page_open + _sanitize(result.value) + page_close + foot)
     return NativePreview("office_html", "mammoth-docx", html_value, warnings=warnings[:20])
 
 
