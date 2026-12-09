@@ -548,3 +548,28 @@ def test_maintenance_redesign_contains_all_operational_elements() -> None:
     ):
         assert element in html
     assert "backup: сжатие 42%" in html
+
+
+def test_all_theme_stylesheets_are_served(tmp_path: Path) -> None:
+    child, child_port = _start_child()
+    state = SupervisorState(tmp_path / "status.json", child_port)
+    supervisor, port = _start_supervisor(state)
+    try:
+        for theme in ("dark", "coffee", "green", "nord", "ocean", "paper", "contrast"):
+            status, body = _get(f"http://127.0.0.1:{port}/static/css/theme-{theme}.css")
+            assert status == 200
+            assert body
+    finally:
+        supervisor.shutdown()
+        supervisor.server_close()
+        child.shutdown()
+        child.server_close()
+
+
+def test_supervisor_snapshot_has_diagnostics(tmp_path: Path) -> None:
+    state = SupervisorState(tmp_path / "status.json", 1)
+    snapshot = state.snapshot()
+    assert "rss_mb" in snapshot
+    assert "disk_free_mb" in snapshot
+    assert "open_files" in snapshot
+    assert "cache_mb" in snapshot

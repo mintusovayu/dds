@@ -93,6 +93,10 @@ class SupervisorState:
                 "action_message": self.action_message,
                 "action_result": self.action_result,
                 "log_tail": list(self.tail),
+                "rss_mb": _rss_mb(),
+                "disk_free_mb": _disk_free_mb(self.db_path),
+                "open_files": _open_files(),
+                "cache_mb": None,
             }
 
     def public_snapshot(self) -> dict[str, Any]:
@@ -191,6 +195,36 @@ def _read_child_log(stream: Any, state: SupervisorState, log_file: Path) -> None
             out.flush()
             print(f"[worker] {line.rstrip()}", flush=True)
     stream.close()
+
+
+def _rss_mb() -> float | None:
+    try:
+        import resource
+        import sys
+
+        value = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+        # Linux reports KiB, macOS bytes.
+        divisor = 1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0
+        return round(value / divisor, 1)
+    except Exception:
+        return None
+
+
+def _open_files() -> int | None:
+    try:
+        return len(list(Path("/proc/self/fd").iterdir()))
+    except OSError:
+        return None
+
+
+def _disk_free_mb(db_path: str) -> float | None:
+    try:
+        import shutil
+
+        free = shutil.disk_usage(Path(db_path).resolve().parent).free
+        return round(free / (1024 * 1024), 0)
+    except OSError:
+        return None
 
 
 def _probe_ready(port: int) -> bool:

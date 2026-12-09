@@ -229,7 +229,7 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
                 <div>
                     <div class="boot-eyebrow">Deep Doc Search</div>
                     <h1 id="hero-title">DDS запускается</h1>
-                    <p id="hero-message">Внешний сервер уже доступен. Идёт подготовка приложения.</p>
+                    <p id="hero-message" aria-live="polite">Внешний сервер уже доступен. Идёт подготовка приложения.</p>
                 </div>
                 <div class="boot-phase-badge" id="phase-badge"><span class="boot-phase-badge__dot"></span><span id="phase-label">Инициализация</span></div>
             </header>
@@ -237,7 +237,7 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
             <div class="boot-grid">
                 <section class="card boot-card">
                     <h3>Прогресс</h3>
-                    <div class="boot-progress"><div class="boot-progress__bar" id="progress-bar"></div></div>
+                    <div class="boot-progress" role="progressbar" aria-label="Прогресс запуска" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-shell"><div class="boot-progress__bar" id="progress-bar"></div></div>
                     <div class="boot-metrics">
                         <div class="boot-metric"><div class="boot-metric__label">Прошло</div><div class="boot-metric__value" id="elapsed">—</div></div>
                         <div class="boot-metric"><div class="boot-metric__label">Worker</div><div class="boot-metric__value" id="worker-state">—</div></div>
@@ -247,7 +247,7 @@ _MAINTENANCE_TEMPLATE = r"""<!doctype html>
                     <div class="boot-progress-note" id="progress-note">Supervisor удерживает внешний порт и ждёт готовности worker.</div>
                     <div class="boot-operation" id="operation-card">
                         <div class="boot-operation-head"><b id="op-title">Текущая операция</b><span id="op-percent">—</span></div>
-                        <div class="boot-operation-bar"><i id="operation-bar"></i></div>
+                        <div class="boot-operation-bar" role="progressbar" aria-label="Прогресс операции" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="operation-shell"><i id="operation-bar"></i></div>
                         <div class="boot-operation-meta"><span id="op-stage">—</span><span id="op-bytes">—</span></div>
                     </div>
                     <div class="boot-crash alert alert--error" id="crash-alert" hidden></div>
@@ -347,6 +347,8 @@ function render(state) {
         ? Math.min(100, progressValue) : (phaseProgress[phase] || 8);
     document.getElementById("progress-bar").style.width = barWidth + "%";
     document.getElementById("operation-bar").style.width = barWidth + "%";
+    document.getElementById("progress-shell").setAttribute("aria-valuenow", String(Math.round(barWidth)));
+    document.getElementById("operation-shell").setAttribute("aria-valuenow", String(Math.round(barWidth)));
     document.getElementById("op-percent").textContent = isFinite(progressValue)
         ? Math.round(progressValue) + "%" : "—";
     document.getElementById("op-title").textContent = state.action ? "Текущая операция: " + state.action : "Текущая операция";
@@ -374,6 +376,8 @@ function render(state) {
     });
     document.getElementById("diag-rss").textContent = state.rss_mb ? state.rss_mb + " МБ" : "—";
     document.getElementById("diag-cache").textContent = state.cache_mb ? state.cache_mb + " МБ" : "—";
+    document.getElementById("diag-files").textContent = state.open_files != null ? state.open_files : "—";
+    document.getElementById("diag-disk").textContent = state.disk_free_mb ? state.disk_free_mb + " МБ" : "—";
     document.getElementById("side-dot").className = "boot-status-dot" + (failed ? " is-error" : (!ready ? " is-busy" : ""));
     document.getElementById("phase-badge").querySelector(".boot-phase-badge__dot").style.background = "currentColor";
     var statusDot = document.getElementById("status-dot");
