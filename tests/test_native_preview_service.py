@@ -454,7 +454,10 @@ def test_xlsx_chart_summary_is_rendered(tmp_path: Path) -> None:
     ws.add_chart(chart, "D2")
     wb.save(path)
     preview = OfficePreviewService().read(path)
-    assert "office-sheet-chart" in preview.sheets[0]["html"]
+    html = preview.sheets[0]["html"]
+    assert "office-sheet-chart" in html
+    assert "office-chart-svg" in html
+    assert "<svg" in html
 
 
 def test_xlsx_widths_beyond_column_z(tmp_path: Path) -> None:

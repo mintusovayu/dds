@@ -169,6 +169,68 @@ def _with_toc(value: str) -> str:
     )
 
 
+def _chart_values(worksheet: Any, reference: str) -> list[float]:
+    import re
+
+    from openpyxl.utils.cell import range_boundaries
+
+    match = re.search(r"!\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)", reference or "")
+    if not match:
+        return []
+    try:
+        min_col, min_row, max_col, max_row = range_boundaries(
+            f"{match.group(1)}{match.group(2)}:{match.group(3)}{match.group(4)}"
+        )
+    except ValueError:
+        return []
+    values: list[float] = []
+    for row in range(min_row, max_row + 1):
+        for col in range(min_col, max_col + 1):
+            value = worksheet.cell(row=row, column=col).value
+            if isinstance(value, (int, float)):
+                values.append(float(value))
+    return values
+
+
+def _chart_svg(worksheet: Any, chart: Any, title: str) -> str:
+    series = []
+    for item in list(getattr(chart, "series", []))[:3]:
+        reference = ""
+        try:
+            reference = item.val.numRef.f or ""
+        except AttributeError:
+            reference = ""
+        values = _chart_values(worksheet, reference)
+        if values:
+            series.append(values)
+    if not series:
+        return ""
+    width, height = 520, 220
+    left, top, bottom = 36, 18, 28
+    maximum = max(max(values) for values in series) or 1
+    count = max(len(values) for values in series)
+    group = (width - left - 20) / max(1, count)
+    bar = group / (len(series) + 0.6)
+    colors = ("#3B82F6", "#22C55E", "#F59E0B")
+    parts = [
+        f'<svg class="office-chart-svg" viewBox="0 0 {width} {height}" role="img" '
+        f'aria-label="{html.escape(title or "chart")}">',
+        f'<line x1="{left}" y1="{height - bottom}" x2="{width - 12}" y2="{height - bottom}" stroke="#64748b"/>',
+        f'<line x1="{left}" y1="{top}" x2="{left}" y2="{height - bottom}" stroke="#64748b"/>',
+    ]
+    for index, values in enumerate(series):
+        for position, value in enumerate(values):
+            bar_height = max(1.0, (height - top - bottom) * value / maximum)
+            x = left + position * group + 8 + index * bar
+            y = height - bottom - bar_height
+            parts.append(
+                f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(1, bar - 2):.1f}" '
+                f'height="{bar_height:.1f}" fill="{colors[index]}"/>'
+            )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
 def _docx_layout(path: Path) -> tuple[str, str]:
     """Return a page-width wrapper from the first section properties."""
     try:
@@ -583,12 +645,14 @@ def _xlsx(path: Path) -> NativePreview:
                         names.append("")
                 chart_sections.append(
                     '<section class="office-sheet-chart"><h4>Chart</h4>'
-                    f"<p>{html.escape(title)}</p><ul>"
+                    f"<p>{html.escape(title)}</p>"
+                    + _chart_svg(worksheet, chart, title)
+                    + "<ul>"
                     + "".join(f"<li>{html.escape(name)}</li>" for name in names if name)
                     + "</ul></section>"
                 )
             if chart_sections:
-                warnings.append("sheet charts shown as summaries, not images")
+                warnings.append("sheet charts rendered as SVG approximations")
             if gallery:
                 warnings.append("sheet images shown after table")
             sheet_html = _cap_html(
