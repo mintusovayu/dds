@@ -112,3 +112,17 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
   `application/documents/`, `application/search/`.
 - Перенос физических модулей в подпакеты остаётся отдельным
   механическим шагом.
+
+## Реализация цикла 7
+
+- Удалён legacy `application/native_file_matcher.py` и его тесты.
+- `tools/dwg_pdf_association.py` переведён на `editable_matcher`.
+- Канонические сервисы: `editable_file_service`, `office_preview_service`.
+- Legacy-обёртки сохранены только для импортов.
+
+## Реализация цикла 8
+
+- `editable_file_service.py` и `office_preview_service.py` физически
+  перенесены в `application/documents/`.
+- Старые пути — compatibility wrappers.
+- Facades и публичные импорты сохранены.

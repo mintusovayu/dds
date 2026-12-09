@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from dds_core.application.office_preview_service import (
+from dds_core.application.documents.office_preview_service import (
     OfficePreviewError,
     OfficePreviewService,
 )
@@ -80,7 +80,7 @@ def test_legacy_doc_is_unsupported(tmp_path: Path) -> None:
 def test_size_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "a.xlsx"
     path.write_bytes(b"x")
-    monkeypatch.setattr("dds_core.application.office_preview_service.MAX_FILE_BYTES", 0)
+    monkeypatch.setattr("dds_core.application.documents.office_preview_service.MAX_FILE_BYTES", 0)
     with pytest.raises(OfficePreviewError, match="too large"):
         OfficePreviewService().read(path)
 
@@ -100,7 +100,7 @@ def test_native_preview_route(tmp_path: Path) -> None:
 
 
 def test_sanitizer_blocks_javascript_links_and_scripts() -> None:
-    from dds_core.application.office_preview_service import _sanitize
+    from dds_core.application.documents.office_preview_service import _sanitize
 
     value = (
         '<p>ok</p><a href="javascript:alert(1)">bad</a>'
