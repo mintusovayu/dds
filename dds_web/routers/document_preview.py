@@ -17,6 +17,7 @@ from dds_core.application.office_preview_service import (
 )
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.domain import config as core_config
+from dds_web.api_errors import ApiError, ErrorCode
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
@@ -120,7 +121,7 @@ async def native_document_preview(
         else resolve_native_file(deps, doc_id)
     )
     if is_archive(path):
-        raise HTTPException(status_code=422, detail="Archive preview must use archive entries")
+        raise ApiError(422, ErrorCode.ARCHIVE_INVALID, "Archive preview must use archive entries")
     try:
         preview = await _read_office(path, deps)
         payload = preview.as_dict()
@@ -130,7 +131,7 @@ async def native_document_preview(
         ]
         return payload
     except OfficePreviewError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
 
 
 @router.get(
@@ -175,7 +176,7 @@ async def document_editable_archive_tree(
                 lambda: [entry.as_dict() for entry in service.entries(path)],
             )
     except ArchiveError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
     return {"available": True, "count": len(entries), "entries": entries}
 
 
@@ -226,7 +227,7 @@ async def native_archive_entry_preview(
     """Extract and preview a supported file from a selected archive."""
     archive = resolve_editable_file(deps, doc_id, file_id)
     if not is_archive(archive):
-        raise HTTPException(status_code=422, detail="Выбранный файл не является архивом")
+        raise ApiError(422, ErrorCode.ARCHIVE_INVALID, "Выбранный файл не является архивом")
     service = ArchiveService(
         os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
     )
@@ -246,7 +247,7 @@ async def native_archive_entry_preview(
         ]
         return payload
     except (ArchiveError, OfficePreviewError) as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
 
 
 @router.get(
@@ -262,14 +263,14 @@ async def editable_archive_entry_download(
     """Download an extracted archive entry when preview is unavailable."""
     archive = resolve_editable_file(deps, doc_id, archive_id)
     if not is_archive(archive):
-        raise HTTPException(status_code=422, detail="Выбранный файл не является архивом")
+        raise ApiError(422, ErrorCode.ARCHIVE_INVALID, "Выбранный файл не является архивом")
     service = ArchiveService(
         os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
     )
     try:
         extracted = service.extract(archive, path)
     except ArchiveError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
     media_type, _ = mimetypes.guess_type(str(extracted))
     return FileResponse(
         path=str(extracted),

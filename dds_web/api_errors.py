@@ -16,6 +16,7 @@ class ErrorCode(StrEnum):
     MEMORY_LIMIT = "memory_limit"
     ARCHIVE_INVALID = "archive_invalid"
     EDITABLE_UNAVAILABLE = "editable_unavailable"
+    PREVIEW_UNAVAILABLE = "preview_unavailable"
 
 
 class ApiError(HTTPException):
