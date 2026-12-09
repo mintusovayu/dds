@@ -8,6 +8,7 @@ from pathlib import Path
 
 from dds_core.infrastructure.database import CURRENT_SCHEMA_VERSION, DatabaseManager
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
+from dds_web.bootstrap.startup_status import write_startup_status
 from run import StartupReporter, _preflight_database
 
 
@@ -100,3 +101,57 @@ def test_preflight_aborts_migration_when_backup_fails(tmp_path: Path, monkeypatc
         assert DatabaseManager(check).get_schema_version() == 15
     finally:
         check.close()
+
+
+def test_backup_compression_streams_and_reports_progress(tmp_path: Path) -> None:
+    from dds_core.infrastructure.database_backup import compress_database
+
+    source = tmp_path / "source.db"
+    source.write_bytes(b"\0" * (16 * 1024 * 1024))
+    target = tmp_path / "source.db.xz"
+    observed: list[tuple[str, int, int]] = []
+
+    def progress(stage: str, done: int, total: int) -> None:
+        observed.append((stage, done, total))
+        if stage == "compression" and done:
+            assert target.is_file()
+            assert target.stat().st_size > 0
+
+    compress_database(str(source), str(target), progress=progress)
+    assert observed
+    assert observed[-1][1] == observed[-1][2]
+
+
+def test_backup_compression_timeout(tmp_path: Path) -> None:
+    from dds_core.infrastructure.database_backup import compress_database
+
+    source = tmp_path / "source.db"
+    source.write_bytes(b"\0" * (4 * 1024 * 1024))
+    try:
+        compress_database(
+            str(source),
+            str(tmp_path / "source.db.xz"),
+            timeout_seconds=-1,
+        )
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("timeout must abort compression")
+
+
+def test_structured_status_fields(tmp_path: Path) -> None:
+    path = tmp_path / "status.json"
+    write_startup_status(
+        path,
+        phase="database",
+        message="backup: сжатие",
+        stage="compress",
+        progress=42.0,
+        bytes_done=42,
+        bytes_total=100,
+    )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["stage"] == "compress"
+    assert payload["progress"] == 42.0
+    assert payload["bytes_done"] == 42
+    assert payload["bytes_total"] == 100

@@ -17,6 +17,10 @@ def write_startup_status(
     ready: bool = False,
     error: str = "",
     started_at: float | None = None,
+    stage: str = "",
+    progress: float | None = None,
+    bytes_done: int = 0,
+    bytes_total: int = 0,
 ) -> dict[str, Any]:
     """Записывает статус через временный файл и ``os.replace``.
 
@@ -27,6 +31,10 @@ def write_startup_status(
         ready: готов ли application worker.
         error: текст ошибки при неудаче.
         started_at: время старта (epoch); сохраняется между вызовами.
+        stage: подэтап длительной операции (snapshot/compress/verify).
+        progress: процент выполнения 0–100.
+        bytes_done: обработано байт/страниц.
+        bytes_total: всего байт/страниц.
 
     Returns:
         Записанный словарь.
@@ -41,6 +49,10 @@ def write_startup_status(
         "updated_at": now,
         "ready": bool(ready),
         "error": error,
+        "stage": stage,
+        "progress": progress,
+        "bytes_done": int(bytes_done),
+        "bytes_total": int(bytes_total),
     }
     if path is None:
         return payload

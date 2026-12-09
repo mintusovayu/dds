@@ -48,6 +48,10 @@ class StartupReporter:
         self._started = time.monotonic()
         self._stage = "инициализация"
         self._detail = ""
+        self._operation_stage = ""
+        self._progress: float | None = None
+        self._bytes_done = 0
+        self._bytes_total = 0
         self._status_path = status_path
         self._ready = False
         self._error = ""
@@ -62,6 +66,10 @@ class StartupReporter:
         with self._lock:
             self._stage = name
             self._detail = detail
+            self._operation_stage = ""
+            self._progress = None
+            self._bytes_done = 0
+            self._bytes_total = 0
             suffix = f": {detail}" if detail else ""
             print(f"[{self._elapsed():7.1f}s] {name}{suffix}", flush=True)
             write_startup_status(
@@ -70,6 +78,36 @@ class StartupReporter:
                 message=detail,
                 ready=self._ready,
                 error=self._error,
+            )
+
+    def progress(
+        self,
+        name: str,
+        detail: str,
+        *,
+        stage: str,
+        done: int,
+        total: int,
+    ) -> None:
+        """Publish structured progress for a long backup operation."""
+        with self._lock:
+            self._stage = name
+            self._detail = detail
+            self._operation_stage = stage
+            self._bytes_done = max(0, int(done))
+            self._bytes_total = max(1, int(total))
+            self._progress = min(100.0, self._bytes_done * 100.0 / self._bytes_total)
+            print(f"[{self._elapsed():7.1f}s] {name}: {detail}", flush=True)
+            write_startup_status(
+                self._status_path,
+                phase=name,
+                message=detail,
+                ready=self._ready,
+                error=self._error,
+                stage=stage,
+                progress=self._progress,
+                bytes_done=self._bytes_done,
+                bytes_total=self._bytes_total,
             )
 
     def start_heartbeat(self, interval: float = 5.0) -> None:
@@ -83,6 +121,10 @@ class StartupReporter:
                     stage = self._stage
                     detail = self._detail
                     elapsed = self._elapsed()
+                    operation_stage = self._operation_stage
+                    progress = self._progress
+                    bytes_done = self._bytes_done
+                    bytes_total = self._bytes_total
                 message = detail or "операция выполняется"
                 print(
                     f"[{elapsed:7.1f}s] ... {message} (elapsed {elapsed:.0f}s)",
@@ -94,6 +136,10 @@ class StartupReporter:
                     message=message,
                     ready=self._ready,
                     error=self._error,
+                    stage=operation_stage,
+                    progress=progress,
+                    bytes_done=bytes_done,
+                    bytes_total=bytes_total,
                 )
 
         self._heartbeat = threading.Thread(target=run, daemon=True)
@@ -211,14 +257,24 @@ def _preflight_database(
                         )
                     elif stage == "verify":
                         key = "verify"
-                        message = "backup: проверка сжатого backup"
+                        message = "backup: проверка SQLite-снимка"
+                    elif stage == "snapshot" and total:
+                        pct = int(done * 100 / total)
+                        key = f"snapshot:{pct}"
+                        message = f"backup: SQLite-снимок — {pct}%"
                     else:
                         key = "snapshot"
                         message = "backup: создание SQLite-снимка"
                     if key == last_progress["key"]:
                         return
                     last_progress["key"] = key
-                    report.stage("database", message)
+                    report.progress(
+                        "database",
+                        message,
+                        stage=stage,
+                        done=done,
+                        total=total,
+                    )
 
                 backup = create_compressed_backup(
                     db_path,

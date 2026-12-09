@@ -28,22 +28,34 @@ def compress_database(
     target: str,
     *,
     progress: Callable[[str, int, int], None] | None = None,
+    timeout_seconds: float | None = None,
 ) -> str:
-    """Сжимает готовый SQLite-файл в .xz (stdlib lzma)."""
+    """Сжимает SQLite-файл в .xz потоково, без буферизации в RAM."""
     source_path = Path(source)
     target_path = Path(target)
     if target_path.suffix.lower() == ".xz":
         total = source_path.stat().st_size
         done = 0
-        with source_path.open("rb") as src, lzma.open(target_path, "wb", preset=6) as dst:
+        started = time.monotonic()
+        compressor = lzma.LZMACompressor(format=lzma.FORMAT_XZ, preset=6)
+        with source_path.open("rb") as src, target_path.open("wb") as dst:
             while True:
                 chunk = src.read(1024 * 1024 * 8)
                 if not chunk:
                     break
-                dst.write(chunk)
+                out = compressor.compress(chunk)
+                if out:
+                    dst.write(out)
+                    dst.flush()
                 done += len(chunk)
+                if timeout_seconds is not None and time.monotonic() - started > timeout_seconds:
+                    raise TimeoutError("backup compression timed out")
                 if progress is not None:
                     progress("compression", done, total)
+            out = compressor.flush()
+            if out:
+                dst.write(out)
+                dst.flush()
         if progress is not None:
             progress("compression", total, total)
         return str(target_path)
@@ -80,15 +92,31 @@ def is_compressed(path: str) -> bool:
     return Path(path).suffix.lower() in {".zst", ".zstd", ".gz", ".xz"}
 
 
-def copy_database(source_path: str, target_path: str) -> None:
-    """Делает консистентную копию SQLite через backup API."""
+def copy_database(
+    source_path: str,
+    target_path: str,
+    *,
+    progress: Callable[[str, int, int], None] | None = None,
+    timeout_seconds: float | None = None,
+) -> None:
+    """Делает консистентную копию SQLite через backup API с progress."""
     target = Path(target_path)
     if target.exists():
         target.unlink()
     source = sqlite3.connect(f"file:{Path(source_path)}?mode=ro", uri=True, timeout=30)
     destination = sqlite3.connect(str(target))
+    started = time.monotonic()
     try:
-        source.backup(destination)
+        total_pages = int(source.execute("PRAGMA page_count").fetchone()[0] or 0)
+
+        def _progress(_status: int, remaining: int, _total: int) -> None:
+            if timeout_seconds is not None and time.monotonic() - started > timeout_seconds:
+                raise TimeoutError("backup snapshot timed out")
+            done = max(0, total_pages - int(remaining))
+            if progress is not None:
+                progress("snapshot", done, max(1, total_pages))
+
+        source.backup(destination, pages=1024, progress=_progress)
     finally:
         destination.close()
         source.close()
@@ -180,6 +208,10 @@ def create_compressed_backup(
     *,
     keep: int = 0,
     progress: Callable[[str, int, int], None] | None = None,
+    snapshot_timeout_seconds: float | None = 1800.0,
+    compress_timeout_seconds: float | None = 7200.0,
+    verify_timeout_seconds: float | None = 900.0,
+    verify_compressed: bool = False,
 ) -> dict:
     """Создаёт сжатый backup работающей БД и проверяет его."""
     source_path = Path(db_path)
@@ -205,25 +237,42 @@ def create_compressed_backup(
     plain = directory / f".dds_backup_{stamp}.db"
     compressed = directory / f"dds_backup_{stamp}.db.xz"
     if progress is not None:
-        progress("snapshot", 0, source_size)
-    source = sqlite3.connect(f"file:{source_path}?mode=ro", uri=True, timeout=30)
-    target = sqlite3.connect(str(plain))
+        progress("snapshot", 0, max(1, source_size))
+    copy_database(
+        str(source_path),
+        str(plain),
+        progress=progress,
+        timeout_seconds=snapshot_timeout_seconds,
+    )
     try:
-        source.backup(target)
-    finally:
-        target.close()
-        source.close()
-    try:
-        result_path = compress_database(str(plain), str(compressed), progress=progress)
         if progress is not None:
             progress("verify", 0, 1)
-        check_path = directory / f".dds_backup_{stamp}.check.db"
-        materialize_source(result_path, str(check_path))
-        checked = inspect_sqlite(str(check_path))
-        check_path.unlink(missing_ok=True)
-        if checked.get("quick_check") != "ok":
-            Path(result_path).unlink(missing_ok=True)
-            raise RuntimeError("Проверка сжатого backup не прошла quick_check")
+        verify_started = time.monotonic()
+        raw_checked = inspect_sqlite(str(plain))
+        if (
+            verify_timeout_seconds is not None
+            and time.monotonic() - verify_started > verify_timeout_seconds
+        ):
+            raise TimeoutError("backup verification timed out")
+        if raw_checked.get("quick_check") != "ok":
+            raise RuntimeError("Проверка SQLite-снимка не прошла quick_check")
+        result_path = compress_database(
+            str(plain),
+            str(compressed),
+            progress=progress,
+            timeout_seconds=compress_timeout_seconds,
+        )
+        checked = raw_checked
+        if verify_compressed:
+            if progress is not None:
+                progress("verify", 0, 1)
+            check_path = directory / f".dds_backup_{stamp}.check.db"
+            materialize_source(result_path, str(check_path))
+            checked = inspect_sqlite(str(check_path))
+            check_path.unlink(missing_ok=True)
+            if checked.get("quick_check") != "ok":
+                Path(result_path).unlink(missing_ok=True)
+                raise RuntimeError("Проверка сжатого backup не прошла quick_check")
         compressed_path = Path(result_path)
         compressed_size = compressed_path.stat().st_size
         meta = {
