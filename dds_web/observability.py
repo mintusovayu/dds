@@ -164,6 +164,7 @@ def collect_metrics(
     query_latency: dict[str, Any] | None = None,
     tag_index_stats: dict[str, Any] | None = None,
     lease_age_seconds: float | None = None,
+    process_metrics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     db = Path(active_db_path)
     now = time.time()
@@ -231,6 +232,7 @@ def collect_metrics(
         "processes": {
             "web_pid": os.getpid(),
             "web_children": len(multiprocessing.active_children()),
+            **(process_metrics or {}),
         },
         "config_path": config_path,
     }

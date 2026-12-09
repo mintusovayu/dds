@@ -14,6 +14,7 @@ from ..bootstrap.config_contract import resolve_path_value
 from ..config_io import read_config_file
 from ..context import SystemDepsDep
 from ..observability import collect_metrics, parse_thresholds
+from ..process_metrics import collect_process_metrics
 
 router = APIRouter()
 
@@ -161,6 +162,7 @@ async def system_metrics(
         query_latency=query_latency,
         tag_index_stats=tag_index_stats,
         lease_age_seconds=lease_age_seconds,
+        process_metrics=collect_process_metrics(),
     )
 
 
