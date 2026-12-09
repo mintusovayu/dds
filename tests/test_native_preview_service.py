@@ -265,3 +265,19 @@ def test_xls_merged_and_date_cells(tmp_path: Path) -> None:
     preview = OfficePreviewService().read(path)
     html = preview.sheets[0]["html"]
     assert "2026-12-09" in html
+
+
+def test_oversized_html_is_not_silently_truncated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from docx import Document
+
+    path = tmp_path / "large.docx"
+    document = Document()
+    document.add_paragraph("x" * 1000)
+    document.save(path)
+    monkeypatch.setattr(
+        "dds_core.application.documents.office_preview_service.MAX_HTML_BYTES", 100
+    )
+    with pytest.raises(OfficePreviewError, match="too large"):
+        OfficePreviewService().read(path)

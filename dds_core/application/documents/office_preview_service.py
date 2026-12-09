@@ -146,11 +146,12 @@ def _docx_extras(path: Path) -> tuple[str, str]:
     return head, foot
 
 
-def _cap_html(value: str, warnings: list[str]) -> str:
+def _cap_html(value: str) -> str:
     if len(value.encode("utf-8")) <= MAX_HTML_BYTES:
         return value
-    warnings.append("HTML truncated by size limit")
-    return value[: MAX_HTML_BYTES // 2]
+    raise OfficePreviewError(
+        "native preview is too large; download the original file"
+    )
 
 
 def _cell(value: object) -> str:
@@ -272,7 +273,7 @@ def _docx(path: Path) -> NativePreview:
         result = mammoth.convert_to_html(source)
     warnings = [message for message in (result.messages or []) if str(message)]
     head, foot = _docx_extras(path)
-    html_value = _cap_html(head + _sanitize(result.value) + foot, warnings)
+    html_value = _cap_html(head + _sanitize(result.value) + foot)
     return NativePreview("office_html", "mammoth-docx", html_value, warnings=warnings[:20])
 
 
@@ -328,7 +329,7 @@ def _xlsx(path: Path) -> NativePreview:
                 height = worksheet.row_dimensions[row_index].height
                 height_attr = f' style="height:{height}pt"' if height else ""
                 rows.append("<tr" + height_attr + ">" + "".join(cells) + "</tr>")
-            sheet_html = _cap_html(colgroup + "<table>" + "".join(rows) + "</table>", warnings)
+            sheet_html = _cap_html(colgroup + "<table>" + "".join(rows) + "</table>")
             sheets.append({"name": worksheet.title, "html": sheet_html})
     finally:
         workbook.close()
@@ -371,7 +372,7 @@ def _xls(path: Path) -> NativePreview:
                 rows.append("<tr>" + "".join(cells) + "</tr>")
             if sheet.nrows > MAX_ROWS:
                 warnings.append("sheet truncated by row limit")
-            sheet_html = _cap_html("<table>" + "".join(rows) + "</table>", warnings)
+            sheet_html = _cap_html("<table>" + "".join(rows) + "</table>")
             sheets.append({"name": sheet.name, "html": sheet_html})
     finally:
         workbook.release_resources()
