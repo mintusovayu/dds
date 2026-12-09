@@ -96,7 +96,7 @@ class SupervisorState:
                 "rss_mb": _rss_mb(),
                 "disk_free_mb": _disk_free_mb(self.db_path),
                 "open_files": _open_files(),
-                "cache_mb": None,
+                "cache_mb": _cache_mb(),
             }
 
     def public_snapshot(self) -> dict[str, Any]:
@@ -225,6 +225,33 @@ def _disk_free_mb(db_path: str) -> float | None:
         return round(free / (1024 * 1024), 0)
     except OSError:
         return None
+
+
+_cache_sample: tuple[float, float] | None = None
+
+
+def _cache_mb() -> float | None:
+    """Size of DDS preview cache, sampled at most once per 30 seconds."""
+    global _cache_sample
+    import tempfile
+
+    now = time.monotonic()
+    if _cache_sample is not None and now - _cache_sample[0] < 30:
+        return _cache_sample[1]
+    root = Path(os.environ.get("DDS_DWG_ASSET_CACHE", str(Path(tempfile.gettempdir()) / "dds-dwg-assets")))
+    total = 0
+    try:
+        for path in root.rglob("*"):
+            try:
+                if path.is_file():
+                    total += path.stat().st_size
+            except OSError:
+                continue
+    except OSError:
+        total = 0
+    value = round(total / (1024 * 1024), 1)
+    _cache_sample = (now, value)
+    return value
 
 
 def _probe_ready(port: int) -> bool:
