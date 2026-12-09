@@ -152,7 +152,7 @@ class _Handler(BaseHTTPRequestHandler):
             "supervisor.css",
             "supervisor.js",
         } and not (name.startswith("theme-") and name.endswith(".css")):
-            self._send_json(404, {"detail": "asset not found"})
+            self._proxy("GET")
             return
         static_root = Path(__file__).resolve().parents[1] / "static"
         target = static_root / ("js" if name.endswith(".js") else "css") / name

@@ -39,6 +39,11 @@ class _ChildHandler(BaseHTTPRequestHandler):
             except OSError:
                 pass
             return
+        if self.path.endswith("/nope.css"):
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         body = json.dumps({"path": self.path, "child": True}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
