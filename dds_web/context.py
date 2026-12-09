@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Protocol
 
+from dds_core.application.cache_budget import CacheBudget
 from dds_core.application.dwg_asset_service import DwgAssetService
 from dds_core.application.highlights_service import HighlightsService
 from dds_core.application.module_lifecycle import ModuleLifecycle
@@ -93,6 +94,7 @@ class APIContext:
         scan_event_store: IScanEventStore | None = None,
         render_socket: str | None = None,
         search_enrichment_cache: SearchEnrichmentCache | None = None,
+        cache_budget: CacheBudget | None = None,
         rb_doc_card_importer: RbDocCardImporterProtocol | None = None,
         search_suggestion_service: SearchSuggestionService | None = None,
         tag_lookup_service: TagLookupService | None = None,
@@ -148,6 +150,7 @@ class APIContext:
         self.scan_event_store = scan_event_store
         self.render_socket = render_socket
         self.search_enrichment_cache = search_enrichment_cache
+        self.cache_budget = cache_budget
         self.rb_doc_card_importer = rb_doc_card_importer
         self._scan_task: asyncio.Task[None] | None = None
         self._scan_lock = asyncio.Lock()
@@ -247,6 +250,7 @@ class SystemDeps:
     sse_event_bus: IEventBus | None = None
     render_cache: PageRenderCache | None = None
     enrichment_cache: SearchEnrichmentCache | None = None
+    cache_budget: CacheBudget | None = None
 
 
 @dataclass(frozen=True)
@@ -435,6 +439,7 @@ def get_system_deps(ctx: APIContext = Depends(get_context)) -> SystemDeps:
         rb_doc_card_importer=ctx.rb_doc_card_importer,
         render_cache=ctx.render_cache,
         enrichment_cache=ctx.search_enrichment_cache,
+        cache_budget=ctx.cache_budget,
     )
 
 

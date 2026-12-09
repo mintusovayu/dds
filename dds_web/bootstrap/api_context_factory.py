@@ -106,6 +106,7 @@ def create_api_context(
         scan_queue_enabled=scan_queue_enabled,
         scan_event_store=scan_event_store,
         render_socket=render_socket,
+        cache_budget=cache_budget,
         search_enrichment_cache=SearchEnrichmentCache(
             max_entries=core_config.SEARCH_ENRICHMENT_CACHE_SIZE,
             ttl_seconds=core_config.SEARCH_ENRICHMENT_CACHE_TTL_SECONDS,

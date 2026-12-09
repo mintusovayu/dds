@@ -113,6 +113,7 @@ def test_diagnostics_collects_stats(tmp_path: Path) -> None:
         tmp_path,
         render_cache=render_cache,
         enrichment_cache=enrichment,
+        cache_budget=SimpleNamespace(stats=lambda: {"used": 5, "limit": 10}),
     )
     with _client(deps) as client:
         response = client.get("/api/diagnostics")
@@ -123,6 +124,7 @@ def test_diagnostics_collects_stats(tmp_path: Path) -> None:
     assert data["db_pool"] == {"size": 1}
     assert data["render_cache"] == {"entries": 1, "evictions": 2}
     assert data["search_enrichment_cache"] == {"flags": 3, "evictions": 4}
+    assert data["cache_budget"] == {"used": 5, "limit": 10}
     _close(deps)
 
 

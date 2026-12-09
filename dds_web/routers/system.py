@@ -201,4 +201,6 @@ async def get_diagnostics(
         result["render_cache"] = deps.render_cache.stats()
     if deps.enrichment_cache is not None:
         result["search_enrichment_cache"] = deps.enrichment_cache.stats()
+    if deps.cache_budget is not None:
+        result["cache_budget"] = deps.cache_budget.stats()
     return result
