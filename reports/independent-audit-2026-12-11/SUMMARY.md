@@ -230,3 +230,10 @@
 - В domain добавлен `ISecondaryLease`; coordinator не использует `Any`.
 - Full pytest: **1805 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.20% line / 68.69% branch**.
+
+## Release 1.3.4
+
+- `APP_VERSION`/`pyproject.toml` → 1.3.4.
+- Release archive built and verified:
+  `dist/dds-1.3.4.zip`, 1079 files.
+- `tools/target_prepare_windows.ps1` expected release SHA обновлён.

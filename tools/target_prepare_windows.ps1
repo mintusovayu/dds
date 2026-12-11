@@ -99,7 +99,7 @@ param(
     [int]$Port = 0,
     [string]$DocId = '',
     [string]$ExpectedSidecarSha256 = 'dedee6545c870cb946a5b2d1306fe13c2184ae1bc7b2213e93c8c5c93f594198',
-    [string]$ExpectedReleaseSha256 = 'be0a03f377f18bb607e974e76d2c546e576b0ee3c5c07307165ca7ac7e322a5a',
+    [string]$ExpectedReleaseSha256 = 'a874ae7c6deb21bbb5347f1b17314248ca9cacf0723a3b5348286ab7c2a25970',
     [switch]$SkipDeploy,
     [int]$AuditTimeoutSeconds = 180,
     [switch]$OpenBrowser
@@ -855,6 +855,19 @@ try {
         Write-Ok 'readyz OK'
     } catch {
         Write-Warn ("readyz not ready: {0}" -f $_.Exception.Message)
+    }
+
+    Write-Phase 'LibreOffice readiness'
+    try {
+        $office = Invoke-RestMethod -Uri "$base/api/system/office-renderer" -TimeoutSec 10
+        if ($office.available) {
+            Write-Ok ("LibreOffice preview: {0}" -f $office.version)
+        } else {
+            Write-Warn 'LibreOffice preview is not configured; native fallback is active'
+            Write-Warn 'Run tools\prepare_libreoffice_windows.ps1 and restart DDS before enabling it'
+        }
+    } catch {
+        Write-Warn ("LibreOffice readiness endpoint unavailable: {0}" -f $_.Exception.Message)
     }
 
     Write-Phase 'Corpus inventory'
