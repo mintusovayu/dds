@@ -88,3 +88,5 @@
 - `6469f4a` — docs(audit): отчёты независимого аудита.
 - `4fd25fc` — refactor: унификация editable-модели и усиление
   архитектурных/тестовых контрактов, P0/P1-исправления.
+- `3714364` — perf(db): covering index `documents(last_modified, doc_id)`,
+  schema v37.
