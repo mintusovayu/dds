@@ -17,6 +17,7 @@ from ..schemas.search import (
     SearchResultItem,
     SearchSuggestionItem,
     SearchSuggestionsResponse,
+    SearchSuggestStatsResponse,
 )
 
 router = APIRouter()
@@ -27,12 +28,12 @@ router = APIRouter()
 MAX_PAGE_HITS_PER_DOCUMENT = 100
 
 
-@router.get("/search/suggest/stats")
-async def search_suggest_stats(*, deps: SearchDepsDep) -> dict[str, int]:
+@router.get("/search/suggest/stats", response_model=SearchSuggestStatsResponse)
+async def search_suggest_stats(*, deps: SearchDepsDep) -> SearchSuggestStatsResponse:
     service = deps.search_suggestion_service
     if service is None:
         raise HTTPException(status_code=503, detail="Сервис подсказок не инициализирован.")
-    return service.stats()
+    return SearchSuggestStatsResponse.model_validate(service.stats())
 
 
 @router.get("/search/suggest", response_model=SearchSuggestionsResponse)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, RootModel
 
 
 class PageHitResponse(BaseModel):
@@ -65,3 +65,7 @@ class SearchSuggestionsResponse(BaseModel):
     items: list[SearchSuggestionItem] = Field(
         default_factory=list, description="Подсказки документов"
     )
+
+
+class SearchSuggestStatsResponse(RootModel[dict[str, int]]):
+    """Per-worker suggestion counters."""

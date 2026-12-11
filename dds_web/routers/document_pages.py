@@ -26,6 +26,7 @@ from ..pdf_page_pipeline import (
     render_pdf_page_png,
 )
 from ..schemas.documents import (
+    DeleteDocumentResponse,
     HighlightBox,
     HighlightsRequest,
     HighlightsResponse,
@@ -493,7 +494,7 @@ async def get_page_highlights(
     )
 
 
-@router.delete("/documents/{doc_id}")
+@router.delete("/documents/{doc_id}", response_model=DeleteDocumentResponse)
 async def delete_document(
     doc_id: str,
     confirm: bool = Query(
@@ -503,7 +504,7 @@ async def delete_document(
     *,
     deps: DocumentDepsDep,
     session: AdminSessionDep,
-) -> dict:
+) -> DeleteDocumentResponse:
     """Удаляет документ из индекса (только для администраторов).
 
     После удаления документа из БД инвалидируется LRU-кэш текста
@@ -519,14 +520,14 @@ async def delete_document(
     _ = session
 
     if not confirm:
-        return {
-            "message": (
+        return DeleteDocumentResponse(
+            message=(
                 f"Документ {doc_id} будет удалён из индекса. "
                 f"Файл на диске останется. "
                 f"Передайте confirm=true для подтверждения."
             ),
-            "confirmed": False,
-        }
+            confirmed=False,
+        )
 
     event_bus = require_event_bus(deps)
     loop = asyncio.get_running_loop()
@@ -562,4 +563,4 @@ async def delete_document(
     deps.search_engine.invalidate_page_text_cache(doc_id)
     deps.search_engine.invalidate_search_cache()
 
-    return {"message": f"Документ {doc_id} удалён из индекса.", "confirmed": True}
+    return DeleteDocumentResponse(message=f"Документ {doc_id} удалён из индекса.", confirmed=True)

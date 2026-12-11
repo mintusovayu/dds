@@ -253,3 +253,11 @@
 - Остающийся долг: admin/status-часть ScanOrchestrator, 165 tuple-row
   контрактов, error taxonomy (`HTTPException` vs `ApiError`), mypy для
   тестов, startup DDL-транзакции и O(n)-обходы части кэшей.
+
+## Typed delete/suggest responses (round 21)
+
+- `DELETE /documents/{doc_id}` → `DeleteDocumentResponse`.
+- `GET /search/suggest/stats` → `SearchSuggestStatsResponse`
+  (`RootModel[dict[str, int]]`).
+- Full pytest: **1805 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.21% line / 68.69% branch**.

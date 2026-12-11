@@ -386,3 +386,8 @@ class EditablePreviewResponse(BaseModel):
 
 
 NativePreviewResponse = EditablePreviewResponse
+
+
+class DeleteDocumentResponse(BaseModel):
+    message: str
+    confirmed: bool
