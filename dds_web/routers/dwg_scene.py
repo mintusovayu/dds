@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from dds_core.application.dwg.overlay_service import OverlayCheck, check_overlay
 from dds_core.domain.dwg import DwgExtractorError, DwgLimits
 from dds_core.domain.dwg_artifacts import (
     DwgArtifactContractError,
@@ -15,22 +16,20 @@ from dds_core.domain.dwg_scene import DwgSceneContractError
 from fastapi import APIRouter, HTTPException, Query
 
 from ..context import DocumentDepsDep
-from ..documents import resolve_dwg_source
-from .dwg import (
-    _MESH_BYTES,
-    _MESH_CACHE,
-    _MESH_LOCK,
-    _MESH_MAX_BYTES,
-    _MESH_MAX_ENTRIES,
+from ..documents import resolve_document_file, resolve_dwg_source
+from .dwg_common import (
     _executor,
     _extract_layout,
     _query_scene,
     _query_tile,
     _service,
     _with_dwg_slot,
+    mesh_cached,
+    store_mesh,
 )
 
 router = APIRouter()
+
 
 @router.get("/documents/{doc_id}/dwg/mesh")
 async def dwg_mesh(
@@ -47,19 +46,15 @@ async def dwg_mesh(
     limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
     stat = path.stat()
     cache_key = (str(path), stat.st_mtime_ns, stat.st_size, max_triangles)
-    with _MESH_LOCK:
-        cached = _MESH_CACHE.get(cache_key)
-        if cached is not None:
-            _MESH_CACHE.move_to_end(cache_key)
-            return cached
+    cached = mesh_cached(cache_key)
+    if cached is not None:
+        return cached
     try:
         payload = await _with_dwg_slot(
             deps,
             lambda: asyncio.get_running_loop().run_in_executor(
                 _executor(deps),
-                lambda: extractor.extract(
-                    str(path), limits=limits, max_triangles=max_triangles
-                ),
+                lambda: extractor.extract(str(path), limits=limits, max_triangles=max_triangles),
             ),
         )
     except TimeoutError as exc:
@@ -77,24 +72,7 @@ async def dwg_mesh(
         raise HTTPException(status_code=500, detail="DWG mesh extraction failed") from exc
     if not isinstance(payload, dict):
         raise HTTPException(status_code=500, detail="DWG mesh payload is invalid")
-    weight = max(1024, int(payload.get("stats", {}).get("triangles", 0)) * 100)
-    if weight <= _MESH_MAX_BYTES:
-        global _MESH_BYTES
-        with _MESH_LOCK:
-            _MESH_CACHE[cache_key] = payload
-            _MESH_CACHE.move_to_end(cache_key)
-            _MESH_BYTES += weight
-            while (
-                len(_MESH_CACHE) > _MESH_MAX_ENTRIES
-                or _MESH_BYTES > _MESH_MAX_BYTES
-            ):
-                if len(_MESH_CACHE) <= 1:
-                    break
-                _, old_payload = _MESH_CACHE.popitem(last=False)
-                _MESH_BYTES -= max(
-                    1024,
-                    int(old_payload.get("stats", {}).get("triangles", 0)) * 100,
-                )
+    store_mesh(cache_key, payload)
     return payload
 
 
@@ -235,6 +213,42 @@ async def dwg_scene(
     return payload
 
 
+@router.get("/documents/{doc_id}/dwg/overlay-check")
+async def dwg_overlay_check(
+    doc_id: str,
+    layout: str = Query(default="Model", min_length=1, max_length=128),
+    page: int = Query(default=0, ge=0),
+    file_id: int | None = Query(default=None, ge=1),
+    *,
+    deps: DocumentDepsDep,
+) -> dict:
+    """Check whether the DWG print boundary can be placed on a PDF page."""
+    doc = await asyncio.get_running_loop().run_in_executor(
+        deps.api_executor, deps.search_engine.get_document_info, doc_id
+    )
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Документ не найден")
+    scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
+    pdf_path = resolve_document_file(deps, doc)
+    result: OverlayCheck = await asyncio.get_running_loop().run_in_executor(
+        _executor(deps),
+        check_overlay,
+        scene.to_payload() or {},
+        pdf_path,
+        page,
+        layout,
+    )
+    return {
+        "compatible": result.compatible,
+        "layout": result.layout,
+        "crop": list(result.crop) if result.crop else None,
+        "hit2": result.hit2,
+        "reason": result.reason,
+        "mode": result.mode,
+        "page_rect": list(result.page_rect) if result.page_rect else None,
+    }
+
+
 @router.get("/documents/{doc_id}/dwg/tiles/{z}/{x}/{y}")
 async def dwg_tile(
     doc_id: str,
@@ -272,5 +286,6 @@ async def dwg_tile(
     payload = dict(payload)
     payload.update({"doc_id": doc_id, "tile": {"z": z, "x": x, "y": y}, "truncated": truncated})
     return payload
+
 
 # Assets live in a separate module; import after helpers are defined.

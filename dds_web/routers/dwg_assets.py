@@ -10,7 +10,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
 from ..context import DocumentDepsDep
-from .dwg import (
+from .dwg_common import (
     _asset_service,
     _executor,
     _extract_layout,

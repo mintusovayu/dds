@@ -90,3 +90,13 @@
   архитектурных/тестовых контрактов, P0/P1-исправления.
 - `3714364` — perf(db): covering index `documents(last_modified, doc_id)`,
   schema v37.
+
+## Дополнительная итерация (round 3)
+
+- Устранён цикл DWG-роутеров: общие хелперы и bounded mesh/payload
+  кэши вынесены в `dds_web/routers/dwg_common.py`; `dwg.py` больше не
+  импортирует subrouters через `# noqa: E402`, `dwg_assets`/`dwg_scene`
+  не импортируют приватные символы из `dwg.py`.
+- Удалён мёртвый `_extract_impl` и `_META_CACHE`.
+- Добавлен schema v37 covering index `documents(last_modified, doc_id)`.
+- Full pytest после изменений: см. `pytest-after-v37.log`.
