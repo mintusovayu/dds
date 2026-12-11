@@ -25,27 +25,6 @@ class SqliteDwgPdfLinkRepository:
         )
         self._db.execute_write_many(queries)
 
-    def for_dwg(self, dwg_path: str) -> tuple | None:
-        rows = self._db.execute(
-            "SELECT dwg_path, pdf_path, method, confidence, variant, "
-            "candidates_count, ambiguous, policy_version, created_at "
-            "FROM document_dwg_pdf_links WHERE dwg_path = ?",
-            (dwg_path,),
-        )
-        return tuple(rows[0]) if rows else None
-
-    def for_pdf(self, pdf_path: str) -> list[tuple]:
-        return [
-            tuple(row)
-            for row in self._db.execute(
-                "SELECT dwg_path, pdf_path, method, confidence, variant, "
-                "candidates_count, ambiguous, policy_version, created_at "
-                "FROM document_dwg_pdf_links WHERE pdf_path = ? "
-                "ORDER BY dwg_path",
-                (pdf_path,),
-            )
-        ]
-
     def count(self) -> dict[str, int]:
         row = self._db.execute(
             "SELECT COUNT(*), "

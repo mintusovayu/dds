@@ -331,3 +331,10 @@
   (`RootModel[dict[str, object]]`).
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.27% line / 68.70% branch**.
+
+## Removed dead tuple contracts (round 30)
+
+- Удалены неиспользуемые `IDwgPdfLinkRepository.for_dwg/for_pdf` и
+  `IEditableFileRepository.for_doc` вместе с SQLite-реализациями.
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.29% line / 68.77% branch**.
