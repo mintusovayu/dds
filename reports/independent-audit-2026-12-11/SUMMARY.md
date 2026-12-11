@@ -181,3 +181,6 @@
 - Удалён legacy allowlist для `scan/scan_directory.py` в architecture guard.
 - Full pytest: **1804 passed, 4 skipped**.
 - Coverage: **80.17% line / 68.75% branch**.
+
+- Добавлен `tests/test_app_factory.py` для multi-worker uvicorn target
+  (`dds_web.app_factory`).
