@@ -89,3 +89,30 @@ def test_rebuild_changed_since_updates_only_new_docs(db: SQLiteAdapter) -> None:
     assert added == 1
     assert db.execute("SELECT count(*) FROM document_identifiers WHERE doc_id='d1'")[0][0] == 1
     assert db.execute("SELECT count(*) FROM document_identifiers WHERE doc_id='d3'")[0][0] == 1
+
+
+def test_rebuild_batches_writes_per_chunk() -> None:
+    from dds_core.infrastructure.sqlite_identifier_indexer import SqliteIdentifierIndexer
+
+    class _DB:
+        def __init__(self) -> None:
+            self.batches = 0
+            self.statements: list[str] = []
+
+        def execute(self, query: str, params=()):
+            assert "FROM page_text" in query
+            return [
+                ("d1", 0, "код AAA-111"),
+                ("d2", 0, "код BBB-222"),
+            ]
+
+        def execute_write_many(self, queries) -> None:
+            self.batches += 1
+            self.statements.extend(query for query, _ in queries)
+
+    db = _DB()
+    total = SqliteIdentifierIndexer(db)._rebuild_docs(["d1", "d2"])  # type: ignore[arg-type]
+    assert total == 2
+    assert db.batches == 1
+    assert sum("DELETE FROM document_identifiers" in q for q in db.statements) == 1
+    assert sum("INSERT INTO identifier_fts" in q for q in db.statements) == 1

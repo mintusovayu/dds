@@ -141,3 +141,15 @@
   `test_office_pdf_preview_service.py`.
 - Full pytest: **1803 passed, 4 skipped**.
 - Coverage: **80.12% line / 68.75% branch**.
+
+## Batch/import performance (round 10)
+
+- `SqliteIdentifierIndexer` больше не делает 4 write-запроса на документ:
+  удаления/вставки/FT- rebuild выполняются пакетно на chunk.
+- `TqrRegistryImporter` пишет все строки листа и сброс resolutions
+  одной транзакцией `execute_write_many`.
+- `DiskRenderCache` cleanup привязан к byte budget, lock registry
+  освобождает записи.
+- `OfficePdfPreviewService` prune выполняется по счётчику stores.
+- Full pytest: **1804 passed, 4 skipped**.
+- Coverage: **80.12% line / 68.76% branch**.

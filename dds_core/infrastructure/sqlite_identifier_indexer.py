@@ -48,53 +48,57 @@ class SqliteIdentifierIndexer:
             pages_by_doc: dict[str, list[tuple]] = {}
             for doc_id, page_number, text in page_rows:
                 pages_by_doc.setdefault(str(doc_id), []).append((int(page_number), str(text)))
-            for doc_id in chunk:
-                self._db.execute_write(
+            placeholders = ",".join("?" for _ in chunk)
+            queries: list[tuple[str, tuple]] = [
+                (
                     "DELETE FROM identifier_fts WHERE rowid IN "
-                    "(SELECT identifier_id FROM document_identifiers WHERE doc_id = ?)",
-                    (doc_id,),
-                )
-                self._db.execute_write(
-                    "DELETE FROM document_identifiers WHERE doc_id = ?",
-                    (doc_id,),
-                )
-                batch: list[tuple] = []
+                    "(SELECT identifier_id FROM document_identifiers "
+                    f"WHERE doc_id IN ({placeholders}))",
+                    tuple(chunk),
+                ),
+                (
+                    f"DELETE FROM document_identifiers WHERE doc_id IN ({placeholders})",
+                    tuple(chunk),
+                ),
+            ]
+            inserted = 0
+            for doc_id in chunk:
                 for page_number, text in pages_by_doc.get(doc_id, []):
                     seen: set[str] = set()
                     for candidate in extract_identifiers(text):
                         if candidate.skeleton in seen:
                             continue
                         seen.add(candidate.skeleton)
-                        batch.append(
-                            (
-                                doc_id,
-                                page_number,
-                                candidate.start,
-                                candidate.end,
-                                candidate.original,
-                                candidate.skeleton,
-                                candidate.features,
-                            )
-                        )
-                if batch:
-                    self._db.execute_write_many(
-                        [
+                        queries.append(
                             (
                                 "INSERT OR IGNORE INTO document_identifiers "
                                 "(doc_id, page_number, start_offset, end_offset, "
                                 " original, skeleton, features) "
                                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                                item,
+                                (
+                                    doc_id,
+                                    page_number,
+                                    candidate.start,
+                                    candidate.end,
+                                    candidate.original,
+                                    candidate.skeleton,
+                                    candidate.features,
+                                ),
                             )
-                            for item in batch
-                        ]
-                    )
-                    self._db.execute_write(
+                        )
+                        inserted += 1
+            if inserted:
+                queries.append(
+                    (
                         "INSERT INTO identifier_fts "
                         "(rowid, skeleton, identifier_id, doc_id, page_number) "
                         "SELECT identifier_id, skeleton, identifier_id, doc_id, page_number "
-                        "FROM document_identifiers WHERE doc_id = ?",
-                        (doc_id,),
+                        "FROM document_identifiers "
+                        f"WHERE doc_id IN ({placeholders})",
+                        tuple(chunk),
                     )
-                    total += len(batch)
+                )
+            if inserted:
+                self._db.execute_write_many(queries)
+                total += inserted
         return total

@@ -111,7 +111,9 @@ class TqrRegistryImporter:
     def import_file(self, path: Path) -> int:
         sheets = _load_sheets(path)
         source = path.name
-        self._db.execute_write("DELETE FROM tqr_registry_entries WHERE source_file = ?", (source,))
+        queries: list[tuple[str, tuple]] = [
+            ("DELETE FROM tqr_registry_entries WHERE source_file = ?", (source,))
+        ]
         imported = 0
         now = datetime.now(UTC).isoformat()
         for sheet_name, rows in sheets.items():
@@ -124,33 +126,35 @@ class TqrRegistryImporter:
                     continue
                 revision_match = REV_RE.search(raw)
                 revision = int(revision_match.group(1)) if revision_match else None
-                self._db.execute_write(
-                    "INSERT OR REPLACE INTO tqr_registry_entries "
-                    "(source_file, sheet_name, excel_row, tqr_code, "
-                    " registry_revision, discipline_code, object_code, "
-                    " references_raw, customer_resolution, as_resolution, "
-                    " received_at, response_at, status, imported_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                queries.append(
                     (
-                        source,
-                        sheet_name,
-                        index,
-                        match.group(0).upper(),
-                        revision,
-                        row.get("B", ""),
-                        row.get("D", ""),
-                        row.get("H", ""),
-                        row.get("L", ""),
-                        row.get("K", ""),
-                        row.get("E", ""),
-                        row.get("F", ""),
-                        row.get("P", ""),
-                        now,
-                    ),
+                        "INSERT OR REPLACE INTO tqr_registry_entries "
+                        "(source_file, sheet_name, excel_row, tqr_code, "
+                        " registry_revision, discipline_code, object_code, "
+                        " references_raw, customer_resolution, as_resolution, "
+                        " received_at, response_at, status, imported_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (
+                            source,
+                            sheet_name,
+                            index,
+                            match.group(0).upper(),
+                            revision,
+                            row.get("B", ""),
+                            row.get("D", ""),
+                            row.get("H", ""),
+                            row.get("L", ""),
+                            row.get("K", ""),
+                            row.get("E", ""),
+                            row.get("F", ""),
+                            row.get("P", ""),
+                            now,
+                        ),
+                    )
                 )
                 imported += 1
-        # Реестр имеет приоритет над page_text/PDF. После импорта
-        # сбрасываем весь кэш решений, иначе карточка продолжит
-        # показывать старый page_text-ответ.
-        self._db.execute_write("DELETE FROM tqr_resolutions")
+        # Registry has priority over page_text/PDF. Reset the decision cache
+        # in the same transaction as the imported rows.
+        queries.append(("DELETE FROM tqr_resolutions", ()))
+        self._db.execute_write_many(queries)
         return imported
