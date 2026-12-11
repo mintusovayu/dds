@@ -40,12 +40,18 @@ def test_filter_metadata_requires_service() -> None:
 
 
 def test_filter_metadata_returns_references() -> None:
-    service = SimpleNamespace(get_references=lambda: {"objects": ["A"]})
+    category = {"codes": ["A"], "aliases_en": [], "aliases_ru": []}
+    references = {
+        "objects": category,
+        "disciplines": category,
+        "documentTypes": category,
+    }
+    service = SimpleNamespace(get_references=lambda: references)
     client, executor = _client(service)
     with client:
         response = client.get("/api/filters/metadata")
     assert response.status_code == 200
-    assert response.json() == {"objects": ["A"]}
+    assert response.json() == references
     executor.shutdown(wait=True)
 
 

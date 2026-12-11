@@ -297,3 +297,10 @@
   для диагностических ключей.
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.24% line / 68.70% branch**.
+
+## Typed reference metadata (round 26)
+
+- `/filters/metadata` → `ReferenceMetadataResponse` с
+  `objects`/`disciplines`/`document_types` (alias `documentTypes`).
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.25% line / 68.69% branch**.

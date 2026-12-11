@@ -11,6 +11,7 @@ from fastapi import APIRouter
 
 from ..api_errors import ApiError
 from ..context import ReferenceDepsDep
+from ..schemas.reference import ReferenceMetadataResponse
 
 router = APIRouter()
 
@@ -38,8 +39,8 @@ async def list_themes(*, deps: ReferenceDepsDep) -> list[str]:
         ) from exc
 
 
-@router.get("/filters/metadata")
-async def get_filter_metadata(*, deps: ReferenceDepsDep) -> dict:
+@router.get("/filters/metadata", response_model=ReferenceMetadataResponse)
+async def get_filter_metadata(*, deps: ReferenceDepsDep) -> ReferenceMetadataResponse:
     if deps.reference_data_service is None:
         raise ApiError(
             status_code=503,
@@ -47,9 +48,11 @@ async def get_filter_metadata(*, deps: ReferenceDepsDep) -> dict:
         )
     loop = asyncio.get_running_loop()
     try:
-        return await loop.run_in_executor(
-            deps.api_executor,
-            deps.reference_data_service.get_references,
+        return ReferenceMetadataResponse.model_validate(
+            await loop.run_in_executor(
+                deps.api_executor,
+                deps.reference_data_service.get_references,
+            )
         )
     except Exception as exc:
         raise ApiError(
