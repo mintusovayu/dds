@@ -280,3 +280,12 @@
 - `database.py` уменьшился с 2218 до 2180 LOC, module budget PASS.
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.23% line / 68.70% branch**.
+
+## Zero HTTPException raises in web layer (round 24)
+
+- `raise HTTPException(...)` больше не встречается в `dds_web` и
+  `dds_core`; все API/dependency/page-ошибки идут через `ApiError`.
+- `ApiError` поддерживает `headers`; handler объединяет их с
+  `X-Correlation-ID`.
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.23% line / 68.69% branch**.

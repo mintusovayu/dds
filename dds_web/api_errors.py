@@ -43,8 +43,9 @@ class ApiError(HTTPException):
         status_code: int,
         code: ErrorCode | None = None,
         detail: str = "",
+        headers: dict[str, str] | None = None,
     ) -> None:
-        super().__init__(status_code=status_code, detail=detail)
+        super().__init__(status_code=status_code, detail=detail, headers=headers)
         self.code = (code or _STATUS_CODES.get(status_code, ErrorCode.INTERNAL)).value
 
 

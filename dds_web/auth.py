@@ -153,8 +153,10 @@ from __future__ import annotations
 import time as time
 from typing import Annotated
 
+from .api_errors import ApiError
+
 try:
-    from fastapi import Depends, HTTPException, Request
+    from fastapi import Depends, Request
 except ImportError:
     raise ImportError(
         "Для запуска веб-интерфейса DDS необходимо установить fastapi: pip install fastapi"
@@ -290,7 +292,7 @@ def get_auth_service(request: Request) -> AuthServiceProtocol:
     """
     auth = getattr(request.app.state, "auth_service", None)
     if auth is None:
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
             detail="Сервис аутентификации не инициализирован.",
         )
@@ -443,7 +445,7 @@ def get_current_user(
     """
     token = extract_token(request)
     if token is None:
-        raise HTTPException(
+        raise ApiError(
             status_code=401,
             detail="Отсутствует аутентификация. "
             "Требуется заголовок Authorization или cookie сессии.",
@@ -451,7 +453,7 @@ def get_current_user(
 
     session = auth.validate_session(token)
     if session is None:
-        raise HTTPException(
+        raise ApiError(
             status_code=401,
             detail="Сессия недействительна или истекла.",
         )
@@ -491,7 +493,7 @@ def require_admin(
         HTTPException 403: Если пользователь не администратор.
     """
     if session.role != UserRole.ADMIN:
-        raise HTTPException(
+        raise ApiError(
             status_code=403,
             detail="Недостаточно прав. Требуется роль администратора.",
         )
@@ -615,18 +617,20 @@ def require_admin_page(
         HTTPException 403: Если пользователь не администратор.
     """
     if session.role != UserRole.ADMIN:
-        raise HTTPException(
+        raise ApiError(
             status_code=403,
             detail="Недостаточно прав. Требуется роль администратора.",
         )
     return session
 
 
-_API_PUBLIC_PATHS = frozenset({
-    "/api/healthz",
-    "/api/readyz",
-    "/api/system/office-renderer",
-})
+_API_PUBLIC_PATHS = frozenset(
+    {
+        "/api/healthz",
+        "/api/readyz",
+        "/api/system/office-renderer",
+    }
+)
 
 
 def require_api_session(request: Request) -> Session | None:
@@ -646,14 +650,14 @@ def require_api_session(request: Request) -> Session | None:
         # app with APIContext but no auth service must fail closed.
         if getattr(request.app.state, "api_context", None) is None:
             return None
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
             detail="Сервис аутентификации не инициализирован.",
         )
     token = extract_token(request)
     session = auth.validate_session(token) if token else None
     if session is None:
-        raise HTTPException(
+        raise ApiError(
             status_code=401,
             detail="Требуется аутентификация.",
             headers={"WWW-Authenticate": "Bearer"},

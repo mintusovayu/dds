@@ -78,7 +78,10 @@ async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail, "code": exc.code},
-        headers={"X-Correlation-ID": getattr(request.state, "correlation_id", "")},
+        headers={
+            **(exc.headers or {}),
+            "X-Correlation-ID": getattr(request.state, "correlation_id", ""),
+        },
     )
 
 

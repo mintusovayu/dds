@@ -45,7 +45,9 @@ from dds_core.domain.repositories import (
 )
 from dds_core.domain.scan_command_store import IScanCommandStore
 from dds_core.domain.scan_event_store import IScanEventStore
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, Request
+
+from .api_errors import ApiError
 
 
 class RbDocCardImporterProtocol(Protocol):
@@ -319,10 +321,7 @@ def get_context(request: Request) -> APIContext:
     """Возвращает APIContext из app.state или 503."""
     ctx = getattr(request.app.state, "api_context", None)
     if ctx is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Приложение не инициализировано.",
-        )
+        raise ApiError(status_code=503, detail="Приложение не инициализировано.")
     return ctx
 
 
@@ -332,7 +331,7 @@ CtxDep = Annotated[APIContext, Depends(get_context)]
 def get_document_deps(ctx: APIContext = Depends(get_context)) -> DocumentDeps:
     """Собирает узкий контракт зависимостей документного router-а."""
     if ctx.api_executor is None:
-        raise HTTPException(status_code=503, detail="API executor не инициализирован.")
+        raise ApiError(status_code=503, detail="API executor не инициализирован.")
     return DocumentDeps(
         search_engine=ctx.search_engine,
         scan_orchestrator=ctx.scan_orchestrator,
@@ -367,7 +366,7 @@ DocumentDepsDep = Annotated[DocumentDeps, Depends(get_document_deps)]
 def get_search_deps(ctx: APIContext = Depends(get_context)) -> SearchDeps:
     """Собирает узкий контракт зависимостей поискового router-а."""
     if ctx.api_executor is None:
-        raise HTTPException(status_code=503, detail="API executor не инициализирован.")
+        raise ApiError(status_code=503, detail="API executor не инициализирован.")
     return SearchDeps(
         search_engine=ctx.search_engine,
         search_suggestion_service=ctx.search_suggestion_service,
@@ -386,7 +385,7 @@ SearchDepsDep = Annotated[SearchDeps, Depends(get_search_deps)]
 
 def get_reference_deps(ctx: APIContext = Depends(get_context)) -> ReferenceDeps:
     if ctx.api_executor is None:
-        raise HTTPException(status_code=503, detail="API executor не инициализирован.")
+        raise ApiError(status_code=503, detail="API executor не инициализирован.")
     return ReferenceDeps(
         api_executor=ctx.api_executor,
         reference_data_service=ctx.reference_data_service,
@@ -398,7 +397,7 @@ ReferenceDepsDep = Annotated[ReferenceDeps, Depends(get_reference_deps)]
 
 def get_index_deps(ctx: APIContext = Depends(get_context)) -> IndexDeps:
     if ctx.api_executor is None:
-        raise HTTPException(status_code=503, detail="API executor не инициализирован.")
+        raise ApiError(status_code=503, detail="API executor не инициализирован.")
     return IndexDeps(
         api_executor=ctx.api_executor,
         scan_executor=ctx.scan_executor,
@@ -413,7 +412,7 @@ IndexDepsDep = Annotated[IndexDeps, Depends(get_index_deps)]
 
 def get_module_deps(ctx: APIContext = Depends(get_context)) -> ModuleDeps:
     if ctx.api_executor is None:
-        raise HTTPException(status_code=503, detail="API executor не инициализирован.")
+        raise ApiError(status_code=503, detail="API executor не инициализирован.")
     return ModuleDeps(
         api_executor=ctx.api_executor,
         module_lifecycle=ctx.module_lifecycle,
@@ -425,7 +424,7 @@ ModuleDepsDep = Annotated[ModuleDeps, Depends(get_module_deps)]
 
 def get_system_deps(ctx: APIContext = Depends(get_context)) -> SystemDeps:
     if ctx.api_executor is None:
-        raise HTTPException(status_code=503, detail="API executor не инициализирован.")
+        raise ApiError(status_code=503, detail="API executor не инициализирован.")
     return SystemDeps(
         api_executor=ctx.api_executor,
         scan_executor=ctx.scan_executor,
@@ -483,7 +482,7 @@ ScanDepsDep = Annotated[ScanDeps, Depends(get_scan_deps)]
 
 def get_page_deps(ctx: APIContext = Depends(get_context)) -> PageDeps:
     if ctx.api_executor is None:
-        raise HTTPException(status_code=503, detail="API executor не инициализирован.")
+        raise ApiError(status_code=503, detail="API executor не инициализирован.")
     return PageDeps(
         api_executor=ctx.api_executor,
         event_bus=ctx.event_bus,
@@ -514,8 +513,5 @@ class _EventBusContext(Protocol):
 def require_event_bus(ctx: _EventBusContext) -> IEventBus:
     """Возвращает шину событий или 503."""
     if ctx.event_bus is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Шина событий не инициализирована.",
-        )
+        raise ApiError(status_code=503, detail="Шина событий не инициализирована.")
     return ctx.event_bus

@@ -129,8 +129,10 @@ import os
 import subprocess
 from typing import Annotated
 
+from .api_errors import ApiError
+
 try:
-    from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+    from fastapi import APIRouter, Depends, Form, Query, Request
     from fastapi.responses import HTMLResponse, RedirectResponse
     from fastapi.templating import Jinja2Templates
 except ImportError:
@@ -190,7 +192,9 @@ def _static_content_hash() -> str:
     for folder in (root / "js", root / "css"):
         if folder.is_dir():
             entries.extend(
-                path for path in folder.iterdir() if path.is_file() and path.suffix in {".js", ".css"}
+                path
+                for path in folder.iterdir()
+                if path.is_file() and path.suffix in {".js", ".css"}
             )
     if not entries:
         return ""
@@ -656,10 +660,7 @@ async def login_submit(
     # её наличие — это устраняет неконтролируемый AttributeError
     # и обеспечивает корректный тип для run_with_timeout.
     if deps.event_bus is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Шина событий не инициализирована.",
-        )
+        raise ApiError(status_code=503, detail="Шина событий не инициализирована.")
     event_bus = deps.event_bus
 
     try:
@@ -707,10 +708,7 @@ async def login_submit(
 
         return response
     except TimeoutError:
-        raise HTTPException(
-            status_code=504,
-            detail="Сервер перегружен. Попробуйте позже.",
-        ) from None
+        raise ApiError(status_code=504, detail="Сервер перегружен. Попробуйте позже.") from None
     except ValueError:
         from urllib.parse import quote
 
