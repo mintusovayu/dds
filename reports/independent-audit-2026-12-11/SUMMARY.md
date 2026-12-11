@@ -211,3 +211,12 @@
   в application.
 - Full pytest: **1805 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.20% line / 68.75% branch**.
+
+## Typed telemetry/connection/alerts (round 17)
+
+- `/system/connection`, `/system/alerts`, `/telemetry/events` получили
+  Pydantic response-модели.
+- `TelemetryEventsResponse.stats` использует `Mapping`, чтобы не
+  ломать инвариантность `dict`.
+- Full pytest: **1805 passed, 4 skipped**.
+- Coverage: **80.21% line / 68.75% branch**.

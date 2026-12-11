@@ -22,7 +22,13 @@ from ..observability import collect_metrics, parse_thresholds
 from ..process_metrics import collect_process_metrics
 from ..render_telemetry import read_render_events
 from ..runtime_snapshot import build_runtime_snapshot
-from ..schemas.system import HealthResponse, ReadyResponse
+from ..schemas.system import (
+    HealthResponse,
+    ReadyResponse,
+    SystemAlertsResponse,
+    SystemConnectionResponse,
+    TelemetryEventsResponse,
+)
 from ..supervisor_client import fetch_supervisor_telemetry
 
 router = APIRouter()
@@ -63,11 +69,11 @@ async def readyz(*, deps: SystemDepsDep) -> ReadyResponse:
     return ReadyResponse(status="ready")
 
 
-@router.get("/system/connection")
-async def system_connection(request: Request) -> dict[str, object]:
+@router.get("/system/connection", response_model=SystemConnectionResponse)
+async def system_connection(request: Request) -> SystemConnectionResponse:
     """Серверная статистика задержки HTTP для индикатора соединения."""
     stats = getattr(request.app.state, "request_stats", None)
-    return {
+    payload: dict[str, object] = {
         "server_time": time.time(),
         "api": stats.snapshot()
         if stats is not None
@@ -83,6 +89,7 @@ async def system_connection(request: Request) -> dict[str, object]:
             "paths": {},
         },
     }
+    return SystemConnectionResponse.model_validate(payload)
 
 
 @router.get("/system/metrics")
@@ -173,16 +180,17 @@ async def system_metrics(
     )
 
 
-@router.get("/system/alerts")
+@router.get("/system/alerts", response_model=SystemAlertsResponse)
 async def system_alerts(
     *,
     request: Request,
     deps: SystemDepsDep,
     session: AdminSessionDep,
-) -> dict[str, object]:
+) -> SystemAlertsResponse:
     """Только алерты, вычисленные по тем же метрикам."""
     metrics = await system_metrics(request=request, deps=deps, session=session)
-    return {"alerts": metrics.get("alerts", [])}
+    alerts = metrics.get("alerts")
+    return SystemAlertsResponse(alerts=alerts if isinstance(alerts, list) else [])
 
 
 @router.get("/runtime/snapshot")
@@ -250,19 +258,19 @@ async def telemetry_stream(
     )
 
 
-@router.get("/telemetry/events")
+@router.get("/telemetry/events", response_model=TelemetryEventsResponse)
 async def telemetry_events(
     *,
     deps: SystemDepsDep,
     session: AdminSessionDep,
     limit: int = 200,
-) -> dict[str, object]:
+) -> TelemetryEventsResponse:
     """Recent telemetry envelopes and bounded-ring statistics."""
     _ = session
     ring = deps.telemetry_ring
     if ring is None:
-        return {"events": [], "stats": {}}
-    return {"events": ring.snapshot(limit), "stats": ring.stats()}
+        return TelemetryEventsResponse(events=[], stats={})
+    return TelemetryEventsResponse(events=ring.snapshot(limit), stats=ring.stats())
 
 
 @router.get("/diagnostics")

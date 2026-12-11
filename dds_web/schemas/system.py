@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from pydantic import BaseModel, Field
 
 
@@ -103,3 +105,17 @@ class OfficeRendererStatusResponse(BaseModel):
     version: str | None = None
     formats: list[str] = Field(default_factory=list)
     max_pages: int | None = None
+
+
+class SystemConnectionResponse(BaseModel):
+    server_time: float
+    api: dict[str, object]
+
+
+class SystemAlertsResponse(BaseModel):
+    alerts: list[dict[str, object]] = Field(default_factory=list)
+
+
+class TelemetryEventsResponse(BaseModel):
+    events: list[dict[str, object]] = Field(default_factory=list)
+    stats: Mapping[str, object] = Field(default_factory=dict)
