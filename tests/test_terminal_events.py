@@ -13,6 +13,9 @@ def _orchestrator():
     obj = object.__new__(ScanOrchestrator)
     obj._terminal_published = set()
     obj._event_bus = SimpleNamespace(publish=events.append)
+    obj._scan_executor = None
+    obj._indexer = None
+    obj._identifier_indexer = None
     obj._suggestion_terms_rebuild = None
     obj._tag_index_rebuild = None
     return obj, events

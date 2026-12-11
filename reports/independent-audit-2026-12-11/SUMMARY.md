@@ -199,3 +199,15 @@
 - Full pytest: **1805 passed, 4 skipped, 8 warnings**
   (было 14 warnings).
 - Coverage: **80.18% line / 68.75% branch**.
+
+## Scan finalization extraction (round 15)
+
+- Post-scan side effects вынесены в `ScanFinalizationService`
+  (`remove_missing_documents`, identifier rebuild, terminal events,
+  tag/suggestion rebuild).
+- `ScanOrchestrator` уменьшился с 1238 до 1104 LOC; compatibility
+  delegates сохранены для тестов и run-loop.
+- В domain добавлен `IScannedPipeline`; Protocol больше не объявлен
+  в application.
+- Full pytest: **1805 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.20% line / 68.75% branch**.

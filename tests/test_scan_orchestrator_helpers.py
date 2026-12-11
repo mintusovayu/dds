@@ -27,7 +27,15 @@ def sync_async(func):
 
 def _orchestrator(**attrs):
     obj = object.__new__(ScanOrchestrator)
-    for name, value in attrs.items():
+    defaults = {
+        "_event_bus": _Bus(),
+        "_identifier_indexer": None,
+        "_indexer": None,
+        "_scan_executor": None,
+        "_suggestion_terms_rebuild": None,
+        "_tag_index_rebuild": None,
+    }
+    for name, value in {**defaults, **attrs}.items():
         setattr(obj, name, value)
     return obj
 

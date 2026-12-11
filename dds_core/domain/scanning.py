@@ -235,7 +235,7 @@ class IProcessTaskRunner(Protocol):
 
     Потребители:
 
-    - ``dds_core.application.scan_pipeline.ScanPipeline`` — извлечение
+    - ``dds_core.application.scan.scan_pipeline.ScanPipeline`` — извлечение
       текста одного PDF в subprocess (устойчивость к сегфолтам
       PyMuPDF, изоляция состояния между задачами).
 
@@ -388,3 +388,10 @@ class IDocumentCache(Protocol):
         Регистрирует хеш для дедупликации внутри одного запуска.
         """
         ...
+
+
+class IScannedPipeline(Protocol):
+    """Minimal read contract for a completed scan pipeline."""
+
+    @property
+    def scanned_paths(self) -> set[str]: ...

@@ -140,10 +140,7 @@ from ...domain.database import IDatabase
 from ...domain.documents import ITextExtractor, ITextIndexer
 from ...domain.event_bus import IEventBus
 from ...domain.events import (
-    ScanCancelled,
     ScanCancelRequested,
-    ScanCompleted,
-    ScanProgressUpdated,
     ScanStarted,
 )
 from ...domain.maintenance import IEditableFileService
@@ -172,6 +169,7 @@ from ..async_utils import run_blocking_in_executor
 from ..document_metadata_service import DocumentMetadataService
 from ..index_status_service import IndexStatusService
 from ..secondary_scan_service import SecondaryScanService
+from .scan_finalization import ScanFinalizationService
 from .scan_pipeline import ScanPipeline
 from .scan_records import ScanRecordService
 from .scan_status_service import ScanStatusService
@@ -490,7 +488,6 @@ class ScanOrchestrator:
         self._cancel_requested = False
         self._cancel_pending = False
         self._secondary_active = False
-        self._terminal_published: set[tuple[int, str]] = set()
         self._secondary_lock = threading.Lock()
         self._secondary_lease: Any | None = None
         self._secondary_required_lock = threading.Lock()
@@ -801,41 +798,28 @@ class ScanOrchestrator:
                 datetime.now(UTC).isoformat(),
             )
 
+    def _finalization(self) -> ScanFinalizationService:
+        service = self.__dict__.get("_finalization_service_value")
+        if service is None:
+            service = ScanFinalizationService(
+                event_bus=self._event_bus,
+                scan_executor=self._scan_executor,
+                indexer=self._indexer,
+                identifier_indexer=self._identifier_indexer,
+                suggestion_terms_rebuild=self._suggestion_terms_rebuild,
+                tag_index_rebuild=self._tag_index_rebuild,
+                cancel_requested=self.is_cancel_requested,
+                set_last_progress=lambda progress: setattr(self, "_last_scan_progress", progress),
+            )
+            self._finalization_service_value = service
+        return service
+
     async def _remove_missing_documents(
         self,
         pipeline: ScanPipeline,
         progress: ScanProgress,
     ) -> None:
-        """Удаляет из индекса документы, чьих файлов больше нет в каталоге."""
-        if not (
-            config.SCAN_REMOVE_MISSING_DOCUMENTS
-            and progress.status == ScanStatus.COMPLETED
-            and progress.total_files > 0
-        ):
-            return
-        try:
-            removed, skipped = await run_blocking_in_executor(
-                self._scan_executor,
-                self._indexer.remove_missing_documents,
-                pipeline.scanned_paths,
-            )
-            if removed:
-                _logger.info(
-                    "Удалено документов, чьих файлов нет в каталоге: %d",
-                    removed,
-                )
-            if skipped:
-                _logger.warning(
-                    "Автоматическая очистка пропущена: исчезло %d "
-                    "документов (слишком большая доля); требуется "
-                    "ручная диагностика.",
-                    skipped,
-                )
-        except Exception as e:
-            _logger.warning(
-                "Не удалось удалить документы, отсутствующие в каталоге: %s",
-                e,
-            )
+        await self._finalization().remove_missing_documents(pipeline, progress)
 
     async def _rebuild_identifier_index(
         self,
@@ -845,143 +829,26 @@ class ScanOrchestrator:
         correlation_id: str,
         scan_id: int,
     ) -> None:
-        """Перестраивает identifier-индекс как этап finalizing."""
-        identifier_indexer = self._identifier_indexer
-        final_status = progress.status
-        if identifier_indexer is None or final_status not in (
-            ScanStatus.COMPLETED,
-            ScanStatus.COMPLETED_WITH_ERRORS,
-        ):
-            return
-        if getattr(self, "_cancel_requested", False):
-            progress.status = ScanStatus.INTERRUPTED
-            progress.stage = "cancelled"
-            return
-        progress.status = ScanStatus.RUNNING
-        progress.stage = "finalizing"
-        self._last_scan_progress = progress
-        self._event_bus.publish(
-            ScanProgressUpdated(
-                correlation_id=correlation_id,
-                source="ScanOrchestrator",
-                stage="finalizing",
-                scan_id=scan_id,
-                phase=progress.phase.value,
-                processed_files=progress.processed_files,
-                total_files=progress.total_files,
-                current_file="",
-                status=ScanStatus.RUNNING.value,
-                indexed_files=progress.indexed_files,
-                duplicate_files=progress.duplicate_files,
-                skipped_files=progress.skipped_files,
-                error_files=progress.error_files,
-                elapsed_seconds=progress.elapsed_seconds,
-                rate_files_per_second=progress.rate_files_per_second,
-                eta_seconds=progress.eta_seconds,
-            )
+        await self._finalization().rebuild_identifier_index(
+            progress,
+            scan_started_at=scan_started_at,
+            correlation_id=correlation_id,
+            scan_id=scan_id,
         )
-        try:
-            await run_blocking_in_executor(
-                self._scan_executor,
-                identifier_indexer.rebuild_changed_since,
-                scan_started_at,
-            )
-        except Exception as e:
-            _logger.warning("Не удалось перестроить identifier-индекс: %s", e)
-        if getattr(self, "_cancel_requested", False):
-            progress.status = ScanStatus.INTERRUPTED
-            progress.stage = "cancelled"
-            return
-        progress.status = final_status
-        progress.stage = "done"
 
     def _publish_scan_completed(
         self, correlation_id: str, scan_id: int, progress: ScanProgress
     ) -> None:
-        """Публикует событие ScanCompleted с детальной разбивкой.
-
-        Операции:
-
-        +---+-----------------------------------------------------+
-        | № | Описание                                            |
-        +===+=====================================================+
-        | 1 | Формирование и публикация события ``ScanCompleted`` |
-        |   | с передачей всех новых счётчиков из ``progress``.   |
-        +---+-----------------------------------------------------+
-
-        Args:
-            correlation_id: Идентификатор корреляции.
-            scan_id: Идентификатор записи сканирования.
-            progress: Итоговый прогресс сканирования.
-        """
-        key = (scan_id, "completed")
-        if key in self._terminal_published:
-            return
-        self._terminal_published.add(key)
-        self._event_bus.publish(
-            ScanCompleted(
-                correlation_id=correlation_id,
-                source="ScanOrchestrator",
-                stage="primary_scan",
-                scan_id=scan_id,
-                phase=ScanPhase.PRIMARY.value,
-                status=progress.status.value,
-                processed_files=progress.processed_files,
-                total_files=progress.total_files,
-                indexed_files=progress.indexed_files,
-                duplicate_files=progress.duplicate_files,
-                skipped_files=progress.skipped_files,
-                error_files=progress.error_files,
-                elapsed_seconds=progress.elapsed_seconds,
-            )
-        )
-
-        if self._suggestion_terms_rebuild and progress.indexed_files > 0:
-            try:
-                loop = asyncio.get_running_loop()
-                loop.run_in_executor(None, self._rebuild_suggestion_terms)
-            except RuntimeError:
-                self._rebuild_suggestion_terms()
-        if self._tag_index_rebuild and progress.indexed_files > 0:
-            try:
-                loop = asyncio.get_running_loop()
-                loop.run_in_executor(None, self._rebuild_tag_index)
-            except RuntimeError:
-                self._rebuild_tag_index()
+        self._finalization().publish_completed(correlation_id, scan_id, progress)
 
     def _publish_scan_cancelled(self, correlation_id: str, scan_id: int) -> None:
-        key = (scan_id, "cancelled")
-        if key in self._terminal_published:
-            return
-        self._terminal_published.add(key)
-        self._event_bus.publish(
-            ScanCancelled(
-                correlation_id=correlation_id,
-                source="ScanOrchestrator",
-                stage="primary_scan",
-                scan_id=scan_id,
-            )
-        )
+        self._finalization().publish_cancelled(correlation_id, scan_id)
 
     def _rebuild_tag_index(self) -> None:
-        """Rebuilds tag entities/evidence after a successful scan."""
-        callback = self._tag_index_rebuild
-        if callback is None:
-            return
-        try:
-            callback()
-        except Exception as exc:  # pragma: no cover - defensive
-            _logger.warning("Не удалось перестроить индекс тегов: %s", exc)
+        self._finalization()._rebuild_tag_index()
 
     def _rebuild_suggestion_terms(self) -> None:
-        """Rebuilds the term dictionary in a background executor."""
-        callback = self._suggestion_terms_rebuild
-        if callback is None:
-            return
-        try:
-            callback()
-        except Exception as exc:  # pragma: no cover - defensive
-            _logger.warning("Не удалось перестроить словарь подсказок: %s", exc)
+        self._finalization()._rebuild_suggestion_terms()
 
     # ------------------------------------------------------------------
     # Вторичное сканирование
