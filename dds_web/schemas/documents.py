@@ -17,8 +17,8 @@ class DocumentResponse(BaseModel):
     last_modified: str
 
 
-class CardEditable(BaseModel):
-    """Одна редактируемая/нативная копия документа."""
+class EditableFileResponseItem(BaseModel):
+    """One editable/native copy shared by files and card schemas."""
 
     id: int | None = None
     doc_id: str | None = None
@@ -32,6 +32,10 @@ class CardEditable(BaseModel):
     match_kind: str | None = None
     confidence: float | None = None
     updated_at: str | None = None
+
+
+class CardEditable(EditableFileResponseItem):
+    """Card view of an editable/native copy; schema fields are shared."""
 
 
 class CardDocument(BaseModel):
@@ -338,21 +342,6 @@ class HighlightsResponse(BaseModel):
             "Уровень уверенности диагностики: 'high' | 'medium' | 'none' | 'manual' | 'rotation'."
         ),
     )
-
-
-class EditableFileResponseItem(BaseModel):
-    id: int | None = None
-    doc_id: str | None = None
-    file_path: str | None = None
-    file_name: str | None = None
-    extension: str | None = None
-    role: str | None = None
-    variant: str | None = None
-    is_primary: bool = False
-    file_size: int | None = None
-    match_kind: str | None = None
-    confidence: float | None = None
-    updated_at: str | None = None
 
 
 class EditableFilesResponse(BaseModel):

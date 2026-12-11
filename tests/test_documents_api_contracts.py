@@ -264,7 +264,12 @@ def test_render_page_success(tmp_path) -> None:
         response = client.get("/api/documents/d1/pages/0/render")
     assert response.status_code == 200
     assert response.content == b"png-bytes"
-    assert response.headers["etag"] == '"h-0-300"'
+    etag = response.headers["etag"]
+    assert etag.startswith('"2-h-') and etag.endswith('-0-300"'), etag
+    (tmp_path / "a.pdf").write_bytes(b"pdf-updated")
+    with _client(deps) as client:
+        updated = client.get("/api/documents/d1/pages/0/render")
+    assert updated.headers["etag"] != etag
     deps.api_executor.shutdown(wait=True)
     deps.preview_executor.shutdown(wait=True)
 
@@ -333,6 +338,7 @@ def test_thumbnail_uses_96_dpi(tmp_path) -> None:
         response = client.get("/api/documents/d1/pages/0/thumbnail")
     assert response.status_code == 200
     assert response.content == b"thumb"
-    assert response.headers["etag"] == '"h-0-96"'
+    etag = response.headers["etag"]
+    assert etag.startswith('"2-h-') and etag.endswith('-0-96"'), etag
     deps.api_executor.shutdown(wait=True)
     deps.preview_executor.shutdown(wait=True)

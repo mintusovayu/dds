@@ -87,7 +87,7 @@ FTS5. Причина: до Фазы 6 термины извлекались на
 маркерам ``[[DDS_HIGHLIGHT_START]]`` / ``[[DDS_HIGHLIGHT_END]]``,
 что создавало протечку FTS5-специфики в presentation layer.
 Перенос извлечения на сервер (модуль
-:mod:`dds_core.application.snippet_builder`) устраняет
+:mod:`dds_core.domain.snippet_builder`) устраняет
 дублирование логики и делает сервер единственной точкой контроля
 формата терминов. Поле имеет значение по умолчанию ``()`` для
 обратной совместимости с существующими конструкторами
@@ -414,30 +414,13 @@ class Document:
     last_modified: str = ""
 
 
-@dataclass
-class DocumentInfo:
-    """
-    Информация о документе для передачи между компонентами.
-    Упрощённая версия Document без полного текста.
-    Используется для передачи метаданных документа в модули
-    при вторичном сканировании.
-    Attributes:
-    doc_id: Уникальный идентификатор документа.
-    file_path: Относительный путь к файлу в каталоге РД.
-    file_hash: Хеш файла (SHA-256).
-    file_size: Размер файла в байтах.
-    page_count: Количество страниц в документе.
-    indexed_at: Дата и время индексирования (ISO 8601).
-    last_modified: Дата и время последнего изменения файла (ISO 8601).
-    """
+class DocumentInfo(Document):
+    """Backward-compatible name for document metadata passed to modules.
 
-    doc_id: str
-    file_path: str
-    file_hash: str
-    file_size: int = 0
-    page_count: int = 0
-    indexed_at: str = ""
-    last_modified: str = ""
+    Historically this duplicated every field of :class:`Document`; it is
+    kept as a named subclass so existing imports and annotations remain
+    valid without a second field declaration.
+    """
 
 
 @dataclass(frozen=True)

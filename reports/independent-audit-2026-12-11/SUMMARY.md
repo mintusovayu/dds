@@ -113,3 +113,11 @@
 - `8279ed2` — удаление 36 compatibility-wrapper-модулей.
 - Full pytest после удаления wrappers: **1798 passed, 4 skipped**.
 - Coverage после удаления wrappers: **80.10% line / 68.73% branch**.
+
+## Унификация схем/DTO (round 6)
+
+- `CardEditable` наследует `EditableFileResponseItem` — поля больше не дублируются.
+- `DocumentInfo` — named subclass `Document`, без второго набора полей.
+- Добавлены parity-тесты `tests/test_schema_parity.py`.
+- Full pytest: **1801 passed, 4 skipped**.
+- Coverage: **80.07% line / 68.70% branch**.
