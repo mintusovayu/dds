@@ -349,3 +349,6 @@
   не поддержан; для `.doc` показывается `DOC`.
 - LibreOffice fallback `/system/office-renderer` теперь объявляет `.doc`;
   добавлен route-тест DOC → office_pdf.
+
+- Добавлен Playwright-контракт DOC: `DOC` label, отсутствие
+  `.native-office-pdf__toolbar`, `padding: 0` и `border: 0`.
