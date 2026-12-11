@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 
 class RbDocCardPreviewResponse(BaseModel):
@@ -151,3 +151,15 @@ class TqrRegistryUploadResponse(BaseModel):
     file_name: str
     imported: int
     message: str
+
+
+class SystemMetricsResponse(RootModel[dict[str, object]]):
+    """Diagnostic metrics envelope."""
+
+
+class RuntimeSnapshotResponse(RootModel[dict[str, object]]):
+    """Combined runtime/diagnostics telemetry snapshot."""
+
+
+class DiagnosticsResponse(RootModel[dict[str, object]]):
+    """Administrative diagnostics envelope."""
