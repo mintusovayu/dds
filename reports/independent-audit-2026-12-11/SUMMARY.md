@@ -352,3 +352,13 @@
 
 - Добавлен Playwright-контракт DOC: `DOC` label, отсутствие
   `.native-office-pdf__toolbar`, `padding: 0` и `border: 0`.
+
+## Typed scan-state records (rounds 33–34)
+
+- `last_scan_state`, `last_scan_state_for_phase`, `last_scan_metrics`,
+  `last_scan_meta` возвращают `NamedTuple`-записи вместо
+  `tuple[Any, ...]`.
+- Записи вынесены в `dds_core/domain/scan_state_records.py`, чтобы
+  не раздувать `models.py`; module budget PASS.
+- Full pytest: **1808 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.30% line / 68.75% branch**.

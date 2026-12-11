@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..domain.interfaces import IDatabase
 from ..domain.models import DocumentInfo
 from ..domain.scan_state_machine import validate_scan_transition
+from ..domain.scan_state_records import ScanMetaRecord, ScanMetricsRecord, ScanStateRecord
 
 
 class SqliteScanStateRepository:
@@ -29,24 +30,24 @@ class SqliteScanStateRepository:
             for row in rows
         ]
 
-    def last_scan_state(self) -> tuple | None:
+    def last_scan_state(self) -> ScanStateRecord | None:
         rows = self._db.execute(
             "SELECT scan_id, phase, status, total_files, processed_files, "
             "current_file, errors FROM scan_state "
             "ORDER BY scan_id DESC LIMIT 1"
         )
-        return tuple(rows[0]) if rows else None
+        return ScanStateRecord(*rows[0]) if rows else None
 
-    def last_scan_state_for_phase(self, phase: str) -> tuple | None:
+    def last_scan_state_for_phase(self, phase: str) -> ScanStateRecord | None:
         rows = self._db.execute(
             "SELECT scan_id, phase, status, total_files, processed_files, "
             "current_file, errors FROM scan_state WHERE phase = ? "
             "ORDER BY scan_id DESC LIMIT 1",
             (phase,),
         )
-        return tuple(rows[0]) if rows else None
+        return ScanStateRecord(*rows[0]) if rows else None
 
-    def last_scan_metrics(self, scan_id: int) -> tuple | None:
+    def last_scan_metrics(self, scan_id: int) -> ScanMetricsRecord | None:
         rows = self._db.execute(
             "SELECT indexed_files, duplicate_files, skipped_files, "
             "errors, duration_ms FROM scan_metrics "
@@ -54,7 +55,7 @@ class SqliteScanStateRepository:
             "ORDER BY metric_id DESC LIMIT 1",
             (scan_id,),
         )
-        return tuple(rows[0]) if rows else None
+        return ScanMetricsRecord(*rows[0]) if rows else None
 
     def interrupt_running(self, completed_at: str) -> None:
         self._db.execute_write(
@@ -78,12 +79,12 @@ class SqliteScanStateRepository:
         )
         return count
 
-    def last_scan_meta(self) -> tuple | None:
+    def last_scan_meta(self) -> ScanMetaRecord | None:
         rows = self._db.execute(
             "SELECT scan_id, status, owner_id, heartbeat_at, cancel_requested, "
             "started_at FROM scan_state ORDER BY scan_id DESC LIMIT 1"
         )
-        return tuple(rows[0]) if rows else None
+        return ScanMetaRecord(*rows[0]) if rows else None
 
     def set_total_files(self, scan_id: int, total_files: int) -> None:
         """Persist the number of files discovered for a scan."""
