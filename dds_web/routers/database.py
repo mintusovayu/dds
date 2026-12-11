@@ -10,18 +10,24 @@ from fastapi import APIRouter, Query
 from ..api_errors import ApiError
 from ..auth import AdminSessionDep
 from ..context import SystemDepsDep
-from ..schemas.system import DatabaseRestoreRequest
+from ..schemas.system import (
+    DatabaseBackupResponse,
+    DatabaseHealthResponse,
+    DatabaseRestoreCandidatesResponse,
+    DatabaseRestoreRequest,
+    DatabaseRestoreResponse,
+)
 
 router = APIRouter()
 
 
-@router.get("/database/health")
+@router.get("/database/health", response_model=DatabaseHealthResponse)
 async def get_database_health(
     *,
     deps: SystemDepsDep,
     session: AdminSessionDep,
     deep: bool = Query(default=False, description="Полный integrity_check"),
-) -> dict:
+) -> DatabaseHealthResponse:
     """Безопасная диагностика активной и исходной БД."""
     _ = session
     service = deps.database_maintenance_service
@@ -33,20 +39,22 @@ async def get_database_health(
     health = await loop.run_in_executor(
         deps.api_executor, service.health, active_path, original_path, deep
     )
-    return {
-        "mode": deps.database_mode,
-        "degraded_reason": deps.degraded_reason,
-        "recovery_source": deps.recovery_source,
-        **health,
-    }
+    return DatabaseHealthResponse.model_validate(
+        {
+            "mode": deps.database_mode,
+            "degraded_reason": deps.degraded_reason,
+            "recovery_source": deps.recovery_source,
+            **health,
+        }
+    )
 
 
-@router.get("/database/restore/candidates")
+@router.get("/database/restore/candidates", response_model=DatabaseRestoreCandidatesResponse)
 async def get_database_restore_candidates(
     *,
     deps: SystemDepsDep,
     session: AdminSessionDep,
-) -> dict:
+) -> DatabaseRestoreCandidatesResponse:
     """Список валидных backup для восстановления."""
     _ = session
     service = deps.database_maintenance_service
@@ -58,16 +66,16 @@ async def get_database_restore_candidates(
         service.candidates,
         deps.original_db_path,
     )
-    return {"candidates": candidates}
+    return DatabaseRestoreCandidatesResponse(candidates=candidates)
 
 
-@router.post("/database/restore")
+@router.post("/database/restore", response_model=DatabaseRestoreResponse)
 async def restore_database(
     request: DatabaseRestoreRequest,
     *,
     deps: SystemDepsDep,
     session: AdminSessionDep,
-) -> dict:
+) -> DatabaseRestoreResponse:
     """Восстанавливает original из backup и сохраняет повреждённый файл."""
     _ = session
     if deps.database_mode != "recovery":
@@ -116,15 +124,15 @@ async def restore_database(
                 backup_path=request.backup_path,
             )
         )
-    return result
+    return DatabaseRestoreResponse.model_validate(result)
 
 
-@router.post("/database/backup")
+@router.post("/database/backup", response_model=DatabaseBackupResponse)
 async def create_database_backup(
     *,
     deps: SystemDepsDep,
     session: AdminSessionDep,
-) -> dict:
+) -> DatabaseBackupResponse:
     """Создаёт сжатый backup активной БД и проверяет его."""
     _ = session
     service = deps.database_maintenance_service
@@ -144,4 +152,4 @@ async def create_database_backup(
             status_code=500,
             detail=f"Ошибка создания backup: {exc}",
         ) from exc
-    return result
+    return DatabaseBackupResponse.model_validate(result)

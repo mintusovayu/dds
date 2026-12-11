@@ -289,3 +289,11 @@
   `X-Correlation-ID`.
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.23% line / 68.69% branch**.
+
+## Typed database responses (round 25)
+
+- `/database/health`, `/database/restore/candidates`, `/database/restore`,
+  `/database/backup` получили Pydantic response-модели с `extra="allow"`
+  для диагностических ключей.
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.24% line / 68.70% branch**.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class RbDocCardPreviewResponse(BaseModel):
@@ -119,3 +119,28 @@ class SystemAlertsResponse(BaseModel):
 class TelemetryEventsResponse(BaseModel):
     events: list[dict[str, object]] = Field(default_factory=list)
     stats: Mapping[str, object] = Field(default_factory=dict)
+
+
+class DatabaseHealthResponse(BaseModel):
+    """Database health; health implementation may add diagnostic keys."""
+
+    model_config = ConfigDict(extra="allow")
+
+    mode: str | None = None
+    degraded_reason: str | None = None
+    recovery_source: str | None = None
+
+
+class DatabaseRestoreCandidatesResponse(BaseModel):
+    candidates: list[dict[str, object]] = Field(default_factory=list)
+
+
+class DatabaseRestoreResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    restart_required: bool | None = None
+    message: str | None = None
+
+
+class DatabaseBackupResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
