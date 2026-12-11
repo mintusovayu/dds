@@ -53,7 +53,13 @@ def test_archive_tree_route_lists_entries(tmp_path: Path) -> None:
         source.writestr("01.dwg", b"DWG")
         source.writestr("readme.txt", b"ok")
     repository = SimpleNamespace(for_doc=lambda _doc_id: ("doc", archive.name))
-    deps = SimpleNamespace(rd_directory=str(tmp_path), native_file_repository=repository)
+    deps = SimpleNamespace(
+        rd_directory=str(tmp_path),
+        native_file_repository=repository,
+        editable_file_repository=None,
+        preview_executor=None,
+        api_executor=None,
+    )
     payload = asyncio.run(document_editable_archive_tree("doc", deps=deps))
     assert payload["available"] is True
     assert payload["count"] == 2
@@ -115,15 +121,9 @@ def test_archive_entry_download_route(tmp_path: Path) -> None:
     archive = tmp_path / "set.zip"
     with zipfile.ZipFile(archive, "w") as source:
         source.writestr("readme.txt", b"ok")
-    repo = SimpleNamespace(
-        list_for_doc=lambda _doc_id: [
-            {"id": 7, "file_path": archive.name}
-        ]
-    )
+    repo = SimpleNamespace(list_for_doc=lambda _doc_id: [{"id": 7, "file_path": archive.name}])
     deps = SimpleNamespace(rd_directory=str(tmp_path), editable_file_repository=repo)
-    response = asyncio.run(
-        editable_archive_entry_download("doc", 7, path="readme.txt", deps=deps)
-    )
+    response = asyncio.run(editable_archive_entry_download("doc", 7, path="readme.txt", deps=deps))
     assert Path(response.path).read_bytes() == b"ok"
     assert response.filename == "readme.txt"
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -32,6 +32,12 @@ class IDatabase(Protocol):
     Реализации:
         ``dds_core/infrastructure/sqlite_adapter.py``
     """
+
+    def iter_rows(
+        self, query: str, params: tuple[Any, ...] = (), batch_size: int = 1000
+    ) -> Iterator[tuple[Any, ...]]:
+        """Streams rows without materializing the full result set."""
+        ...
 
     def execute(self, query: str, params: tuple[Any, ...] = ()) -> list[Any]:
         """

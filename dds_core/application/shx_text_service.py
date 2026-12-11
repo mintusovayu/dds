@@ -7,16 +7,12 @@ import threading
 from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, Protocol
 
 from ..domain.dwg_scene import DwgSceneArtifact, DwgSceneEntity
+from ..domain.shx import IShxFontReader
 
 _MAX_CACHE = 2048
 _MAX_POINTS = 20_000
-
-
-class IShxFontReader(Protocol):
-    def text_path(self, name: str, text: str, height: float = 1.0) -> dict[str, Any]: ...
 
 
 class ShxTextService:
@@ -49,7 +45,9 @@ class ShxTextService:
         for entity in artifact.entities:
             paths = self._paths_for(entity)
             if paths:
-                entities.append(replace(entity, text_paths=tuple(tuple(points) for points in paths)))
+                entities.append(
+                    replace(entity, text_paths=tuple(tuple(points) for points in paths))
+                )
                 changed = True
             else:
                 entities.append(entity)

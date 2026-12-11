@@ -380,12 +380,20 @@ class EditableSheetResponse(BaseModel):
     html: str
 
 
+class OfficePdfPageResponse(BaseModel):
+    page: int
+    url: str
+
+
 class EditablePreviewResponse(BaseModel):
     kind: str
     provider: str
     html: str = ""
     sheets: list[EditableSheetResponse] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    page_count: int = 0
+    pages: list[OfficePdfPageResponse] = Field(default_factory=list)
+    pdf_url: str | None = None
 
 
 NativePreviewResponse = EditablePreviewResponse

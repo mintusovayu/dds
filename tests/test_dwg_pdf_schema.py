@@ -17,13 +17,13 @@ def _adapter(tmp_path: Path) -> SQLiteAdapter:
 def test_schema_v19_table_and_index(tmp_path: Path) -> None:
     adapter = _adapter(tmp_path)
     try:
-        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 34
+        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == CURRENT_SCHEMA_VERSION
         assert adapter.table_exists("document_dwg_pdf_links")
         assert adapter.execute(
             "SELECT 1 FROM sqlite_master WHERE type='index' "
             "AND name='idx_document_dwg_pdf_links_pdf'"
         )
-        assert CURRENT_SCHEMA_VERSION == 34
+        assert CURRENT_SCHEMA_VERSION == 36
     finally:
         adapter.close()
 
@@ -39,7 +39,7 @@ def test_v18_to_v20_migration(tmp_path: Path) -> None:
             "VALUES (18,datetime('now'),'test v18')"
         )
         DatabaseManager(adapter).migrate()
-        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == 34
+        assert adapter.execute("SELECT MAX(version) FROM schema_version")[0][0] == CURRENT_SCHEMA_VERSION
         assert adapter.table_exists("document_dwg_pdf_links")
     finally:
         adapter.close()
@@ -50,6 +50,9 @@ def test_editable_table_is_created_by_migration_from_v13(tmp_path: Path) -> None
     try:
         manager = DatabaseManager(adapter)
         manager.ensure_all()
+        adapter.execute_write("DROP VIEW IF EXISTS document_native_files")
+        for trigger in ("trg_native_view_ai", "trg_native_view_ad", "trg_native_view_au"):
+            adapter.execute_write(f"DROP TRIGGER IF EXISTS {trigger}")
         adapter.execute_write("DROP TABLE IF EXISTS document_editable_files")
         adapter.execute_write("DELETE FROM schema_version WHERE version > 13")
         manager.migrate()

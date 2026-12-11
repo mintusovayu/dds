@@ -39,6 +39,7 @@ def test_search_sort_and_latest_params_reach_backend() -> None:
         native_file_repository=None,
         event_bus=SimpleNamespace(publish=lambda _event: None),
         enrichment_cache=None,
+        search_suggestion_service=None,
     )
     app = FastAPI()
     app.include_router(api_router)
@@ -87,6 +88,7 @@ def test_search_page_limit_and_doc_id_reach_backend() -> None:
         native_file_repository=None,
         event_bus=SimpleNamespace(publish=lambda _event: None),
         enrichment_cache=None,
+        search_suggestion_service=None,
     )
     app = FastAPI()
     app.include_router(api_router)
@@ -119,6 +121,7 @@ def test_tags_only_param_reaches_backend() -> None:
         native_file_repository=None,
         event_bus=SimpleNamespace(publish=lambda _event: None),
         enrichment_cache=None,
+        search_suggestion_service=None,
     )
     app = FastAPI()
     app.include_router(api_router)
@@ -157,6 +160,7 @@ def test_empty_query_does_not_emit_keyset_cursor() -> None:
         native_file_repository=None,
         event_bus=SimpleNamespace(publish=lambda _event: None),
         enrichment_cache=None,
+        search_suggestion_service=None,
     )
     app = FastAPI()
     app.include_router(api_router)

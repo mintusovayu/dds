@@ -22,6 +22,7 @@ from .dwg import (
 
 router = APIRouter()
 
+
 @router.get("/documents/{doc_id}/dwg/image")
 async def dwg_image(
     doc_id: str,
@@ -37,7 +38,9 @@ async def dwg_image(
         import time
         from pathlib import Path as _Path
 
-        directory = _Path(os.environ.get("DDS_DWG_ASSET_CACHE", _Path(tempfile.gettempdir()) / "dds-dwg-assets"))
+        directory = _Path(
+            os.environ.get("DDS_DWG_ASSET_CACHE", _Path(tempfile.gettempdir()) / "dds-dwg-assets")
+        )
         name = _Path(ref).name
         if name != ref or not name or name.startswith("."):
             raise HTTPException(status_code=404, detail="Image not found")
@@ -66,29 +69,49 @@ async def dwg_image(
             return Response(status_code=304, headers=headers)
         suffix = name.lower()
         media = (
-            "image/png" if suffix.endswith(".png")
-            else "image/jpeg" if suffix.endswith((".jpg", ".jpeg"))
-            else "image/gif" if suffix.endswith(".gif")
-            else "image/bmp" if suffix.endswith(".bmp")
-            else "image/x-emf" if suffix.endswith(".emf")
+            "image/png"
+            if suffix.endswith(".png")
+            else "image/jpeg"
+            if suffix.endswith((".jpg", ".jpeg"))
+            else "image/gif"
+            if suffix.endswith(".gif")
+            else "image/bmp"
+            if suffix.endswith(".bmp")
+            else "image/x-emf"
+            if suffix.endswith(".emf")
             else "image/x-wmf"
         )
         return Response(content=content, media_type=media, headers=headers)
     if path is None:
         raise HTTPException(status_code=400, detail="Image path or ref is required")
     resolved = _resolve_asset_path(
-        deps, doc_id, path, {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".emf", ".wmf"}
+        deps,
+        doc_id,
+        path,
+        {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".emf", ".wmf"},
     )
     try:
         content = resolved.read_bytes()
     except OSError as exc:
         raise HTTPException(status_code=404, detail="Raster image is not available") from exc
     suffix = resolved.suffix.lower()
-    media = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".bmp": "image/bmp", ".gif": "image/gif", ".tif": "image/png", ".tiff": "image/png", ".emf": "image/x-emf", ".wmf": "image/x-wmf"}[suffix]
+    media = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".bmp": "image/bmp",
+        ".gif": "image/gif",
+        ".tif": "image/png",
+        ".tiff": "image/png",
+        ".emf": "image/x-emf",
+        ".wmf": "image/x-wmf",
+    }[suffix]
     if suffix in {".tif", ".tiff"}:
         service = _asset_service(deps)
         try:
-            content = await asyncio.get_running_loop().run_in_executor(_executor(deps), service.render_tiff, content)
+            content = await asyncio.get_running_loop().run_in_executor(
+                _executor(deps), service.render_tiff, content
+            )
         except Exception as exc:
             raise HTTPException(status_code=500, detail="TIFF conversion failed") from exc
     etag = '"' + hashlib.sha256(content).hexdigest()[:32] + '"'
@@ -113,9 +136,7 @@ async def dwg_pdf_pair(
     client-side from the document render endpoint.
     """
     try:
-        scene = await _with_dwg_slot(
-            deps, lambda: _extract_layout(deps, doc_id, layout, file_id)
-        )
+        scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
     except HTTPException as exc:
         return {"available": False, "reason": exc.detail}
     extents = scene.extents
@@ -145,11 +166,7 @@ async def dwg_underlay(
 ) -> Response:
     scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
     entity = next(
-        (
-            item
-            for item in scene.entities
-            if item.handle == handle and item.underlay is not None
-        ),
+        (item for item in scene.entities if item.handle == handle and item.underlay is not None),
         None,
     )
     if entity is None or entity.underlay is None:
@@ -203,9 +220,7 @@ async def dwg_plotstyles(*, deps: DocumentDepsDep) -> dict:
     if service is None:
         raise HTTPException(status_code=404, detail="CTB/STB не настроен.")
     try:
-        payload = await asyncio.get_running_loop().run_in_executor(
-            _executor(deps), service.load
-        )
+        payload = await asyncio.get_running_loop().run_in_executor(_executor(deps), service.load)
     except Exception as exc:
         raise HTTPException(status_code=500, detail="CTB/STB load failed") from exc
     if not payload.get("available"):
@@ -218,5 +233,3 @@ async def dwg_metrics(*, deps: DocumentDepsDep) -> dict:
     service = _service(deps)
     metrics = getattr(service, "metrics", None)
     return metrics.snapshot() if metrics is not None else {}
-
-

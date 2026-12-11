@@ -7,7 +7,20 @@ import mimetypes
 import os
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
+from dds_core.application.documents.office_pdf_preview_service import (
+    OfficePdfError,
+    OfficePdfPreviewService,
+    OfficePdfQueueFullError,
+    OfficePdfTimeoutError,
+    PreparedOfficePdf,
+)
+from dds_core.application.documents.office_preview_service import (
+    NativePreview,
+    OfficePreviewError,
+    OfficePreviewService,
+)
 from dds_core.application.memory_guard import (
     MemoryLimitError,
     archive_slot,
@@ -15,20 +28,21 @@ from dds_core.application.memory_guard import (
     preview_slot,
     reserve_memory,
 )
-from dds_core.application.office_preview_service import (
-    NativePreview,
-    OfficePreviewError,
-    OfficePreviewService,
-)
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.domain import config as core_config
+from dds_core.domain.event_bus import IEventBus
 from dds_web.api_errors import ApiError, ErrorCode
 from dds_web.bootstrap.archive_factory import ArchiveError, ArchiveService, is_archive
-from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response
 
 from ..context import DocumentDepsDep
 from ..document_paths import resolve_editable_file, resolve_native_file, resolve_runtime_path
+from ..pdf_page_pipeline import (
+    PdfPageEncryptedError,
+    PdfPageQueueFullError,
+    render_pdf_page_png,
+)
 from ..schemas.documents import (
     EditableArchiveTreeResponse,
     EditableFilesResponse,
@@ -37,6 +51,78 @@ from ..schemas.documents import (
 
 router = APIRouter()
 
+_OFFICE_PDF_SUFFIXES = {".doc", ".docx", ".xls", ".xlsx", ".xlsm"}
+
+
+def _office_pdf_service(deps: DocumentDepsDep) -> OfficePdfPreviewService | None:
+    service = deps.office_pdf_service
+    return service if isinstance(service, OfficePdfPreviewService) else None
+
+
+def _resolve_preview_path(path_doc_id: str, file_id: int | None, deps: DocumentDepsDep) -> Path:
+    selected = file_id if isinstance(file_id, int) else None
+    return (
+        resolve_editable_file(deps, path_doc_id, selected)
+        if selected
+        else resolve_native_file(deps, path_doc_id)
+    )
+
+
+def _office_pdf_payload(
+    doc_id: str,
+    file_id: int | None,
+    prepared: PreparedOfficePdf,
+) -> dict:
+    try:
+        max_pages = int(os.environ.get("DDS_OFFICE_PREVIEW_PAGES", "10"))
+    except ValueError:
+        max_pages = 10
+    max_pages = max(1, min(max_pages, prepared.page_count))
+    query = f"?file_id={int(file_id)}" if isinstance(file_id, int) else ""
+    base = f"/api/documents/{quote(str(doc_id), safe='')}/editable/pages"
+    pages = [{"page": page, "url": f"{base}/{page}/render{query}"} for page in range(max_pages)]
+    warnings: list[str] = []
+    if prepared.page_count > max_pages:
+        warnings.append(f"Показаны первые {max_pages} страниц.")
+    return {
+        "kind": "office_pdf",
+        "provider": "libreoffice",
+        "page_count": prepared.page_count,
+        "pages": pages,
+        "pdf_url": (f"/api/documents/{quote(str(doc_id), safe='')}/editable/preview.pdf{query}"),
+        "warnings": warnings,
+    }
+
+
+async def _prepare_office_pdf(path: Path, deps: DocumentDepsDep) -> PreparedOfficePdf | None:
+    """Return a prepared PDF, or ``None`` when native fallback should run."""
+    service = _office_pdf_service(deps)
+    if service is None:
+        if path.suffix.lower() == ".doc":
+            raise ApiError(
+                422,
+                ErrorCode.PREVIEW_UNAVAILABLE,
+                "Для открытия DOC требуется LibreOffice.",
+            )
+        return None
+    if path.suffix.lower() not in _OFFICE_PDF_SUFFIXES:
+        return None
+    try:
+        return await service.prepare(path)
+    except OfficePdfQueueFullError as exc:
+        # The native renderer is cheap and safe; prefer it over a hard 503.
+        if path.suffix.lower() == ".doc":
+            raise ApiError(503, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
+        return None
+    except OfficePdfTimeoutError as exc:
+        if path.suffix.lower() == ".doc":
+            raise ApiError(504, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
+        return None
+    except OfficePdfError as exc:
+        if path.suffix.lower() == ".doc":
+            raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
+        return None
+
 
 async def _read_office(path: Path, deps: DocumentDepsDep) -> NativePreview:
     """Read Office preview in the preview pool with a hard timeout."""
@@ -44,37 +130,40 @@ async def _read_office(path: Path, deps: DocumentDepsDep) -> NativePreview:
         check_memory_limit()
     except MemoryLimitError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
+    executor = deps.preview_executor or deps.api_executor
     if executor is None:
         return OfficePreviewService().read(path)
     loop = asyncio.get_running_loop()
-    future = loop.run_in_executor(executor, OfficePreviewService().read, path)
-    event_bus = getattr(deps, "event_bus", None)
+    event_bus = deps.event_bus
     estimate = max(8 * 1024 * 1024, path.stat().st_size * 2)
     try:
+        # Reserve memory and worker capacity BEFORE submitting to the
+        # executor. Submitting first starts the Office reader immediately,
+        # so the semaphore would only limit waiting, not actual CPU/RAM.
         with reserve_memory(estimate):
             async with preview_slot():
+                future = loop.run_in_executor(executor, OfficePreviewService().read, path)
                 return await _await_office(future, event_bus, path)
     except MemoryLimitError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-async def _await_office(future: object, event_bus: object, path: Path) -> NativePreview:
+async def _await_office(
+    future: asyncio.Future[NativePreview], event_bus: IEventBus | None, path: Path
+) -> NativePreview:
     try:
         if event_bus is not None:
             return await run_with_timeout(
-                future,  # type: ignore[arg-type]
+                future,
                 operation="office.preview",
-                event_bus=event_bus,  # type: ignore[arg-type]
+                event_bus=event_bus,
                 context=path.name,
                 recovery_action="Предпросмотр файла прерван по таймауту.",
             )
         timeout = core_config.OPERATION_TIMEOUTS.get("office.preview", 15.0)
-        return await asyncio.wait_for(future, timeout=timeout)  # type: ignore[arg-type]
+        return await asyncio.wait_for(future, timeout=timeout)
     except TimeoutError:
-        raise HTTPException(
-            status_code=504, detail="Предпросмотр файла не завершился."
-        ) from None
+        raise HTTPException(status_code=504, detail="Предпросмотр файла не завершился.") from None
 
 
 @router.get(
@@ -92,24 +181,26 @@ async def native_document_files(
     deps: DocumentDepsDep,
 ) -> dict:
     """List editable/native copies linked to a document."""
-    repository = getattr(deps, "editable_file_repository", None)
+    repository = deps.editable_file_repository
     if repository is None:
         record = resolve_native_file(deps, doc_id)
         return {
-            "files": [{
-                "id": None,
-                "doc_id": doc_id,
-                "file_path": str(record),
-                "file_name": record.name,
-                "extension": record.suffix.lower(),
-                "role": "primary_native",
-                "variant": "",
-                "is_primary": True,
-                "file_size": record.stat().st_size if record.is_file() else 0,
-                "match_kind": "exact",
-                "confidence": 1.0,
-                "updated_at": "",
-            }]
+            "files": [
+                {
+                    "id": None,
+                    "doc_id": doc_id,
+                    "file_path": str(record),
+                    "file_name": record.name,
+                    "extension": record.suffix.lower(),
+                    "role": "primary_native",
+                    "variant": "",
+                    "is_primary": True,
+                    "file_size": record.stat().st_size if record.is_file() else 0,
+                    "match_kind": "exact",
+                    "confidence": 1.0,
+                    "updated_at": "",
+                }
+            ]
         }
     return {"files": repository.list_for_doc(doc_id)}
 
@@ -131,23 +222,111 @@ async def native_document_preview(
 ) -> dict:
     """Return semantic HTML for DOCX/XLSX/XLS native files."""
     selected = file_id if isinstance(file_id, int) else None
-    path = (
-        resolve_editable_file(deps, doc_id, selected)
-        if selected
-        else resolve_native_file(deps, doc_id)
-    )
+    path = _resolve_preview_path(doc_id, selected, deps)
     if is_archive(path):
         raise ApiError(422, ErrorCode.ARCHIVE_INVALID, "Archive preview must use archive entries")
+    prepared = await _prepare_office_pdf(path, deps)
+    if prepared is not None:
+        return _office_pdf_payload(doc_id, selected, prepared)
     try:
         preview = await _read_office(path, deps)
         payload = preview.as_dict()
         payload["warnings"] = [
-            str(getattr(warning, "message", warning))
-            for warning in payload.get("warnings", [])
+            str(getattr(warning, "message", warning)) for warning in payload.get("warnings", [])
         ]
         return payload
     except OfficePreviewError as exc:
         raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
+
+
+@router.get("/documents/{doc_id}/editable/preview.pdf")
+async def editable_office_preview_pdf(
+    doc_id: str,
+    file_id: int | None = Query(default=None, ge=1),
+    *,
+    deps: DocumentDepsDep,
+) -> FileResponse:
+    """Return the cached PDF for an Office preview."""
+    path = _resolve_preview_path(doc_id, file_id, deps)
+    if is_archive(path):
+        raise ApiError(422, ErrorCode.ARCHIVE_INVALID, "Archive preview must use archive entries")
+    prepared = await _prepare_office_pdf(path, deps)
+    if prepared is None:
+        raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, "PDF предпросмотр недоступен.")
+    return FileResponse(
+        prepared.pdf_path,
+        media_type="application/pdf",
+        filename=f"{path.stem}.pdf",
+        headers={"Cache-Control": "private, no-cache"},
+    )
+
+
+@router.get("/documents/{doc_id}/editable/pages/{page_number}/render")
+async def editable_office_page(
+    doc_id: str,
+    page_number: int,
+    file_id: int | None = Query(default=None, ge=1),
+    dpi: int = Query(default=150, ge=72, le=300),
+    *,
+    deps: DocumentDepsDep,
+    request: Request,
+) -> Response:
+    """Render one page of a LibreOffice-produced PDF to PNG."""
+    path = _resolve_preview_path(doc_id, file_id, deps)
+    if is_archive(path):
+        raise ApiError(422, ErrorCode.ARCHIVE_INVALID, "Archive preview must use archive entries")
+    service = _office_pdf_service(deps)
+    if service is None:
+        raise HTTPException(status_code=503, detail="LibreOffice недоступен.")
+    try:
+        prepared = await service.prepare(path)
+    except OfficePdfQueueFullError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except OfficePdfTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
+    except OfficePdfError as exc:
+        raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
+    if page_number < 0 or page_number >= prepared.page_count:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Номер страницы вне диапазона: 0–{prepared.page_count - 1}",
+        )
+    etag = f'"office-pdf-{prepared.cache_key}-{page_number}-{dpi}"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": "private, no-cache"},
+        )
+    text_extractor = deps.text_extractor
+    if text_extractor is None:
+        raise HTTPException(status_code=503, detail="Рендер недоступен.")
+    try:
+        png = await render_pdf_page_png(
+            text_extractor=text_extractor,
+            executor=deps.preview_executor or deps.api_executor,
+            render_cache=deps.render_cache,
+            render_semaphore=deps.render_semaphore,
+            event_bus=deps.event_bus,
+            pdf_path=prepared.pdf_path,
+            page_number=page_number,
+            dpi=dpi,
+            cache_key=(prepared.cache_key, page_number, dpi),
+            operation="office.render",
+            context=f"{doc_id}:{page_number}",
+        )
+    except PdfPageQueueFullError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PdfPageEncryptedError as exc:
+        raise ApiError(422, ErrorCode.PDF_ENCRYPTED, str(exc)) from exc
+    except TimeoutError:
+        raise HTTPException(status_code=504, detail="Рендер не завершился.") from None
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Ошибка рендера: {exc}") from exc
+    return Response(
+        content=png,
+        media_type="image/png",
+        headers={"ETag": etag, "Cache-Control": "private, no-cache"},
+    )
 
 
 @router.get(
@@ -168,7 +347,7 @@ async def document_editable_archive_tree(
         else:
             path = resolve_native_file(deps, doc_id)
             if not is_archive(path):
-                repo = getattr(deps, "editable_file_repository", None)
+                repo = deps.editable_file_repository
                 record = repo.archive_for_doc(doc_id) if repo is not None else None
                 if record is None:
                     return {"available": False, "count": 0, "entries": []}
@@ -183,14 +362,17 @@ async def document_editable_archive_tree(
         os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
     )
     try:
-        executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
-        if executor is None:
-            entries = [entry.as_dict() for entry in service.entries(path)]
-        else:
-            entries = await asyncio.get_running_loop().run_in_executor(
-                executor,
-                lambda: [entry.as_dict() for entry in service.entries(path)],
-            )
+        executor = deps.preview_executor or deps.api_executor
+        estimate = max(8 * 1024 * 1024, path.stat().st_size // 8)
+        with reserve_memory(estimate):
+            async with archive_slot():
+                if executor is None:
+                    entries = [entry.as_dict() for entry in service.entries(path)]
+                else:
+                    entries = await asyncio.get_running_loop().run_in_executor(
+                        executor,
+                        lambda: [entry.as_dict() for entry in service.entries(path)],
+                    )
     except ArchiveError as exc:
         raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
     return {"available": True, "count": len(entries), "entries": entries}
@@ -248,7 +430,7 @@ async def native_archive_entry_preview(
         os.environ.get("DDS_DWG_ASSET_CACHE", Path(tempfile.gettempdir()) / "dds-dwg-assets")
     )
     try:
-        executor = getattr(deps, "preview_executor", None) or getattr(deps, "api_executor", None)
+        executor = deps.preview_executor or deps.api_executor
         with reserve_memory(64 * 1024 * 1024):
             async with archive_slot():
                 if executor is None:
@@ -260,8 +442,7 @@ async def native_archive_entry_preview(
         preview = await _read_office(extracted, deps)
         payload = preview.as_dict()
         payload["warnings"] = [
-            str(getattr(warning, "message", warning))
-            for warning in payload.get("warnings", [])
+            str(getattr(warning, "message", warning)) for warning in payload.get("warnings", [])
         ]
         return payload
     except MemoryLimitError as exc:
@@ -324,5 +505,3 @@ async def download_native_document(
         filename=file_path.name,
         content_disposition_type="attachment",
     )
-
-

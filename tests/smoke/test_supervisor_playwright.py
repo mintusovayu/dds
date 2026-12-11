@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,12 +29,12 @@ def _free_port() -> int:
 
 def test_supervisor_ui_e2e(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("DDS_SUPERVISOR_ACTION_TOKEN", raising=False)
-    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(
-        Path.home() / ".cache" / "ms-playwright"
-    )
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache" / "ms-playwright"))
     child = ThreadingHTTPServer(("127.0.0.1", _free_port()), _ChildHandler)
     threading.Thread(target=child.serve_forever, daemon=True).start()
     state = SupervisorState(tmp_path / "status.json", child.server_address[1])
+    had_supervisor = hasattr(_Handler, "supervisor")
+    original_supervisor = getattr(_Handler, "supervisor", None)
     _Handler.supervisor = state
     server = ThreadingHTTPServer(("127.0.0.1", _free_port()), _Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -111,3 +110,7 @@ def test_supervisor_ui_e2e(tmp_path: Path, monkeypatch) -> None:
         server.server_close()
         child.shutdown()
         child.server_close()
+        if had_supervisor:
+            _Handler.supervisor = original_supervisor
+        else:
+            delattr(_Handler, "supervisor")

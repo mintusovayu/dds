@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from dds_core.application.search_cursor import encode_cursor
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.domain.models import SEARCH_SORT_OPTIONS, SearchFilters
-from fastapi import APIRouter, HTTPException, Query
+from dds_core.domain.search_cursor import encode_cursor
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 
 from ..context import SearchDepsDep, require_event_bus
 from ..schemas.search import (
@@ -102,10 +102,7 @@ async def search(
         default=0,
         ge=0,
         le=1000,
-        description=(
-            "Максимум страниц на документ; 0 — до "
-            f"{MAX_PAGE_HITS_PER_DOCUMENT} страниц."
-        ),
+        description=(f"Максимум страниц на документ; 0 — до {MAX_PAGE_HITS_PER_DOCUMENT} страниц."),
     ),
     object_code: str | None = Query(default=None, description="Фильтр по коду объекта"),
     discipline_code: str | None = Query(default=None, description="Фильтр по коду дисциплины"),
@@ -135,6 +132,7 @@ async def search(
     ),
     *,
     deps: SearchDepsDep,
+    background_tasks: BackgroundTasks,
 ) -> SearchResponse:
     event_bus = require_event_bus(deps)
     query = q.strip() if q and q.strip() else ""
@@ -176,14 +174,6 @@ async def search(
             limit=limit,
             offset=effective_offset,
         )
-        suggestion_service = getattr(deps, "search_suggestion_service", None)
-        if (
-            suggestion_service is not None
-            and query
-            and total > 0
-            and hasattr(suggestion_service, "record_query")
-        ):
-            suggestion_service.record_query(query)
         doc_ids = [item.doc_id for item in results]
         cache = deps.enrichment_cache
         flags: dict[str, tuple[bool, bool, bool]] = {}
@@ -204,13 +194,13 @@ async def search(
                 for doc_id, value in fetched_flags.items():
                     cache.put_flags(doc_id, value)
         missing_native = [doc_id for doc_id in doc_ids if doc_id not in native_files]
-        native_repository = getattr(deps, "native_file_repository", None)
+        native_repository = deps.native_file_repository
         if native_repository is not None and missing_native:
             fetched_native = native_repository.for_docs(missing_native)
             native_files.update(fetched_native)
             if cache is not None:
-                for doc_id, value in fetched_native.items():
-                    cache.put_native(doc_id, value)
+                for doc_id, native_value in fetched_native.items():
+                    cache.put_native(doc_id, native_value)
         return results, total, flags, native_files
 
     try:
@@ -228,6 +218,11 @@ async def search(
         ) from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    suggestion_service = deps.search_suggestion_service
+    if suggestion_service is not None and query and total > 0:
+        # Popularity is analytics, not part of the search result. Run it after
+        # the response so a busy scan write-lock cannot turn search into a 504.
+        background_tasks.add_task(suggestion_service.record_query, query)
     return SearchResponse(
         query=query,
         total=total,

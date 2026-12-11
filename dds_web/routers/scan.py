@@ -91,9 +91,7 @@ async def get_scan_status(
         return await loop.run_in_executor(deps.api_executor, fn)
 
     progress = await _call(deps.scan_orchestrator.get_scan_status)
-    documents = await _call(
-        getattr(deps.scan_orchestrator, "get_document_count", lambda: 0)
-    )
+    documents = await _call(getattr(deps.scan_orchestrator, "get_document_count", lambda: 0))
     index_refresh_running = bool(
         getattr(deps.scan_orchestrator, "is_index_refreshing", lambda: False)()
     )
@@ -138,7 +136,10 @@ async def start_scan(
 ) -> ScanStartResponse:
     """Запускает сканирование каталога РД."""
     _ = session
-    orchestrator = getattr(deps, "scan_orchestrator", None)
+    current_task = deps.get_scan_task()
+    if current_task is not None and not current_task.done():
+        raise HTTPException(status_code=409, detail="Сканирование уже выполняется.")
+    orchestrator = deps.scan_orchestrator
     if orchestrator is not None and bool(
         getattr(orchestrator, "is_index_refreshing", lambda: False)()
     ):
@@ -587,7 +588,7 @@ async def scan_progress_sse(
             last_event_header = str(headers.get("Last-Event-ID", "") or "").strip()
             if not last_event_header and last_event_id:
                 last_event_header = str(last_event_id).strip()
-            store = getattr(deps, "scan_event_store", None)
+            store = deps.scan_event_store
             if store is not None and last_event_header.isdigit():
                 cursor = int(last_event_header)
                 replayed = 0
@@ -618,8 +619,7 @@ async def scan_progress_sse(
                         break
                 if replayed >= 5000:
                     yield (
-                        'data: {"event":"gap","dropped":5000,'
-                        '"message":"replay limit exceeded"}\n\n'
+                        'data: {"event":"gap","dropped":5000,"message":"replay limit exceeded"}\n\n'
                     )
 
             if scan_task is not None and scan_task.done():

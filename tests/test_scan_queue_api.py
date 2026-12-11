@@ -47,6 +47,7 @@ def test_start_and_cancel_enqueue_commands() -> None:
             get_scan_status=lambda: SimpleNamespace(status=SimpleNamespace(value="idle"))
         ),
         api_executor=None,
+        get_scan_task=lambda: None,
     )
     started = _run(start_scan(deps=deps, session=None))
     cancelled = _run(cancel_scan(deps=deps, session=None))
@@ -65,6 +66,7 @@ def test_start_scan_rejects_active_scan_without_blocking() -> None:
             scan_queue_enabled=False,
             scan_lock=asyncio.Lock(),
             get_scan_task=lambda: task,
+            scan_orchestrator=None,
         )
         try:
             with pytest.raises(HTTPException) as exc_info:
@@ -87,6 +89,8 @@ def test_start_scan_rejects_during_index_refresh() -> None:
         scan_queue_enabled=True,
         scan_command_store=commands,
         scan_orchestrator=SimpleNamespace(is_index_refreshing=lambda: True),
+        scan_lock=asyncio.Lock(),
+        get_scan_task=lambda: None,
     )
     with pytest.raises(HTTPException) as exc_info:
         _run(start_scan(deps=deps, session=None))

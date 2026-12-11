@@ -120,6 +120,10 @@ jobs:
           lint-imports
           python tools/generate_importlinter_config.py --check
           python tools/check_import_linter_exceptions.py
+          python tools/check_no_sql_in_contracts.py
+          python tools/check_deprecations.py
+          python tools/check_module_compatibility.py
+          python tools/verify_docs_consistency.py
       - name: Unit tests with coverage (including scan-worker)
         env:
           COVERAGE_PROCESS_START: ${{ github.workspace }}/.coveragerc

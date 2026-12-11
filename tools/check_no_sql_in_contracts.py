@@ -17,7 +17,7 @@
 
 Целевые файлы (по умолчанию)
 ----------------------------
-- ``dds_core/domain/interfaces.py`` — все контракты ядра.
+- ``dds_core/domain/`` — все контракты ядра (рекурсивно).
 
 Список расширяем через повторяющийся флаг ``--path``: при появлении
 новых contract-модулей (например, ``dds_core/domain/reference_repository.py``
@@ -99,7 +99,7 @@ from pathlib import Path
 # Константы
 # =====================================================================
 
-_DEFAULT_PATHS: tuple[Path, ...] = (Path("dds_core/domain/interfaces.py"),)
+_DEFAULT_PATHS: tuple[Path, ...] = (Path("dds_core/domain"),)
 """Пути к контрактам по умолчанию.
 
 При добавлении новых contract-модулей — расширять этот кортеж или
@@ -200,6 +200,13 @@ def _collect_docstring_ids(tree: ast.AST) -> set[int]:
     """
     docstring_ids: set[int] = set()
     for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            # Attribute/constant documentation blocks are also prose, not SQL.
+            docstring_ids.add(id(node.value))
         if not isinstance(
             node,
             (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef),
@@ -425,15 +432,17 @@ def main(argv: list[str] | None = None) -> int:
     files_scanned = 0
 
     for path in paths:
-        if not path.is_file():
+        candidates = sorted(path.rglob("*.py")) if path.is_dir() else [path]
+        if not candidates or (not path.is_dir() and not path.is_file()):
             errors.append(f"файл не найден: {path}")
             continue
-        files_scanned += 1
-        file_findings, error = _scan_file(path)
-        if error is not None:
-            errors.append(f"{path}: {error}")
-            continue
-        findings.extend(file_findings)
+        for candidate in candidates:
+            files_scanned += 1
+            file_findings, error = _scan_file(candidate)
+            if error is not None:
+                errors.append(f"{candidate}: {error}")
+                continue
+            findings.extend(file_findings)
 
     findings.sort(key=lambda f: f.sort_key())
 

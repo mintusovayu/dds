@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..domain.document_set import revision_sort_key
+from ..domain.editable_files import NativeFileRecord
 from ..domain.maintenance import IEditableFileRepository
 from ..domain.repositories import IDocumentCardRepository
 
@@ -38,7 +39,7 @@ class DocumentCardQuery:
         return self._repository.search_flags(doc_ids)
 
     @staticmethod
-    def _apply_native(item: dict[str, Any], native: tuple | None) -> None:
+    def _apply_native(item: dict[str, Any], native: NativeFileRecord | None) -> None:
         if native is None:
             item["native_file_path"] = None
             item["native_file_name"] = None

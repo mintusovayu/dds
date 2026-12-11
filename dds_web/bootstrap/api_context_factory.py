@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import tempfile
 from concurrent.futures import Executor
 from dataclasses import dataclass
+from pathlib import Path
 
 from dds_core.application.cache_budget import CacheBudget
 from dds_core.application.document_relation_service import DocumentRelationService
+from dds_core.application.documents.office_pdf_preview_service import (
+    OfficePdfPreviewService,
+)
 from dds_core.application.highlights_service import HighlightsService
 from dds_core.application.render_cache import PageRenderCache
 from dds_core.application.search_enrichment_cache import SearchEnrichmentCache
@@ -17,6 +23,10 @@ from dds_core.domain import config as core_config
 from dds_core.domain.event_bus import IEventBus
 from dds_core.domain.scan_command_store import IScanCommandStore
 from dds_core.domain.scan_event_store import IScanEventStore
+from dds_core.infrastructure.libreoffice_converter import (
+    LibreOfficeConverter,
+    find_libreoffice_binary,
+)
 from dds_core.infrastructure.rb_doc_card_importer import RbDocCardImporter
 from dds_core.infrastructure.sqlite_file_names_exporter import (
     SqliteFileNamesExporter,
@@ -33,6 +43,69 @@ class RuntimeContext:
     word_index_cache: WordIndexCache
     document_relation_service: DocumentRelationService
     telemetry_collector: TelemetryCollector
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, str(default))))
+    except ValueError:
+        return default
+
+
+def _create_office_pdf_service() -> OfficePdfPreviewService | None:
+    """Create the optional LO-backed preview service without failing startup."""
+    mode = os.environ.get("DDS_OFFICE_RENDERER", "auto").strip().lower()
+    if mode == "native":
+        return None
+    binary = find_libreoffice_binary(os.environ.get("DDS_LIBREOFFICE_BIN"))
+    if binary is None:
+        return None
+    cache_dir = Path(
+        os.environ.get("DDS_OFFICE_CACHE_DIR", "")
+        or Path(tempfile.gettempdir()) / "dds-office-cache"
+    )
+    try:
+        converter = LibreOfficeConverter(
+            binary,
+            profile_root=os.environ.get("DDS_LIBREOFFICE_PROFILE_ROOT") or None,
+            version=os.environ.get("DDS_LIBREOFFICE_VERSION", ""),
+            command_timeout=float(
+                os.environ.get(
+                    "DDS_OFFICE_CONVERT_TIMEOUT",
+                    str(core_config.OFFICE_CONVERT_TIMEOUT_SECONDS),
+                )
+            ),
+        )
+        return OfficePdfPreviewService(
+            converter,
+            cache_dir,
+            temp_dir=os.environ.get("DDS_OFFICE_TMP_DIR") or None,
+            max_cache_bytes=_env_int(
+                "DDS_OFFICE_CACHE_MAX_MB",
+                core_config.OFFICE_CACHE_MAX_BYTES // (1024 * 1024),
+            )
+            * 1024
+            * 1024,
+            max_pages=_env_int("DDS_OFFICE_MAX_PAGES", core_config.OFFICE_MAX_PAGES),
+            timeout=float(
+                os.environ.get(
+                    "DDS_OFFICE_CONVERT_TIMEOUT",
+                    str(core_config.OFFICE_CONVERT_TIMEOUT_SECONDS),
+                )
+            ),
+            concurrency=_env_int(
+                "DDS_OFFICE_CONVERT_CONCURRENCY",
+                core_config.OFFICE_CONVERT_CONCURRENCY,
+            ),
+            queue_timeout=float(
+                os.environ.get(
+                    "DDS_OFFICE_QUEUE_TIMEOUT",
+                    str(core_config.OFFICE_QUEUE_TIMEOUT_SECONDS),
+                )
+            ),
+        )
+    except (OSError, ValueError, RuntimeError):
+        return None
 
 
 def create_api_context(
@@ -144,6 +217,7 @@ def create_api_context(
             if components.dwg_components is not None
             else None
         ),
+        office_pdf_service=_create_office_pdf_service(),
     )
     return RuntimeContext(
         api_context, word_index_cache, document_relation_service, telemetry_collector

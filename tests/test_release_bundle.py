@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +20,7 @@ def test_frontend_bundle_is_committed() -> None:
 
 def test_frontend_bundle_generation_is_current() -> None:
     result = subprocess.run(
-        [".venv/bin/python", "tools/build_frontend_bundle.py", "--check"],
+        [sys.executable, "tools/build_frontend_bundle.py", "--check"],
         cwd=ROOT,
         check=False,
         capture_output=True,

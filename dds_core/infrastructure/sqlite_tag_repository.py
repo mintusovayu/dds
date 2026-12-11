@@ -21,17 +21,13 @@ from ..domain.tags import (
     tag_wbs,
 )
 
-TAG_STD = re.compile(
-    r"(?<![\w-])(\d{4}-[A-Z]{2,6}-\d{3,4}(?:-[A-Z0-9]{1,4})?)(?![\w-])"
-)
+TAG_STD = re.compile(r"(?<![\w-])(\d{4}-[A-Z]{2,6}-\d{3,4}(?:-[A-Z0-9]{1,4})?)(?![\w-])")
 IND_TAG_LINE = re.compile(r"^(\d{4}-[A-Z]{2,6}\s*-\s*\d{3,4}[A-Z]?)$")
 IND_TYPE = re.compile(r"^([A-Z]{2,4})\s*-\s*(.+)$")
 IND_PID = re.compile(r"^\d{4}-\d{3}-PID-\d+$")
 IND_FIELD = re.compile(r"^(?:---|\d{4}-[\w-]+-(?:LYD|DST|PID|DTL)-[\w-]+)$")
 IND_LYD = re.compile(r"(?<![\w-])((?:A9PKS\d+-)?\d{4}-\d{3,4}-LYD-[\w-]+)")
-IND_DST = re.compile(
-    r"(?<![\w-])(\d{4}-\d{4}-\d{3}-DST-[\w-]+|\d{4}-\d{3}-\d{3}-DST-[\w-]+)"
-)
+IND_DST = re.compile(r"(?<![\w-])(\d{4}-\d{4}-\d{3}-DST-[\w-]+|\d{4}-\d{3}-\d{3}-DST-[\w-]+)")
 IND_IO = re.compile(r"^(?:HART_)?(?:AI|AO|DI|DO|AIH|AOH|DIH|DOH|RTD|TC)(?:\s+\S+)?$")
 IND_LINE = re.compile(r"\b\d{4}-W[A-Z0-9]{2,4}-[\w-]+")
 BLD_TAG = re.compile(r"(?<![\w-])(\d{4}-BLD-\d{3,4})(?![\w-])")
@@ -49,19 +45,119 @@ LOCAL_ALIAS = re.compile(
     r"\b([A-ZА-Я]{1,4}\d{1,4})\s*\(\s*(\d{4}-[A-Z]{2,6}-\d{3,4}(?:-[A-Z0-9]{1,4})?)\s*\)"
 )
 _LOOKALIKE = str.maketrans("АВЕКМНОРСТУХ", "ABEKMHOPCTYX")
-_CABLE_TRANSLIT = str.maketrans({
-    "А": "A", "В": "B", "Е": "E", "К": "K", "М": "M", "Н": "H",
-    "О": "O", "Р": "P", "С": "C", "Т": "T", "У": "Y", "Х": "X",
-    "Ш": "SH", "Щ": "SCH", "Ю": "YU", "Я": "YA",
-})
-PANEL_TYPES = {"PCC", "RIO", "CJB", "EJB", "IJB", "CP", "MCC", "PDP", "PLC", "UPS", "ERM", "SWG", "XFP", "FCP"}
-EQUIP_TYPES = {"TNK", "PUM", "FAN", "HTR", "AHU", "CVB", "PKG", "WTP", "STP", "BIN", "CYC", "MLB", "MLS", "LUS", "THK", "CRA", "CRH", "PHT", "EQP", "HST", "HTU", "SYC", "HFL", "NER", "RCP", "XFI", "BCH", "SWG", "MCC", "PDP", "FCP", "XFP", "UPS"}
+_CABLE_TRANSLIT = str.maketrans(
+    {
+        "А": "A",
+        "В": "B",
+        "Е": "E",
+        "К": "K",
+        "М": "M",
+        "Н": "H",
+        "О": "O",
+        "Р": "P",
+        "С": "C",
+        "Т": "T",
+        "У": "Y",
+        "Х": "X",
+        "Ш": "SH",
+        "Щ": "SCH",
+        "Ю": "YU",
+        "Я": "YA",
+    }
+)
+PANEL_TYPES = {
+    "PCC",
+    "RIO",
+    "CJB",
+    "EJB",
+    "IJB",
+    "CP",
+    "MCC",
+    "PDP",
+    "PLC",
+    "UPS",
+    "ERM",
+    "SWG",
+    "XFP",
+    "FCP",
+}
+EQUIP_TYPES = {
+    "TNK",
+    "PUM",
+    "FAN",
+    "HTR",
+    "AHU",
+    "CVB",
+    "PKG",
+    "WTP",
+    "STP",
+    "BIN",
+    "CYC",
+    "MLB",
+    "MLS",
+    "LUS",
+    "THK",
+    "CRA",
+    "CRH",
+    "PHT",
+    "EQP",
+    "HST",
+    "HTU",
+    "SYC",
+    "HFL",
+    "NER",
+    "RCP",
+    "XFI",
+    "BCH",
+    "SWG",
+    "MCC",
+    "PDP",
+    "FCP",
+    "XFP",
+    "UPS",
+}
 NOT_SERVICE = re.compile(r"^(?:---|\d+|[A-Z0-9-]+)$")
 INSTRUMENT_TYPES = {
-    "XV", "HTR", "FIT", "PIT", "PG", "TE", "TT", "LT", "LIT", "PSV", "FE",
-    "HS", "ZSO", "ZSC", "ZI", "XA", "XY", "XYC", "XYO", "XS", "TAH", "TAHH",
-    "FAL", "PAH", "PAL", "PI", "PT", "PDIT", "FIC", "FV", "FY", "ZS", "TC",
-    "TI", "AI", "AO", "DI", "DO", "RIO", "CP",
+    "XV",
+    "HTR",
+    "FIT",
+    "PIT",
+    "PG",
+    "TE",
+    "TT",
+    "LT",
+    "LIT",
+    "PSV",
+    "FE",
+    "HS",
+    "ZSO",
+    "ZSC",
+    "ZI",
+    "XA",
+    "XY",
+    "XYC",
+    "XYO",
+    "XS",
+    "TAH",
+    "TAHH",
+    "FAL",
+    "PAH",
+    "PAL",
+    "PI",
+    "PT",
+    "PDIT",
+    "FIC",
+    "FV",
+    "FY",
+    "ZS",
+    "TC",
+    "TI",
+    "AI",
+    "AO",
+    "DI",
+    "DO",
+    "RIO",
+    "CP",
 }
 SUFFIXES = ("-PAC", "-PDC", "-M", "-H01", "-A", "-B", "-C", "-1", "-2", "-3", "-4", "-5")
 
@@ -71,10 +167,22 @@ def _clean(value: str) -> str:
 
 
 def _field_score(record: dict[str, Any]) -> int:
-    return sum(bool(record.get(key)) for key in (
-        "service", "instrument_type", "pid", "location_drawing", "datasheet",
-        "io_type", "panel", "equipment", "line", "manufacturer", "model",
-    ))
+    return sum(
+        bool(record.get(key))
+        for key in (
+            "service",
+            "instrument_type",
+            "pid",
+            "location_drawing",
+            "datasheet",
+            "io_type",
+            "panel",
+            "equipment",
+            "line",
+            "manufacturer",
+            "model",
+        )
+    )
 
 
 class _SpoolList(list[tuple[Any, ...]]):
@@ -137,9 +245,7 @@ class SqliteTagRepository(ITagRepository):
         )
         alias_of = ""
         if not rows:
-            alias = self._db.execute(
-                "SELECT tag FROM tag_alias WHERE alias = ?", (requested,)
-            )
+            alias = self._db.execute("SELECT tag FROM tag_alias WHERE alias = ?", (requested,))
             if not alias:
                 return None
             canonical = str(alias[0][0])
@@ -223,7 +329,9 @@ class SqliteTagRepository(ITagRepository):
             relations=relations,
         )
 
-    def search_tags(self, query: str, limit: int = 50, offset: int = 0) -> tuple[list[TagSearchItem], int]:
+    def search_tags(
+        self, query: str, limit: int = 50, offset: int = 0
+    ) -> tuple[list[TagSearchItem], int]:
         """Searches canonical tags by any part of the tag or type code.
 
         An empty query returns the whole catalogue. Non-empty queries match
@@ -239,11 +347,7 @@ class SqliteTagRepository(ITagRepository):
         limit = max(1, min(int(limit), 500))
         offset = max(0, int(offset))
         order_params: list[object] = []
-        use_fts = (
-            bool(value)
-            and len(value) >= 3
-            and self._db.table_exists("tag_search_fts")
-        )
+        use_fts = bool(value) and len(value) >= 3 and self._db.table_exists("tag_search_fts")
         if not value:
             where = "1 = 1"
             params: list[object] = []
@@ -323,15 +427,15 @@ class SqliteTagRepository(ITagRepository):
         ]
         return items, int(total_row[0][0]) if total_row else 0
 
-    def _search_tags_like(self, value: str, limit: int, offset: int) -> tuple[list[TagSearchItem], int]:
+    def _search_tags_like(
+        self, value: str, limit: int, offset: int
+    ) -> tuple[list[TagSearchItem], int]:
         """Legacy ``%LIKE%`` path used for short/malformed tag queries."""
         escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         pattern = f"%{escaped}%"
         where = "(tag LIKE ? ESCAPE '\\' OR type_code = ?)"
         params = (pattern, value)
-        total_row = self._db.execute(
-            f"SELECT COUNT(*) FROM tag_entity WHERE {where}", params
-        )
+        total_row = self._db.execute(f"SELECT COUNT(*) FROM tag_entity WHERE {where}", params)
         rows = self._db.execute(
             "SELECT tag, kind, wbs, type_code, service, instrument_type, "
             "equipment, panel, location_drawing, source_title, confidence "
@@ -357,7 +461,6 @@ class SqliteTagRepository(ITagRepository):
             )
             for row in rows
         ], int(total_row[0][0]) if total_row else 0
-
 
     # ------------------------------------------------------------------
     # Build side
@@ -397,15 +500,33 @@ class SqliteTagRepository(ITagRepository):
                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
                         "?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
-                            entity["tag"], entity["kind"], entity["wbs"], entity["type_code"],
-                            entity["service"], entity["instrument_type"], entity["equipment"],
-                            entity["panel"], entity["pid"], entity["location_drawing"],
-                            entity["datasheet"], entity["io_type"], entity["line"],
-                            entity["manufacturer"], entity["model"], entity["building"],
-                            entity["cable_from"], entity["cable_to"], entity["cable_brand"],
-                            entity["cable_size"], entity["cable_length"], entity["source_doc_id"],
-                            entity["source_page"], entity["source_title"], entity["source_path"],
-                            entity["confidence"], now,
+                            entity["tag"],
+                            entity["kind"],
+                            entity["wbs"],
+                            entity["type_code"],
+                            entity["service"],
+                            entity["instrument_type"],
+                            entity["equipment"],
+                            entity["panel"],
+                            entity["pid"],
+                            entity["location_drawing"],
+                            entity["datasheet"],
+                            entity["io_type"],
+                            entity["line"],
+                            entity["manufacturer"],
+                            entity["model"],
+                            entity["building"],
+                            entity["cable_from"],
+                            entity["cable_to"],
+                            entity["cable_brand"],
+                            entity["cable_size"],
+                            entity["cable_length"],
+                            entity["source_doc_id"],
+                            entity["source_page"],
+                            entity["source_title"],
+                            entity["source_path"],
+                            entity["confidence"],
+                            now,
                         ),
                     )
                 for doc in docs.values():
@@ -487,9 +608,7 @@ class SqliteTagRepository(ITagRepository):
         self._extract_titles(changed, entities, evidence)
         self._extract_cables(changed, entities, evidence, relations, doc_ids=set(changed))
         aliases: dict[str, tuple[str, str]] = {}
-        self._extract_local_aliases(
-            entities, aliases, evidence, doc_ids=set(changed)
-        )
+        self._extract_local_aliases(entities, aliases, evidence, doc_ids=set(changed))
         affected_aliases = dict(aliases)
         self._extract_all_tags(changed, entities, evidence, doc_ids=set(changed))
 
@@ -514,15 +633,33 @@ class SqliteTagRepository(ITagRepository):
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
                     "?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
-                        entity["tag"], entity["kind"], entity["wbs"], entity["type_code"],
-                        entity["service"], entity["instrument_type"], entity["equipment"],
-                        entity["panel"], entity["pid"], entity["location_drawing"],
-                        entity["datasheet"], entity["io_type"], entity["line"],
-                        entity["manufacturer"], entity["model"], entity["building"],
-                        entity["cable_from"], entity["cable_to"], entity["cable_brand"],
-                        entity["cable_size"], entity["cable_length"], entity["source_doc_id"],
-                        entity["source_page"], entity["source_title"], entity["source_path"],
-                        entity["confidence"], now,
+                        entity["tag"],
+                        entity["kind"],
+                        entity["wbs"],
+                        entity["type_code"],
+                        entity["service"],
+                        entity["instrument_type"],
+                        entity["equipment"],
+                        entity["panel"],
+                        entity["pid"],
+                        entity["location_drawing"],
+                        entity["datasheet"],
+                        entity["io_type"],
+                        entity["line"],
+                        entity["manufacturer"],
+                        entity["model"],
+                        entity["building"],
+                        entity["cable_from"],
+                        entity["cable_to"],
+                        entity["cable_brand"],
+                        entity["cable_size"],
+                        entity["cable_length"],
+                        entity["source_doc_id"],
+                        entity["source_page"],
+                        entity["source_title"],
+                        entity["source_path"],
+                        entity["confidence"],
+                        now,
                     ),
                 )
             )
@@ -571,11 +708,32 @@ class SqliteTagRepository(ITagRepository):
             "confidence FROM tag_entity"
         )
         keys = (
-            "tag", "kind", "wbs", "type_code", "service", "instrument_type",
-            "equipment", "panel", "pid", "location_drawing", "datasheet", "io_type",
-            "line", "manufacturer", "model", "building", "cable_from", "cable_to",
-            "cable_brand", "cable_size", "cable_length", "source_doc_id",
-            "source_page", "source_title", "source_path", "confidence",
+            "tag",
+            "kind",
+            "wbs",
+            "type_code",
+            "service",
+            "instrument_type",
+            "equipment",
+            "panel",
+            "pid",
+            "location_drawing",
+            "datasheet",
+            "io_type",
+            "line",
+            "manufacturer",
+            "model",
+            "building",
+            "cable_from",
+            "cable_to",
+            "cable_brand",
+            "cable_size",
+            "cable_length",
+            "source_doc_id",
+            "source_page",
+            "source_title",
+            "source_path",
+            "confidence",
         )
         result: dict[str, dict[str, Any]] = {}
         for row in rows:
@@ -669,8 +827,7 @@ class SqliteTagRepository(ITagRepository):
             ids = tuple(doc_ids)
             sql += f" AND p.doc_id IN ({','.join('?' for _ in ids)})"
             params = ids
-        iter_rows = getattr(self._db, "iter_rows", None)
-        pages = iter_rows(sql, params, batch_size=1000) if callable(iter_rows) else self._db.execute(sql, params)
+        pages = self._db.iter_rows(sql, params, batch_size=1000)
         for doc_id, page, text, title, path in pages:
             lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
             starts: list[int] = []
@@ -710,7 +867,8 @@ class SqliteTagRepository(ITagRepository):
                 if match_type.group(1) != tag_type(tag):
                     continue
                 service_lines = [
-                    line for line in segment[1:type_index]
+                    line
+                    for line in segment[1:type_index]
                     if line != "---" and not re.fullmatch(r"\d+", line)
                 ]
                 type_lines = [re.sub(r"\s+\d{4}-\d{3}-PID-\d+$", "", match_type.group(2).strip())]
@@ -725,21 +883,33 @@ class SqliteTagRepository(ITagRepository):
                 joined = "\n".join(segment)
                 pid = next((line for line in segment if IND_PID.match(line)), "")
                 location = next(
-                    (match.group(1) for line in segment for match in [IND_LYD.search(line)] if match),
+                    (
+                        match.group(1)
+                        for line in segment
+                        for match in [IND_LYD.search(line)]
+                        if match
+                    ),
                     "",
                 )
                 datasheet = next(
-                    (match.group(1) for line in segment for match in [IND_DST.search(line)] if match),
+                    (
+                        match.group(1)
+                        for line in segment
+                        for match in [IND_DST.search(line)]
+                        if match
+                    ),
                     "",
                 )
                 io_type = next((line for line in segment if IND_IO.match(line)), "")
                 all_tags = TAG_STD.findall(joined)
                 panels = [
-                    value for value in all_tags
+                    value
+                    for value in all_tags
                     if value.split("-")[1] in PANEL_TYPES and value != tag
                 ]
                 equipment = [
-                    value for value in all_tags
+                    value
+                    for value in all_tags
                     if value.split("-")[1] in EQUIP_TYPES and value != tag
                 ]
                 line_value = next((match for match in IND_LINE.findall(joined)), "")
@@ -778,8 +948,16 @@ class SqliteTagRepository(ITagRepository):
                 if current is None or _field_score(record) > _field_score(current):
                     entities[tag] = record
                 source = (
-                    tag, "ind", "service", record["service"], str(doc_id), int(page),
-                    str(title or ""), str(path or ""), record["service"], 0.98,
+                    tag,
+                    "ind",
+                    "service",
+                    record["service"],
+                    str(doc_id),
+                    int(page),
+                    str(title or ""),
+                    str(path or ""),
+                    record["service"],
+                    0.98,
                 )
                 if record["service"]:
                     evidence.append(source)
@@ -796,14 +974,26 @@ class SqliteTagRepository(ITagRepository):
                     if record[field]:
                         evidence.append(
                             (
-                                tag, "ind", field, str(record[field]), str(doc_id),
-                                int(page), str(title or ""), str(path or ""), "", 0.95,
+                                tag,
+                                "ind",
+                                field,
+                                str(record[field]),
+                                str(doc_id),
+                                int(page),
+                                str(title or ""),
+                                str(path or ""),
+                                "",
+                                0.95,
                             )
                         )
                 if record["panel"]:
-                    relations.append((tag, record["panel"], "monitored_by", str(doc_id), int(page), 0.95))
+                    relations.append(
+                        (tag, record["panel"], "monitored_by", str(doc_id), int(page), 0.95)
+                    )
                 if record["equipment"]:
-                    relations.append((tag, record["equipment"], "installed_on", str(doc_id), int(page), 0.9))
+                    relations.append(
+                        (tag, record["equipment"], "installed_on", str(doc_id), int(page), 0.9)
+                    )
                 if record["building"]:
                     relations.append(
                         (tag, record["building"], "located_in", str(doc_id), int(page), 0.6)
@@ -817,9 +1007,7 @@ class SqliteTagRepository(ITagRepository):
     ) -> None:
         for doc in docs.values():
             title = doc["title"]
-            tags = {
-                normalize_tag(value) for value in TAG_STD.findall(title)
-            }
+            tags = {normalize_tag(value) for value in TAG_STD.findall(title)}
             for tag in tags:
                 kind = "building" if tag_type(tag) == "BLD" else "equipment"
                 entity = self._ensure(entities, tag, kind=kind, confidence="B", doc=doc)
@@ -827,8 +1015,16 @@ class SqliteTagRepository(ITagRepository):
                     entity["service"] = title
                 evidence.append(
                     (
-                        tag, "title", "doc_title", title, doc["doc_id"], 0,
-                        title, doc["path"], "", 0.75,
+                        tag,
+                        "title",
+                        "doc_title",
+                        title,
+                        doc["doc_id"],
+                        0,
+                        title,
+                        doc["path"],
+                        "",
+                        0.75,
                     )
                 )
 
@@ -852,12 +1048,15 @@ class SqliteTagRepository(ITagRepository):
             params = ids
         pages = self._db.execute(sql, params)
         for doc_id, page, text, title, path in pages:
-            doc = docs.get(str(doc_id), {"doc_id": str(doc_id), "title": str(title or ""), "path": str(path or "")})
+            doc = docs.get(
+                str(doc_id),
+                {"doc_id": str(doc_id), "title": str(title or ""), "path": str(path or "")},
+            )
             lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
             for index, line in enumerate(lines):
                 if not CABLE_TAG.match(line):
                     continue
-                window = lines[index + 1: index + 20]
+                window = lines[index + 1 : index + 20]
                 endpoints: list[str] = []
                 seen_endpoints: set[str] = set()
                 for value in window:
@@ -899,8 +1098,16 @@ class SqliteTagRepository(ITagRepository):
                     if value:
                         evidence.append(
                             (
-                                cable, "cable", field, value, str(doc_id), int(page),
-                                doc["title"], doc["path"], "", 0.85,
+                                cable,
+                                "cable",
+                                field,
+                                value,
+                                str(doc_id),
+                                int(page),
+                                doc["title"],
+                                doc["path"],
+                                "",
+                                0.85,
                             )
                         )
                 for endpoint, relation in (
@@ -938,9 +1145,7 @@ class SqliteTagRepository(ITagRepository):
                 ascii_alias = alias.translate(_LOOKALIKE)
                 if ascii_alias != alias:
                     aliases.setdefault(ascii_alias, (canonical, "datasheet"))
-                parent_entity = self._ensure(
-                    entities, canonical, kind="equipment", confidence="B"
-                )
+                parent_entity = self._ensure(entities, canonical, kind="equipment", confidence="B")
                 if not parent_entity["service"]:
                     parent_entity["service"] = str(title or "")
                     parent_entity["source_doc_id"] = str(doc_id)
@@ -949,16 +1154,30 @@ class SqliteTagRepository(ITagRepository):
                     parent_entity["source_path"] = str(path or "")
                 evidence.append(
                     (
-                        canonical, "datasheet", "parent_tag", normalize_tag(local),
-                        str(doc_id), int(page), str(title or ""), str(path or ""),
-                        "", 0.8,
+                        canonical,
+                        "datasheet",
+                        "parent_tag",
+                        normalize_tag(local),
+                        str(doc_id),
+                        int(page),
+                        str(title or ""),
+                        str(path or ""),
+                        "",
+                        0.8,
                     )
                 )
                 evidence.append(
                     (
-                        alias, "alias", "parent_tag", normalize_tag(global_tag),
-                        str(doc_id), int(page), str(title or ""), str(path or ""),
-                        "", 0.8,
+                        alias,
+                        "alias",
+                        "parent_tag",
+                        normalize_tag(global_tag),
+                        str(doc_id),
+                        int(page),
+                        str(title or ""),
+                        str(path or ""),
+                        "",
+                        0.8,
                     )
                 )
 
@@ -981,12 +1200,7 @@ class SqliteTagRepository(ITagRepository):
             ids = tuple(doc_ids)
             sql += f" WHERE doc_id IN ({','.join('?' for _ in ids)})"
             params = ids
-        iter_rows = getattr(self._db, "iter_rows", None)
-        pages = (
-            iter_rows(sql, params, batch_size=1000)
-            if callable(iter_rows)
-            else self._db.execute(sql, params)
-        )
+        pages = self._db.iter_rows(sql, params, batch_size=1000)
         # Ограничение — на пару (документ, тег), а не на тег глобально.
         # Иначе ревизии одного документа, идущие позже, не получают
         # evidence, и в их дереве комплекта нет «Связанных тегов».
@@ -1009,7 +1223,7 @@ class SqliteTagRepository(ITagRepository):
                     index = raw.find(tag.replace("-", " "))
                 snippet = ""
                 if index >= 0:
-                    snippet = _clean(raw[max(0, index - 160): index + 260])
+                    snippet = _clean(raw[max(0, index - 160) : index + 260])
                 kind = "equipment"
                 type_code = tag_type(tag)
                 if type_code == "BLD":
@@ -1018,9 +1232,7 @@ class SqliteTagRepository(ITagRepository):
                     kind = "instrument"
                 elif CABLE.match(tag):
                     kind = "cable"
-                entity = self._ensure(
-                    entities, tag, kind=kind, confidence="C", doc=doc
-                )
+                entity = self._ensure(entities, tag, kind=kind, confidence="C", doc=doc)
                 if not entity["service"] and snippet:
                     entity["service"] = snippet[:300]
                     entity["source_doc_id"] = str(doc_id)
@@ -1029,8 +1241,16 @@ class SqliteTagRepository(ITagRepository):
                     entity["source_path"] = doc["path"]
                 evidence.append(
                     (
-                        tag, "context", "snippet", snippet, str(doc_id),
-                        int(page), doc["title"], doc["path"], snippet, 0.45,
+                        tag,
+                        "context",
+                        "snippet",
+                        snippet,
+                        str(doc_id),
+                        int(page),
+                        doc["title"],
+                        doc["path"],
+                        snippet,
+                        0.45,
                     )
                 )
                 seen_snippets[cap_key] = seen_snippets.get(cap_key, 0) + 1

@@ -153,3 +153,15 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
 - `dwg_asset_service` и `dwg_extraction_service` перенесены
   в `application/dwg/`; старые пути — wrappers.
 - ed
+
+## Реализация цикла 11: schema v36 и native view
+
+- `document_native_files` больше не physical table, а updatable VIEW
+  над `document_editable_files WHERE is_primary = 1`.
+- `INSTEAD OF INSERT/UPDATE/DELETE`-триггеры обеспечивают write-through
+  legacy-репозитория в editable primary.
+- Migration v36 выполняет backfill native-only строк, удаляет legacy
+  table и sync-триггеры v35.
+- `NativeFileRecord` остаётся read-DTO для compatibility-view.
+- Публичные `native_*`-поля API пока сохранены как deprecated aliases;
+  их удаление — отдельный контрактный этап.

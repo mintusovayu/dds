@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import mimetypes
 
-from dds_core.application.memory_guard import MemoryLimitError, check_memory_limit, reserve_memory
+from dds_core.application.memory_guard import MemoryLimitError, check_memory_limit
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.application.unix_render_client import render_via_unix_socket
 from dds_core.domain import config as core_config
@@ -20,6 +20,11 @@ from ..document_paths import (
     resolve_document_file,
 )
 from ..documents import build_or_get_word_index
+from ..pdf_page_pipeline import (
+    PdfPageEncryptedError,
+    PdfPageQueueFullError,
+    render_pdf_page_png,
+)
 from ..schemas.documents import (
     HighlightBox,
     HighlightsRequest,
@@ -31,9 +36,9 @@ from ..schemas.documents import (
 
 router = APIRouter()
 
-
-class EncryptedPDFError(RuntimeError):
-    """PDF is password-protected and cannot be rendered without a password."""
+# Bump when the page-render pipeline changes in a way that invalidates
+# previously cached PNGs (fonts, block/vector handling, compositing).
+RENDER_PIPELINE_VERSION = "2"
 
 
 @router.get(
@@ -269,11 +274,12 @@ async def render_document_page(
 
     HTTP-кэш:
 
-    - ``ETag: "<file_hash>-<page_number>-<dpi>"`` — при
-      переиндексации файла ``file_hash`` меняется, кэш браузера
-      инвалидируется автоматически.
-    - ``Cache-Control: private, max-age=86400`` — приватный кэш
-      браузера на 24 часа.
+    - ``ETag: "<pipeline>-<file_hash>-<size>-<mtime_ns>-<page>-<dpi>"`` —
+      меняется при изменении файла на диске, переиндексации и изменении
+      пайплайна рендера.
+    - ``Cache-Control: private, no-cache`` — браузер ревалидирует
+      PNG по ETag, поэтому старый PNG после обновления рендера
+      не залипает.
 
     Args:
         doc_id: Идентификатор документа.
@@ -307,7 +313,13 @@ async def render_document_page(
     if doc.file_size > core_config.MAX_DOCUMENT_SIZE_MB * 1024 * 1024:
         raise ApiError(413, ErrorCode.PDF_TOO_LARGE, "PDF слишком большой для рендера.")
     abs_path = resolve_document_file(deps, doc)
-    etag = f'"{doc.file_hash}-{page_number}-{dpi}"'
+    try:
+        disk = abs_path.stat()
+        disk_identity = f"{disk.st_size}-{disk.st_mtime_ns}"
+    except OSError:
+        disk_identity = str(doc.file_hash)
+    render_version = f"{RENDER_PIPELINE_VERSION}-{doc.file_hash}-{disk_identity}"
+    etag = f'"{render_version}-{page_number}-{dpi}"'
     if request.headers.get("if-none-match") == etag:
         return Response(
             status_code=304,
@@ -321,87 +333,47 @@ async def render_document_page(
     if text_extractor is None:
         raise HTTPException(status_code=503, detail="Рендер недоступен.")
 
-    cache = deps.render_cache
-    cache_key = (doc.file_hash, page_number, dpi)
+    cache_key = (render_version, page_number, dpi)
+    socket_renderer = None
+    socket_path = deps.render_socket
+    if socket_path:
 
-    def _do_render() -> bytes:
-        with reserve_memory(64 * 1024 * 1024):
-            document = text_extractor.open_document(str(abs_path))
-            try:
-                if getattr(document, "is_encrypted", lambda: False)():
-                    raise EncryptedPDFError("PDF защищён паролем.")
-                return document.render_page(page_number, dpi)
-            finally:
-                document.close()
-
-    async def _render_png() -> bytes:
-        if cache is not None:
-            return await run_with_timeout(
-                loop.run_in_executor(
-                    deps.preview_executor,
-                    cache.get_or_build,
-                    cache_key,
-                    _do_render,
-                ),
-                operation="render.page",
-                event_bus=event_bus,
-                context=f"{doc_id}:{page_number}",
-                recovery_action="Рендер прерван по таймауту.",
+        async def _socket_render() -> bytes:
+            assert socket_path is not None
+            return await render_via_unix_socket(
+                socket_path,
+                str(abs_path),
+                page_number,
+                dpi,
+                render_version,
             )
-        return await run_with_timeout(
-            loop.run_in_executor(deps.preview_executor, _do_render),
-            operation="render.page",
-            event_bus=event_bus,
-            context=f"{doc_id}:{page_number}",
-            recovery_action="Рендер прерван по таймауту.",
-        )
 
-    acquired = False
-    semaphore = deps.render_semaphore
+        socket_renderer = _socket_render
     try:
-        # Ограничиваем одновременные PyMuPDF-рендеры. Ждать слот
-        # бесконечно нельзя: при 500 клиентах очередь станет
-        # минутной, поэтому возвращаем 503 после короткого ожидания.
-        if semaphore is not None:
-            try:
-                await asyncio.wait_for(
-                    semaphore.acquire(),
-                    timeout=core_config.RENDER_QUEUE_TIMEOUT_SECONDS,
-                )
-            except TimeoutError:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Сервер перегружен рендером. Повторите позже.",
-                ) from None
-            acquired = True
-        if deps.render_socket:
-            try:
-                png_bytes = await render_via_unix_socket(
-                    deps.render_socket,
-                    str(abs_path),
-                    page_number,
-                    dpi,
-                    doc.file_hash,
-                )
-            except Exception:
-                # Render-worker мог не запуститься/умереть. Не оставляем
-                # пользователя без preview: рендерим в процессе.
-                png_bytes = await _render_png()
-        else:
-            png_bytes = await _render_png()
+        png_bytes = await render_pdf_page_png(
+            text_extractor=text_extractor,
+            executor=deps.preview_executor,
+            render_cache=deps.render_cache,
+            render_semaphore=deps.render_semaphore,
+            event_bus=event_bus,
+            pdf_path=abs_path,
+            page_number=page_number,
+            dpi=dpi,
+            cache_key=cache_key,
+            operation="render.page",
+            context=f"{doc_id}:{page_number}",
+            socket_renderer=socket_renderer,
+        )
+    except PdfPageQueueFullError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except PdfPageEncryptedError as exc:
+        raise ApiError(422, ErrorCode.PDF_ENCRYPTED, str(exc)) from exc
     except TimeoutError:
         raise HTTPException(status_code=504, detail="Рендер не завершился.") from None
-    except HTTPException:
-        raise
     except MemoryLimitError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except EncryptedPDFError as exc:
-        raise ApiError(422, ErrorCode.PDF_ENCRYPTED, str(exc)) from exc
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Ошибка рендера: {e}") from e
-    finally:
-        if acquired and semaphore is not None:
-            semaphore.release()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Ошибка рендера: {exc}") from exc
 
     return Response(
         content=png_bytes,
@@ -591,5 +563,3 @@ async def delete_document(
     deps.search_engine.invalidate_search_cache()
 
     return {"message": f"Документ {doc_id} удалён из индекса.", "confirmed": True}
-
-

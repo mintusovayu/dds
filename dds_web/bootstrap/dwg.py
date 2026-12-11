@@ -15,10 +15,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from dds_core.application.dwg_asset_service import DwgAssetService
-from dds_core.application.dwg_extraction_service import DwgExtractionService
-from dds_core.application.dwg_scene_service import DwgSceneService
-from dds_core.application.dwg_scene_viewport_cache import DwgSceneViewportCache
+from dds_core.application.dwg.asset_service import DwgAssetService
+from dds_core.application.dwg.extraction_service import DwgExtractionService
+from dds_core.application.dwg.scene_service import DwgSceneService
+from dds_core.application.dwg.viewport_cache import DwgSceneViewportCache
 from dds_core.application.plot_style_service import PlotStyleService
 from dds_core.application.shx_text_service import ShxTextService
 from dds_core.domain.dwg import DwgLimits

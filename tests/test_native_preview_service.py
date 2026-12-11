@@ -93,7 +93,15 @@ def test_native_preview_route(tmp_path: Path) -> None:
 
     path = _xlsx(tmp_path / "route.xlsx")
     repository = SimpleNamespace(for_doc=lambda _doc_id: ("doc", path.name))
-    deps = SimpleNamespace(rd_directory=str(tmp_path), native_file_repository=repository)
+    deps = SimpleNamespace(
+        rd_directory=str(tmp_path),
+        native_file_repository=repository,
+        editable_file_repository=None,
+        office_pdf_service=None,
+        preview_executor=None,
+        api_executor=None,
+        event_bus=None,
+    )
     payload = asyncio.run(native_document_preview("doc", deps=deps))
     assert payload["kind"] == "office_sheet"
     assert payload["provider"] == "openpyxl"
@@ -124,8 +132,20 @@ def test_native_files_endpoint_exposes_editable_variants(tmp_path: Path) -> None
     class _Repo:
         def list_for_doc(self, doc_id):
             return [
-                {"id": 1, "doc_id": doc_id, "file_name": "a_NATIVE.dwg", "extension": ".dwg", "is_primary": True},
-                {"id": 2, "doc_id": doc_id, "file_name": "a_NATIVE.docx", "extension": ".docx", "is_primary": False},
+                {
+                    "id": 1,
+                    "doc_id": doc_id,
+                    "file_name": "a_NATIVE.dwg",
+                    "extension": ".dwg",
+                    "is_primary": True,
+                },
+                {
+                    "id": 2,
+                    "doc_id": doc_id,
+                    "file_name": "a_NATIVE.docx",
+                    "extension": ".docx",
+                    "is_primary": False,
+                },
             ]
 
     deps = SimpleNamespace(rd_directory=str(tmp_path), editable_file_repository=_Repo())
@@ -145,14 +165,32 @@ def test_docx_editable_is_available_when_primary_is_dwg(tmp_path: Path) -> None:
     class _Repo:
         def list_for_doc(self, doc_id):
             return [
-                {"id": 1, "doc_id": doc_id, "file_path": "a_NATIVE.dwg", "file_name": "a_NATIVE.dwg", "extension": ".dwg", "is_primary": True},
-                {"id": 2, "doc_id": doc_id, "file_path": docx_path.name, "file_name": docx_path.name, "extension": ".docx", "is_primary": False},
+                {
+                    "id": 1,
+                    "doc_id": doc_id,
+                    "file_path": "a_NATIVE.dwg",
+                    "file_name": "a_NATIVE.dwg",
+                    "extension": ".dwg",
+                    "is_primary": True,
+                },
+                {
+                    "id": 2,
+                    "doc_id": doc_id,
+                    "file_path": docx_path.name,
+                    "file_name": docx_path.name,
+                    "extension": ".docx",
+                    "is_primary": False,
+                },
             ]
 
     deps = SimpleNamespace(
         rd_directory=str(tmp_path),
         editable_file_repository=_Repo(),
         native_file_repository=SimpleNamespace(for_doc=lambda _id: ("d", "a_NATIVE.dwg")),
+        office_pdf_service=None,
+        preview_executor=None,
+        api_executor=None,
+        event_bus=None,
     )
     payload = asyncio.run(native_document_preview("d", file_id=2, deps=deps))
     assert payload["kind"] == "office_html"
@@ -175,9 +213,7 @@ def test_docx_rejects_too_many_ooxml_entries(
 ) -> None:
     import zipfile
 
-    monkeypatch.setattr(
-        "dds_core.application.documents.office_preview_service.MAX_ZIP_ENTRIES", 2
-    )
+    monkeypatch.setattr("dds_core.application.documents.office_preview_service.MAX_ZIP_ENTRIES", 2)
     path = tmp_path / "many.docx"
     with zipfile.ZipFile(path, "w") as archive:
         for index in range(3):
@@ -278,16 +314,12 @@ def test_oversized_html_is_not_silently_truncated(
     document = Document()
     document.add_paragraph("x" * 1000)
     document.save(path)
-    monkeypatch.setattr(
-        "dds_core.application.documents.office_preview_service.MAX_HTML_BYTES", 100
-    )
+    monkeypatch.setattr("dds_core.application.documents.office_preview_service.MAX_HTML_BYTES", 100)
     with pytest.raises(OfficePreviewError, match="too large"):
         OfficePreviewService().read(path)
 
 
-def test_large_docx_uses_bounded_text_mode(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_large_docx_uses_bounded_text_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from docx import Document
 
     path = tmp_path / "large.docx"
@@ -490,4 +522,3 @@ def test_docx_page_break_is_marked(tmp_path: Path) -> None:
     assert "office-page-break" in preview.html
     assert "BEFORE" in preview.html
     assert "AFTER" in preview.html
-

@@ -52,7 +52,7 @@ from .native_formats import NATIVE_FILE_EXTENSIONS as _NATIVE_FILE_EXTENSIONS
 # 0. Версия приложения
 # ======================================================================
 
-APP_VERSION: str = "1.2.214"
+APP_VERSION: str = "1.3.3"
 
 # Политика audit-карты DWG → PDF. legacy сохраняет текущий native-UI;
 # shadow заполняет audit без смены UI; v1 выбирает native через v1.
@@ -368,7 +368,8 @@ API_EXECUTOR_MAX_WORKERS: int = 32
 """
 Количество потоков в пуле исполнителя для веб-запросов (API).
 
-Значение: ``4`` потока.
+Значение по умолчанию: ``32`` потока. Runtime-конфигурация ``auto``
+может уменьшить значение в зависимости от числа CPU.
 """
 
 SCAN_EXECUTOR_MAX_WORKERS: int = 32
@@ -404,7 +405,9 @@ PROCESS_RUNNER_MAX_CONCURRENT: int = 6
 PyMuPDF, а ``forkserver``-контекст гарантирует старт воркера из чистого
 состояния.
 
-Значение: ``12``.
+Важно: web runtime исторически передаёт в runner
+``SCAN_EXTRACT_WORKERS``; это расхождение зафиксировано в
+``docs/resource-audit-2026-12-10.md`` (F2) и не меняется без benchmark.
 """
 
 PROCESS_RUNNER_BATCH_SLOTS: int = 4
@@ -694,6 +697,8 @@ OPERATION_TIMEOUTS: dict[str, float] = {
     "render.page": 30.0,
     "render.highlights": 30.0,
     "office.preview": 15.0,
+    "office.convert": 180.0,
+    "office.render": 30.0,
     # Аутентификация
     "auth.login": 10.0,
     # SSE
@@ -754,6 +759,7 @@ MAX_RENDER_PIXELS: int = 20_000_000
 RENDER_CACHE_ENTRIES: int = 64
 RENDER_CACHE_MAX_BYTES: int = 256 * 1024 * 1024
 RENDER_DISK_CACHE_MAX_BYTES: int = 2 * 1024 * 1024 * 1024
+
 """
 Максимальное количество пикселей в рендере страницы.
 
@@ -807,7 +813,7 @@ PAGE_TEXT_CACHE_SIZE: int = 500
 """
 Максимальное количество страниц в LRU-кэше текста страниц.
 
-Кэш встроен в :class:`~dds_core.application.search_engine.SearchEngine`
+Кэш встроен в :class:`~dds_core.application.search.engine.SearchEngine`
 и используется методом ``get_page_text``. Устраняет повторные
 full-scan запросы к ``text_index_fts`` при многократных обращениях
 к одной и той же странице (например, при пустом поисковом запросе
@@ -826,6 +832,17 @@ full-scan запросы к ``text_index_fts`` при многократных �
 
 Значение: ``500`` страниц.
 """
+
+# LibreOffice PDF preview (DOC/DOCX/XLS/XLSX).  Runtime values are read
+# from DDS_OFFICE_* environment variables in the web/bootstrap layer.
+OFFICE_RENDERER_MODE: str = "native"
+OFFICE_CONVERT_TIMEOUT_SECONDS: float = 180.0
+OFFICE_CONVERT_CONCURRENCY: int = 1
+OFFICE_QUEUE_TIMEOUT_SECONDS: float = 5.0
+OFFICE_PREVIEW_PAGES: int = 10
+OFFICE_MAX_PAGES: int = 500
+OFFICE_CACHE_MAX_BYTES: int = 2 * 1024 * 1024 * 1024
+OFFICE_CONVERT_MEMORY_RESERVE_MB: int = 512
 
 # ======================================================================
 # 13. Диагностика системы координат страницы

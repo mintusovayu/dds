@@ -101,8 +101,12 @@ class EditableFileService:
             )
             if on_progress is not None:
                 on_progress(index, total_links)
-        self._native_repository.replace_all(rows)
-        self._write_editable_candidates(candidates)
+        if self._editable_repository is not None:
+            # document_editable_files is the canonical source; DB triggers
+            # maintain the one-primary native read model.
+            self._write_editable_candidates(candidates)
+        else:
+            self._native_repository.replace_all(rows)
         return {"native": len(native_rel), "matched": len(rows), "skipped": 0}
 
     def _rebuild_with_audit(
@@ -164,8 +168,10 @@ class EditableFileService:
                         now,
                     )
                 )
-            self._native_repository.replace_all(legacy_rows)
-            self._write_editable(legacy_rows)
+            if self._editable_repository is not None:
+                self._write_editable(legacy_rows)
+            else:
+                self._native_repository.replace_all(legacy_rows)
             if on_progress is not None:
                 on_progress(len(matches), len(matches))
             return {
@@ -237,8 +243,10 @@ class EditableFileService:
                 )
             )
             selected_doc_ids.add(link.doc_id)
-        self._native_repository.replace_all(selected)
-        self._write_editable(selected)
+        if self._editable_repository is not None:
+            self._write_editable(selected)
+        else:
+            self._native_repository.replace_all(selected)
         if on_progress is not None:
             on_progress(len(matches), len(matches))
         return {

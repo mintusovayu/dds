@@ -109,6 +109,7 @@ class DwgSceneFont:
 @dataclass(frozen=True, slots=True)
 class DwgSceneClip:
     points: tuple[tuple[float, float], ...]
+
     def __post_init__(self) -> None:
         if not _valid_loop(self.points):
             raise DwgSceneContractError("clip must have at least three finite points")
@@ -122,7 +123,9 @@ class DwgScenePatternLine:
     dashes: tuple[float, ...] = ()
 
     def __post_init__(self) -> None:
-        if not all(_finite(value) for value in (self.angle, *self.base, *self.offset, *self.dashes)):
+        if not all(
+            _finite(value) for value in (self.angle, *self.base, *self.offset, *self.dashes)
+        ):
             raise DwgSceneContractError("pattern line must be finite")
 
 
@@ -344,12 +347,18 @@ class DwgSceneArtifact:
                 raise DwgSceneContractError("geometry.closed must be boolean")
             if geometry.kind in {"line", "polyline"} and not _valid_points(geometry.points, 2):
                 raise DwgSceneContractError("line/polyline requires two finite points")
-            if geometry.kind in {"fill", "wipeout", "wipeout_inverted"} and not _valid_loop(geometry.points):
+            if geometry.kind in {"fill", "wipeout", "wipeout_inverted"} and not _valid_loop(
+                geometry.points
+            ):
                 raise DwgSceneContractError("fill/wipeout requires three finite points")
             if geometry.kind in {"circle", "arc"}:
                 if geometry.center is None or geometry.radius is None:
                     raise DwgSceneContractError("circle/arc requires center and radius")
-                if not _valid_points((geometry.center,), 1) or not _finite(geometry.radius) or geometry.radius <= 0:
+                if (
+                    not _valid_points((geometry.center,), 1)
+                    or not _finite(geometry.radius)
+                    or geometry.radius <= 0
+                ):
                     raise DwgSceneContractError("circle/arc requires finite positive radius")
             if geometry.kind in {"rect"} and not _valid_points(geometry.points, 2):
                 raise DwgSceneContractError("rect requires two finite points")
@@ -362,7 +371,11 @@ class DwgSceneArtifact:
             if geometry.kind == "text":
                 if geometry.anchor is None or geometry.height is None:
                     raise DwgSceneContractError("text requires anchor and height")
-                if not _valid_points((geometry.anchor,), 1) or not _finite(geometry.height) or geometry.height <= 0:
+                if (
+                    not _valid_points((geometry.anchor,), 1)
+                    or not _finite(geometry.height)
+                    or geometry.height <= 0
+                ):
                     raise DwgSceneContractError("text requires finite positive height")
 
     def to_payload(self) -> dict[str, Any]:
@@ -387,7 +400,17 @@ class DwgSceneArtifact:
                 value["points"] = points(item.points)
             if item.closed is not None:
                 value["closed"] = item.closed
-            for key in ("center", "radius", "start_angle", "end_angle", "text", "anchor", "height", "rotation", "image_ref"):
+            for key in (
+                "center",
+                "radius",
+                "start_angle",
+                "end_angle",
+                "text",
+                "anchor",
+                "height",
+                "rotation",
+                "image_ref",
+            ):
                 raw = getattr(item, key)
                 if raw is not None:
                     value[key] = point(raw) if key in ("center", "anchor") else raw
@@ -427,10 +450,22 @@ class DwgSceneArtifact:
                 {
                     "name": item.name,
                     "kind": item.kind,
-                    **({"paper_width_mm": item.paper_width_mm} if item.paper_width_mm is not None else {}),
-                    **({"paper_height_mm": item.paper_height_mm} if item.paper_height_mm is not None else {}),
+                    **(
+                        {"paper_width_mm": item.paper_width_mm}
+                        if item.paper_width_mm is not None
+                        else {}
+                    ),
+                    **(
+                        {"paper_height_mm": item.paper_height_mm}
+                        if item.paper_height_mm is not None
+                        else {}
+                    ),
                     **({"paper_size": item.paper_size} if item.paper_size is not None else {}),
-                    **({"plot_rotation": item.plot_rotation} if item.plot_rotation is not None else {}),
+                    **(
+                        {"plot_rotation": item.plot_rotation}
+                        if item.plot_rotation is not None
+                        else {}
+                    ),
                 }
                 for item in self.layouts
             ],
@@ -477,14 +512,12 @@ class DwgSceneArtifact:
                     "space": item.space,
                     "layout": item.layout,
                     "block_path": list[Any](item.block_path),
-                    "bbox": [coord(value) for value in item.bbox] if item.bbox is not None else None,
+                    "bbox": [coord(value) for value in item.bbox]
+                    if item.bbox is not None
+                    else None,
                     "geometry": geometry(item.geometry),
                     **({"lineweight": item.lineweight} if item.lineweight is not None else {}),
-                    **(
-                        {"line_type_ref": line_type_ref(item.line_type)}
-                        if item.line_type
-                        else {}
-                    ),
+                    **({"line_type_ref": line_type_ref(item.line_type)} if item.line_type else {}),
                     **(
                         {
                             "underlay": {
@@ -504,25 +537,47 @@ class DwgSceneArtifact:
                         if item.underlay
                         else {}
                     ),
-                    **({"fill_pattern": _pattern_payload(item.fill_pattern)} if item.fill_pattern else {}),
-                    **({"fill_gradient": _gradient_payload(item.fill_gradient)} if item.fill_gradient else {}),
-                    **({"fill_loops": [points(loop) for loop in item.fill_loops]} if item.fill_loops else {}),
-                    **({"hatch_loops": [points(loop) for loop in item.hatch_loops]} if item.hatch_loops else {}),
-                    **({"text_paths": [points(path) for path in item.text_paths]} if item.text_paths else {}),
-                    **({"text_layout": _text_layout_payload(item.text_layout)} if item.text_layout else {}),
+                    **(
+                        {"fill_pattern": _pattern_payload(item.fill_pattern)}
+                        if item.fill_pattern
+                        else {}
+                    ),
+                    **(
+                        {"fill_gradient": _gradient_payload(item.fill_gradient)}
+                        if item.fill_gradient
+                        else {}
+                    ),
+                    **(
+                        {"fill_loops": [points(loop) for loop in item.fill_loops]}
+                        if item.fill_loops
+                        else {}
+                    ),
+                    **(
+                        {"hatch_loops": [points(loop) for loop in item.hatch_loops]}
+                        if item.hatch_loops
+                        else {}
+                    ),
+                    **(
+                        {"text_paths": [points(path) for path in item.text_paths]}
+                        if item.text_paths
+                        else {}
+                    ),
+                    **(
+                        {"text_layout": _text_layout_payload(item.text_layout)}
+                        if item.text_layout
+                        else {}
+                    ),
                 }
                 for item in self.entities
             ],
             **({"color_gray": list[Any](self.color_gray)} if self.color_gray else {}),
-            "extents": [coord(value) for value in self.extents] if self.extents is not None else None,
+            "extents": [coord(value) for value in self.extents]
+            if self.extents is not None
+            else None,
             "paper_unit_mm": self.paper_unit_mm,
             "drawing_units": self.drawing_units,
             "plot_dpi": self.plot_dpi,
-            **(
-                {"clip": {"points": points(self.clip.points)}}
-                if self.clip is not None
-                else {}
-            ),
+            **({"clip": {"points": points(self.clip.points)}} if self.clip is not None else {}),
             "stats": dict[str, Any](self.stats),
         }
         if clip_table:
@@ -608,6 +663,7 @@ class DwgSceneArtifact:
                     >= min_span
                 )
             ]
+
         def selection_key(entity: DwgSceneEntity) -> tuple[int, float, str]:
             return (
                 0 if entity.geometry.kind == "text" else 1,
@@ -648,7 +704,12 @@ class DwgSceneArtifact:
             raise ValueError("tile x/y out of range")
         if self.extents is None or len(self.extents) != 6:
             raise ValueError("scene has no extents")
-        min_x, min_y, max_x, max_y = self.extents[0], self.extents[1], self.extents[3], self.extents[4]
+        min_x, min_y, max_x, max_y = (
+            self.extents[0],
+            self.extents[1],
+            self.extents[3],
+            self.extents[4],
+        )
         width = (max_x - min_x) / count
         height = (max_y - min_y) / count
         return (
@@ -682,10 +743,10 @@ class DwgSceneArtifact:
             table_entities = [
                 entity for entity in entities if entity.kind == "TABLE" and entity.bbox
             ]
-            viewport_entities = [
-                entity for entity in entities if entity.viewport_id is not None
+            viewport_entities = [entity for entity in entities if entity.viewport_id is not None]
+            frame_entities = [
+                entity for entity in entities if entity.kind == "VIEWPORT" and entity.bbox
             ]
-            frame_entities = [entity for entity in entities if entity.kind == "VIEWPORT" and entity.bbox]
             base = table_entities or viewport_entities or list[Any](entities)
             source = base + frame_entities if frame_entities else base
             values = [entity.bbox for entity in source if entity.bbox and len(entity.bbox) == 6]
@@ -823,3 +884,16 @@ class IDwgSceneCache(Protocol):
     def get_layout(self, file_sha256: str, layout: str) -> DwgSceneArtifact | None: ...
 
     def put_layout(self, artifact: DwgSceneArtifact, layout: str) -> None: ...
+
+
+@runtime_checkable
+class IDwgAssetRenderer(Protocol):
+    """Renderer port for DWG underlay image/PDF assets."""
+
+    def render_pdf(
+        self, path: str, mtime_ns: int, page_name: str, dpi: int
+    ) -> tuple[bytes, float, float, int]: ...
+
+    def render_tiff(self, content: bytes) -> bytes: ...
+
+    def render_image(self, path: str, mtime_ns: int, dpi: int) -> tuple[bytes, float, float]: ...

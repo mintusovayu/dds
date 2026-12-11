@@ -17,17 +17,21 @@ _LEGACY_SQL_ALLOWLIST = {
     "reference_data_initializer.py",
     # Existing direct scan_state update; must be moved to a repository
     # when ScanDirectory receives one. Kept explicit to prevent growth.
-    "scan_directory.py",
+    "scan/scan_directory.py",
 }
 
 _SQL_LITERAL_RE = re.compile(
-    r"\b(SELECT|INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\b", re.I
+    r"^\s*(?:SELECT\s+.+?\s+FROM|WITH\s+\w+\s+AS|INSERT\s+INTO|"
+    r"REPLACE\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|"
+    r"CREATE\s+(?:TABLE|INDEX|VIRTUAL)|DROP\s+(?:TABLE|INDEX)|"
+    r"ALTER\s+TABLE|PRAGMA\s+\w+)\b",
+    re.I | re.S,
 )
 
 
 def _sql_files() -> set[str]:
     found: set[str] = set()
-    for path in APPLICATION.glob("*.py"):
+    for path in APPLICATION.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (
@@ -35,7 +39,7 @@ def _sql_files() -> set[str]:
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr in _SQL_CALLS
             ):
-                found.add(path.name)
+                found.add(path.relative_to(APPLICATION).as_posix())
                 break
     return found
 
@@ -130,19 +134,16 @@ def test_application_has_no_direct_sqlite() -> None:
 
 
 def test_models_import_event_bus_contract_directly() -> None:
-    source = (
-        Path(__file__).resolve().parents[1]
-        / "dds_core"
-        / "domain"
-        / "models.py"
-    ).read_text(encoding="utf-8")
+    source = (Path(__file__).resolve().parents[1] / "dds_core" / "domain" / "models.py").read_text(
+        encoding="utf-8"
+    )
     assert "from .event_bus import IEventBus" in source
     assert "from .interfaces import IEventBus" not in source
 
 
 def _sql_literal_files() -> set[str]:
     found: set[str] = set()
-    for path in APPLICATION.glob("*.py"):
+    for path in APPLICATION.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (
@@ -150,16 +151,14 @@ def _sql_literal_files() -> set[str]:
                 and isinstance(node.value, str)
                 and _SQL_LITERAL_RE.match(node.value)
             ):
-                found.add(path.name)
+                found.add(path.relative_to(APPLICATION).as_posix())
                 break
     return found
 
 
 def test_no_new_sql_literals_in_application() -> None:
     unexpected = _sql_literal_files() - _LEGACY_SQL_ALLOWLIST
-    assert not unexpected, (
-        f"SQL-литералы в application вне legacy-allowlist: {sorted(unexpected)}"
-    )
+    assert not unexpected, f"SQL-литералы в application вне legacy-allowlist: {sorted(unexpected)}"
 
 
 def test_module_size_budgets_do_not_grow() -> None:
@@ -185,6 +184,21 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/bootstrap/background_registry.py": 100,
         "dds_web/routers/scan.py": 900,
         "dds_web/security.py": 500,
+        "dds_core/infrastructure/database.py": 2206,
+        "dds_core/infrastructure/sqlite_tag_repository.py": 1284,
+        "dds_core/domain/models.py": 1135,
+        "dds_core/domain/events.py": 1001,
+        "dds_core/domain/config.py": 939,
+        "dds_web/auth_service.py": 846,
+        "dds_web/routers/document_pages.py": 608,
+        "dds_web/routers/document_preview.py": 539,
+        "dds_web/pages.py": 805,
+        "dds_web/context.py": 521,
+        "dds_web/bootstrap/components.py": 531,
+        "dds_core/infrastructure/fts5_search_backend.py": 804,
+        "dds_core/infrastructure/process_task_runner.py": 825,
+        "dds_core/infrastructure/sqlite_adapter.py": 817,
+        "dds_core/domain/dwg_scene.py": 899,
     }
     violations = []
     for relative, budget in budgets.items():
@@ -198,3 +212,107 @@ def test_startup_uses_background_task_registry() -> None:
     source = (ROOT / "dds_web" / "bootstrap" / "startup.py").read_text(encoding="utf-8")
     assert "asyncio.create_task" not in source
     assert "BackgroundTaskRegistry" in source
+
+
+_WRAPPER_MARKERS = (
+    '"""Compatibility wrapper',
+    "Compatibility re-export",
+    "Deprecated compatibility import",
+)
+
+
+def _compat_wrapper_files() -> list[Path]:
+    wrappers: list[Path] = []
+    for path in (ROOT / "dds_core").rglob("*.py"):
+        if "__pycache__" in path.parts:
+            continue
+        head = path.read_text(encoding="utf-8")[:300]
+        if any(marker in head for marker in _WRAPPER_MARKERS):
+            wrappers.append(path)
+    return wrappers
+
+
+def test_compatibility_wrapper_budget_does_not_grow() -> None:
+    """Do not add new import-star compatibility modules."""
+    wrappers = [str(path.relative_to(ROOT)) for path in _compat_wrapper_files()]
+    assert len(wrappers) <= 36, wrappers
+
+
+def test_production_does_not_import_compatibility_wrappers() -> None:
+    wrappers: set[str] = set()
+    wrapper_files: set[Path] = set(_compat_wrapper_files())
+    for path in wrapper_files:
+        wrappers.add(".".join(path.relative_to(ROOT).with_suffix("").parts))
+    violations: list[str] = []
+    for root in (ROOT / "dds_core", ROOT / "dds_web"):
+        for path in root.rglob("*.py"):
+            if "__pycache__" in path.parts or path in wrapper_files:
+                continue
+            rel = str(path.relative_to(ROOT))
+            for module in _imports(path):
+                if module in wrappers:
+                    violations.append(f"{rel}: {module}")
+    assert not violations, (
+        f"Production imports compatibility wrappers; use canonical package paths: {violations}"
+    )
+
+
+_LOCAL_PROTOCOL_WHITELIST = {
+    "dds_core/application/scan/scan_pipeline_ports.py:ScanPipelinePorts",
+    "dds_core/infrastructure/archive_readers.py:ArchiveReader",
+    "dds_web/auth_service.py:AuthServiceProtocol",
+    "dds_web/context.py:RbDocCardImporterProtocol",
+    "dds_web/context.py:_EventBusContext",
+    "dds_web/routers/system.py:_EventBusWithStats",
+}
+
+
+def test_protocols_declared_in_domain_or_whitelisted() -> None:
+    """New cross-layer ports must live in domain; local ports are explicit."""
+    violations: list[str] = []
+    for root in (ROOT / "dds_core", ROOT / "dds_web"):
+        for path in root.rglob("*.py"):
+            if "__pycache__" in path.parts:
+                continue
+            rel = str(path.relative_to(ROOT))
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.ClassDef):
+                    continue
+                if not any("Protocol" in ast.unparse(base) for base in node.bases):
+                    continue
+                if rel.startswith("dds_core/domain/"):
+                    continue
+                key = f"{rel}:{node.name}"
+                if key not in _LOCAL_PROTOCOL_WHITELIST:
+                    violations.append(key)
+    assert not violations, (
+        "Protocol outside domain/ports must be explicit; add to whitelist with rationale: "
+        f"{violations}"
+    )
+
+
+def test_dynamic_type_and_getattr_budget_does_not_grow() -> None:
+    """Guard the audit baseline for Any/getattr/type-ignore debt."""
+    any_refs = 0
+    getattr_calls = 0
+    type_ignores = 0
+    for root in (ROOT / "dds_core", ROOT / "dds_web"):
+        for path in root.rglob("*.py"):
+            if "__pycache__" in path.parts:
+                continue
+            text = path.read_text(encoding="utf-8")
+            tree = ast.parse(text)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and node.id == "Any":
+                    any_refs += 1
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "getattr"
+                ):
+                    getattr_calls += 1
+            type_ignores += sum("type: ignore" in line for line in text.splitlines())
+    assert any_refs <= 442, any_refs
+    assert getattr_calls <= 161, getattr_calls
+    assert type_ignores <= 7, type_ignores

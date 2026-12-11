@@ -14,7 +14,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dds"
-version = "1.2.214"
+version = "1.3.3"
 description = "Deep Doc Search — система поиска и анализа рабочей документации"
 requires-python = ">=3.12"
 readme = "README.md"
@@ -46,6 +46,44 @@ pythonpath = ["."]
 target-version = "py312"
 line-length = 100
 src = ["dds_core", "dds_web", "tools", "tests"]
+# One-off research/visual-eval scripts. They are intentionally frozen
+# outside the static gate; production tools (check_*, dds_release,
+# build_frontend_bundle, migrate_*, target_*) remain checked.
+extend-exclude = [
+    "tools/build_dds_presentation.py",
+    "tools/build_target_sample.py",
+    "tools/dwg_pdf_alignment_batch.py",
+    "tools/dwg_pdf_alignment_experiment.py",
+    "tools/dwg_pdf_eval_manifest.py",
+    "tools/dwg_pdf_eval_v2.py",
+    "tools/dwg_pdf_geometry_check.py",
+    "tools/dwg_pdf_layout_assignment.py",
+    "tools/dwg_pdf_layout_pages.py",
+    "tools/dwg_pdf_line_refine.py",
+    "tools/eval_1000_parallel.py",
+    "tools/eval_next_batch.py",
+    "tools/font_inventory.py",
+    "tools/font_transform_probe.py",
+    "tools/font_transform_probe2.py",
+    "tools/geometry_gate_1000.py",
+    "tools/group_1000_errors.py",
+    "tools/high_geometry_gate_1000.py",
+    "tools/multipage_recheck.py",
+    "tools/regenerate_visual_scenes.py",
+    "tools/render_ui_actual2.py",
+    "tools/render_ui_actual3.py",
+    "tools/render_ui_actual4.py",
+    "tools/render_ui_proposals.py",
+    "tools/render_visual_qa.py",
+    "tools/table_grid_triage.py",
+    "tools/table_refine_probe.py",
+    "tools/table_shift_probe.py",
+    "tools/table_structural_check.py",
+    "tools/table_text_triage.py",
+    "tools/test_geometry_fallback.py",
+    "tools/text_refit_probe.py",
+    "tools/text_style_research.py",
+]
 
 [tool.ruff.lint]
 select = [
@@ -130,6 +168,46 @@ ignore_missing_imports = true
 module = "dds_core.infrastructure.pymupdf_text_extractor"
 disable_error_code = ["no-redef"]
 
+
+[[tool.mypy.overrides]]
+# Frozen ad-hoc research/eval scripts (same allowlist as ruff). They are
+# not imported by runtime and are kept for reproducibility of past audits.
+module = [
+    "tools.build_dds_presentation",
+    "tools.build_target_sample",
+    "tools.dwg_pdf_alignment_batch",
+    "tools.dwg_pdf_alignment_experiment",
+    "tools.dwg_pdf_eval_manifest",
+    "tools.dwg_pdf_eval_v2",
+    "tools.dwg_pdf_geometry_check",
+    "tools.dwg_pdf_layout_assignment",
+    "tools.dwg_pdf_layout_pages",
+    "tools.dwg_pdf_line_refine",
+    "tools.eval_1000_parallel",
+    "tools.eval_next_batch",
+    "tools.font_inventory",
+    "tools.font_transform_probe",
+    "tools.font_transform_probe2",
+    "tools.geometry_gate_1000",
+    "tools.group_1000_errors",
+    "tools.high_geometry_gate_1000",
+    "tools.multipage_recheck",
+    "tools.regenerate_visual_scenes",
+    "tools.render_ui_actual2",
+    "tools.render_ui_actual3",
+    "tools.render_ui_actual4",
+    "tools.render_ui_proposals",
+    "tools.render_visual_qa",
+    "tools.table_grid_triage",
+    "tools.table_refine_probe",
+    "tools.table_shift_probe",
+    "tools.table_structural_check",
+    "tools.table_text_triage",
+    "tools.test_geometry_fallback",
+    "tools.text_refit_probe",
+    "tools.text_style_research",
+]
+ignore_errors = true
 
 # ---------------------------------------------------------------------
 # Pylance / Pyright (VS Code)

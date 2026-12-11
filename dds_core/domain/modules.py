@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 from .models import DocumentInfo, ModuleConfig, ModuleInfo, ModuleStatus, ScanProgress
@@ -292,7 +293,9 @@ class IModuleLifecycle(Protocol):
         ``dds_core/application/module_lifecycle.py`` → ``ModuleLifecycle``
     """
 
-    def initialize_all(self, module_configs: dict[str, dict[str, Any]]) -> tuple[list[str], list[str]]:
+    def initialize_all(
+        self, module_configs: dict[str, dict[str, Any]]
+    ) -> tuple[list[str], list[str]]:
         """
         Инициализирует все модули.
 
@@ -313,7 +316,7 @@ class IModuleLifecycle(Protocol):
     def run_secondary_scans(
         self,
         documents: list[DocumentInfo],
-        on_progress: object | None = None,
+        on_progress: Callable[[str, int, int, str], None] | None = None,
     ) -> dict[str, int]:
         """
         Запускает вторичную фазу сканирования для всех модулей.

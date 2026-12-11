@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from dds_core.infrastructure.database import (
     _SCHEMA_TQR_REGISTRY_ENTRIES_V12,
+    CURRENT_SCHEMA_VERSION,
     DatabaseManager,
 )
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
@@ -58,7 +59,7 @@ def test_failed_migration_is_rolled_back(v12_db: SQLiteAdapter, monkeypatch) -> 
 
     monkeypatch.setattr(v12_db, "execute_write_many", original)
     manager.migrate()
-    assert manager.get_schema_version() == 34
+    assert manager.get_schema_version() == CURRENT_SCHEMA_VERSION
     assert "tqr_resolutions" in _tables(v12_db)
 
 
@@ -68,6 +69,6 @@ def test_partially_added_column_is_skipped(v12_db: SQLiteAdapter) -> None:
     )
     manager = DatabaseManager(v12_db)
     manager.migrate()
-    assert manager.get_schema_version() == 34
+    assert manager.get_schema_version() == CURRENT_SCHEMA_VERSION
     columns = _columns(v12_db, "tqr_registry_entries")
     assert {"customer_resolution", "as_resolution"} <= columns

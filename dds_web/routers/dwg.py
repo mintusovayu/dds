@@ -10,8 +10,8 @@ from concurrent.futures import Executor
 from pathlib import Path
 from typing import TypeVar
 
-from dds_core.application.dwg_asset_service import DwgAssetService
-from dds_core.application.dwg_scene_service import (
+from dds_core.application.dwg.asset_service import DwgAssetService
+from dds_core.application.dwg.scene_service import (
     DwgSceneError,
     DwgSceneNotFoundError,
     DwgSceneTimeoutError,
@@ -48,31 +48,14 @@ _META_LOCK = threading.Lock()
 _META_MAX_ENTRIES = 16
 
 
-_MAX_UNDERLAY_PIXELS = 64_000_000
-_MAX_UNDERLAY_DIMENSION = 12_000
-
-
-def _check_pixmap_limits(pixmap: object) -> None:
-    width = int(getattr(pixmap, "width", 0))
-    height = int(getattr(pixmap, "height", 0))
-    if width <= 0 or height <= 0:
-        raise ValueError("underlay image has no pixels")
-    if width > _MAX_UNDERLAY_DIMENSION or height > _MAX_UNDERLAY_DIMENSION:
-        raise ValueError("underlay image dimensions exceed limit")
-    if width * height > _MAX_UNDERLAY_PIXELS:
-        raise ValueError("underlay image pixel budget exceeded")
-
-
 def _asset_service(deps: DocumentDeps) -> DwgAssetService:
-    service = getattr(deps, "dwg_asset_service", None)
+    service = deps.dwg_asset_service
     if service is None:
         raise ApiError(503, ErrorCode.DWG_UNAVAILABLE, "DWG asset renderer недоступен.")
     return service
 
 
-def _resolve_asset_path(
-    deps: DocumentDeps, doc_id: str, raw: str, extensions: set[str]
-) -> Path:
+def _resolve_asset_path(deps: DocumentDeps, doc_id: str, raw: str, extensions: set[str]) -> Path:
     service = _asset_service(deps)
     try:
         return service.resolve(
@@ -98,8 +81,6 @@ def _resolve_underlay_path(deps: DocumentDeps, doc_id: str, raw: str) -> Path:
     )
 
 
-
-
 def _service(deps: DocumentDeps) -> IDwgSceneService:
     service = deps.dwg_scene_service
     if service is None:
@@ -107,11 +88,9 @@ def _service(deps: DocumentDeps) -> IDwgSceneService:
     return service
 
 
-async def _with_dwg_slot(
-    deps: DocumentDeps, factory: Callable[[], Awaitable[_T]]
-) -> _T:
+async def _with_dwg_slot(deps: DocumentDeps, factory: Callable[[], Awaitable[_T]]) -> _T:
     """Run DWG work only after acquiring the global sidecar slot."""
-    semaphore = getattr(deps, "dwg_semaphore", None)
+    semaphore = deps.dwg_semaphore
     if semaphore is None:
         return await factory()
     async with semaphore:
@@ -223,10 +202,7 @@ def _remember_payload(key: tuple[object, ...], value: tuple[dict, bool]) -> tupl
         _PAYLOAD_CACHE[key] = value
         _PAYLOAD_CACHE.move_to_end(key)
         _PAYLOAD_BYTES += weight
-        while (
-            len(_PAYLOAD_CACHE) > _PAYLOAD_MAX_ENTRIES
-            or _PAYLOAD_BYTES > _PAYLOAD_MAX_BYTES
-        ):
+        while len(_PAYLOAD_CACHE) > _PAYLOAD_MAX_ENTRIES or _PAYLOAD_BYTES > _PAYLOAD_MAX_BYTES:
             if len(_PAYLOAD_CACHE) <= 1:
                 break
             _, (old, _) = _PAYLOAD_CACHE.popitem(last=False)

@@ -87,6 +87,8 @@ def _render(path: str, page: int, dpi: int) -> bytes:
     extractor = PyMuPDFTextExtractor()
     document = extractor.open_document(path)
     try:
+        if getattr(document, "is_encrypted", lambda: False)():
+            raise RuntimeError("PDF защищён паролем")
         return document.render_page(page, dpi)
     finally:
         document.close()
@@ -141,9 +143,7 @@ def main() -> None:
         default=os.environ.get("DDS_RENDER_TELEMETRY_FILE", ""),
     )
     args = parser.parse_args()
-    asyncio.run(
-        _serve(args.socket, args.cache_dir, args.cache_max_bytes, args.telemetry_file)
-    )
+    asyncio.run(_serve(args.socket, args.cache_dir, args.cache_max_bytes, args.telemetry_file))
 
 
 if __name__ == "__main__":

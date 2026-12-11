@@ -16,15 +16,15 @@ from dds_core.application.dependency_checker import DependencyChecker
 from dds_core.application.document_cache import DocumentCache
 from dds_core.application.document_metadata_service import DocumentMetadataService
 from dds_core.application.document_relation_service import DocumentRelationService
-from dds_core.application.editable_file_service import EditableFileService
+from dds_core.application.documents.editable_file_service import EditableFileService
 from dds_core.application.indexer import TextIndexer
 from dds_core.application.module_lifecycle import ModuleLifecycle
 from dds_core.application.module_loader import ModuleLoader
 from dds_core.application.reference_data_initializer import ReferenceDataInitializer
 from dds_core.application.reference_data_service import ReferenceDataService
-from dds_core.application.scan_orchestrator import ScanOrchestrator
-from dds_core.application.search_engine import SearchEngine
-from dds_core.application.search_suggestion_service import SearchSuggestionService
+from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
+from dds_core.application.search.engine import SearchEngine
+from dds_core.application.search.suggestion_service import SearchSuggestionService
 from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.domain import config as core_config
 from dds_core.domain.event_bus import IEventBus

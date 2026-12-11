@@ -110,6 +110,10 @@ class IEventBus(Protocol):
         """
         ...
 
+    def get_queue_stats(self) -> dict[str, int]:
+        """Returns bounded queue statistics for diagnostics."""
+        ...
+
     def has_subscribers_for_prefix(self, prefix: str) -> bool:
         """
         Проверяет наличие подписчиков на события с заданным префиксом.

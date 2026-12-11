@@ -23,19 +23,19 @@ async def get_database_health(
 ) -> dict:
     """Безопасная диагностика активной и исходной БД."""
     _ = session
-    service = getattr(deps, "database_maintenance_service", None)
+    service = deps.database_maintenance_service
     if service is None:
         raise HTTPException(status_code=503, detail="Обслуживание БД недоступно.")
     loop = asyncio.get_running_loop()
-    active_path = getattr(deps, "active_db_path", "") or getattr(deps, "original_db_path", "")
-    original_path = getattr(deps, "original_db_path", "")
+    active_path = deps.active_db_path or deps.original_db_path
+    original_path = deps.original_db_path
     health = await loop.run_in_executor(
         deps.api_executor, service.health, active_path, original_path, deep
     )
     return {
-        "mode": getattr(deps, "database_mode", "normal"),
-        "degraded_reason": getattr(deps, "degraded_reason", ""),
-        "recovery_source": getattr(deps, "recovery_source", ""),
+        "mode": deps.database_mode,
+        "degraded_reason": deps.degraded_reason,
+        "recovery_source": deps.recovery_source,
         **health,
     }
 
@@ -48,14 +48,14 @@ async def get_database_restore_candidates(
 ) -> dict:
     """Список валидных backup для восстановления."""
     _ = session
-    service = getattr(deps, "database_maintenance_service", None)
+    service = deps.database_maintenance_service
     if service is None:
         raise HTTPException(status_code=503, detail="Обслуживание БД недоступно.")
     loop = asyncio.get_running_loop()
     candidates = await loop.run_in_executor(
         deps.api_executor,
         service.candidates,
-        getattr(deps, "original_db_path", ""),
+        deps.original_db_path,
     )
     return {"candidates": candidates}
 
@@ -69,7 +69,7 @@ async def restore_database(
 ) -> dict:
     """Восстанавливает original из backup и сохраняет повреждённый файл."""
     _ = session
-    if getattr(deps, "database_mode", "normal") != "recovery":
+    if deps.database_mode != "recovery":
         raise HTTPException(
             status_code=409,
             detail="Восстановление доступно только в recovery-режиме.",
@@ -79,13 +79,13 @@ async def restore_database(
             status_code=400,
             detail="Требуется confirm=true.",
         )
-    service = getattr(deps, "database_maintenance_service", None)
+    service = deps.database_maintenance_service
     if service is None:
         raise HTTPException(status_code=503, detail="Обслуживание БД недоступно.")
     candidates = await asyncio.get_running_loop().run_in_executor(
         deps.api_executor,
         service.candidates,
-        getattr(deps, "original_db_path", ""),
+        deps.original_db_path,
     )
     allowed = {item["path"] for item in candidates}
     if request.backup_path not in allowed:
@@ -97,7 +97,7 @@ async def restore_database(
         result = await asyncio.get_running_loop().run_in_executor(
             deps.scan_executor,
             service.restore,
-            getattr(deps, "original_db_path", ""),
+            deps.original_db_path,
             request.backup_path,
         )
     except Exception as exc:
@@ -107,11 +107,11 @@ async def restore_database(
         ) from exc
     result["restart_required"] = True
     result["message"] = "БД восстановлена. Перезапустите DDS, чтобы использовать её."
-    event_bus = getattr(deps, "event_bus", None)
+    event_bus = deps.event_bus
     if event_bus is not None:
         event_bus.publish(
             DatabaseRecovered(
-                original_path=getattr(deps, "original_db_path", ""),
+                original_path=deps.original_db_path,
                 backup_path=request.backup_path,
             )
         )
@@ -126,11 +126,11 @@ async def create_database_backup(
 ) -> dict:
     """Создаёт сжатый backup активной БД и проверяет его."""
     _ = session
-    service = getattr(deps, "database_maintenance_service", None)
+    service = deps.database_maintenance_service
     if service is None:
         raise HTTPException(status_code=503, detail="Обслуживание БД недоступно.")
-    original = str(getattr(deps, "original_db_path", "dds_database.db"))
-    active = getattr(deps, "active_db_path", "") or original
+    original = str(deps.original_db_path)
+    active = deps.active_db_path or original
     try:
         result = await asyncio.get_running_loop().run_in_executor(
             deps.scan_executor,

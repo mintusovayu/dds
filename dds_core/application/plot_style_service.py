@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
-
-class IPlotStyleLoader(Protocol):
-    def __call__(self, filename: str) -> Any: ...
+from ..domain.plot_style import IPlotStyleLoader
 
 
 class PlotStyleService:

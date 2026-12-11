@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..domain.editable_files import NativeFileRecord
 from ..domain.interfaces import IDatabase
 
 
@@ -155,7 +156,7 @@ class SqliteDocumentCardRepository:
         )
         return tuple(rows[0]) if rows else None
 
-    def native_for_docs(self, doc_ids: list[str]) -> dict[str, tuple]:
+    def native_for_docs(self, doc_ids: list[str]) -> dict[str, NativeFileRecord]:
         if not doc_ids:
             return {}
         placeholders = ", ".join("?" for _ in doc_ids)
@@ -164,7 +165,7 @@ class SqliteDocumentCardRepository:
             f"confidence FROM document_native_files WHERE doc_id IN ({placeholders})",
             tuple(doc_ids),
         )
-        return {str(row[0]): tuple(row) for row in rows}
+        return {str(row[0]): NativeFileRecord(*row) for row in rows}
 
     def search_flags(self, doc_ids: list[str]) -> dict[str, tuple[bool, bool, bool]]:
         """Возвращает флаги (TQR, AS, FD) для результатов поиска.
@@ -182,9 +183,7 @@ class SqliteDocumentCardRepository:
             f"WHERE doc_id IN ({placeholders})",
             tuple(unique_ids),
         )
-        as_families = {
-            str(row[1]) for row in family_rows if row[2] == "as" and row[1]
-        }
+        as_families = {str(row[1]) for row in family_rows if row[2] == "as" and row[1]}
         fd_docs = {str(row[0]) for row in family_rows if row[2] == "fd"}
         tqr_docs = {
             str(row[0])
@@ -208,11 +207,7 @@ class SqliteDocumentCardRepository:
             )
             if row[0]
         }
-        as_docs = {
-            str(row[0])
-            for row in family_rows
-            if row[1] and str(row[1]) in as_families
-        }
+        as_docs = {str(row[0]) for row in family_rows if row[1] and str(row[1]) in as_families}
         tqr_all = tqr_docs | tqr_family_docs
         return {
             doc_id: (

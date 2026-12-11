@@ -9,8 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from dds_core.application.scan_event_journal import ScanEventJournal
-from dds_core.application.scan_event_relay import ScanEventRelay
+from dds_core.application.scan.scan_event_journal import ScanEventJournal
+from dds_core.application.scan.scan_event_relay import ScanEventRelay
 from dds_core.domain import config as core_config
 from dds_core.domain.events import ApplicationStarted, DatabaseDegraded
 from dds_core.infrastructure.event_bus import AsyncEventBus

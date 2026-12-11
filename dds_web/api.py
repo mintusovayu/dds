@@ -14,6 +14,7 @@ from .routers.imports import router as imports_router
 from .routers.index import router as index_router
 from .routers.logs import router as logs_router
 from .routers.modules import router as modules_router
+from .routers.office_renderer import router as office_renderer_router
 from .routers.reference import router as reference_router
 from .routers.scan import router as scan_router
 from .routers.search import router as search_router
@@ -46,6 +47,7 @@ router = APIRouter(
 )
 router.include_router(system_router)
 router.include_router(modules_router)
+router.include_router(office_renderer_router)
 router.include_router(search_router)
 router.include_router(tags_router)
 router.include_router(reference_router)

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from dds_core.application.search_suggestion_service import SearchSuggestionService
 from dds_core.domain.search import SearchSuggestion
-from dds_core.infrastructure.database import DatabaseManager
+from dds_core.infrastructure.database import CURRENT_SCHEMA_VERSION, DatabaseManager
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_query_popularity_repository import (
     SqliteQueryPopularityRepository,
@@ -182,7 +182,7 @@ def test_v21_adds_suggestion_indexes(tmp_path) -> None:
         assert "idx_documents_basename_nocase" in indexes
         assert adapter.execute(
             "SELECT MAX(version) FROM schema_version"
-        )[0][0] == 34
+        )[0][0] == CURRENT_SCHEMA_VERSION
         tables = {
             str(row[0])
             for row in adapter.execute(

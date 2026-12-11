@@ -37,8 +37,8 @@ def test_v12_to_v13_adds_resolutions(db: SQLiteAdapter) -> None:
     manager = DatabaseManager(db)
     manager.migrate()
     assert manager.get_schema_version() == CURRENT_SCHEMA_VERSION
-    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert "tqr_resolutions" in tables
-    assert "document_native_files" in tables
+    objects = {row[0] for row in db.execute("SELECT name FROM sqlite_master")}
+    assert "tqr_resolutions" in objects
+    assert "document_native_files" in objects
     columns = {row[1] for row in db.execute("PRAGMA table_info(tqr_registry_entries)")}
     assert {"customer_resolution", "as_resolution"} <= columns

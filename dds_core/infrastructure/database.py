@@ -709,6 +709,103 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_document_native_files_path
 ON document_native_files (file_path)
 """
 
+# Compatibility bridge: document_editable_files is the canonical one-to-many
+# source; document_native_files remains as a one-primary read model for the
+# existing card/search SQL until the native table is retired.
+_SCHEMA_EDITABLE_NATIVE_SYNC = (
+    """
+CREATE TRIGGER IF NOT EXISTS trg_editable_native_ai
+AFTER INSERT ON document_editable_files
+WHEN NEW.is_primary = 1
+BEGIN
+    DELETE FROM document_native_files WHERE doc_id = NEW.doc_id;
+    INSERT OR REPLACE INTO document_native_files
+        (doc_id, file_path, extension, file_size, match_kind, confidence, updated_at)
+    VALUES
+        (NEW.doc_id, NEW.file_path, NEW.extension, NEW.file_size,
+         NEW.match_kind, NEW.confidence, NEW.updated_at);
+END
+""",
+    """
+CREATE TRIGGER IF NOT EXISTS trg_editable_native_au_delete
+AFTER UPDATE ON document_editable_files
+WHEN OLD.is_primary = 1
+BEGIN
+    DELETE FROM document_native_files
+    WHERE doc_id = OLD.doc_id AND file_path = OLD.file_path;
+END
+""",
+    """
+CREATE TRIGGER IF NOT EXISTS trg_editable_native_au_insert
+AFTER UPDATE ON document_editable_files
+WHEN NEW.is_primary = 1
+BEGIN
+    DELETE FROM document_native_files WHERE doc_id = NEW.doc_id;
+    INSERT OR REPLACE INTO document_native_files
+        (doc_id, file_path, extension, file_size, match_kind, confidence, updated_at)
+    VALUES
+        (NEW.doc_id, NEW.file_path, NEW.extension, NEW.file_size,
+         NEW.match_kind, NEW.confidence, NEW.updated_at);
+END
+""",
+    """
+CREATE TRIGGER IF NOT EXISTS trg_editable_native_ad
+AFTER DELETE ON document_editable_files
+WHEN OLD.is_primary = 1
+BEGIN
+    DELETE FROM document_native_files
+    WHERE doc_id = OLD.doc_id AND file_path = OLD.file_path;
+END
+""",
+)
+
+# v36: native is a read-only compatibility view over editable primary rows.
+_SCHEMA_DOCUMENT_NATIVE_VIEW = """
+CREATE VIEW IF NOT EXISTS document_native_files AS
+SELECT doc_id, file_path, extension, file_size, match_kind, confidence, updated_at
+FROM document_editable_files
+WHERE is_primary = 1
+"""
+
+_SCHEMA_NATIVE_VIEW_TRIGGERS = (
+    """
+CREATE TRIGGER IF NOT EXISTS trg_native_view_ai
+INSTEAD OF INSERT ON document_native_files
+BEGIN
+    DELETE FROM document_editable_files
+    WHERE doc_id = NEW.doc_id AND is_primary = 1;
+    INSERT INTO document_editable_files
+        (doc_id, file_path, extension, role, variant, is_primary,
+         file_size, match_kind, confidence, updated_at)
+    VALUES
+        (NEW.doc_id, NEW.file_path, NEW.extension, 'primary_native', '', 1,
+         NEW.file_size, NEW.match_kind, NEW.confidence, NEW.updated_at);
+END
+""",
+    """
+CREATE TRIGGER IF NOT EXISTS trg_native_view_ad
+INSTEAD OF DELETE ON document_native_files
+BEGIN
+    DELETE FROM document_editable_files
+    WHERE doc_id = OLD.doc_id AND file_path = OLD.file_path AND is_primary = 1;
+END
+""",
+    """
+CREATE TRIGGER IF NOT EXISTS trg_native_view_au
+INSTEAD OF UPDATE ON document_native_files
+BEGIN
+    DELETE FROM document_editable_files
+    WHERE doc_id = OLD.doc_id AND file_path = OLD.file_path AND is_primary = 1;
+    INSERT INTO document_editable_files
+        (doc_id, file_path, extension, role, variant, is_primary,
+         file_size, match_kind, confidence, updated_at)
+    VALUES
+        (NEW.doc_id, NEW.file_path, NEW.extension, 'primary_native', '', 1,
+         NEW.file_size, NEW.match_kind, NEW.confidence, NEW.updated_at);
+END
+""",
+)
+
 _SCHEMA_DOCUMENT_DWG_PDF_LINKS = """
 CREATE TABLE IF NOT EXISTS document_dwg_pdf_links (
     dwg_path TEXT PRIMARY KEY,
@@ -728,7 +825,6 @@ _SCHEMA_DOCUMENT_DWG_PDF_LINKS_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_document_dwg_pdf_links_pdf
 ON document_dwg_pdf_links (pdf_path)
 """
-
 
 
 _SCHEMA_DOCUMENT_FAMILIES = """
@@ -956,7 +1052,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #        doc-level document_search_fts.
 #   31 — trigram tag_search_fts для substring-поиска тегов.
 #   32 — DWG effective text units, correlation metrics и FTS.
-CURRENT_SCHEMA_VERSION: int = 34
+CURRENT_SCHEMA_VERSION: int = 36
 MIN_SUPPORTED_SCHEMA_VERSION: int = 1
 
 
@@ -1218,11 +1314,12 @@ class DatabaseManager:
         if current_version == 0 or current_version >= 13:
             self._db.ensure_table("tqr_resolutions", _SCHEMA_TQR_RESOLUTIONS)
         if current_version == 0 or current_version >= 14:
-            self._db.ensure_table("document_native_files", _SCHEMA_DOCUMENT_NATIVE_FILES)
+            if current_version != 0:
+                self._db.ensure_table("document_native_files", _SCHEMA_DOCUMENT_NATIVE_FILES)
             self._db.ensure_table("document_editable_files", _SCHEMA_DOCUMENT_EDITABLE_FILES)
             self._db.execute_write(_SCHEMA_EDITABLE_FILES_PATH_UNIQUE_INDEX)
             self._db.execute_write(_SCHEMA_EDITABLE_FILES_PRIMARY_INDEX)
-        if current_version == 0 or current_version >= 15:
+        if 15 <= current_version < 36:
             self._db.execute_write(_SCHEMA_NATIVE_PATH_UNIQUE_INDEX)
         if current_version == 0 or current_version >= 22:
             self._db.ensure_table("suggestion_term", _SCHEMA_SUGGESTION_TERM)
@@ -1268,6 +1365,13 @@ class DatabaseManager:
                 "VALUES (?, datetime('now'), ?)",
                 (CURRENT_SCHEMA_VERSION, "Начальная схема БД ядра DDS"),
             )
+        if 35 <= current_version < 36:
+            for trigger_sql in _SCHEMA_EDITABLE_NATIVE_SYNC:
+                self._db.execute_write(trigger_sql)
+        if current_version == 0 or current_version >= 36:
+            self._db.execute_write(_SCHEMA_DOCUMENT_NATIVE_VIEW)
+            for trigger_sql in _SCHEMA_NATIVE_VIEW_TRIGGERS:
+                self._db.execute_write(trigger_sql)
         # else: существующая база — справочные таблицы будут созданы/обновлены миграциями
 
     def ensure_fts_schema(self) -> None:
@@ -1880,6 +1984,48 @@ class DatabaseManager:
                     "DROP TABLE IF EXISTS dwg_text_documents",
                 ],
             ),
+            # Версия 35: one primary source-of-truth bridge.
+            # Backfill/clean legacy native rows and keep the read model
+            # synchronized from editable primary rows.
+            (
+                35,
+                [
+                    "DELETE FROM document_native_files",
+                    (
+                        "INSERT OR REPLACE INTO document_native_files "
+                        "(doc_id, file_path, extension, file_size, match_kind, "
+                        "confidence, updated_at) "
+                        "SELECT doc_id, file_path, extension, file_size, match_kind, "
+                        "confidence, updated_at FROM document_editable_files "
+                        "WHERE is_primary = 1"
+                    ),
+                    *_SCHEMA_EDITABLE_NATIVE_SYNC,
+                ],
+            ),
+            # Версия 36: native table is replaced by an updatable view over
+            # editable primary rows. Backfill any legacy native-only row first.
+            (
+                36,
+                [
+                    "DROP TRIGGER IF EXISTS trg_editable_native_ai",
+                    "DROP TRIGGER IF EXISTS trg_editable_native_au_delete",
+                    "DROP TRIGGER IF EXISTS trg_editable_native_au_insert",
+                    "DROP TRIGGER IF EXISTS trg_editable_native_ad",
+                    (
+                        "INSERT OR IGNORE INTO document_editable_files "
+                        "(doc_id, file_path, extension, role, variant, is_primary, "
+                        "file_size, match_kind, confidence, updated_at) "
+                        "SELECT doc_id, file_path, extension, 'primary_native', '', 1, "
+                        "file_size, match_kind, confidence, updated_at "
+                        "FROM document_native_files"
+                    ),
+                    "DROP INDEX IF EXISTS uq_document_native_files_path",
+                    "DROP VIEW IF EXISTS document_native_files",
+                    "DROP TABLE IF EXISTS document_native_files",
+                    _SCHEMA_DOCUMENT_NATIVE_VIEW,
+                    *_SCHEMA_NATIVE_VIEW_TRIGGERS,
+                ],
+            ),
         ]
 
         page_columns = {str(row[1]) for row in self._db.execute("PRAGMA table_info(page_text)")}
@@ -1889,9 +2035,38 @@ class DatabaseManager:
         fts_sql = str(fts_sql_rows[0][0]) if fts_sql_rows else ""
         fts_is_contentless = "contentless_delete" in fts_sql
 
+        native_object_rows = self._db.execute(
+            "SELECT type FROM sqlite_master WHERE name = 'document_native_files'"
+        )
+        native_is_view = bool(native_object_rows) and str(native_object_rows[0][0]) == "view"
+
         for target_version, sql_statements in migrations:
             if target_version <= current:
                 continue
+
+            # Synthetic/downgraded databases may already carry the v36 view.
+            # Legacy v15 assumes a rowid table, so its dedupe/index steps must
+            # be skipped when the compatibility object is a view.
+            if target_version == 15 and native_is_view:
+                sql_statements = [
+                    statement
+                    for statement in sql_statements
+                    if "document_native_files" not in statement
+                ]
+            if target_version == 36:
+                drop_kind = "VIEW" if native_is_view else "TABLE"
+                sql_statements = [
+                    statement
+                    for statement in sql_statements
+                    if not (
+                        statement.startswith("DROP VIEW IF EXISTS document_native_files")
+                        and drop_kind != "VIEW"
+                    )
+                    and not (
+                        statement.startswith("DROP TABLE IF EXISTS document_native_files")
+                        and drop_kind != "TABLE"
+                    )
+                ]
 
             # Синтетические тесты и уже-v30-подобные БД могут не иметь
             # колонок старого external-content FTS. Пропускаем только

@@ -56,9 +56,7 @@ def _deps(tmp_path: Path, scene):
                 "meta_version": 1,
                 "file_sha256": scene.file_sha256,
                 "acad_version": scene.acad_version,
-                "layouts": [
-                    {"name": item.name, "kind": item.kind} for item in scene.layouts
-                ],
+                "layouts": [{"name": item.name, "kind": item.kind} for item in scene.layouts],
                 "layers": [
                     {
                         "name": item.name,
@@ -86,7 +84,10 @@ def _deps(tmp_path: Path, scene):
         native_file_repository=repository,
         rd_directory=str(tmp_path),
         scan_executor=None,
-        api_executor=__import__("concurrent.futures", fromlist=["ThreadPoolExecutor"]).ThreadPoolExecutor(max_workers=1),
+        api_executor=__import__(
+            "concurrent.futures", fromlist=["ThreadPoolExecutor"]
+        ).ThreadPoolExecutor(max_workers=1),
+        dwg_semaphore=None,
     )
 
 
@@ -96,9 +97,7 @@ def test_meta_and_scene_route(scene_factory, tmp_path: Path) -> None:
     meta = asyncio.run(dwg_meta("doc", deps=deps))
     assert meta["layouts"][0]["name"] == "Model"
     assert meta["layout_extents"]["Model"] == meta["extents"]
-    payload = asyncio.run(
-        dwg_scene("doc", "Model", None, None, None, None, 20_000, 0.0, deps=deps)
-    )
+    payload = asyncio.run(dwg_scene("doc", "Model", None, None, None, None, 20_000, 0.0, deps=deps))
     assert payload["scene_format_version"] == 3
     assert payload["entities"]
     with pytest.raises(HTTPException) as exc:
@@ -142,9 +141,7 @@ def test_missing_service_is_503(tmp_path: Path) -> None:
 
 def test_scene_bbox_and_partial_bbox(scene_factory, tmp_path: Path) -> None:
     deps = _deps(tmp_path, scene_factory())
-    payload = asyncio.run(
-        dwg_scene("doc", "Model", 100.0, 100.0, 200.0, 200.0, 10, 0.0, deps=deps)
-    )
+    payload = asyncio.run(dwg_scene("doc", "Model", 100.0, 100.0, 200.0, 200.0, 10, 0.0, deps=deps))
     assert payload["entities"] == []
     with pytest.raises(HTTPException) as exc:
         asyncio.run(dwg_scene("doc", "Model", 0.0, 0.0, None, None, 10, 0.0, deps=deps))
@@ -159,7 +156,6 @@ def test_tile_route(scene_factory, tmp_path: Path) -> None:
     with pytest.raises(HTTPException) as exc:
         asyncio.run(dwg_tile("doc", 0, 1, 0, "Model", 10, 0.0, deps=deps))
     assert exc.value.status_code == 400
-
 
 
 def test_mesh_route_delegates(tmp_path: Path) -> None:

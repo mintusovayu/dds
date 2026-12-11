@@ -10,15 +10,16 @@ from pathlib import Path
 from typing import Annotated, Any, Protocol
 
 from dds_core.application.cache_budget import CacheBudget
-from dds_core.application.dwg_asset_service import DwgAssetService
+from dds_core.application.documents.office_pdf_preview_service import OfficePdfPreviewService
+from dds_core.application.dwg.asset_service import DwgAssetService
 from dds_core.application.highlights_service import HighlightsService
 from dds_core.application.module_lifecycle import ModuleLifecycle
 from dds_core.application.reference_data_service import ReferenceDataService
 from dds_core.application.render_cache import PageRenderCache
-from dds_core.application.scan_orchestrator import ScanOrchestrator
-from dds_core.application.search_engine import SearchEngine
+from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
+from dds_core.application.search.engine import SearchEngine
+from dds_core.application.search.suggestion_service import SearchSuggestionService
 from dds_core.application.search_enrichment_cache import SearchEnrichmentCache
-from dds_core.application.search_suggestion_service import SearchSuggestionService
 from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.application.telemetry import TelemetryCollector, TelemetryRing
 from dds_core.application.word_index_cache import WordIndexCache
@@ -107,6 +108,7 @@ class APIContext:
         dwg_meta_extractor: IDwgMetaExtractor | None = None,
         dwg_semaphore: asyncio.Semaphore | None = None,
         plot_style_service: IPlotStyleService | None = None,
+        office_pdf_service: OfficePdfPreviewService | None = None,
     ) -> None:
         self.search_engine = search_engine
         self.search_suggestion_service = search_suggestion_service
@@ -117,6 +119,7 @@ class APIContext:
         self.dwg_meta_extractor = dwg_meta_extractor
         self.dwg_semaphore = dwg_semaphore
         self.plot_style_service = plot_style_service
+        self.office_pdf_service = office_pdf_service
         self.scan_orchestrator = scan_orchestrator
         self.module_lifecycle = module_lifecycle
         self.rd_directory = rd_directory
@@ -309,6 +312,7 @@ class DocumentDeps:
     dwg_meta_extractor: IDwgMetaExtractor | None = None
     dwg_semaphore: asyncio.Semaphore | None = None
     plot_style_service: IPlotStyleService | None = None
+    office_pdf_service: OfficePdfPreviewService | None = None
 
 
 def get_context(request: Request) -> APIContext:
@@ -353,6 +357,7 @@ def get_document_deps(ctx: APIContext = Depends(get_context)) -> DocumentDeps:
         dwg_meta_extractor=ctx.dwg_meta_extractor,
         dwg_semaphore=ctx.dwg_semaphore,
         plot_style_service=ctx.plot_style_service,
+        office_pdf_service=getattr(ctx, "office_pdf_service", None),
     )
 
 

@@ -104,7 +104,7 @@ async def download_document_set_archive(
     """Скачать ZIP с последними ревизиями документов комплекта."""
     if not _SET_KEY_RE.fullmatch(set_key):
         raise HTTPException(status_code=400, detail="Некорректный код комплекта.")
-    service = getattr(deps, "document_set_export_service", None)
+    service = deps.document_set_export_service
     if service is None:
         raise HTTPException(status_code=503, detail="Экспорт комплекта недоступен.")
     loop = asyncio.get_running_loop()
@@ -134,7 +134,7 @@ async def download_document_set_pdf(
     """Скачать единый PDF последних ревизий комплекта без TQR."""
     if not _SET_KEY_RE.fullmatch(set_key):
         raise HTTPException(status_code=400, detail="Некорректный код комплекта.")
-    service = getattr(deps, "document_set_export_service", None)
+    service = deps.document_set_export_service
     if service is None:
         raise HTTPException(status_code=503, detail="Экспорт комплекта недоступен.")
     loop = asyncio.get_running_loop()
@@ -147,6 +147,7 @@ async def download_document_set_pdf(
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return _stream_download(path, filename, "application/octet-stream")
+
 
 router.include_router(document_preview_router)
 router.include_router(document_card_router)

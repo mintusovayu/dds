@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..domain.editable_files import ArchiveRecord, EditableFileRecord, NativeFileRecord
 from ..domain.interfaces import IDatabase
 
 
@@ -23,28 +24,28 @@ class SqliteEditableFileRepository:
         )
         self._db.execute_write_many(queries)
 
-    def primary_for_doc(self, doc_id: str) -> tuple | None:
+    def primary_for_doc(self, doc_id: str) -> NativeFileRecord | None:
         rows = self._db.execute(
             "SELECT doc_id, file_path, extension, file_size, match_kind, "
             "confidence FROM document_editable_files "
             "WHERE doc_id = ? AND is_primary = 1 LIMIT 1",
             (doc_id,),
         )
-        return tuple(rows[0]) if rows else None
+        return NativeFileRecord(*rows[0]) if rows else None
 
-    def archive_for_doc(self, doc_id: str) -> tuple | None:
+    def archive_for_doc(self, doc_id: str) -> ArchiveRecord | None:
         rows = self._db.execute(
             "SELECT file_path FROM document_editable_files "
             "WHERE doc_id = ? AND extension IN ('.zip', '.7z', '.rar') "
             "AND role IN ('archive', 'primary_native') ORDER BY is_primary DESC, id LIMIT 1",
             (doc_id,),
         )
-        return tuple(rows[0]) if rows else None
+        return ArchiveRecord(str(rows[0][0])) if rows else None
 
-    def list_for_doc(self, doc_id: str) -> list[dict[str, object]]:
+    def list_for_doc(self, doc_id: str) -> list[EditableFileRecord]:
         return self.list_for_docs([doc_id]).get(doc_id, [])
 
-    def list_for_docs(self, doc_ids: list[str]) -> dict[str, list[dict[str, object]]]:
+    def list_for_docs(self, doc_ids: list[str]) -> dict[str, list[EditableFileRecord]]:
         if not doc_ids:
             return {}
         placeholders = ", ".join("?" for _ in doc_ids)
@@ -55,9 +56,9 @@ class SqliteEditableFileRepository:
             "ORDER BY is_primary DESC, id",
             tuple(doc_ids),
         )
-        result: dict[str, list[dict[str, object]]] = {doc_id: [] for doc_id in doc_ids}
+        result: dict[str, list[EditableFileRecord]] = {doc_id: [] for doc_id in doc_ids}
         for row in rows:
-            item = {
+            item: EditableFileRecord = {
                 "id": int(row[0]),
                 "doc_id": str(row[1]),
                 "file_path": str(row[2]),

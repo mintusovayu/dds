@@ -9,7 +9,7 @@ import os
 import socket
 import uuid
 
-from dds_core.application.scan_event_journal import ScanEventJournal
+from dds_core.application.scan.scan_event_journal import ScanEventJournal
 from dds_core.domain.models import ScanStatus
 from dds_core.infrastructure.sqlite_scan_command_store import SqliteScanCommandStore
 from dds_core.infrastructure.sqlite_scan_event_store import SqliteScanEventStore

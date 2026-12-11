@@ -8,6 +8,7 @@ import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+from dds_core.application.memory_guard import MemoryBudget, rss_mb
 from dds_core.domain import config as core_config
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
@@ -24,6 +25,7 @@ from ..runtime_snapshot import build_runtime_snapshot
 from ..supervisor_client import fetch_supervisor_telemetry
 
 router = APIRouter()
+
 
 @router.get("/healthz")
 async def healthz() -> dict[str, str]:
@@ -123,11 +125,8 @@ async def system_metrics(
             deps.api_executor, deps.scan_error_repository.get_stats
         )
     event_bus_stats = None
-    if deps.event_bus is not None and hasattr(deps.event_bus, "get_queue_stats"):
-        event_bus_stats = deps.event_bus.get_queue_stats()
-    sse_bus_stats = None
-    if deps.sse_event_bus is not None and hasattr(deps.sse_event_bus, "get_queue_stats"):
-        sse_bus_stats = deps.sse_event_bus.get_queue_stats()
+    event_bus_stats = deps.event_bus.get_queue_stats() if deps.event_bus is not None else None
+    sse_bus_stats = deps.sse_event_bus.get_queue_stats() if deps.sse_event_bus is not None else None
     pool_stats = None
     try:
         pool_stats = deps.scan_orchestrator.get_pool_stats()
@@ -198,9 +197,7 @@ async def runtime_snapshot(
     ring = deps.telemetry_ring
     telemetry = ring.stats() if ring is not None else {}
     supervisor = await asyncio.to_thread(fetch_supervisor_telemetry)
-    snapshot = build_runtime_snapshot(
-        metrics=metrics, diagnostics=diagnostics, telemetry=telemetry
-    )
+    snapshot = build_runtime_snapshot(metrics=metrics, diagnostics=diagnostics, telemetry=telemetry)
     snapshot["supervisor"] = supervisor
     snapshot["render_worker"] = await asyncio.to_thread(read_render_events)
     snapshot["startup"] = await asyncio.to_thread(read_startup_events)
@@ -274,15 +271,9 @@ async def get_diagnostics(
     session: AdminSessionDep,
 ) -> dict:
     """Диагностическая информация для администраторов."""
-    from typing import Protocol, runtime_checkable
-
-    @runtime_checkable
-    class _EventBusWithStats(Protocol):
-        def get_queue_stats(self) -> dict[str, int]: ...
-
     _ = session
     result: dict = {}
-    if isinstance(deps.event_bus, _EventBusWithStats):
+    if deps.event_bus is not None:
         result["event_bus"] = deps.event_bus.get_queue_stats()
     result["search_capabilities"] = sorted(deps.search_engine.get_backend_capabilities())
     result["db_pool"] = deps.scan_orchestrator.get_pool_stats()
@@ -294,4 +285,5 @@ async def get_diagnostics(
         result["search_enrichment_cache"] = deps.enrichment_cache.stats()
     if deps.cache_budget is not None:
         result["cache_budget"] = deps.cache_budget.stats()
+    result["process"] = {"rss_mb": rss_mb(), "memory_limit_mb": MemoryBudget().limit_mb}
     return result

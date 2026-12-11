@@ -40,8 +40,8 @@ Deep Doc Search (DDS) — расширяемая система полнотек
   трансформируются; пользователь может управлять коррекцией
   через чекбокс «Ротация координат».
 - **Адаптивный режим просмотра** — при открытии страница
-  автоматически вписывается по ширине; масштабирование
-  (``Ctrl + колесо``) и панорамирование (перетаскивание правой
+  автоматически вписывается целиком и центрируется; масштабирование
+  (``колесо мыши``) и панорамирование (перетаскивание правой
   кнопкой мыши) работают без изменения layout контейнера.
 - **Два режима навигации по страницам** — по всем страницам
   документа или только по страницам с найденными совпадениями
@@ -636,6 +636,19 @@ Contentless FTS через FTS5 (schema v30). Хранит только инде
 нормализуется и дополняется префиксом колонки через
 `dds_core/infrastructure/fts5/match_builder.py`.
 
+### Редактируемые копии и schema v36
+
+`document_editable_files` — канонический one-to-many источник связей
+PDF ↔ редактируемые копии (DWG, DOCX, XLSX, архивы). Для обратной
+совместимости `document_native_files` в schema v36 является
+updatable VIEW над primary-строками editable; `INSTEAD OF`-триггеры
+направляют legacy-запись в `document_editable_files`.
+См. ADR-039.
+
+PDF/Office preview использует единый
+`dds_web/pdf_page_pipeline.py`: семафор, memory guard, cache, timeout
+и optional Unix-socket render-worker с fallback.
+
 ### Таблица `module_registry`
 
 Реестр модулей.
@@ -688,7 +701,7 @@ scan-executor.
 ### Рендер страниц и подсветка
 
 `GET /render` кэширует PNG в `PageRenderCache` по
-`(file_hash, page, dpi)` (LRU, 32 записи). Для страниц с
+`(render_pipeline_version + file_hash + disk size/mtime, page, dpi)` (LRU, 32 записи). Для страниц с
 `rotation` 90/180/270 `HighlightsService` пересчитывает bbox из
 неразвёрнутой системы в отображаемую; `transform_confidence` =
 `rotation`. Для rotation 0 сохранена прежняя диагностика аномалий.
@@ -1113,7 +1126,7 @@ Cache-busting тем реализован в
 
 - **`GET /api/documents/{doc_id}/pages/{page_number}/render?dpi=300`** —
   PNG-рендер страницы.
-  - Заголовки ответа: `ETag: "<file_hash>-<page>-<dpi>"`,
+  - Заголовки ответа: `ETag: "<render_pipeline_version>-<file_hash>-<disk_size>-<disk_mtime_ns>-<page>-<dpi>"`,
     `Cache-Control: private, max-age=86400`.
   - DPI ограничен диапазоном `[72, 300]`.
   - При превышении `MAX_RENDER_PIXELS` DPI автоматически
@@ -1248,20 +1261,21 @@ WARNING.
 `.page-render-highlight` внутри `.page-render-overlay` поверх
 PNG-изображения страницы. Цвет — **бирюзовый**.
 
-#### Fit-width при открытии страницы
+#### Fit-page при открытии страницы
 
 При первом рендере страницы zoom автоматически устанавливается
-так, чтобы изображение полностью помещалось **по ширине**
-видимой области контейнера (fit-width). Значение ограничено
-диапазоном `[0.25, 1.0]`.
+так, чтобы изображение полностью помещалось в видимую область
+контейнера **по ширине и высоте** (fit-page) и центрировалось.
+Значение ограничено диапазоном `[0.05, 4.0]`.
 
 Размеры `<img>` задаются явными inline-стилями `style.width` и
 `style.height` в пикселях (не через `transform: scale`).
 
 #### Масштабирование
 
-- **`Ctrl + колесо`** — изменение zoom в диапазоне `[0.25, 4.0]`.
-- **`Ctrl + 0`** — сброс zoom: fit-width или `1.0`.
+- **`колесо мыши`** — изменение zoom в диапазоне `[0.05, 4.0]`; центр — точка под курсором.
+- **Кнопки `+` / `−`** — zoom вокруг центра viewport.
+- **`Ctrl + 0`** — сброс zoom: fit-page или `1.0`.
 
 #### Панорамирование правой кнопкой мыши
 
@@ -1327,7 +1341,7 @@ document.js::DocumentLoader.loadDocument:
 renderer.renderPage:
   _updateTransformCheckboxState(docId, page, options)
   fetch /render { signal } → PNG (в браузерном кэше по ETag)
-  создание <img>, применение fit-width по load
+  создание <img>, применение fit-page по load
   if options.termsByPage[page]:
     _fetchAndApplyHighlights(page, terms, signal)
     → bbox-ы, applied_transform, transform_confidence

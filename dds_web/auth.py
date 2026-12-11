@@ -622,7 +622,11 @@ def require_admin_page(
     return session
 
 
-_API_PUBLIC_PATHS = frozenset({"/api/healthz", "/api/readyz"})
+_API_PUBLIC_PATHS = frozenset({
+    "/api/healthz",
+    "/api/readyz",
+    "/api/system/office-renderer",
+})
 
 
 def require_api_session(request: Request) -> Session | None:

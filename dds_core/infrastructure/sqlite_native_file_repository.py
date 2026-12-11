@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..domain.editable_files import NativeFileRecord
 from ..domain.interfaces import IDatabase
 
 
@@ -24,15 +25,15 @@ class SqliteNativeFileRepository:
         )
         self._db.execute_write_many(queries)
 
-    def for_doc(self, doc_id: str) -> tuple | None:
+    def for_doc(self, doc_id: str) -> NativeFileRecord | None:
         rows = self._db.execute(
             "SELECT doc_id, file_path, extension, file_size, match_kind, "
             "confidence FROM document_native_files WHERE doc_id = ?",
             (doc_id,),
         )
-        return tuple(rows[0]) if rows else None
+        return NativeFileRecord(*rows[0]) if rows else None
 
-    def for_docs(self, doc_ids: list[str]) -> dict[str, tuple]:
+    def for_docs(self, doc_ids: list[str]) -> dict[str, NativeFileRecord]:
         if not doc_ids:
             return {}
         placeholders = ", ".join("?" for _ in doc_ids)
@@ -41,4 +42,4 @@ class SqliteNativeFileRepository:
             f"confidence FROM document_native_files WHERE doc_id IN ({placeholders})",
             tuple(doc_ids),
         )
-        return {str(row[0]): tuple(row) for row in rows}
+        return {str(row[0]): NativeFileRecord(*row) for row in rows}

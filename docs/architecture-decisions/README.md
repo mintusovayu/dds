@@ -383,4 +383,6 @@ ADR не заменяет их; он **дополняет** их ответом 
 
 - [ADR-039: Единый контракт «Редактируемый формат»](ADR-039-editable-format-contract.md)
 
+- [ADR-040: Runtime paths and trusted read-only junctions](ADR-040-runtime-path-trusted-junctions.md)
+
 - [ADR-041: Cache, memory and preview error contract](ADR-041-cache-memory-and-error-contract.md)

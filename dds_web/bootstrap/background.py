@@ -7,7 +7,7 @@ import logging
 from concurrent.futures import Executor
 
 from dds_core.application.document_relation_service import DocumentRelationService
-from dds_core.application.scan_orchestrator import ScanOrchestrator
+from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
 from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.domain import config as core_config
 from dds_core.domain.maintenance import INativeFileService

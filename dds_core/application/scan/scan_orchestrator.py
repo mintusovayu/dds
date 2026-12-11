@@ -161,6 +161,7 @@ from ...domain.repositories import (
     IScanMetricsRepository,
     IScanStateRepository,
 )
+from ...domain.scan_event_store import IScanEventStore
 from ...domain.scanning import (
     IDocumentCache,
     IHasher,
@@ -456,9 +457,7 @@ class ScanOrchestrator:
         self._scan_state_repository = scan_state_repository
         self._scan_status_service = ScanStatusService(scan_state_repository)
         self._scan_owner_id = f"{socket.gethostname()}:{os.getpid()}"
-        self._scan_records = ScanRecordService(
-            scan_state_repository, owner_id=self._scan_owner_id
-        )
+        self._scan_records = ScanRecordService(scan_state_repository, owner_id=self._scan_owner_id)
         self._scanner = scanner
         self._hasher = hasher
         self._text_extractor = text_extractor
@@ -1151,9 +1150,9 @@ class ScanOrchestrator:
             # queue start. It must not be silently reset at run start.
             self._cancel_pending = True
 
-    def set_scan_event_store(self, store: object | None) -> None:
+    def set_scan_event_store(self, store: IScanEventStore | None) -> None:
         """Подключает общий журнал scan-событий для queue-статуса."""
-        self._scan_status_service.set_event_store(store)  # type: ignore[arg-type]
+        self._scan_status_service.set_event_store(store)
 
     def get_scan_status(self) -> ScanProgress:
         """Делегирует разрешение статуса в ScanStatusService."""

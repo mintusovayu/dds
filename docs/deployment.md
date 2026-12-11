@@ -501,6 +501,8 @@ curl -N http://localhost:8000/api/scan/progress
 | `render.page` | 30 | Генерация PNG-рендера страницы (`ITextDocument.render_page`) в `scan_executor` |
 | `render.highlights` | 30 | Построение `WordIndex` и поиск совпадений в `scan_executor` |
 | `office.preview` | 15 | Извлечение DOCX/XLSX/XLS в `preview_executor` |
+| `office.convert` | 180 | LibreOffice headless конвертация Office → PDF |
+| `office.render` | 30 | Рендер страницы подготовленного Office PDF |
 | `document.page_load` | 30 | Загрузка текста страницы документа |
 | `document.delete` | 30 | Удаление документа из индекса |
 | `auth.login` | 10 | Хеширование пароля (PBKDF2, 100 000 итераций) |
@@ -660,6 +662,44 @@ server {
 каталога.
 
 
+## LibreOffice preview (Windows target)
+
+Для открытия `.doc/.docx/.xls/.xlsx` в режиме PDF-предпросмотра нужен
+64-битный LibreOffice, установленный отдельно от DDS.
+
+```powershell
+# На target, из elevated PowerShell
+.\tools\prepare_libreoffice_windows.ps1 `
+  -LibreOfficeBin "C:\Program Files\LibreOffice\program\soffice.exe" `
+  -DataRoot "C:\ProgramData\DDS"
+```
+
+Скрипт проверяет `soffice.exe`, создаёт `office-cache`, `lo-profiles` и
+`office-tmp`, задаёт machine-level `DDS_OFFICE_*` переменные. Сервисной
+учётной записи DDS нужен `Modify` на эти каталоги, после чего службу/задачу
+нужно перезапустить.
+
+Проверка готовности:
+
+```text
+GET /api/system/office-renderer
+```
+
+Ожидаемый ответ:
+
+```json
+{"available": true, "provider": "libreoffice", "formats": [".doc", ".docx", ".xls", ".xlsx"]}
+```
+
+По умолчанию используется `DDS_OFFICE_RENDERER=auto`: на машине с
+LibreOffice PDF-предпросмотр включается автоматически, без LO — остаётся
+native fallback. Если LibreOffice не установлен, DDS остаётся
+работоспособным: для `.docx/.xlsx/.xls` используется прежний native
+fallback, `.doc` доступен только для скачивания.
+
+Подробный план, лимиты и риски:
+[`docs/libreoffice-headless.md`](libreoffice-headless.md).
+
 ## DWG sidecar
 
 DWG preview requires the Rust sidecar:
@@ -675,7 +715,7 @@ Build: `./tools/dwg_extract/build-windows.sh` (Windows cross-build on this stati
 ## Схема БД
 
 ```text
-CURRENT_SCHEMA_VERSION = 34
+CURRENT_SCHEMA_VERSION = 36
 ```
 
 v34 удаляет неактивный контур `dwg_text_*`. Перед миграцией рабочей БД

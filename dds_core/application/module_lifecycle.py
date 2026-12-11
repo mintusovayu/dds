@@ -73,6 +73,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from collections.abc import Callable
 
 from ..domain import config
 from ..domain.database import IDatabase
@@ -331,7 +332,7 @@ class ModuleLifecycle:
     def run_secondary_scans(
         self,
         documents: list[DocumentInfo],
-        on_progress: object | None = None,
+        on_progress: Callable[[str, int, int, str], None] | None = None,
     ) -> dict[str, int]:
         """Запускает вторичную фазу сканирования для всех модулей.
 
@@ -572,7 +573,7 @@ class ModuleLifecycle:
         module_name: str,
         processor: ISecondaryProcessor,
         documents: list[DocumentInfo],
-        on_progress: object | None = None,
+        on_progress: Callable[[str, int, int, str], None] | None = None,
     ) -> int:
         """Запускает вторичную фазу для одного модуля.
 

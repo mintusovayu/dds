@@ -234,11 +234,11 @@ repos:
       - id: check-no-sql-in-contracts
         name: Verify no SQL strings in application contracts
         description: >
-          Сканирует dds_core/domain/interfaces.py на наличие
+          Сканирует dds_core/domain/ рекурсивно на наличие
           SQL-строк в контрактах application-слоя.
         entry: python tools/check_no_sql_in_contracts.py
         language: system
-        files: ^dds_core/domain/interfaces\.py$
+        files: ^dds_core/domain/.*\.py$
         pass_filenames: false
 
       # 4.4. Проверка lifecycle исключений import-linter.
@@ -287,4 +287,14 @@ repos:
         entry: python tools/check_deprecations.py
         language: system
         files: ^docs/DEPRECATIONS\.yaml$
+        pass_filenames: false
+
+      - id: verify-docs-consistency
+        name: Verify docs match runtime config
+        description: >
+          Проверяет, что константы и таймауты config.py документированы
+          в docs/deployment.md.
+        entry: python tools/verify_docs_consistency.py
+        language: system
+        files: ^(docs/.*\.md|dds_core/domain/config\.py)$
         pass_filenames: false

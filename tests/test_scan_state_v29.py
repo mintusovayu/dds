@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from dds_core.infrastructure.database import DatabaseManager
+from dds_core.infrastructure.database import CURRENT_SCHEMA_VERSION, DatabaseManager
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_scan_state_repository import (
     SqliteScanStateRepository,
@@ -85,6 +85,6 @@ def test_v28_to_v29_migration_adds_scan_owner_columns(tmp_path: Path) -> None:
             str(row[1]) for row in db.execute("PRAGMA table_info(scan_state)")
         }
         assert {"owner_id", "heartbeat_at", "cancel_requested", "state_version"} <= columns
-        assert db.execute("SELECT MAX(version) FROM schema_version")[0][0] == 34
+        assert db.execute("SELECT MAX(version) FROM schema_version")[0][0] == CURRENT_SCHEMA_VERSION
     finally:
         db.close()

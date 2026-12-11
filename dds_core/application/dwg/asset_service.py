@@ -3,17 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Protocol
 
-
-class IDwgAssetRenderer(Protocol):
-    def render_pdf(
-        self, path: str, mtime_ns: int, page_name: str, dpi: int
-    ) -> tuple[bytes, float, float, int]: ...
-
-    def render_tiff(self, content: bytes) -> bytes: ...
-
-    def render_image(self, path: str, mtime_ns: int, dpi: int) -> tuple[bytes, float, float]: ...
+from ...domain.dwg_scene import IDwgAssetRenderer
 
 
 class DwgAssetService:
