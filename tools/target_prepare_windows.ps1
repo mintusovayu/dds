@@ -99,7 +99,7 @@ param(
     [int]$Port = 0,
     [string]$DocId = '',
     [string]$ExpectedSidecarSha256 = 'dedee6545c870cb946a5b2d1306fe13c2184ae1bc7b2213e93c8c5c93f594198',
-    [string]$ExpectedReleaseSha256 = '2be6a7876ddab2c63ba6cad42a092772798e67c33c1b3de91adf66bdf1911c46',
+    [string]$ExpectedReleaseSha256 = '929a0e3d5c4efcdd7e2db3105b831d85844148b674c061111bf5a039370e2e4f',
     [switch]$SkipDeploy,
     [int]$AuditTimeoutSeconds = 180,
     [switch]$OpenBrowser
