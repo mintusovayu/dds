@@ -105,7 +105,7 @@ def test_readiness_reports_native_and_libreoffice() -> None:
     native = SimpleNamespace(
         app=SimpleNamespace(state=SimpleNamespace(api_context=SimpleNamespace(office_pdf_service=None)))
     )
-    assert asyncio.run(office_renderer_status(native))["available"] is False
+    assert asyncio.run(office_renderer_status(native)).available is False
 
     class _Service:
         async def status(self):
@@ -119,8 +119,8 @@ def test_readiness_reports_native_and_libreoffice() -> None:
         )
     )
     payload = asyncio.run(office_renderer_status(office))
-    assert payload["available"] is True
-    assert payload["provider"] == "libreoffice"
+    assert payload.available is True
+    assert payload.provider == "libreoffice"
 
 
 def test_preview_pdf_route_and_page_etag(tmp_path: Path) -> None:

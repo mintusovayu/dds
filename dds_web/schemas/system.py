@@ -86,3 +86,20 @@ class DatabaseRestoreRequest(BaseModel):
 
     backup_path: str = Field(description="Путь из списка кандидатов")
     confirm: bool = Field(default=False, description="Подтверждение замены")
+
+
+class HealthResponse(BaseModel):
+    status: str
+    version: str
+
+
+class ReadyResponse(BaseModel):
+    status: str
+
+
+class OfficeRendererStatusResponse(BaseModel):
+    available: bool
+    provider: str
+    version: str | None = None
+    formats: list[str] = Field(default_factory=list)
+    max_pages: int | None = None

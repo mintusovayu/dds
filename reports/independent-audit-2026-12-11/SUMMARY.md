@@ -153,3 +153,12 @@
 - `OfficePdfPreviewService` prune выполняется по счётчику stores.
 - Full pytest: **1804 passed, 4 skipped**.
 - Coverage: **80.12% line / 68.76% branch**.
+
+## Typed system/readiness responses (round 11)
+
+- `/healthz`, `/readyz` и `/system/office-renderer` получили Pydantic
+  response-модели вместо `dict`.
+- `ReadyResponse`/`HealthResponse`/`OfficeRendererStatusResponse`
+  находятся в `dds_web/schemas/system.py`.
+- Full pytest: **1804 passed, 4 skipped**.
+- Coverage: **80.13% line / 68.74% branch**.

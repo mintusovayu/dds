@@ -149,4 +149,4 @@ def test_readyz_public_response_has_no_deployment_details(tmp_path) -> None:
         )
     finally:
         executor.shutdown(wait=True)
-    assert payload == {"status": "ready"}
+    assert payload.model_dump() == {"status": "ready"}

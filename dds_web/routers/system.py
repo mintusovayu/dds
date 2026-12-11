@@ -22,19 +22,20 @@ from ..observability import collect_metrics, parse_thresholds
 from ..process_metrics import collect_process_metrics
 from ..render_telemetry import read_render_events
 from ..runtime_snapshot import build_runtime_snapshot
+from ..schemas.system import HealthResponse, ReadyResponse
 from ..supervisor_client import fetch_supervisor_telemetry
 
 router = APIRouter()
 
 
-@router.get("/healthz")
-async def healthz() -> dict[str, str]:
+@router.get("/healthz", response_model=HealthResponse)
+async def healthz() -> HealthResponse:
     """Лёгкий liveness-check для supervisor/probe."""
-    return {"status": "ok", "version": core_config.APP_VERSION}
+    return HealthResponse(status="ok", version=core_config.APP_VERSION)
 
 
-@router.get("/readyz")
-async def readyz(*, deps: SystemDepsDep) -> dict[str, object]:
+@router.get("/readyz", response_model=ReadyResponse)
+async def readyz(*, deps: SystemDepsDep) -> ReadyResponse:
     """Readiness: БД доступна и не находится в ошибке."""
     service = deps.database_maintenance_service
     active = deps.active_db_path or deps.original_db_path
@@ -42,7 +43,7 @@ async def readyz(*, deps: SystemDepsDep) -> dict[str, object]:
     if service is None:
         if not Path(active).is_file():
             raise HTTPException(status_code=503, detail="БД недоступна.")
-        return {"status": "ready"}
+        return ReadyResponse(status="ready")
     loop = asyncio.get_running_loop()
     health = await loop.run_in_executor(
         deps.api_executor,
@@ -59,7 +60,7 @@ async def readyz(*, deps: SystemDepsDep) -> dict[str, object]:
         )
     # Public readiness must not disclose deployment layout or corpus size.
     # Path/schema/count remain available via the admin database health route.
-    return {"status": "ready"}
+    return ReadyResponse(status="ready")
 
 
 @router.get("/system/connection")
