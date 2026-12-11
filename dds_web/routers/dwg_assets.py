@@ -11,6 +11,7 @@ from fastapi.responses import Response
 
 from ..api_errors import ApiError
 from ..context import DocumentDepsDep
+from ..schemas.dwg import DwgMetricsResponse, PlotStyleResponse
 from .dwg_common import (
     _asset_service,
     _executor,
@@ -215,7 +216,7 @@ async def dwg_underlay(
     return Response(content=content, media_type="image/png", headers=headers)
 
 
-@router.get("/dwg/plotstyles")
+@router.get("/dwg/plotstyles", response_model=PlotStyleResponse)
 async def dwg_plotstyles(*, deps: DocumentDepsDep) -> dict:
     service: IPlotStyleService | None = deps.plot_style_service
     if service is None:
@@ -229,7 +230,7 @@ async def dwg_plotstyles(*, deps: DocumentDepsDep) -> dict:
     return payload
 
 
-@router.get("/dwg/metrics")
+@router.get("/dwg/metrics", response_model=DwgMetricsResponse)
 async def dwg_metrics(*, deps: DocumentDepsDep) -> dict:
     service = _service(deps)
     metrics = getattr(service, "metrics", None)

@@ -314,3 +314,12 @@
   infrastructure-facing `IDatabase`.
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.26% line / 68.72% branch**.
+
+## Typed remaining JSON routes (round 28)
+
+- `POST /debug/filter-events` → `DebugFilterResponse`.
+- `GET /dwg/plotstyles` → `PlotStyleResponse`.
+- `GET /dwg/metrics` → `DwgMetricsResponse`.
+- `POST /system/tqr-registry/upload` → `TqrRegistryUploadResponse`.
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.27% line / 68.72% branch**.

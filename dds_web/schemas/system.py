@@ -144,3 +144,10 @@ class DatabaseRestoreResponse(BaseModel):
 
 class DatabaseBackupResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+
+class TqrRegistryUploadResponse(BaseModel):
+    path: str
+    file_name: str
+    imported: int
+    message: str

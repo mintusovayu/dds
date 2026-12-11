@@ -19,6 +19,7 @@ from ..schemas.system import (
     FileNamesExportResponse,
     RbDocCardApplyResponse,
     RbDocCardPreviewResponse,
+    TqrRegistryUploadResponse,
 )
 
 router = APIRouter()
@@ -175,7 +176,7 @@ async def apply_rb_doc_card(
     return RbDocCardApplyResponse.model_validate(result)
 
 
-@router.post("/system/tqr-registry/upload")
+@router.post("/system/tqr-registry/upload", response_model=TqrRegistryUploadResponse)
 async def upload_tqr_registry(
     file: UploadFile = File(...),
     *,

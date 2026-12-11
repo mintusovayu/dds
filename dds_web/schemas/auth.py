@@ -20,3 +20,7 @@ class DebugEvent(BaseModel):
     category: str | None = None
     value: str | None = None
     details: dict | None = None
+
+
+class DebugFilterResponse(BaseModel):
+    status: str

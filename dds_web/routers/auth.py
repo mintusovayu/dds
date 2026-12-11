@@ -10,13 +10,18 @@ from fastapi import APIRouter, Request
 from ..api_errors import ApiError
 from ..auth import AdminSessionDep, AuthDep, SessionDep, extract_token
 from ..context import AuthActionDepsDep, require_event_bus
-from ..schemas.auth import ChangePasswordRequest, ChangePasswordResponse, DebugEvent
+from ..schemas.auth import (
+    ChangePasswordRequest,
+    ChangePasswordResponse,
+    DebugEvent,
+    DebugFilterResponse,
+)
 from ..security import client_ip
 
 router = APIRouter()
 
 
-@router.post("/debug/filter-events")
+@router.post("/debug/filter-events", response_model=DebugFilterResponse)
 async def debug_filter_events(event: DebugEvent, session: AdminSessionDep) -> dict[str, str]:
     _ = session
     print(
