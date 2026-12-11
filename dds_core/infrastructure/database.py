@@ -142,6 +142,11 @@ CREATE INDEX IF NOT EXISTS idx_documents_building_object_code
 ON documents (building_object_code)
 """
 
+_SCHEMA_DOCUMENTS_LAST_MODIFIED_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_documents_last_modified
+ON documents (last_modified, doc_id)
+"""
+
 _SCHEMA_SUGGESTION_TERM = """
 CREATE TABLE IF NOT EXISTS suggestion_term (
     term TEXT PRIMARY KEY,
@@ -1052,7 +1057,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #        doc-level document_search_fts.
 #   31 — trigram tag_search_fts для substring-поиска тегов.
 #   32 — DWG effective text units, correlation metrics и FTS.
-CURRENT_SCHEMA_VERSION: int = 36
+CURRENT_SCHEMA_VERSION: int = 37
 MIN_SUPPORTED_SCHEMA_VERSION: int = 1
 
 
@@ -1290,6 +1295,8 @@ class DatabaseManager:
         # колонки.
         existing = self._db.execute("SELECT MAX(version) FROM schema_version")
         current_version = existing[0][0] if existing and existing[0][0] else 0
+        if current_version == 0 or current_version >= 37:
+            self._db.execute_write(_SCHEMA_DOCUMENTS_LAST_MODIFIED_INDEX)
 
         if current_version == 0 or current_version >= 7:
             self._db.ensure_table("scan_errors", _SCHEMA_SCAN_ERRORS)
@@ -2025,6 +2032,11 @@ class DatabaseManager:
                     _SCHEMA_DOCUMENT_NATIVE_VIEW,
                     *_SCHEMA_NATIVE_VIEW_TRIGGERS,
                 ],
+            ),
+            # Версия 37: покрывающий индекс для date_desc/date_asc.
+            (
+                37,
+                [_SCHEMA_DOCUMENTS_LAST_MODIFIED_INDEX.strip()],
             ),
         ]
 

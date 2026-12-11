@@ -90,3 +90,17 @@ def test_tags_only_filter_uses_tag_evidence_index(tmp_path: Path) -> None:
         assert "idx_tag_evidence_tag_doc" in plan or "idx_tag_evidence_doc" in plan
     finally:
         db.close()
+
+
+def test_document_date_sort_uses_covering_index(tmp_path: Path) -> None:
+    db = SQLiteAdapter(str(tmp_path / "plan_date.db"))
+    DatabaseManager(db).ensure_all()
+    try:
+        rows = db.execute(
+            "EXPLAIN QUERY PLAN "
+            "SELECT doc_id FROM documents ORDER BY last_modified DESC, doc_id LIMIT 50"
+        )
+        plan = " ".join(str(row[-1]) for row in rows).lower()
+        assert "idx_documents_last_modified" in plan
+    finally:
+        db.close()

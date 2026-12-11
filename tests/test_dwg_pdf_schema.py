@@ -23,7 +23,7 @@ def test_schema_v19_table_and_index(tmp_path: Path) -> None:
             "SELECT 1 FROM sqlite_master WHERE type='index' "
             "AND name='idx_document_dwg_pdf_links_pdf'"
         )
-        assert CURRENT_SCHEMA_VERSION == 36
+        assert CURRENT_SCHEMA_VERSION == 37
     finally:
         adapter.close()
 

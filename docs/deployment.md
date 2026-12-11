@@ -715,7 +715,7 @@ Build: `./tools/dwg_extract/build-windows.sh` (Windows cross-build on this stati
 ## Схема БД
 
 ```text
-CURRENT_SCHEMA_VERSION = 36
+CURRENT_SCHEMA_VERSION = 37
 ```
 
 v34 удаляет неактивный контур `dwg_text_*`. Перед миграцией рабочей БД

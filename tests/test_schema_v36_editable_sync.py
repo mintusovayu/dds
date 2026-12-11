@@ -51,7 +51,7 @@ def test_v36_migrates_table_to_view_and_backfills_native_rows(tmp_path: Path) ->
             "VALUES (35,datetime('now'),'test v35')"
         )
         manager.migrate()
-        assert manager.get_schema_version() == 36
+        assert manager.get_schema_version() >= 36
         assert (
             adapter.execute("SELECT type FROM sqlite_master WHERE name='document_native_files'")[0][
                 0

@@ -76,9 +76,10 @@
 
 ## Проверки после устранения
 
-- Full pytest: **1797 passed, 4 skipped** (`pytest-after-remediation2.log`).
-- Coverage: **80.03% line / 68.66% branch** — PASS
-  (`coverage-after-remediation.json`).
+- Full pytest: **1798 passed, 4 skipped** (`pytest-after-v37.log`).
+- Coverage: **80.03% line / 68.67% branch** — PASS
+  (`coverage-after-v37.json`).
+- Schema v37: covering index `documents(last_modified, doc_id)` for date sorts.
 - ruff / mypy / lint-imports / quality runner / vulture / markdown /
   docs-consistency — PASS.
 

@@ -184,7 +184,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/bootstrap/background_registry.py": 100,
         "dds_web/routers/scan.py": 900,
         "dds_web/security.py": 500,
-        "dds_core/infrastructure/database.py": 2206,
+        "dds_core/infrastructure/database.py": 2218,
         "dds_core/infrastructure/sqlite_tag_repository.py": 1284,
         "dds_core/domain/models.py": 1135,
         "dds_core/domain/events.py": 1001,
