@@ -1,0 +1,83 @@
+# Независимый аудит DDS — сводка
+
+Дата: 2026-12-11. Рабочее дерево авторитетно; аудит выполнялся независимыми
+подагентами и ведущим агентом read-only, затем выборочное устранение.
+
+## Отчёты
+
+- [architecture.md](architecture.md) — архитектура, унификация, native/editable,
+  PDF pipeline, DI, guardrails, документация.
+- [typing.md](typing.md) — типизация, Protocol/DTO, Any/getattr, error taxonomy,
+  API-контракты.
+- [tests.md](tests.md) — инвентаризация тестов, coverage, CI, изоляция,
+  контрактное покрытие, guardrails тестов.
+- [performance-cleanliness.md](performance-cleanliness.md) — чистота кода,
+  производительность, кэши, SQL-планы, мёртвый код.
+- [inventory.json](inventory.json) — машинные метрики AST.
+- [pytest-full.log](pytest-full.log) — baseline полного прогона.
+- [coverage.json](coverage.json) — baseline coverage.
+
+## Ключевые подтверждённые находки
+
+### P0
+
+1. `SqliteEditableFileRepository.archive_for_doc` распаковывал 1-колоночный
+   `SELECT file_path` в 6-полевой `NativeFileRecord` → `TypeError`; endpoint
+   `/editable/archive/tree` мог отдавать 500. Подтверждено runtime-пробой.
+2. CI unit-job запускал Chromium-E2E `test_supervisor_playwright` без
+   `playwright install`; bundle-test жёстко требовал `.venv/bin/python`.
+
+### P1
+
+- `ScanOrchestrator` — god-класс (1238 LOC, 31 метод).
+- Циклические импорты и приватные символы между DWG-роутерами.
+- Мутабельные кэши в `routers/dwg.py`; `_META_CACHE` без byte-cap и не используется.
+- Wrapper-детектор видел 29 из 36 шимов; production импортировал
+  `application.search_cursor`.
+- `IEventBus`/`IDatabase` были неполны → `hasattr`/`getattr`-обходы.
+- `getattr(deps, ...)` в роутерах поверх аннотированных frozen-dataclass.
+- 63 % JSON-роутов без `response_model`; 178 `HTTPException` против 39 `ApiError`.
+- Pydantic ↔ domain: 22 пары-дубля без parity-тестов.
+- Unix-socket рендера без timeout/cap; popularity `record_query` в request-path.
+- Coverage gate 80.02/68.62 при порогах 80/68 — почти без запаса.
+- Тесты вне mypy; глобальный monkeypatch `asyncio.run`; smoke зависит от порядка.
+- `docs/architecture.md` устарел; docs-consistency падал и не был в CI.
+
+## Что уже устранено в этой итерации
+
+- Исправлен `archive_for_doc` + regression-тест endpoint.
+- Chromium-E2E перенесён в `tests/smoke/`; восстановление env/класса;
+  bundle-test использует `sys.executable`.
+- Socket-клиент получил deadline, cap кадра и timeout `wait_closed`; добавлены
+  тесты timeout/oversize.
+- `record_query` перенесён в FastAPI `BackgroundTasks`.
+- Удалён мёртвый `_check_pixmap_limits`; render-worker проверяет encryption.
+- `getattr(deps, …)` заменён прямыми полями в ключевых роутерах.
+- `IEventBus.get_queue_stats` и `IDatabase.iter_rows` добавлены в контракты;
+  удалены `hasattr`/локальный `_EventBusWithStats`/`getattr`-fallback.
+- `OfficePdfPreviewService` типизирован вместо `object`; убраны 3 `type: ignore`.
+- Ужесточены/расширены architecture guardrails: wrapper-детектор 36, SQL
+  рекурсивный, новые бюджеты, dynamic budget ratchet.
+- `check_no_sql_in_contracts` теперь рекурсивно сканирует `domain/`.
+- docs-consistency и SQL/deprecation/module checks подключены к CI/pre-commit.
+- Исправлены vulture-находки и docs-consistency (2 timeout-ключа).
+- Обновлены ADR-039/индекс ADR-040.
+
+## Остающийся долг (не блокирует аудит, требует отдельных циклов)
+
+- Разбиение `ScanOrchestrator`, `database.py`, `models.py`.
+- Полная миграция 36 compatibility-shim и публичных `native_*` схем.
+- 165 tuple-row контрактов, 22 Pydantic/domain-дубля, 63 % роутов без
+  `response_model`, единый `DdsError`.
+- 112 «немых» `except Exception`, широкая оптимизация кэшей/индексов.
+- Включение tests в mypy, устранение глобального monkeypatch asyncio,
+  изоляция smoke, повышение coverage-запаса.
+- `testdata/` 2.4 ГБ не в git; корпуса/DWG skipif.
+
+## Проверки после устранения
+
+- Full pytest: **1797 passed, 4 skipped** (`pytest-after-remediation2.log`).
+- Coverage: **80.03% line / 68.66% branch** — PASS
+  (`coverage-after-remediation.json`).
+- ruff / mypy / lint-imports / quality runner / vulture / markdown /
+  docs-consistency — PASS.
