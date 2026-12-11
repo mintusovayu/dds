@@ -237,3 +237,19 @@
 - Release archive built and verified:
   `dist/dds-1.3.4.zip`, 1079 files.
 - `tools/target_prepare_windows.ps1` expected release SHA обновлён.
+
+## Final audit state (round 20)
+
+- Full pytest: **1805 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.20% line / 68.69% branch**.
+- `ruff`, `mypy` (383 files), quality runner, vulture, markdown,
+  architecture guard — passed.
+- Release `1.3.4` built/verified; target bundle
+  `dist/dds-1.3.4-target-deploy.zip` собран и проверен `unzip -t`.
+- Ключевые исправления: P0 archive fallback, schema v37, DWG
+  cache в application, scan_state repository, batch identifier/TQR,
+  typed scan/system/readiness contracts, scan finalization/secondary
+  coordinators, test isolation без глобального monkeypatch.
+- Остающийся долг: admin/status-часть ScanOrchestrator, 165 tuple-row
+  контрактов, error taxonomy (`HTTPException` vs `ApiError`), mypy для
+  тестов, startup DDL-транзакции и O(n)-обходы части кэшей.
