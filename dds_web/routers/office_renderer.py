@@ -18,7 +18,7 @@ async def office_renderer_status(request: Request) -> OfficeRendererStatusRespon
         return OfficeRendererStatusResponse(
             available=False,
             provider="native",
-            formats=[".docx", ".xlsx", ".xls"],
+            formats=[".docx", ".doc", ".xlsx", ".xls"],
         )
     status = await service.status()
     status["available"] = True

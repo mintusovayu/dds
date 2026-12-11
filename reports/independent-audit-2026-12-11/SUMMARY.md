@@ -338,3 +338,14 @@
   `IEditableFileRepository.for_doc` вместе с SQLite-реализациями.
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.29% line / 68.77% branch**.
+
+## Office preview UX + DOC support
+
+- Убрана верхняя полоса PDF-предпросмотра с «Скачать PDF» и
+  «Скачать оригинал»; страницы идут без служебной панели.
+- Убрана внешняя белая рамка/отступы `.doc-native-surface`;
+  PDF-страницы без border/shadow, sheet-панель получила точечные отступы.
+- Удалён fallback-label `NO`: Native-кнопка скрывается, если формат
+  не поддержан; для `.doc` показывается `DOC`.
+- LibreOffice fallback `/system/office-renderer` теперь объявляет `.doc`;
+  добавлен route-тест DOC → office_pdf.

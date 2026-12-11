@@ -22,7 +22,7 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    padding: 16px 20px;
+    padding: 0;
     background: var(--bg-canvas, #fff);
     color: var(--fg-primary);
 }
@@ -30,7 +30,9 @@
 .doc-native-surface[hidden] { display: none; }
 .doc-native-surface table { border-collapse: collapse; width: 100%; }
 .doc-native-surface td, .doc-native-surface th { border: 1px solid var(--border-color); padding: 4px 6px; }
-.doc-native-surface .native-sheet-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.doc-native-surface .native-file-picker { padding: 12px 14px 0; }
+.doc-native-surface .native-sheet-toolbar { padding: 10px 14px 0; }
+.doc-native-surface .native-sheet-tabs { display: flex; gap: 4px; margin: 8px 14px 10px; }
 .doc-native-surface .native-sheet-tab { border: 1px solid var(--border-color); background: var(--bg-input); color: var(--fg-primary); padding: 4px 8px; border-radius: 4px; }
 .doc-native-surface .native-sheet-tab.is-active { background: var(--bg-selected); color: var(--fg-accent); }
 
@@ -373,7 +375,7 @@
 .editable-tree__hint { padding: 3px 7px 4px; color: var(--fg-muted); font-size: 10px; line-height: 1.35; }
 .editable-tree__hint.is-error { color: var(--fg-error); }
 
-.doc-native-surface .native-sheet-body { overflow: auto; max-height: 72vh; border: 1px solid var(--border-color); border-radius: 6px; }
+.doc-native-surface .native-sheet-body { overflow: auto; max-height: 72vh; margin: 0 14px 14px; border: 1px solid var(--border-color); border-radius: 6px; }
 .doc-native-surface .native-sheet-body table { border-collapse: collapse; min-width: max-content; background: var(--bg-panel); }
 .doc-native-surface .native-sheet-body tr:first-child td { position: sticky; top: 0; background: var(--bg-subtle); z-index: 1; }
 .doc-native-surface .native-sheet-body.is-fit table { min-width: 0; width: 100%; }
@@ -387,8 +389,8 @@
 .doc-native-surface .native-office-pdf {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding-bottom: 16px;
+    gap: 0;
+    padding: 0;
 }
 .doc-native-surface .native-office-pdf__toolbar {
     position: sticky;
@@ -409,7 +411,7 @@
     max-width: 1100px;
     margin: 0 auto;
     background: #fff;
-    border: 1px solid var(--border-color);
-    border-radius: 2px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
 }

@@ -21,3 +21,18 @@ test("editable selection refreshes an already-open Native view", () => {
 test("editable selection has one refresh path (event, not duplicate direct call)", () => {
   assert.doesNotMatch(editable, /refreshForSelection\s*\(/);
 });
+
+test("PDF office preview has no download toolbar", () => {
+  const native = readFileSync(
+    new URL("../../dds_web/static/js/native_preview.js", import.meta.url),
+    "utf8"
+  );
+  assert.doesNotMatch(native, /native-office-pdf__toolbar/);
+  assert.doesNotMatch(native, /Скачать PDF/);
+  assert.doesNotMatch(native, /Скачать оригинал/);
+});
+
+test("editable format never renders a NO fallback badge", () => {
+  assert.doesNotMatch(editable, /"NO"/);
+  assert.match(editable, /docx\|doc\|xlsx/);
+});

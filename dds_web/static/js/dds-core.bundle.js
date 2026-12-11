@@ -12921,19 +12921,12 @@ var API = "/api/documents/";
         return "";
     }
 
-    function showNotice(container, text, url) {
+    function showNotice(container, text) {
         var notice = document.createElement("div");
         notice.className = "native-preview__notice";
         var label = document.createElement("span");
         label.textContent = text;
         notice.appendChild(label);
-        if (url) {
-            var link = document.createElement("a");
-            link.className = "btn btn--ghost btn--sm";
-            link.href = url;
-            link.textContent = "Скачать оригинал";
-            notice.appendChild(link);
-        }
         container.insertBefore(notice, container.firstChild);
     }
 
@@ -13037,30 +13030,6 @@ var API = "/api/documents/";
         container.innerHTML = "";
         var surface = document.createElement("div");
         surface.className = "native-office-pdf";
-        var toolbar = document.createElement("div");
-        toolbar.className = "native-sheet-toolbar native-office-pdf__toolbar";
-        var summary = document.createElement("span");
-        summary.className = "native-office-pdf__summary";
-        summary.textContent = "Страниц: " + String(payload.page_count || 0);
-        toolbar.appendChild(summary);
-        if (payload.pdf_url) {
-            var pdfLink = document.createElement("a");
-            pdfLink.className = "btn btn--ghost btn--sm";
-            pdfLink.href = payload.pdf_url;
-            pdfLink.target = "_blank";
-            pdfLink.rel = "noopener";
-            pdfLink.textContent = "Скачать PDF";
-            toolbar.appendChild(pdfLink);
-        }
-        var original = downloadUrl(docId, selected);
-        if (original) {
-            var originalLink = document.createElement("a");
-            originalLink.className = "btn btn--ghost btn--sm";
-            originalLink.href = original;
-            originalLink.textContent = "Скачать оригинал";
-            toolbar.appendChild(originalLink);
-        }
-        surface.appendChild(toolbar);
         (payload.pages || []).forEach(function (page) {
             var image = document.createElement("img");
             image.className = "native-office-pdf__page";
@@ -13072,7 +13041,7 @@ var API = "/api/documents/";
         });
         container.appendChild(surface);
         (payload.warnings || []).forEach(function (warning) {
-            showNotice(container, String(warning), "");
+            showNotice(container, String(warning));
         });
     }
 
@@ -13107,9 +13076,7 @@ var API = "/api/documents/";
             if (notices.some(function (w) { return /images omitted/i.test(String(w)); })) {
                 showNotice(
                     container,
-                    "Крупный DOCX: показаны только текст и таблицы, изображения опущены.",
-                    downloadUrl(docId, window.DdsEditableFormat
-                        ? window.DdsEditableFormat.getSelected(docId) : null)
+                    "Крупный DOCX: показаны только текст и таблицы, изображения опущены."
                 );
             }
         });
@@ -13231,17 +13198,16 @@ var API = "/api/documents/";
     }
 
     function fileLabel(file) {
-        var ext = extension(file).replace(/^\./, "").toUpperCase();
-        return ext || "NO";
+        return extension(file).replace(/^\./, "").toUpperCase();
     }
 
     function labelFor(selected) {
-        if (!selected) return "NO";
+        if (!selected) return "";
         if (selected.kind === "entry") {
             var ext = String(selected.entry.path || "").match(/\.([A-Za-z0-9]+)$/);
-            return ext && /^(docx|doc|xlsx|xlsm|xls)$/i.test(ext[1]) ? ext[1].toUpperCase() : "NO";
+            return ext && /^(docx|doc|xlsx|xlsm|xls)$/i.test(ext[1]) ? ext[1].toUpperCase() : "";
         }
-        return SUPPORTED_FILE_RE.test(extension(selected.file)) ? fileLabel(selected.file) : "NO";
+        return SUPPORTED_FILE_RE.test(extension(selected.file)) ? fileLabel(selected.file) : "";
     }
 
     function selectedForFile(file) {
@@ -13290,7 +13256,7 @@ var API = "/api/documents/";
             '" data-editable-key="' + escapeHtml(key) + '" title="' + escapeHtml(name) + '">' +
             '<span class="editable-tree__lead">' + (file ? fileIcon(file) : fileIcon({extension: ".docx"})) + "</span>" +
             '<span class="editable-tree__name">' + escapeHtml(visible) + "</span>" +
-            formatBadge(label) + "</button>";
+            (label ? formatBadge(label) : "") + "</button>";
     }
 
     function sameSelection(a, b) {
@@ -13457,15 +13423,15 @@ var API = "/api/documents/";
         var button = panel.querySelector('[data-view-mode="native"]');
         if (!button) return;
         var label = labelFor(state(docId).selected);
-        button.hidden = false;
-        button.disabled = label === "NO";
+        button.hidden = !label;
+        button.disabled = !label;
         button.textContent = label;
-        button.setAttribute("aria-label", label === "NO"
-            ? "Редактируемый формат не поддерживается"
-            : "Открыть редактируемый формат " + label);
-        button.title = label === "NO"
-            ? "Формат не поддерживается"
-            : "Открыть редактируемый формат " + label;
+        button.setAttribute("aria-label", label
+            ? "Открыть редактируемый формат " + label
+            : "Редактируемый формат не поддерживается");
+        button.title = label
+            ? "Открыть редактируемый формат " + label
+            : "Формат не поддерживается";
         button.dataset.editableFormat = label;
     }
 

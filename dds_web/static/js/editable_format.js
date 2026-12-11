@@ -35,17 +35,16 @@
     }
 
     function fileLabel(file) {
-        var ext = extension(file).replace(/^\./, "").toUpperCase();
-        return ext || "NO";
+        return extension(file).replace(/^\./, "").toUpperCase();
     }
 
     function labelFor(selected) {
-        if (!selected) return "NO";
+        if (!selected) return "";
         if (selected.kind === "entry") {
             var ext = String(selected.entry.path || "").match(/\.([A-Za-z0-9]+)$/);
-            return ext && /^(docx|doc|xlsx|xlsm|xls)$/i.test(ext[1]) ? ext[1].toUpperCase() : "NO";
+            return ext && /^(docx|doc|xlsx|xlsm|xls)$/i.test(ext[1]) ? ext[1].toUpperCase() : "";
         }
-        return SUPPORTED_FILE_RE.test(extension(selected.file)) ? fileLabel(selected.file) : "NO";
+        return SUPPORTED_FILE_RE.test(extension(selected.file)) ? fileLabel(selected.file) : "";
     }
 
     function selectedForFile(file) {
@@ -94,7 +93,7 @@
             '" data-editable-key="' + escapeHtml(key) + '" title="' + escapeHtml(name) + '">' +
             '<span class="editable-tree__lead">' + (file ? fileIcon(file) : fileIcon({extension: ".docx"})) + "</span>" +
             '<span class="editable-tree__name">' + escapeHtml(visible) + "</span>" +
-            formatBadge(label) + "</button>";
+            (label ? formatBadge(label) : "") + "</button>";
     }
 
     function sameSelection(a, b) {
@@ -261,15 +260,15 @@
         var button = panel.querySelector('[data-view-mode="native"]');
         if (!button) return;
         var label = labelFor(state(docId).selected);
-        button.hidden = false;
-        button.disabled = label === "NO";
+        button.hidden = !label;
+        button.disabled = !label;
         button.textContent = label;
-        button.setAttribute("aria-label", label === "NO"
-            ? "Редактируемый формат не поддерживается"
-            : "Открыть редактируемый формат " + label);
-        button.title = label === "NO"
-            ? "Формат не поддерживается"
-            : "Открыть редактируемый формат " + label;
+        button.setAttribute("aria-label", label
+            ? "Открыть редактируемый формат " + label
+            : "Редактируемый формат не поддерживается");
+        button.title = label
+            ? "Открыть редактируемый формат " + label
+            : "Формат не поддерживается";
         button.dataset.editableFormat = label;
     }
 

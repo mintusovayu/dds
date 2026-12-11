@@ -103,7 +103,9 @@ def test_readiness_reports_native_and_libreoffice() -> None:
     from dds_web.routers.office_renderer import office_renderer_status
 
     native = SimpleNamespace(
-        app=SimpleNamespace(state=SimpleNamespace(api_context=SimpleNamespace(office_pdf_service=None)))
+        app=SimpleNamespace(
+            state=SimpleNamespace(api_context=SimpleNamespace(office_pdf_service=None))
+        )
     )
     assert asyncio.run(office_renderer_status(native)).available is False
 
@@ -113,9 +115,7 @@ def test_readiness_reports_native_and_libreoffice() -> None:
 
     office = SimpleNamespace(
         app=SimpleNamespace(
-            state=SimpleNamespace(
-                api_context=SimpleNamespace(office_pdf_service=_Service())
-            )
+            state=SimpleNamespace(api_context=SimpleNamespace(office_pdf_service=_Service()))
         )
     )
     payload = asyncio.run(office_renderer_status(office))
@@ -150,9 +150,7 @@ def test_preview_pdf_route_and_page_etag(tmp_path: Path) -> None:
         api_executor=ThreadPoolExecutor(max_workers=1),
         event_bus=None,
     )
-    pdf_response = asyncio.run(
-        editable_office_preview_pdf("doc", file_id=5, deps=deps)
-    )
+    pdf_response = asyncio.run(editable_office_preview_pdf("doc", file_id=5, deps=deps))
     assert pdf_response.media_type == "application/pdf"
 
     request = Request({"type": "http", "headers": []})
@@ -168,9 +166,7 @@ def test_preview_pdf_route_and_page_etag(tmp_path: Path) -> None:
     from fastapi import HTTPException
 
     with pytest.raises(HTTPException):
-        asyncio.run(
-            editable_office_page("doc", 99, file_id=5, dpi=96, deps=deps, request=request)
-        )
+        asyncio.run(editable_office_page("doc", 99, file_id=5, dpi=96, deps=deps, request=request))
 
 
 def test_preview_payload_caps_pages(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -191,3 +187,30 @@ def test_preview_payload_caps_pages(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     assert payload["page_count"] == 3
     assert len(payload["pages"]) == 1
     assert payload["warnings"]
+
+
+def test_doc_route_returns_office_pdf_payload(tmp_path: Path) -> None:
+    class _DocRepo:
+        def list_for_doc(self, doc_id: str) -> list[dict]:
+            return [
+                {
+                    "id": 6,
+                    "doc_id": doc_id,
+                    "file_path": "legacy.doc",
+                    "file_name": "legacy.doc",
+                    "extension": ".doc",
+                }
+            ]
+
+    source = tmp_path / "legacy.doc"
+    source.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 32)
+    service = OfficePdfPreviewService(_Converter(), tmp_path / "cache")
+    deps = SimpleNamespace(
+        rd_directory=str(tmp_path),
+        editable_file_repository=_DocRepo(),
+        office_pdf_service=service,
+    )
+    payload = asyncio.run(native_document_preview("doc", file_id=6, deps=deps))
+    assert payload["kind"] == "office_pdf"
+    assert payload["page_count"] == 2
+    assert payload["pages"][0]["url"].endswith("/0/render?file_id=6")
