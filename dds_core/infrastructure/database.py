@@ -68,6 +68,11 @@ from enum import StrEnum
 
 from ..domain import config
 from ..domain.interfaces import IDatabase
+from .schema_indexes import (
+    _SCHEMA_DOCUMENTS_PATH_NOCASE_INDEX,
+    _SCHEMA_DOCUMENTS_TITLE_NOCASE_INDEX,
+    ensure_document_indexes,
+)
 from .wbs_backfill import WBS_BACKFILL
 
 # ----------------------------------------------------------------------
@@ -102,40 +107,9 @@ CREATE TABLE IF NOT EXISTS documents (
 )
 """
 
-_SCHEMA_DOCUMENTS_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_file_hash
-ON documents (file_hash)
-"""
-
-_SCHEMA_DOCUMENTS_PATH_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_file_path
-ON documents (file_path)
-"""
-_SCHEMA_DOCUMENTS_PATH_NOCASE_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_path_nocase
-ON documents (file_path COLLATE NOCASE)
-"""
 
 # Индексы для полей фильтрации
-_SCHEMA_DOCUMENTS_OBJECT_CODE_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_object_code
-ON documents (object_code)
-"""
 
-_SCHEMA_DOCUMENTS_DISCIPLINE_CODE_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_discipline_code
-ON documents (discipline_code)
-"""
-
-_SCHEMA_DOCUMENTS_DOCUMENT_TYPE_CODE_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_document_type_code
-ON documents (document_type_code)
-"""
-
-_SCHEMA_DOCUMENTS_UNMATCHED_FLAG_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_unmatched_flag
-ON documents (unmatched_flag)
-"""
 
 _SCHEMA_DOCUMENTS_BUILDING_OBJECT_CODE_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_documents_building_object_code
@@ -361,10 +335,6 @@ CREATE INDEX IF NOT EXISTS idx_tag_alias_tag
 ON tag_alias (tag)
 """
 
-_SCHEMA_DOCUMENTS_TITLE_NOCASE_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_title_nocase
-ON documents (doc_title COLLATE NOCASE)
-"""
 _SCHEMA_DOCUMENTS_BASENAME_NOCASE_INDEX = f"""
 CREATE INDEX IF NOT EXISTS idx_documents_basename_nocase
 ON documents ({_DOCUMENTS_BASENAME_EXPR} COLLATE NOCASE)
@@ -1271,15 +1241,7 @@ class DatabaseManager:
         """
         self._db.ensure_table("schema_version", _SCHEMA_VERSION_TABLE)
         self._db.ensure_table("documents", _SCHEMA_DOCUMENTS)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_INDEX)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_PATH_INDEX)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_PATH_NOCASE_INDEX)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_OBJECT_CODE_INDEX)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_DISCIPLINE_CODE_INDEX)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_DOCUMENT_TYPE_CODE_INDEX)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_UNMATCHED_FLAG_INDEX)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_TITLE_NOCASE_INDEX)
-        self._db.execute_write(_SCHEMA_DOCUMENTS_BASENAME_NOCASE_INDEX)
+        ensure_document_indexes(self._db, _SCHEMA_DOCUMENTS_BASENAME_NOCASE_INDEX)
         document_columns = {str(row[1]) for row in self._db.execute("PRAGMA table_info(documents)")}
         if "building_object_code" in document_columns:
             self._db.execute_write(_SCHEMA_DOCUMENTS_BUILDING_OBJECT_CODE_INDEX)

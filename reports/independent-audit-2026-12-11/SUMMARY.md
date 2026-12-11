@@ -272,3 +272,11 @@
   `dwg_timeout` и т.п.) сохранены.
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.23% line / 68.70% branch**.
+
+## Batched core index DDL (round 23)
+
+- Общие document-индексы вынесены в `schema_indexes.py` и создаются
+  одним `execute_write_many` (вместо 9 отдельных транзакций).
+- `database.py` уменьшился с 2218 до 2180 LOC, module budget PASS.
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.23% line / 68.70% branch**.
