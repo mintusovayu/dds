@@ -475,7 +475,7 @@ schema-first подход.
 ### Архитектурные нарушения/риски
 
 1. **`Any`-порт enrichment**:
-   [`dwg_scene_service.py:28`](../../dds_core/application/dwg_scene_service.py#L28)
+   [`dwg_scene_service.py:28`](../../dds_core/application/dwg/scene_service.py#L28)
    `text_renderer: Any` — application layer не имеет контракта.
 2. **Domain знает о presentation-эвристиках**: `таблица`, `vp`,
    largest viewport, page clip.
