@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException, Query
 from ..api_errors import ApiError
 from ..context import DocumentDepsDep
 from ..documents import resolve_document_file, resolve_dwg_source
+from ..schemas.dwg import DwgPayloadResponse
 from .dwg_common import (
     _executor,
     _extract_layout,
@@ -76,7 +77,7 @@ async def dwg_mesh(
     return payload
 
 
-@router.get("/documents/{doc_id}/dwg/bootstrap")
+@router.get("/documents/{doc_id}/dwg/bootstrap", response_model=DwgPayloadResponse)
 async def dwg_bootstrap(
     doc_id: str,
     layout: str = Query(default="auto", min_length=1, max_length=128),
@@ -125,7 +126,7 @@ async def dwg_bootstrap(
     return payload
 
 
-@router.get("/documents/{doc_id}/dwg/meta")
+@router.get("/documents/{doc_id}/dwg/meta", response_model=DwgPayloadResponse)
 async def dwg_meta(
     doc_id: str,
     file_id: int | None = Query(default=None, ge=1),
@@ -163,7 +164,7 @@ async def dwg_meta(
     return {**validated, "doc_id": doc_id}
 
 
-@router.get("/documents/{doc_id}/dwg/scene")
+@router.get("/documents/{doc_id}/dwg/scene", response_model=DwgPayloadResponse)
 async def dwg_scene(
     doc_id: str,
     layout: str = Query(default="Model", min_length=1, max_length=128),
@@ -213,7 +214,7 @@ async def dwg_scene(
     return payload
 
 
-@router.get("/documents/{doc_id}/dwg/overlay-check")
+@router.get("/documents/{doc_id}/dwg/overlay-check", response_model=DwgPayloadResponse)
 async def dwg_overlay_check(
     doc_id: str,
     layout: str = Query(default="Model", min_length=1, max_length=128),
@@ -249,7 +250,7 @@ async def dwg_overlay_check(
     }
 
 
-@router.get("/documents/{doc_id}/dwg/tiles/{z}/{x}/{y}")
+@router.get("/documents/{doc_id}/dwg/tiles/{z}/{x}/{y}", response_model=DwgPayloadResponse)
 async def dwg_tile(
     doc_id: str,
     z: int,

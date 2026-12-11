@@ -14,3 +14,7 @@ class PlotStyleResponse(BaseModel):
 
 class DwgMetricsResponse(RootModel[dict[str, object]]):
     """Scene service metric counters (implementation-specific keys)."""
+
+
+class DwgPayloadResponse(RootModel[dict[str, object]]):
+    """Extractor-specific DWG scene/bootstrap/meta payload."""

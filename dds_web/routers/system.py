@@ -24,10 +24,13 @@ from ..process_metrics import collect_process_metrics
 from ..render_telemetry import read_render_events
 from ..runtime_snapshot import build_runtime_snapshot
 from ..schemas.system import (
+    DiagnosticsResponse,
     HealthResponse,
     ReadyResponse,
+    RuntimeSnapshotResponse,
     SystemAlertsResponse,
     SystemConnectionResponse,
+    SystemMetricsResponse,
     TelemetryEventsResponse,
 )
 from ..supervisor_client import fetch_supervisor_telemetry
@@ -61,10 +64,8 @@ async def readyz(*, deps: SystemDepsDep) -> ReadyResponse:
     )
     active_health = health.get("active", health)
     if active_health.get("error") or not active_health.get("exists"):
-        raise ApiError(
-            status_code=503,
-            detail=f"БД не готова: {active_health.get('error') or 'файл не найден'}",
-        )
+        error = active_health.get("error") or "файл не найден"
+        raise ApiError(status_code=503, detail=f"БД не готова: {error}")
     # Public readiness must not disclose deployment layout or corpus size.
     # Path/schema/count remain available via the admin database health route.
     return ReadyResponse(status="ready")
@@ -93,7 +94,7 @@ async def system_connection(request: Request) -> SystemConnectionResponse:
     return SystemConnectionResponse.model_validate(payload)
 
 
-@router.get("/system/metrics")
+@router.get("/system/metrics", response_model=SystemMetricsResponse)
 async def system_metrics(
     *,
     request: Request,
@@ -194,7 +195,7 @@ async def system_alerts(
     return SystemAlertsResponse(alerts=alerts if isinstance(alerts, list) else [])
 
 
-@router.get("/runtime/snapshot")
+@router.get("/runtime/snapshot", response_model=RuntimeSnapshotResponse)
 async def runtime_snapshot(
     *,
     request: Request,
@@ -274,7 +275,7 @@ async def telemetry_events(
     return TelemetryEventsResponse(events=ring.snapshot(limit), stats=ring.stats())
 
 
-@router.get("/diagnostics")
+@router.get("/diagnostics", response_model=DiagnosticsResponse)
 async def get_diagnostics(
     *,
     deps: SystemDepsDep,

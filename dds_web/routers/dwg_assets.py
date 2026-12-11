@@ -11,7 +11,7 @@ from fastapi.responses import Response
 
 from ..api_errors import ApiError
 from ..context import DocumentDepsDep
-from ..schemas.dwg import DwgMetricsResponse, PlotStyleResponse
+from ..schemas.dwg import DwgMetricsResponse, DwgPayloadResponse, PlotStyleResponse
 from .dwg_common import (
     _asset_service,
     _executor,
@@ -123,7 +123,7 @@ async def dwg_image(
     return Response(content=content, media_type=media, headers=headers)
 
 
-@router.get("/documents/{doc_id}/dwg/pdf-pair")
+@router.get("/documents/{doc_id}/dwg/pdf-pair", response_model=DwgPayloadResponse)
 async def dwg_pdf_pair(
     doc_id: str,
     layout: str = Query(default="Model", min_length=1, max_length=128),

@@ -323,3 +323,11 @@
 - `POST /system/tqr-registry/upload` → `TqrRegistryUploadResponse`.
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.27% line / 68.72% branch**.
+
+## Typed DWG payload responses (round 29)
+
+- `/dwg/bootstrap`, `/dwg/meta`, `/dwg/scene`, `/dwg/overlay-check`,
+  `/dwg/tiles/*`, `/dwg/pdf-pair` получили `DwgPayloadResponse`
+  (`RootModel[dict[str, object]]`).
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.27% line / 68.70% branch**.
