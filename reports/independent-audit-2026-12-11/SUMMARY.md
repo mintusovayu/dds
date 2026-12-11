@@ -121,3 +121,11 @@
 - Добавлены parity-тесты `tests/test_schema_parity.py`.
 - Full pytest: **1801 passed, 4 skipped**.
 - Coverage: **80.07% line / 68.70% branch**.
+
+## DWG cache в application-слое (round 8)
+
+- Bounded mesh/payload LRU вынесен из `dds_web/routers/dwg_common.py`
+  в `dds_core/application/dwg/scene_cache.py` (`DwgSceneCache`).
+- Добавлены тесты eviction по entries/bytes и clear/stats.
+- Full pytest: **1803 passed, 4 skipped**.
+- Coverage: **80.13% line / 68.79% branch**.

@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 
 from dds_core.application.dwg.overlay_service import OverlayCheck, check_overlay
+from dds_core.application.dwg.scene_cache import DWG_SCENE_CACHE
 from dds_core.domain.dwg import DwgExtractorError, DwgLimits
 from dds_core.domain.dwg_artifacts import (
     DwgArtifactContractError,
@@ -24,8 +25,6 @@ from .dwg_common import (
     _query_tile,
     _service,
     _with_dwg_slot,
-    mesh_cached,
-    store_mesh,
 )
 
 router = APIRouter()
@@ -46,7 +45,7 @@ async def dwg_mesh(
     limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
     stat = path.stat()
     cache_key = (str(path), stat.st_mtime_ns, stat.st_size, max_triangles)
-    cached = mesh_cached(cache_key)
+    cached = DWG_SCENE_CACHE.get_mesh(cache_key)
     if cached is not None:
         return cached
     try:
@@ -72,7 +71,7 @@ async def dwg_mesh(
         raise HTTPException(status_code=500, detail="DWG mesh extraction failed") from exc
     if not isinstance(payload, dict):
         raise HTTPException(status_code=500, detail="DWG mesh payload is invalid")
-    store_mesh(cache_key, payload)
+    DWG_SCENE_CACHE.put_mesh(cache_key, payload)
     return payload
 
 

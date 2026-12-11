@@ -7,21 +7,19 @@ Keeping these out of ``dwg`` removes the router-level import cycle:
 from __future__ import annotations
 
 import asyncio
-import threading
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Executor
 from pathlib import Path
 from typing import TypeVar
 
 from dds_core.application.dwg.asset_service import DwgAssetService
+from dds_core.application.dwg.scene_cache import DWG_SCENE_CACHE
 from dds_core.application.dwg.scene_service import (
     DwgSceneError,
     DwgSceneNotFoundError,
     DwgSceneTimeoutError,
     DwgSceneTooLargeError,
 )
-from dds_core.domain.dwg_artifacts import DwgMeshArtifact
 from dds_core.domain.dwg_scene import DwgSceneArtifact, IDwgSceneService
 from dds_core.domain.events import DwgSceneFailed
 from dds_web.api_errors import ApiError, ErrorCode
@@ -31,46 +29,6 @@ from ..context import DocumentDeps
 from ..documents import resolve_dwg_source, resolve_native_file
 
 _T = TypeVar("_T")
-
-_MESH_CACHE: OrderedDict[tuple[str, int, int, int], DwgMeshArtifact] = OrderedDict()
-_MESH_LOCK = threading.Lock()
-_MESH_MAX_ENTRIES = 2
-_MESH_MAX_BYTES = 256 * 1024 * 1024
-_MESH_BYTES = 0
-
-_PAYLOAD_CACHE: OrderedDict[tuple[object, ...], tuple[dict, bool]] = OrderedDict()
-_PAYLOAD_LOCK = threading.Lock()
-_PAYLOAD_MAX_ENTRIES = 16
-_PAYLOAD_MAX_BYTES = 64 * 1024 * 1024
-_PAYLOAD_BYTES = 0
-
-
-def _mesh_weight(payload: DwgMeshArtifact) -> int:
-    return max(1024, int(payload.get("stats", {}).get("triangles", 0)) * 100)
-
-
-def mesh_cached(key: tuple[str, int, int, int]) -> DwgMeshArtifact | None:
-    with _MESH_LOCK:
-        cached = _MESH_CACHE.get(key)
-        if cached is not None:
-            _MESH_CACHE.move_to_end(key)
-        return cached
-
-
-def store_mesh(key: tuple[str, int, int, int], payload: DwgMeshArtifact) -> None:
-    global _MESH_BYTES
-    weight = _mesh_weight(payload)
-    if weight > _MESH_MAX_BYTES:
-        return
-    with _MESH_LOCK:
-        _MESH_CACHE[key] = payload
-        _MESH_CACHE.move_to_end(key)
-        _MESH_BYTES += weight
-        while len(_MESH_CACHE) > _MESH_MAX_ENTRIES or _MESH_BYTES > _MESH_MAX_BYTES:
-            if len(_MESH_CACHE) <= 1:
-                break
-            _, old_payload = _MESH_CACHE.popitem(last=False)
-            _MESH_BYTES -= _mesh_weight(old_payload)
 
 
 def _asset_service(deps: DocumentDeps) -> DwgAssetService:
@@ -162,38 +120,6 @@ async def _extract_layout(
         raise HTTPException(status_code=500, detail="DWG scene extraction failed") from exc
 
 
-def _cached_payload(key: tuple[object, ...]) -> tuple[dict, bool] | None:
-    with _PAYLOAD_LOCK:
-        cached = _PAYLOAD_CACHE.get(key)
-        if cached is not None:
-            _PAYLOAD_CACHE.move_to_end(key)
-            return cached
-    return None
-
-
-def _payload_weight(payload: dict) -> int:
-    stats = payload.get("stats") or {}
-    count = stats.get("entities") if isinstance(stats, dict) else 0
-    return max(1024, int(count or 0) * 900)
-
-
-def _remember_payload(key: tuple[object, ...], value: tuple[dict, bool]) -> tuple[dict, bool]:
-    global _PAYLOAD_BYTES
-    weight = _payload_weight(value[0])
-    if weight > _PAYLOAD_MAX_BYTES:
-        return value
-    with _PAYLOAD_LOCK:
-        _PAYLOAD_CACHE[key] = value
-        _PAYLOAD_CACHE.move_to_end(key)
-        _PAYLOAD_BYTES += weight
-        while len(_PAYLOAD_CACHE) > _PAYLOAD_MAX_ENTRIES or _PAYLOAD_BYTES > _PAYLOAD_MAX_BYTES:
-            if len(_PAYLOAD_CACHE) <= 1:
-                break
-            _, (old, _) = _PAYLOAD_CACHE.popitem(last=False)
-            _PAYLOAD_BYTES -= _payload_weight(old)
-    return value
-
-
 def _layout_artifact(
     service: IDwgSceneService, scene: DwgSceneArtifact, layout: str
 ) -> DwgSceneArtifact:
@@ -210,11 +136,13 @@ def _query_scene(
     min_span: float,
 ) -> tuple[dict, bool]:
     key = (scene.file_sha256, layout, bbox, limit, min_span)
-    cached = _cached_payload(key)
+    cached = DWG_SCENE_CACHE.get_payload(key)
     if cached is not None:
         return cached
     filtered, truncated = service.query(scene, layout, bbox, limit, min_span)
-    return _remember_payload(key, (filtered.to_payload(), truncated))
+    value = (filtered.to_payload(), truncated)
+    DWG_SCENE_CACHE.put_payload(key, value)
+    return value
 
 
 def _query_tile(
@@ -229,11 +157,12 @@ def _query_tile(
 ) -> tuple[dict, bool, tuple[float, float, float, float]]:
     bbox = _layout_artifact(service, scene, layout).tile_bbox(z, x, y)
     key = (scene.file_sha256, layout, bbox, limit, min_span)
-    cached = _cached_payload(key)
+    cached = DWG_SCENE_CACHE.get_payload(key)
     if cached is not None:
         return cached[0], cached[1], bbox
     filtered, truncated = service.query(scene, layout, bbox, limit, min_span)
-    payload, truncated = _remember_payload(key, (filtered.to_payload(), truncated))
+    payload = filtered.to_payload()
+    DWG_SCENE_CACHE.put_payload(key, (payload, truncated))
     return payload, truncated, bbox
 
 
