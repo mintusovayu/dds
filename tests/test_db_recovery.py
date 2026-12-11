@@ -24,9 +24,13 @@ def test_recovery_path_is_separate(tmp_path: Path) -> None:
 
 
 def test_configure_recovery_sets_env(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.delenv("DDS_DB_PATH_OVERRIDE", raising=False)
-    monkeypatch.delenv("DDS_ORIGINAL_DB_PATH", raising=False)
-    monkeypatch.delenv("DDS_DB_DEGRADED_REASON", raising=False)
+    for key in (
+        "DDS_DB_PATH_OVERRIDE",
+        "DDS_ORIGINAL_DB_PATH",
+        "DDS_DB_DEGRADED_REASON",
+        "DDS_RECOVERY_SOURCE",
+    ):
+        monkeypatch.setenv(key, "")
     path = configure_recovery(str(tmp_path / "bad.db"), "test")
     assert os.environ["DDS_DB_PATH_OVERRIDE"] == path
     assert os.environ["DDS_ORIGINAL_DB_PATH"].endswith("bad.db")
@@ -78,7 +82,7 @@ def test_configure_recovery_uses_latest_backup(tmp_path: Path, monkeypatch) -> N
     finally:
         adapter.close()
     for key in ("DDS_DB_PATH_OVERRIDE", "DDS_ORIGINAL_DB_PATH", "DDS_RECOVERY_SOURCE"):
-        monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv(key, "")
     recovery = configure_recovery(str(original), "test")
     try:
         assert Path(recovery).is_file()

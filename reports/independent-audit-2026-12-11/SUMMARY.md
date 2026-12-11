@@ -184,3 +184,18 @@
 
 - Добавлен `tests/test_app_factory.py` для multi-worker uvicorn target
   (`dds_web.app_factory`).
+
+## Test isolation without global monkeypatch (round 14)
+
+- Удалён глобальный monkeypatch `asyncio.run`/`Runner.run` из
+  `tests/conftest.py`.
+- Smoke-тесты детерминированно запускаются последними через
+  `pytest_collection_modifyitems`; unit/integration не видят
+  оставшийся Playwright event loop.
+- Устранена реальная утечка env из `test_db_recovery`:
+  `DDS_DB_PATH_OVERRIDE`, `DDS_ORIGINAL_DB_PATH`,
+  `DDS_DB_DEGRADED_REASON`, `DDS_RECOVERY_SOURCE` восстанавливаются
+  через `monkeypatch`.
+- Full pytest: **1805 passed, 4 skipped, 8 warnings**
+  (было 14 warnings).
+- Coverage: **80.18% line / 68.75% branch**.
