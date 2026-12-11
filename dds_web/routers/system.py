@@ -138,7 +138,7 @@ async def system_metrics(
     sse_bus_stats = deps.sse_event_bus.get_queue_stats() if deps.sse_event_bus is not None else None
     pool_stats = None
     try:
-        pool_stats = deps.scan_orchestrator.get_pool_stats()
+        pool_stats = deps.db_pool_stats()
     except Exception:
         pool_stats = {}
     tag_index_stats = None
@@ -286,7 +286,7 @@ async def get_diagnostics(
     if deps.event_bus is not None:
         result["event_bus"] = deps.event_bus.get_queue_stats()
     result["search_capabilities"] = sorted(deps.search_engine.get_backend_capabilities())
-    result["db_pool"] = deps.scan_orchestrator.get_pool_stats()
+    result["db_pool"] = deps.db_pool_stats()
     if deps.word_index_cache is not None:
         result["word_index_cache"] = deps.word_index_cache.get_stats()
     if deps.render_cache is not None:

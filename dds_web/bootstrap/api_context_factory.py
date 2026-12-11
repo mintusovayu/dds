@@ -170,6 +170,7 @@ def create_api_context(
         editable_file_repository=components.editable_file_repository,
         database_maintenance_service=components.database_maintenance_service,
         database_mode="recovery" if db_override else "normal",
+        db_pool_stats=components.db.get_pool_stats,
         active_db_path=components.db.get_db_path(),
         original_db_path=original_db_path,
         degraded_reason=degraded_reason,

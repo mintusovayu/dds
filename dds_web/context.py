@@ -83,6 +83,7 @@ class APIContext:
         native_file_repository: INativeFileRepository | None = None,
         editable_file_repository: IEditableFileRepository | None = None,
         database_maintenance_service: IDatabaseMaintenanceService | None = None,
+        db_pool_stats: Callable[[], dict[str, object]] | None = None,
         database_mode: str = "normal",
         active_db_path: str = "",
         original_db_path: str = "",
@@ -143,6 +144,7 @@ class APIContext:
         self.editable_file_repository = editable_file_repository
         self.database_maintenance_service = database_maintenance_service
         self.database_mode = database_mode
+        self.db_pool_stats = db_pool_stats or (lambda: {})
         self.active_db_path = active_db_path
         self.original_db_path = original_db_path
         self.degraded_reason = degraded_reason
@@ -262,6 +264,7 @@ class SystemDeps:
     enrichment_cache: SearchEnrichmentCache | None = None
     cache_budget: CacheBudget | None = None
     telemetry_ring: TelemetryRing | None = None
+    db_pool_stats: Callable[[], dict[str, object]] = lambda: {}
 
 
 @dataclass(frozen=True)
@@ -443,6 +446,7 @@ def get_system_deps(ctx: APIContext = Depends(get_context)) -> SystemDeps:
         active_db_path=ctx.active_db_path,
         original_db_path=ctx.original_db_path,
         degraded_reason=ctx.degraded_reason,
+        db_pool_stats=ctx.db_pool_stats,
         recovery_source=ctx.recovery_source,
         tqr_registry_importer=ctx.tqr_registry_importer,
         scan_error_repository=ctx.scan_error_repository,

@@ -304,3 +304,13 @@
   `objects`/`disciplines`/`document_types` (alias `documentTypes`).
 - Full pytest: **1806 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.25% line / 68.69% branch**.
+
+## Application no longer depends on IDatabase (round 27)
+
+- `ScanOrchestrator` больше не принимает `IDatabase` и не отдаёт
+  `get_pool_stats`; пул-статистика передаётся в `SystemDeps`
+  как callable из composition root.
+- `dds_core/application/scan/scan_orchestrator.py` больше не импортирует
+  infrastructure-facing `IDatabase`.
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.26% line / 68.72% branch**.

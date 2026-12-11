@@ -103,13 +103,11 @@ def test_secondary_recovery_and_run_delegate() -> None:
     assert obj._current_correlation_id == "c"
 
 
-def test_pool_stats_and_remove_document() -> None:
+def test_remove_document_delegates() -> None:
     calls = []
     obj = _obj(
-        _db=SimpleNamespace(get_pool_stats=lambda: {"size": 1}),
         _indexer=SimpleNamespace(remove_document=lambda doc_id: calls.append(doc_id)),
     )
-    assert obj.get_pool_stats() == {"size": 1}
     obj.remove_document("d1")
     assert calls == ["d1"]
 
@@ -117,7 +115,6 @@ def test_pool_stats_and_remove_document() -> None:
 def test_constructor_wires_services() -> None:
     state = SimpleNamespace()
     obj = ScanOrchestrator(
-        db=SimpleNamespace(),
         scan_state_repository=state,
         scanner=SimpleNamespace(),
         hasher=SimpleNamespace(),

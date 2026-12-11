@@ -134,7 +134,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ...domain import config
-from ...domain.database import IDatabase
 from ...domain.documents import ITextExtractor, ITextIndexer
 from ...domain.event_bus import IEventBus
 from ...domain.events import (
@@ -261,7 +260,6 @@ class ScanOrchestrator:
     Пример использования::
 
         orchestrator = ScanOrchestrator(
-            db=db_adapter,
             scanner=directory_scanner,
             hasher=file_hasher,
             text_extractor=pymupdf_extractor,
@@ -369,7 +367,6 @@ class ScanOrchestrator:
 
     def __init__(
         self,
-        db: IDatabase,
         scan_state_repository: IScanStateRepository,
         scanner: IScanner,
         hasher: IHasher,
@@ -449,7 +446,6 @@ class ScanOrchestrator:
         |                      | ошибки не сохраняются.               |
         +----------------------+--------------------------------------+
         """
-        self._db = db
         self._scan_state_repository = scan_state_repository
         self._scan_status_service = ScanStatusService(scan_state_repository)
         self._scan_owner_id = f"{socket.gethostname()}:{os.getpid()}"
@@ -1012,17 +1008,6 @@ class ScanOrchestrator:
     # ------------------------------------------------------------------
     # Методы-делегаты для диагностического API
     # ------------------------------------------------------------------
-
-    def get_pool_stats(self) -> dict:
-        """
-        Возвращает статистику пула соединений БД для диагностики.
-
-        Делегирует вызов методу ``get_pool_stats`` объекта ``_db``.
-
-        Returns:
-            Словарь со статистикой пула соединений.
-        """
-        return self._db.get_pool_stats()
 
     def remove_document(self, doc_id: str) -> None:
         """

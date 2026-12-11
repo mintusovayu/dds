@@ -46,7 +46,6 @@ def _deps(tmp_path: Path, **overrides) -> SystemDeps:
         "scan_executor": ThreadPoolExecutor(max_workers=1),
         "scan_orchestrator": SimpleNamespace(
             get_scan_status=lambda: SimpleNamespace(status=SimpleNamespace(value="idle")),
-            get_pool_stats=lambda: {"size": 1},
         ),
         "search_engine": SimpleNamespace(get_backend_capabilities=lambda: ["fts5"]),
         "config_path": str(tmp_path / "config.json"),
@@ -61,6 +60,7 @@ def _deps(tmp_path: Path, **overrides) -> SystemDeps:
         "original_db_path": str(tmp_path / "original.db"),
         "degraded_reason": "",
         "recovery_source": "",
+        "db_pool_stats": lambda: {"size": 1},
         "rd_directory_setter": lambda _value: None,
     }
     base.update(overrides)
@@ -129,6 +129,8 @@ def test_diagnostics_collects_stats(tmp_path: Path) -> None:
     assert data["render_cache"] == {"entries": 1, "evictions": 2}
     assert data["search_enrichment_cache"] == {"flags": 3, "evictions": 4}
     assert data["cache_budget"] == {"used": 5, "limit": 10}
+    assert "process" in data
+    assert data["process"]["memory_limit_mb"] >= 0
     _close(deps)
 
 

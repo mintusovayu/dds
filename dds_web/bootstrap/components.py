@@ -157,9 +157,7 @@ def open_database(db_path: str, event_bus: IEventBus) -> tuple[SQLiteAdapter, Da
     return db, database_manager
 
 
-def bootstrap_data(
-    db: SQLiteAdapter, dds_config: dict[str, Any]
-) -> tuple[bool, Path | None]:
+def bootstrap_data(db: SQLiteAdapter, dds_config: dict[str, Any]) -> tuple[bool, Path | None]:
     """Seed reference data and the TQR registry into an opened database."""
     reference_data_path = dds_config.get(
         "reference_data_path",
@@ -428,7 +426,6 @@ def create_components(
     )
 
     scan_orchestrator = ScanOrchestrator(
-        db=db,
         scan_state_repository=SqliteScanStateRepository(db),
         scanner=scanner,
         hasher=hasher,
