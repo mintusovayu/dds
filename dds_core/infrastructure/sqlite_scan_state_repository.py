@@ -85,6 +85,13 @@ class SqliteScanStateRepository:
         )
         return tuple(rows[0]) if rows else None
 
+    def set_total_files(self, scan_id: int, total_files: int) -> None:
+        """Persist the number of files discovered for a scan."""
+        self._db.execute_write(
+            "UPDATE scan_state SET total_files = ? WHERE scan_id = ?",
+            (max(0, int(total_files)), scan_id),
+        )
+
     def touch_scan(self, scan_id: int, heartbeat_at: str) -> None:
         self._db.execute_write(
             "UPDATE scan_state SET heartbeat_at = ?, state_version = state_version + 1 "
@@ -94,8 +101,7 @@ class SqliteScanStateRepository:
 
     def request_cancel(self, scan_id: int) -> None:
         self._db.execute_write(
-            "UPDATE scan_state SET cancel_requested = 1 "
-            "WHERE scan_id = ? AND status = 'running'",
+            "UPDATE scan_state SET cancel_requested = 1 WHERE scan_id = ? AND status = 'running'",
             (scan_id,),
         )
 
@@ -114,9 +120,7 @@ class SqliteScanStateRepository:
         rows = self._db.execute("SELECT COUNT(*) FROM documents")
         return int(rows[0][0]) if rows else 0
 
-    def create_scan(
-        self, phase: str, started_at: str, owner_id: str = ""
-    ) -> int:
+    def create_scan(self, phase: str, started_at: str, owner_id: str = "") -> int:
         return self._db.execute_write_returning_id(
             "INSERT INTO scan_state "
             "(phase, status, started_at, completed_at, total_files, "
@@ -135,9 +139,7 @@ class SqliteScanStateRepository:
         current_file: str,
         errors: int,
     ) -> None:
-        current = self._db.execute(
-            "SELECT status FROM scan_state WHERE scan_id = ?", (scan_id,)
-        )
+        current = self._db.execute("SELECT status FROM scan_state WHERE scan_id = ?", (scan_id,))
         if current:
             validate_scan_transition(str(current[0][0]), status)
         self._db.execute_write(

@@ -170,3 +170,14 @@
 - Убраны неструктурированные `dict`-ответы на этих JSON-маршрутах.
 - Full pytest: **1804 passed, 4 skipped**.
 - Coverage: **80.16% line / 68.74% branch**.
+
+## Scan state через repository (round 13)
+
+- `DirectoryScanProducer` больше не пишет `UPDATE scan_state` напрямую.
+- `IScanStateRepository.set_total_files()` + SQLite-реализация.
+- `ScanPipeline` принимает optional `scan_state_repository`; orchestrator
+  передаёт его, тестовые конструкторы без репозитория сохраняют старое
+  поведение без записи.
+- Удалён legacy allowlist для `scan/scan_directory.py` в architecture guard.
+- Full pytest: **1804 passed, 4 skipped**.
+- Coverage: **80.17% line / 68.75% branch**.

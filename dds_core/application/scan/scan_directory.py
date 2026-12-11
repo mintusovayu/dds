@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...domain import config
-from ...domain.database import IDatabase
 from ...domain.event_bus import IEventBus
 from ...domain.models import ScanStatus
+from ...domain.repositories import IScanStateRepository
 from ...domain.scanning import IScanner
 from ..async_utils import run_blocking_in_executor
 from ..progress_tracker import ScanProgressTracker
@@ -38,14 +38,14 @@ class DirectoryScanProducer:
         executor: Executor | None,
         event_bus: IEventBus,
         tracker: ScanProgressTracker,
-        db: IDatabase,
         max_hash_workers: int,
+        scan_state_repository: IScanStateRepository | None,
     ) -> None:
         self._scanner = scanner
         self._scan_executor = executor
         self._event_bus = event_bus
         self._tracker = tracker
-        self._db = db
+        self._scan_state_repository = scan_state_repository
         self._max_hash_workers = max_hash_workers
 
     async def produce(
@@ -89,12 +89,13 @@ class DirectoryScanProducer:
         self._tracker.set_stage("hashing")
         self._tracker.publish_throttled(scan_id, "hashing", force=True)
 
-        await run_blocking_in_executor(
-            self._scan_executor,
-            self._db.execute_write,
-            "UPDATE scan_state SET total_files = ? WHERE scan_id = ?",
-            (len(files), scan_id),
-        )
+        if self._scan_state_repository is not None:
+            await run_blocking_in_executor(
+                self._scan_executor,
+                self._scan_state_repository.set_total_files,
+                scan_id,
+                len(files),
+            )
 
         for file_path in files:
             if not await put_or_cancel(file_queue, file_path, cancel_event):

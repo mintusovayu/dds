@@ -176,7 +176,6 @@ from concurrent.futures import Executor
 from typing import Any, TypeVar
 
 from ...domain import config
-from ...domain.database import IDatabase
 from ...domain.documents import ITextExtractor, ITextIndexer
 from ...domain.event_bus import IEventBus
 from ...domain.models import (
@@ -187,6 +186,7 @@ from ...domain.models import (
 from ...domain.repositories import (
     IScanErrorRepository,
     IScanMetricsRepository,
+    IScanStateRepository,
 )
 from ...domain.scanning import (
     IDocumentCache,
@@ -375,7 +375,6 @@ class ScanPipeline:
 
     def __init__(
         self,
-        db: IDatabase,
         scanner: IScanner,
         hasher: IHasher,
         text_extractor: ITextExtractor,
@@ -389,6 +388,7 @@ class ScanPipeline:
         document_cache: IDocumentCache | None = None,
         scan_error_repository: IScanErrorRepository | None = None,
         scan_metrics_repository: IScanMetricsRepository | None = None,
+        scan_state_repository: IScanStateRepository | None = None,
     ) -> None:
         """
         Инициализирует конвейер параллельного сканирования.
@@ -424,9 +424,6 @@ class ScanPipeline:
         +----------------------+--------------------------------------+
         | Параметр             | Описание                             |
         +======================+======================================+
-        | ``db``               | Реализация ``IDatabase`` для доступа |
-        |                      | к БД (read-операции).                |
-        +----------------------+--------------------------------------+
         | ``scanner``          | Реализация ``IScanner`` для          |
         |                      | сканирования каталога.               |
         +----------------------+--------------------------------------+
@@ -468,7 +465,6 @@ class ScanPipeline:
         |                      | (тесты, сценарии без БД).            |
         +----------------------+--------------------------------------+
         """
-        self._db = db
         self._scanner = scanner
         self._hasher = hasher
         self._text_extractor = text_extractor
@@ -513,7 +509,7 @@ class ScanPipeline:
             executor=scan_executor,
             event_bus=event_bus,
             tracker=self._tracker,
-            db=db,
+            scan_state_repository=scan_state_repository,
             max_hash_workers=self._max_hash_workers,
         )
         # Очереди создаются сразу с non-Optional типами. В run_async

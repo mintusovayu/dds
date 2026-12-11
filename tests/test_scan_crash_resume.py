@@ -87,7 +87,6 @@ async def main(db_path: str, rd_directory: str, scan_id: int) -> None:
         SqliteDocumentRepository(db),
     )
     pipeline = ScanPipeline(
-        db=db,
         scanner=DirectoryScanner(),
         hasher=_SlowHasher(),
         text_extractor=extractor,

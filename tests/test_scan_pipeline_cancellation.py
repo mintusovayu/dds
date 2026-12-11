@@ -468,7 +468,6 @@ def _make_pipeline(
         Настроенный ``ScanPipeline``.
     """
     return ScanPipeline(
-        db=db,
         scanner=stubs.scanner,
         hasher=stubs.hasher,
         text_extractor=stubs.text_extractor,

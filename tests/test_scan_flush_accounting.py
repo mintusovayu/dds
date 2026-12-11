@@ -409,7 +409,6 @@ def _make_pipeline(
     scanner = _StubScanner(file_paths, base_directory=rd_directory)
 
     pipeline = ScanPipeline(
-        db=db,
         scanner=scanner,
         hasher=_StubHasher(),
         text_extractor=object(),  # type: ignore[arg-type]

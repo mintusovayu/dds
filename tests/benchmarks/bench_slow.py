@@ -619,7 +619,6 @@ def test_scan_full_1000_pdfs(
                 document_repository=document_repository,
             )
             pipeline = ScanPipeline(
-                db=adapter,
                 scanner=directory_scanner,
                 hasher=file_hasher,
                 text_extractor=mupdf_extractor,

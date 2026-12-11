@@ -146,7 +146,7 @@ from ...domain.events import (
     ScanProgressUpdated,
     ScanStarted,
 )
-from ...domain.maintenance import INativeFileService
+from ...domain.maintenance import IEditableFileService
 from ...domain.models import (
     IndexStatus,
     ScanPhase,
@@ -387,7 +387,7 @@ class ScanOrchestrator:
         document_cache: IDocumentCache | None = None,
         document_metadata_service: DocumentMetadataService | None = None,
         document_relation_service: IDocumentRelationService | None = None,
-        native_file_service: INativeFileService | None = None,
+        native_file_service: IEditableFileService | None = None,
         scan_error_repository: IScanErrorRepository | None = None,
         scan_metrics_repository: IScanMetricsRepository | None = None,
         identifier_indexer: IIdentifierIndexer | None = None,
@@ -683,7 +683,6 @@ class ScanOrchestrator:
         # process_runner и index_plan_worker обязательны: потоковый
         # fallback удалён в Фазе 5 (ADR-005).
         pipeline = ScanPipeline(
-            db=self._db,
             scanner=self._scanner,
             hasher=self._hasher,
             text_extractor=self._text_extractor,
@@ -697,6 +696,7 @@ class ScanOrchestrator:
             document_cache=self._document_cache,
             scan_error_repository=self._scan_error_repository,
             scan_metrics_repository=self._scan_metrics_repository,
+            scan_state_repository=self._scan_state_repository,
         )
         self._current_pipeline = pipeline
         self._drain_pipeline = pipeline

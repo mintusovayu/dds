@@ -17,7 +17,6 @@ _LEGACY_SQL_ALLOWLIST = {
     "reference_data_initializer.py",
     # Existing direct scan_state update; must be moved to a repository
     # when ScanDirectory receives one. Kept explicit to prevent growth.
-    "scan/scan_directory.py",
 }
 
 _SQL_LITERAL_RE = re.compile(
