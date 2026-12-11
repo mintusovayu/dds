@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
+from ..api_errors import ApiError
 from ..context import DocumentDepsDep
 from ..schemas.documents import DocumentCardResponse, DocumentResponse
 
@@ -26,7 +27,7 @@ async def get_document(
         doc_id,
     )
     if doc is None:
-        raise HTTPException(
+        raise ApiError(
             status_code=404,
             detail=f"Документ не найден: {doc_id}",
         )
@@ -50,12 +51,10 @@ async def get_document_card(
     """Возвращает карточку состояния документа и его связи."""
     service = deps.document_relation_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Связи документов недоступны.")
+        raise ApiError(status_code=503, detail="Связи документов недоступны.")
     loop = asyncio.get_running_loop()
     card_executor = deps.preview_executor or deps.api_executor
     card = await loop.run_in_executor(card_executor, service.get_card, doc_id)
     if card is None:
-        raise HTTPException(status_code=404, detail=f"Документ не найден: {doc_id}")
+        raise ApiError(status_code=404, detail=f"Документ не найден: {doc_id}")
     return DocumentCardResponse.model_validate(card)
-
-

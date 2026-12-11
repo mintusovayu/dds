@@ -10,6 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
+from ..api_errors import ApiError
 from ..auth import AdminSessionDep
 from ..config_io import read_config_file, write_config_file
 from ..context import SystemDepsDep
@@ -35,7 +36,7 @@ async def get_file_names_export_info(
     _ = session
     exporter = deps.file_names_exporter
     if exporter is None:
-        raise HTTPException(status_code=503, detail="Выгрузка имён недоступна.")
+        raise ApiError(status_code=503, detail="Выгрузка имён недоступна.")
     path = exporter.default_path
     loop = asyncio.get_running_loop()
     count = await loop.run_in_executor(deps.api_executor, exporter.count)
@@ -60,10 +61,10 @@ async def download_file_names_export(
     _ = session
     exporter = deps.file_names_exporter
     if exporter is None:
-        raise HTTPException(status_code=503, detail="Выгрузка имён недоступна.")
+        raise ApiError(status_code=503, detail="Выгрузка имён недоступна.")
     path = Path(exporter.default_path)
     if not path.is_file():
-        raise HTTPException(
+        raise ApiError(
             status_code=404,
             detail="Файл выгрузки ещё не создан. Сначала выполните выгрузку.",
         )
@@ -86,14 +87,14 @@ async def export_file_names(
     _ = session
     exporter = deps.file_names_exporter
     if exporter is None:
-        raise HTTPException(status_code=503, detail="Выгрузка имён недоступна.")
+        raise ApiError(status_code=503, detail="Выгрузка имён недоступна.")
     loop = asyncio.get_running_loop()
     try:
         path, count = await loop.run_in_executor(deps.api_executor, exporter.export)
     except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise ApiError(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Ошибка выгрузки имён: {exc}") from exc
+        raise ApiError(status_code=500, detail=f"Ошибка выгрузки имён: {exc}") from exc
     return FileNamesExportResponse(
         path=path,
         file_name=Path(path).name,
@@ -102,11 +103,9 @@ async def export_file_names(
     )
 
 
-
-
 def _save_rb_upload(file: UploadFile) -> Path:
     if not (file.filename or "").lower().endswith(".xlsx"):
-        raise HTTPException(status_code=400, detail="Ожидается файл .xlsx.")
+        raise ApiError(status_code=400, detail="Ожидается файл .xlsx.")
     fd, temp_name = tempfile.mkstemp(prefix="rb-doc-card-", suffix=".xlsx")
     os.close(fd)
     path = Path(temp_name)
@@ -119,7 +118,7 @@ def _save_rb_upload(file: UploadFile) -> Path:
                     break
                 total += len(chunk)
                 if total > 64 * 1024 * 1024:
-                    raise HTTPException(status_code=413, detail="Файл слишком большой.")
+                    raise ApiError(status_code=413, detail="Файл слишком большой.")
                 stream.write(chunk)
     except BaseException:
         path.unlink(missing_ok=True)
@@ -141,7 +140,7 @@ async def preview_rb_doc_card(
     _ = session
     importer = deps.rb_doc_card_importer
     if importer is None:
-        raise HTTPException(status_code=503, detail="Импорт RB_DocCard недоступен.")
+        raise ApiError(status_code=503, detail="Импорт RB_DocCard недоступен.")
     path = _save_rb_upload(file)
     try:
         loop = asyncio.get_running_loop()
@@ -165,7 +164,7 @@ async def apply_rb_doc_card(
     _ = session
     importer = deps.rb_doc_card_importer
     if importer is None:
-        raise HTTPException(status_code=503, detail="Импорт RB_DocCard недоступен.")
+        raise ApiError(status_code=503, detail="Импорт RB_DocCard недоступен.")
     path = _save_rb_upload(file)
     try:
         loop = asyncio.get_running_loop()
@@ -187,7 +186,7 @@ async def upload_tqr_registry(
     _ = session
     original_name = Path(file.filename or "").name
     if not original_name or not original_name.lower().endswith(".xlsx"):
-        raise HTTPException(status_code=400, detail="Требуется файл .xlsx.")
+        raise ApiError(status_code=400, detail="Требуется файл .xlsx.")
     docs_dir = Path(deps.config_path).resolve().parent / "docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
     target = docs_dir / original_name
@@ -202,7 +201,7 @@ async def upload_tqr_registry(
                     break
                 total += len(chunk)
                 if total > max_size:
-                    raise HTTPException(status_code=413, detail="Файл больше 100 МБ.")
+                    raise ApiError(status_code=413, detail="Файл больше 100 МБ.")
                 out.write(chunk)
         os.replace(temp, target)
     except HTTPException:
@@ -210,7 +209,7 @@ async def upload_tqr_registry(
         raise
     except OSError as exc:
         temp.unlink(missing_ok=True)
-        raise HTTPException(status_code=500, detail=f"Ошибка сохранения файла: {exc}") from exc
+        raise ApiError(status_code=500, detail=f"Ошибка сохранения файла: {exc}") from exc
 
     config = await asyncio.get_running_loop().run_in_executor(
         deps.api_executor,
@@ -218,7 +217,7 @@ async def upload_tqr_registry(
         deps.config_path,
     )
     if not config:
-        raise HTTPException(status_code=500, detail="Файл конфигурации повреждён.")
+        raise ApiError(status_code=500, detail="Файл конфигурации повреждён.")
     config.setdefault("dds", {})["tqr_registry_path"] = str(target.relative_to(docs_dir.parent))
     await asyncio.get_running_loop().run_in_executor(
         deps.api_executor,
@@ -229,7 +228,7 @@ async def upload_tqr_registry(
 
     importer = deps.tqr_registry_importer
     if importer is None:
-        raise HTTPException(status_code=503, detail="Импорт реестра недоступен.")
+        raise ApiError(status_code=503, detail="Импорт реестра недоступен.")
     try:
         imported = await asyncio.get_running_loop().run_in_executor(
             deps.scan_executor or deps.api_executor,
@@ -237,7 +236,7 @@ async def upload_tqr_registry(
             target,
         )
     except Exception as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Файл сохранён, но импорт не удался: {exc}",
         ) from exc

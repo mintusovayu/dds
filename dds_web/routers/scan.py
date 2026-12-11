@@ -29,9 +29,10 @@ from dds_core.domain.events import (
     ScanStarted,
 )
 from dds_core.domain.models import ScanStatus
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
+from ..api_errors import ApiError
 from ..auth import AdminSessionDep
 from ..context import ScanDeps, ScanDepsDep
 from ..schemas.scan import (
@@ -150,12 +151,12 @@ async def start_scan(
     _ = session
     current_task = deps.get_scan_task()
     if current_task is not None and not current_task.done():
-        raise HTTPException(status_code=409, detail="Сканирование уже выполняется.")
+        raise ApiError(status_code=409, detail="Сканирование уже выполняется.")
     orchestrator = deps.scan_orchestrator
     if orchestrator is not None and bool(
         getattr(orchestrator, "is_index_refreshing", lambda: False)()
     ):
-        raise HTTPException(
+        raise ApiError(
             status_code=409,
             detail="Идёт обновление состояния индекса. Дождитесь завершения.",
         )
@@ -167,7 +168,7 @@ async def start_scan(
             deps.scan_orchestrator.get_scan_status,
         )
         if current_status.status.value == "running":
-            raise HTTPException(
+            raise ApiError(
                 status_code=409,
                 detail="Сканирование уже выполняется.",
             )
@@ -180,7 +181,7 @@ async def start_scan(
     async with deps.scan_lock:
         current_task = deps.get_scan_task()
         if current_task is not None and not current_task.done():
-            raise HTTPException(
+            raise ApiError(
                 status_code=409,
                 detail="Сканирование уже выполняется.",
             )
@@ -191,7 +192,7 @@ async def start_scan(
             deps.scan_orchestrator.get_scan_status,
         )
         if current_status.status.value == "running":
-            raise HTTPException(
+            raise ApiError(
                 status_code=409,
                 detail="Сканирование уже выполняется.",
             )
@@ -243,7 +244,7 @@ async def cancel_scan(
 
     task = deps.get_scan_task()
     if task is None or task.done():
-        raise HTTPException(
+        raise ApiError(
             status_code=409,
             detail="Нет активного сканирования для отмены.",
         )
@@ -272,7 +273,7 @@ async def refresh_document_metadata(
             deps.scan_orchestrator.refresh_document_metadata,
         )
     except Exception as e:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка обновления метаданных: {e}",
         ) from e
@@ -304,7 +305,7 @@ async def get_scan_error_stats(
     _ = session
     repository = deps.scan_error_repository
     if repository is None:
-        raise HTTPException(status_code=503, detail="Отчёт об ошибках недоступен.")
+        raise ApiError(status_code=503, detail="Отчёт об ошибках недоступен.")
 
     loop = asyncio.get_running_loop()
     try:
@@ -313,7 +314,7 @@ async def get_scan_error_stats(
             lambda: (repository.get_stats(), repository.get_scan_counts()),
         )
     except Exception as e:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка чтения отчёта об ошибках: {e}",
         ) from e
@@ -353,7 +354,7 @@ async def list_scan_errors(
     _ = session
     repository = deps.scan_error_repository
     if repository is None:
-        raise HTTPException(status_code=503, detail="Отчёт об ошибках недоступен.")
+        raise ApiError(status_code=503, detail="Отчёт об ошибках недоступен.")
 
     def _load() -> tuple[list, int]:
         return (
@@ -365,7 +366,7 @@ async def list_scan_errors(
     try:
         errors, total = await loop.run_in_executor(deps.api_executor, _load)
     except Exception as e:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка чтения отчёта об ошибках: {e}",
         ) from e
@@ -406,7 +407,7 @@ async def delete_scan_errors(
     _ = session
     repository = deps.scan_error_repository
     if repository is None:
-        raise HTTPException(status_code=503, detail="Отчёт об ошибках недоступен.")
+        raise ApiError(status_code=503, detail="Отчёт об ошибках недоступен.")
 
     loop = asyncio.get_running_loop()
     try:
@@ -416,7 +417,7 @@ async def delete_scan_errors(
             scan_id,
         )
     except Exception as e:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка удаления отчёта об ошибках: {e}",
         ) from e
@@ -449,7 +450,7 @@ async def list_scan_metrics(
     _ = session
     repository = deps.scan_metrics_repository
     if repository is None:
-        raise HTTPException(status_code=503, detail="Метрики сканирования недоступны.")
+        raise ApiError(status_code=503, detail="Метрики сканирования недоступны.")
 
     def _load() -> tuple[list, int]:
         return (
@@ -461,7 +462,7 @@ async def list_scan_metrics(
     try:
         metrics, total = await loop.run_in_executor(deps.api_executor, _load)
     except Exception as e:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка чтения метрик сканирования: {e}",
         ) from e

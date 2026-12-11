@@ -129,7 +129,7 @@ async def _read_office(path: Path, deps: DocumentDepsDep) -> NativePreview:
     try:
         check_memory_limit()
     except MemoryLimitError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise ApiError(status_code=503, detail=str(exc)) from exc
     executor = deps.preview_executor or deps.api_executor
     if executor is None:
         return OfficePreviewService().read(path)
@@ -145,7 +145,7 @@ async def _read_office(path: Path, deps: DocumentDepsDep) -> NativePreview:
                 future = loop.run_in_executor(executor, OfficePreviewService().read, path)
                 return await _await_office(future, event_bus, path)
     except MemoryLimitError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise ApiError(status_code=503, detail=str(exc)) from exc
 
 
 async def _await_office(
@@ -163,7 +163,7 @@ async def _await_office(
         timeout = core_config.OPERATION_TIMEOUTS.get("office.preview", 15.0)
         return await asyncio.wait_for(future, timeout=timeout)
     except TimeoutError:
-        raise HTTPException(status_code=504, detail="Предпросмотр файла не завершился.") from None
+        raise ApiError(status_code=504, detail="Предпросмотр файла не завершился.") from None
 
 
 @router.get(
@@ -277,17 +277,17 @@ async def editable_office_page(
         raise ApiError(422, ErrorCode.ARCHIVE_INVALID, "Archive preview must use archive entries")
     service = _office_pdf_service(deps)
     if service is None:
-        raise HTTPException(status_code=503, detail="LibreOffice недоступен.")
+        raise ApiError(status_code=503, detail="LibreOffice недоступен.")
     try:
         prepared = await service.prepare(path)
     except OfficePdfQueueFullError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise ApiError(status_code=503, detail=str(exc)) from exc
     except OfficePdfTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=str(exc)) from exc
+        raise ApiError(status_code=504, detail=str(exc)) from exc
     except OfficePdfError as exc:
         raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
     if page_number < 0 or page_number >= prepared.page_count:
-        raise HTTPException(
+        raise ApiError(
             status_code=400,
             detail=f"Номер страницы вне диапазона: 0–{prepared.page_count - 1}",
         )
@@ -299,7 +299,7 @@ async def editable_office_page(
         )
     text_extractor = deps.text_extractor
     if text_extractor is None:
-        raise HTTPException(status_code=503, detail="Рендер недоступен.")
+        raise ApiError(status_code=503, detail="Рендер недоступен.")
     try:
         png = await render_pdf_page_png(
             text_extractor=text_extractor,
@@ -315,13 +315,13 @@ async def editable_office_page(
             context=f"{doc_id}:{page_number}",
         )
     except PdfPageQueueFullError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise ApiError(status_code=503, detail=str(exc)) from exc
     except PdfPageEncryptedError as exc:
         raise ApiError(422, ErrorCode.PDF_ENCRYPTED, str(exc)) from exc
     except TimeoutError:
-        raise HTTPException(status_code=504, detail="Рендер не завершился.") from None
+        raise ApiError(status_code=504, detail="Рендер не завершился.") from None
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Ошибка рендера: {exc}") from exc
+        raise ApiError(status_code=500, detail=f"Ошибка рендера: {exc}") from exc
     return Response(
         content=png,
         media_type="image/png",
@@ -446,7 +446,7 @@ async def native_archive_entry_preview(
         ]
         return payload
     except MemoryLimitError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise ApiError(status_code=503, detail=str(exc)) from exc
     except (ArchiveError, OfficePreviewError) as exc:
         raise ApiError(422, ErrorCode.PREVIEW_UNAVAILABLE, str(exc)) from exc
 

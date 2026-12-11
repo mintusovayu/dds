@@ -10,9 +10,7 @@ from fastapi.testclient import TestClient
 
 def test_api_error_returns_code_and_correlation() -> None:
     app = FastAPI()
-    app.state.event_bus = type(
-        "Bus", (), {"has_subscribers_for_prefix": lambda _self, _p: False}
-    )()
+    app.state.event_bus = type("Bus", (), {"has_subscribers_for_prefix": lambda _self, _p: False})()
     app.state.request_stats = None
 
     @app.get("/bad")
@@ -24,3 +22,11 @@ def test_api_error_returns_code_and_correlation() -> None:
         response = client.get("/bad", headers={"X-Correlation-ID": "corr-12345"})
     assert response.status_code == 403
     assert response.json() == {"detail": "denied", "code": "path_forbidden"}
+
+
+def test_api_error_derives_stable_code_from_status() -> None:
+    assert ApiError(404, detail="missing").code == "not_found"
+    assert ApiError(409, detail="busy").code == "conflict"
+    assert ApiError(503, detail="down").code == "unavailable"
+    assert ApiError(504, detail="slow").code == "timeout"
+    assert ApiError(418, detail="teapot").code == "internal_error"

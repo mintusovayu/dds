@@ -16,6 +16,7 @@ from dds_core.domain.dwg_artifacts import (
 from dds_core.domain.dwg_scene import DwgSceneContractError
 from fastapi import APIRouter, HTTPException, Query
 
+from ..api_errors import ApiError
 from ..context import DocumentDepsDep
 from ..documents import resolve_document_file, resolve_dwg_source
 from .dwg_common import (
@@ -40,7 +41,7 @@ async def dwg_mesh(
 ) -> DwgMeshArtifact:
     extractor = deps.dwg_mesh_extractor
     if extractor is None:
-        raise HTTPException(status_code=503, detail="DWG 3D mesh недоступен.")
+        raise ApiError(status_code=503, detail="DWG 3D mesh недоступен.")
     path = resolve_dwg_source(deps, doc_id, file_id)
     limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
     stat = path.stat()
@@ -57,20 +58,20 @@ async def dwg_mesh(
             ),
         )
     except TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="DWG mesh extraction timeout") from exc
+        raise ApiError(status_code=504, detail="DWG mesh extraction timeout") from exc
     except DwgExtractorError as exc:
         text = str(exc).lower()
         if "timed out" in text:
-            raise HTTPException(status_code=504, detail="DWG mesh extraction timeout") from exc
+            raise ApiError(status_code=504, detail="DWG mesh extraction timeout") from exc
         if "exceeds viewer size limit" in text:
-            raise HTTPException(status_code=413, detail="DWG file is too large") from exc
-        raise HTTPException(status_code=500, detail="DWG mesh extraction failed") from exc
+            raise ApiError(status_code=413, detail="DWG file is too large") from exc
+        raise ApiError(status_code=500, detail="DWG mesh extraction failed") from exc
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail="DWG mesh extraction failed") from exc
+        raise ApiError(status_code=500, detail="DWG mesh extraction failed") from exc
     if not isinstance(payload, dict):
-        raise HTTPException(status_code=500, detail="DWG mesh payload is invalid")
+        raise ApiError(status_code=500, detail="DWG mesh payload is invalid")
     DWG_SCENE_CACHE.put_mesh(cache_key, payload)
     return payload
 
@@ -133,7 +134,7 @@ async def dwg_meta(
 ) -> dict:
     meta_extractor = getattr(deps, "dwg_meta_extractor", None)
     if meta_extractor is None:
-        raise HTTPException(status_code=503, detail="DWG meta недоступен.")
+        raise ApiError(status_code=503, detail="DWG meta недоступен.")
     path = resolve_dwg_source(deps, doc_id, file_id)
     limits = getattr(deps.dwg_scene_service, "limits", None) or DwgLimits()
     try:
@@ -145,20 +146,20 @@ async def dwg_meta(
             ),
         )
     except TimeoutError as exc:
-        raise HTTPException(status_code=504, detail="DWG meta timeout") from exc
+        raise ApiError(status_code=504, detail="DWG meta timeout") from exc
     except DwgExtractorError as exc:
         text = str(exc).lower()
         if "timed out" in text:
-            raise HTTPException(status_code=504, detail="DWG meta timeout") from exc
+            raise ApiError(status_code=504, detail="DWG meta timeout") from exc
         if "exceeds viewer size limit" in text:
-            raise HTTPException(status_code=413, detail="DWG file is too large") from exc
-        raise HTTPException(status_code=500, detail="DWG meta failed") from exc
+            raise ApiError(status_code=413, detail="DWG file is too large") from exc
+        raise ApiError(status_code=500, detail="DWG meta failed") from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail="DWG meta failed") from exc
+        raise ApiError(status_code=500, detail="DWG meta failed") from exc
     try:
         validated = validate_meta_payload(payload)
     except DwgArtifactContractError as exc:
-        raise HTTPException(status_code=500, detail="DWG meta invalid") from exc
+        raise ApiError(status_code=500, detail="DWG meta invalid") from exc
     return {**validated, "doc_id": doc_id}
 
 
@@ -181,7 +182,7 @@ async def dwg_scene(
         service = _service(deps)
         supplied = [value is not None for value in (min_x, min_y, max_x, max_y)]
         if any(supplied) and not all(supplied):
-            raise HTTPException(status_code=400, detail="bbox требует все min_x/min_y/max_x/max_y")
+            raise ApiError(status_code=400, detail="bbox требует все min_x/min_y/max_x/max_y")
         bbox = (
             (
                 min_x if min_x is not None else 0.0,
@@ -203,9 +204,9 @@ async def dwg_scene(
             min_span,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
+        raise ApiError(status_code=404, detail=f"Layout не найден: {layout}") from exc
     except (DwgSceneContractError, ValueError) as exc:
-        raise HTTPException(status_code=500, detail="DWG scene contract violation") from exc
+        raise ApiError(status_code=500, detail="DWG scene contract violation") from exc
     payload = dict(payload)
     payload["doc_id"] = doc_id
     payload["truncated"] = truncated
@@ -226,7 +227,7 @@ async def dwg_overlay_check(
         deps.api_executor, deps.search_engine.get_document_info, doc_id
     )
     if doc is None:
-        raise HTTPException(status_code=404, detail="Документ не найден")
+        raise ApiError(status_code=404, detail="Документ не найден")
     scene = await _with_dwg_slot(deps, lambda: _extract_layout(deps, doc_id, layout, file_id))
     pdf_path = resolve_document_file(deps, doc)
     result: OverlayCheck = await asyncio.get_running_loop().run_in_executor(
@@ -277,11 +278,11 @@ async def dwg_tile(
             min_span,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
+        raise ApiError(status_code=404, detail=f"Layout не найден: {layout}") from exc
     except DwgSceneContractError as exc:
-        raise HTTPException(status_code=500, detail="DWG scene contract violation") from exc
+        raise ApiError(status_code=500, detail="DWG scene contract violation") from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail="invalid DWG tile request") from exc
+        raise ApiError(status_code=400, detail="invalid DWG tile request") from exc
     payload = dict(payload)
     payload.update({"doc_id": doc_id, "tile": {"z": z, "x": x, "y": y}, "truncated": truncated})
     return payload

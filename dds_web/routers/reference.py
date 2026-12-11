@@ -7,8 +7,9 @@ import os
 import re
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
+from ..api_errors import ApiError
 from ..context import ReferenceDepsDep
 
 router = APIRouter()
@@ -31,7 +32,7 @@ async def list_themes(*, deps: ReferenceDepsDep) -> list[str]:
     try:
         return await loop.run_in_executor(deps.api_executor, _scan_themes_sync)
     except OSError as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Не удалось просканировать каталог тем: {exc}",
         ) from exc
@@ -40,7 +41,7 @@ async def list_themes(*, deps: ReferenceDepsDep) -> list[str]:
 @router.get("/filters/metadata")
 async def get_filter_metadata(*, deps: ReferenceDepsDep) -> dict:
     if deps.reference_data_service is None:
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
             detail="Сервис справочников не инициализирован.",
         )
@@ -51,7 +52,7 @@ async def get_filter_metadata(*, deps: ReferenceDepsDep) -> dict:
             deps.reference_data_service.get_references,
         )
     except Exception as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка получения справочников: {exc}",
         ) from exc

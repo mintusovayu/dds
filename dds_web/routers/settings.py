@@ -6,8 +6,9 @@ import asyncio
 import os
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
+from ..api_errors import ApiError
 from ..auth import AdminSessionDep
 from ..bootstrap.config_contract import resolve_path_value
 from ..config_io import read_config_file, write_config_file
@@ -59,7 +60,7 @@ async def update_settings(
         deps.scan_orchestrator.get_scan_status,
     )
     if current_status.status.value == "running":
-        raise HTTPException(
+        raise ApiError(
             status_code=409,
             detail="Изменение настроек недоступно во время сканирования.",
         )
@@ -69,7 +70,7 @@ async def update_settings(
         deps.config_path,
     )
     if not config:
-        raise HTTPException(status_code=500, detail="Файл конфигурации повреждён.")
+        raise ApiError(status_code=500, detail="Файл конфигурации повреждён.")
     dds_config = config.setdefault("dds", {})
     requires_restart = False
 
@@ -77,7 +78,7 @@ async def update_settings(
         rd_path = resolve_path_value(request.rd_directory, deps.config_path)
         is_dir = await loop.run_in_executor(deps.api_executor, os.path.isdir, rd_path)
         if not is_dir:
-            raise HTTPException(
+            raise ApiError(
                 status_code=400,
                 detail=f"Каталог не существует: {request.rd_directory}",
             )
@@ -89,20 +90,20 @@ async def update_settings(
     if request.db_path is not None:
         db_value = request.db_path.strip()
         if not db_value:
-            raise HTTPException(status_code=400, detail="Путь к БД не может быть пустым.")
+            raise ApiError(status_code=400, detail="Путь к БД не может быть пустым.")
         db_path = Path(resolve_path_value(db_value, deps.config_path))
         if db_path != Path(":memory:"):
             try:
                 db_path.parent.mkdir(parents=True, exist_ok=True)
             except OSError as exc:
-                raise HTTPException(
+                raise ApiError(
                     status_code=400,
                     detail=f"Каталог БД недоступен: {exc}",
                 ) from exc
             if not await loop.run_in_executor(
                 deps.api_executor, os.access, str(db_path.parent), os.W_OK
             ):
-                raise HTTPException(
+                raise ApiError(
                     status_code=400,
                     detail=f"Каталог БД недоступен для записи: {db_path.parent}",
                 )
@@ -115,12 +116,12 @@ async def update_settings(
         try:
             log_path.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            raise HTTPException(
+            raise ApiError(
                 status_code=400,
                 detail=f"Не удалось создать каталог логов: {exc}",
             ) from exc
         if not await loop.run_in_executor(deps.api_executor, os.access, str(log_path), os.W_OK):
-            raise HTTPException(
+            raise ApiError(
                 status_code=400,
                 detail=f"Каталог логов недоступен для записи: {log_path}",
             )
@@ -133,7 +134,7 @@ async def update_settings(
             registry_abs = resolve_path_value(registry_path, deps.config_path)
             exists = await loop.run_in_executor(deps.api_executor, os.path.isfile, registry_abs)
             if not exists or not registry_path.lower().endswith(".xlsx"):
-                raise HTTPException(
+                raise ApiError(
                     status_code=400,
                     detail="Реестр TQR должен быть существующим .xlsx-файлом.",
                 )
@@ -148,7 +149,7 @@ async def update_settings(
             config,
         )
     except OSError as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка записи конфигурации: {exc}",
         ) from exc

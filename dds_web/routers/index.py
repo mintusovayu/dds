@@ -7,6 +7,7 @@ import asyncio
 from dds_core.application.timeout_guard import run_with_timeout
 from fastapi import APIRouter, HTTPException, Query
 
+from ..api_errors import ApiError
 from ..context import IndexDepsDep, require_event_bus
 from ..schemas.index import IndexStatusResponse
 
@@ -31,7 +32,7 @@ async def get_index_status(
                 deps.scan_orchestrator.get_scan_status,
             )
             if current_status.status.value == "running":
-                raise HTTPException(
+                raise ApiError(
                     status_code=409,
                     detail="Пересчёт состояния недоступен во время сканирования.",
                 )
@@ -48,7 +49,7 @@ async def get_index_status(
                     recovery_action="Пересчёт прерван по таймауту.",
                 )
             except TimeoutError:
-                raise HTTPException(
+                raise ApiError(
                     status_code=504,
                     detail="Пересчёт не завершился. Попробуйте позже.",
                 ) from None
@@ -57,15 +58,13 @@ async def get_index_status(
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Не удалось получить состояние индексации: {exc}",
         ) from exc
     return IndexStatusResponse(
         state=index_status.state.value,
-        refreshing=bool(
-            getattr(deps.scan_orchestrator, "is_index_refreshing", lambda: False)()
-        ),
+        refreshing=bool(getattr(deps.scan_orchestrator, "is_index_refreshing", lambda: False)()),
         total_files_in_directory=index_status.total_files_in_directory,
         indexed_files=index_status.indexed_files,
         duplicate_files_on_disk=index_status.duplicate_files_on_disk,

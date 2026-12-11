@@ -8,8 +8,9 @@ from typing import Any
 from dds_core.application.timeout_guard import run_with_timeout
 from dds_core.domain.models import SEARCH_SORT_OPTIONS, SearchFilters
 from dds_core.domain.search_cursor import encode_cursor
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Query
 
+from ..api_errors import ApiError
 from ..context import SearchDepsDep, require_event_bus
 from ..schemas.search import (
     PageHitResponse,
@@ -32,7 +33,7 @@ MAX_PAGE_HITS_PER_DOCUMENT = 100
 async def search_suggest_stats(*, deps: SearchDepsDep) -> SearchSuggestStatsResponse:
     service = deps.search_suggestion_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Сервис подсказок не инициализирован.")
+        raise ApiError(status_code=503, detail="Сервис подсказок не инициализирован.")
     return SearchSuggestStatsResponse.model_validate(service.stats())
 
 
@@ -49,7 +50,7 @@ async def search_suggest(
 ) -> SearchSuggestionsResponse:
     service = deps.search_suggestion_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Сервис подсказок не инициализирован.")
+        raise ApiError(status_code=503, detail="Сервис подсказок не инициализирован.")
     loop = asyncio.get_running_loop()
     event_bus = require_event_bus(deps)
 
@@ -72,7 +73,7 @@ async def search_suggest(
             recovery_action="Подсказки прерваны по таймауту.",
         )
     except TimeoutError:
-        raise HTTPException(status_code=504, detail="Подсказки не получены.") from None
+        raise ApiError(status_code=504, detail="Подсказки не получены.") from None
     return SearchSuggestionsResponse(
         query=q,
         items=[
@@ -213,12 +214,12 @@ async def search(
             recovery_action="Поиск прерван по таймауту.",
         )
     except TimeoutError:
-        raise HTTPException(
+        raise ApiError(
             status_code=504,
             detail="Поиск не завершился. Попробуйте позже.",
         ) from None
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise ApiError(status_code=400, detail=str(exc)) from exc
     suggestion_service = deps.search_suggestion_service
     if suggestion_service is not None and query and total > 0:
         # Popularity is analytics, not part of the search result. Run it after

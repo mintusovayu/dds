@@ -261,3 +261,14 @@
   (`RootModel[dict[str, int]]`).
 - Full pytest: **1805 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.21% line / 68.69% branch**.
+
+## Unified ApiError for all router raises (round 22)
+
+- `HTTPException(...)` больше не поднимается ни в одном router;
+  заменён на `ApiError`.
+- `ApiError` выводит стабильный `code` из HTTP-статуса
+  (400/401/403/404/409/413/422/429/500/503/504).
+- Явные специализированные коды (`path_forbidden`, `preview_unavailable`,
+  `dwg_timeout` и т.п.) сохранены.
+- Full pytest: **1806 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.23% line / 68.70% branch**.

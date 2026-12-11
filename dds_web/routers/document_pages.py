@@ -11,7 +11,7 @@ from dds_core.application.unix_render_client import render_via_unix_socket
 from dds_core.domain import config as core_config
 from dds_core.domain.events import CoordinateSystemAnomalyDetected
 from dds_web.api_errors import ApiError, ErrorCode
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import FileResponse, Response
 
 from ..auth import AdminSessionDep
@@ -66,7 +66,7 @@ async def get_page_text(
     try:
         check_memory_limit()
     except MemoryLimitError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise ApiError(status_code=503, detail=str(exc)) from exc
     event_bus = require_event_bus(deps)
     loop = asyncio.get_running_loop()
     doc = await loop.run_in_executor(
@@ -75,12 +75,12 @@ async def get_page_text(
         doc_id,
     )
     if doc is None:
-        raise HTTPException(
+        raise ApiError(
             status_code=404,
             detail=f"Документ не найден: {doc_id}",
         )
     if page_number < 0 or page_number >= doc.page_count:
-        raise HTTPException(
+        raise ApiError(
             status_code=400,
             detail=f"Номер страницы вне диапазона: 0–{doc.page_count - 1}",
         )
@@ -100,7 +100,7 @@ async def get_page_text(
             recovery_action="Загрузка текста страницы прервана.",
         )
     except TimeoutError:
-        raise HTTPException(
+        raise ApiError(
             status_code=504,
             detail="Загрузка текста страницы не завершилась. Попробуйте позже.",
         ) from None
@@ -221,7 +221,7 @@ async def download_document(
         doc_id,
     )
     if doc is None:
-        raise HTTPException(
+        raise ApiError(
             status_code=404,
             detail=f"Документ не найден: {doc_id}",
         )
@@ -305,9 +305,9 @@ async def render_document_page(
         doc_id,
     )
     if doc is None:
-        raise HTTPException(status_code=404, detail=f"Документ не найден: {doc_id}")
+        raise ApiError(status_code=404, detail=f"Документ не найден: {doc_id}")
     if page_number < 0 or page_number >= doc.page_count:
-        raise HTTPException(
+        raise ApiError(
             status_code=400,
             detail=f"Номер страницы вне диапазона: 0–{doc.page_count - 1}",
         )
@@ -332,7 +332,7 @@ async def render_document_page(
     # переменную — после ``is None``-проверки она имеет тип non-None.
     text_extractor = deps.text_extractor
     if text_extractor is None:
-        raise HTTPException(status_code=503, detail="Рендер недоступен.")
+        raise ApiError(status_code=503, detail="Рендер недоступен.")
 
     cache_key = (render_version, page_number, dpi)
     socket_renderer = None
@@ -366,15 +366,15 @@ async def render_document_page(
             socket_renderer=socket_renderer,
         )
     except PdfPageQueueFullError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise ApiError(status_code=503, detail=str(exc)) from exc
     except PdfPageEncryptedError as exc:
         raise ApiError(422, ErrorCode.PDF_ENCRYPTED, str(exc)) from exc
     except TimeoutError:
-        raise HTTPException(status_code=504, detail="Рендер не завершился.") from None
+        raise ApiError(status_code=504, detail="Рендер не завершился.") from None
     except MemoryLimitError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise ApiError(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Ошибка рендера: {exc}") from exc
+        raise ApiError(status_code=500, detail=f"Ошибка рендера: {exc}") from exc
 
     return Response(
         content=png_bytes,
@@ -431,9 +431,9 @@ async def get_page_highlights(
         doc_id,
     )
     if doc is None:
-        raise HTTPException(status_code=404, detail=f"Документ не найден: {doc_id}")
+        raise ApiError(status_code=404, detail=f"Документ не найден: {doc_id}")
     if page_number < 0 or page_number >= doc.page_count:
-        raise HTTPException(
+        raise ApiError(
             status_code=400,
             detail=f"Номер страницы вне диапазона: 0–{doc.page_count - 1}",
         )
@@ -446,7 +446,7 @@ async def get_page_highlights(
         or deps.highlights_service is None
         or deps.text_extractor is None
     ):
-        raise HTTPException(status_code=503, detail="Подсветка недоступна.")
+        raise ApiError(status_code=503, detail="Подсветка недоступна.")
 
     try:
         index = await run_with_timeout(
@@ -465,7 +465,7 @@ async def get_page_highlights(
             recovery_action="Подсветка недоступна.",
         )
     except TimeoutError:
-        raise HTTPException(status_code=504, detail="Подсветка не завершилась.") from None
+        raise ApiError(status_code=504, detail="Подсветка не завершилась.") from None
 
     highlights, applied_transform, transform_confidence = deps.highlights_service.search_highlights(
         index,
@@ -536,7 +536,7 @@ async def delete_document(
         deps.scan_orchestrator.get_scan_status,
     )
     if current_status.status.value == "running":
-        raise HTTPException(
+        raise ApiError(
             status_code=409,
             detail="Удаление недоступно во время сканирования.",
         )
@@ -554,7 +554,7 @@ async def delete_document(
             recovery_action="Удаление прервано по таймауту.",
         )
     except TimeoutError:
-        raise HTTPException(
+        raise ApiError(
             status_code=504,
             detail="Удаление документа не завершилось.",
         ) from None

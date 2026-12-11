@@ -9,6 +9,7 @@ from dds_core.domain.dwg_scene import IPlotStyleService
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
+from ..api_errors import ApiError
 from ..context import DocumentDepsDep
 from .dwg_common import (
     _asset_service,
@@ -43,7 +44,7 @@ async def dwg_image(
         )
         name = _Path(ref).name
         if name != ref or not name or name.startswith("."):
-            raise HTTPException(status_code=404, detail="Image not found")
+            raise ApiError(status_code=404, detail="Image not found")
         target = directory / name
         try:
             now = time.time()
@@ -60,9 +61,9 @@ async def dwg_image(
                     item.unlink(missing_ok=True)
             content = target.read_bytes()
         except OSError as exc:
-            raise HTTPException(status_code=404, detail="Image not found") from exc
+            raise ApiError(status_code=404, detail="Image not found") from exc
         if len(content) > 32 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail="Image is too large")
+            raise ApiError(status_code=413, detail="Image is too large")
         etag = '"' + hashlib.sha256(content).hexdigest()[:32] + '"'
         headers = {"Cache-Control": "private, max-age=86400", "ETag": etag}
         if request.headers.get("if-none-match") == etag:
@@ -83,7 +84,7 @@ async def dwg_image(
         )
         return Response(content=content, media_type=media, headers=headers)
     if path is None:
-        raise HTTPException(status_code=400, detail="Image path or ref is required")
+        raise ApiError(status_code=400, detail="Image path or ref is required")
     resolved = _resolve_asset_path(
         deps,
         doc_id,
@@ -93,7 +94,7 @@ async def dwg_image(
     try:
         content = resolved.read_bytes()
     except OSError as exc:
-        raise HTTPException(status_code=404, detail="Raster image is not available") from exc
+        raise ApiError(status_code=404, detail="Raster image is not available") from exc
     suffix = resolved.suffix.lower()
     media = {
         ".png": "image/png",
@@ -113,7 +114,7 @@ async def dwg_image(
                 _executor(deps), service.render_tiff, content
             )
         except Exception as exc:
-            raise HTTPException(status_code=500, detail="TIFF conversion failed") from exc
+            raise ApiError(status_code=500, detail="TIFF conversion failed") from exc
     etag = '"' + hashlib.sha256(content).hexdigest()[:32] + '"'
     headers = {"Cache-Control": "private, max-age=3600", "ETag": etag}
     if request.headers.get("if-none-match") == etag:
@@ -170,7 +171,7 @@ async def dwg_underlay(
         None,
     )
     if entity is None or entity.underlay is None:
-        raise HTTPException(status_code=404, detail="Underlay not found")
+        raise ApiError(status_code=404, detail="Underlay not found")
     payload = entity.underlay
     path = _resolve_underlay_path(deps, doc_id, payload.file_path)
     try:
@@ -201,7 +202,7 @@ async def dwg_underlay(
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(status_code=500, detail="Underlay render failed") from exc
+        raise ApiError(status_code=500, detail="Underlay render failed") from exc
     etag = '"' + hashlib.sha256(content).hexdigest()[:32] + '"'
     headers = {
         "Cache-Control": "private, max-age=3600",
@@ -218,13 +219,13 @@ async def dwg_underlay(
 async def dwg_plotstyles(*, deps: DocumentDepsDep) -> dict:
     service: IPlotStyleService | None = deps.plot_style_service
     if service is None:
-        raise HTTPException(status_code=404, detail="CTB/STB не настроен.")
+        raise ApiError(status_code=404, detail="CTB/STB не настроен.")
     try:
         payload = await asyncio.get_running_loop().run_in_executor(_executor(deps), service.load)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail="CTB/STB load failed") from exc
+        raise ApiError(status_code=500, detail="CTB/STB load failed") from exc
     if not payload.get("available"):
-        raise HTTPException(status_code=404, detail="CTB/STB не настроен.")
+        raise ApiError(status_code=404, detail="CTB/STB не настроен.")
     return payload
 
 

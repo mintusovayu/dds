@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
+from ..api_errors import ApiError
 from ..auth import AdminSessionDep
 from ..bootstrap.config_contract import resolve_path_value
 from ..config_io import read_config_file
@@ -39,11 +40,7 @@ def _log_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
     return sorted(
-        (
-            path
-            for path in directory.iterdir()
-            if path.is_file() and not path.is_symlink()
-        ),
+        (path for path in directory.iterdir() if path.is_file() and not path.is_symlink()),
         key=lambda path: path.stat().st_mtime,
         reverse=True,
     )
@@ -51,20 +48,20 @@ def _log_files(directory: Path) -> list[Path]:
 
 def _safe_log_path(directory: Path, name: str) -> Path:
     if not name or name in {".", ".."} or "/" in name or "\\" in name:
-        raise HTTPException(status_code=400, detail="Недопустимое имя лога.")
+        raise ApiError(status_code=400, detail="Недопустимое имя лога.")
     candidate = directory / name
     try:
         if candidate.is_symlink():
-            raise HTTPException(status_code=404, detail="Лог не найден.")
+            raise ApiError(status_code=404, detail="Лог не найден.")
         resolved = candidate.resolve(strict=True)
         if resolved.parent != directory:
-            raise HTTPException(status_code=400, detail="Недопустимый путь лога.")
+            raise ApiError(status_code=400, detail="Недопустимый путь лога.")
         if not resolved.is_file():
-            raise HTTPException(status_code=404, detail="Лог не найден.")
+            raise ApiError(status_code=404, detail="Лог не найден.")
     except HTTPException:
         raise
     except (OSError, RuntimeError):
-        raise HTTPException(status_code=404, detail="Лог не найден.") from None
+        raise ApiError(status_code=404, detail="Лог не найден.") from None
     return resolved
 
 
@@ -125,10 +122,10 @@ async def download_logs_archive(
     directory = await _log_directory(deps)
     files = _log_files(directory)
     if not files:
-        raise HTTPException(status_code=404, detail="Файлы логов не найдены.")
+        raise ApiError(status_code=404, detail="Файлы логов не найдены.")
     total = sum(path.stat().st_size for path in files)
     if total > _MAX_LOG_ARCHIVE_BYTES:
-        raise HTTPException(
+        raise ApiError(
             status_code=413,
             detail="Архив логов слишком большой; скачивайте файлы по отдельности.",
         )

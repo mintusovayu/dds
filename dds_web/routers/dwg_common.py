@@ -23,7 +23,6 @@ from dds_core.application.dwg.scene_service import (
 from dds_core.domain.dwg_scene import DwgSceneArtifact, IDwgSceneService
 from dds_core.domain.events import DwgSceneFailed
 from dds_web.api_errors import ApiError, ErrorCode
-from fastapi import HTTPException
 
 from ..context import DocumentDeps
 from ..documents import resolve_dwg_source, resolve_native_file
@@ -48,11 +47,11 @@ def _resolve_asset_path(deps: DocumentDeps, doc_id: str, raw: str, extensions: s
             extensions=extensions,
         )
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Asset is not available") from exc
+        raise ApiError(status_code=404, detail="Asset is not available") from exc
     except ValueError as exc:
         if "too large" in str(exc).lower():
-            raise HTTPException(status_code=413, detail="Asset is too large") from exc
-        raise HTTPException(status_code=404, detail="Asset is not available") from exc
+            raise ApiError(status_code=413, detail="Asset is too large") from exc
+        raise ApiError(status_code=404, detail="Asset is not available") from exc
 
 
 def _resolve_underlay_path(deps: DocumentDeps, doc_id: str, raw: str) -> Path:
@@ -106,7 +105,7 @@ async def _extract_layout(
     except DwgSceneTimeoutError as exc:
         raise ApiError(504, ErrorCode.DWG_TIMEOUT, "DWG scene extraction timeout") from exc
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=f"Layout не найден: {layout}") from exc
+        raise ApiError(status_code=404, detail=f"Layout не найден: {layout}") from exc
     except DwgSceneError as exc:
         if deps.event_bus is not None:
             deps.event_bus.publish(
@@ -117,7 +116,7 @@ async def _extract_layout(
                     reason=str(exc),
                 )
             )
-        raise HTTPException(status_code=500, detail="DWG scene extraction failed") from exc
+        raise ApiError(status_code=500, detail="DWG scene extraction failed") from exc
 
 
 def _layout_artifact(

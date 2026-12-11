@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from dds_core.domain.models import ModuleStatus
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
+from ..api_errors import ApiError
 from ..context import ModuleDepsDep
 from ..schemas.modules import ModuleInfoResponse, ModuleListResponse
 
@@ -47,7 +48,7 @@ async def get_module_status(
     )
     info = infos.get(module_name)
     if info is None or info.status == ModuleStatus.REMOVED:
-        raise HTTPException(status_code=404, detail=f"Модуль не найден: {module_name}")
+        raise ApiError(status_code=404, detail=f"Модуль не найден: {module_name}")
     return ModuleInfoResponse(
         module_name=info.module_name,
         version=info.version,

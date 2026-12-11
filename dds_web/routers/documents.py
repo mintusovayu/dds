@@ -7,10 +7,11 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+from ..api_errors import ApiError
 from ..context import DocumentDepsDep
 from .document_card import (
     get_document,
@@ -103,10 +104,10 @@ async def download_document_set_archive(
 ) -> FileResponse:
     """Скачать ZIP с последними ревизиями документов комплекта."""
     if not _SET_KEY_RE.fullmatch(set_key):
-        raise HTTPException(status_code=400, detail="Некорректный код комплекта.")
+        raise ApiError(status_code=400, detail="Некорректный код комплекта.")
     service = deps.document_set_export_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Экспорт комплекта недоступен.")
+        raise ApiError(status_code=503, detail="Экспорт комплекта недоступен.")
     loop = asyncio.get_running_loop()
     try:
         path, filename = await loop.run_in_executor(
@@ -115,7 +116,7 @@ async def download_document_set_archive(
             set_key,
         )
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise ApiError(status_code=404, detail=str(exc)) from exc
     return FileResponse(
         path,
         media_type="application/zip",
@@ -133,10 +134,10 @@ async def download_document_set_pdf(
 ) -> StreamingResponse:
     """Скачать единый PDF последних ревизий комплекта без TQR."""
     if not _SET_KEY_RE.fullmatch(set_key):
-        raise HTTPException(status_code=400, detail="Некорректный код комплекта.")
+        raise ApiError(status_code=400, detail="Некорректный код комплекта.")
     service = deps.document_set_export_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Экспорт комплекта недоступен.")
+        raise ApiError(status_code=503, detail="Экспорт комплекта недоступен.")
     loop = asyncio.get_running_loop()
     try:
         path, filename = await loop.run_in_executor(
@@ -145,7 +146,7 @@ async def download_document_set_pdf(
             set_key,
         )
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise ApiError(status_code=404, detail=str(exc)) from exc
     return _stream_download(path, filename, "application/octet-stream")
 
 

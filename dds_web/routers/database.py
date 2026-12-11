@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from dds_core.domain.events import DatabaseRecovered
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
+from ..api_errors import ApiError
 from ..auth import AdminSessionDep
 from ..context import SystemDepsDep
 from ..schemas.system import DatabaseRestoreRequest
@@ -25,7 +26,7 @@ async def get_database_health(
     _ = session
     service = deps.database_maintenance_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Обслуживание БД недоступно.")
+        raise ApiError(status_code=503, detail="Обслуживание БД недоступно.")
     loop = asyncio.get_running_loop()
     active_path = deps.active_db_path or deps.original_db_path
     original_path = deps.original_db_path
@@ -50,7 +51,7 @@ async def get_database_restore_candidates(
     _ = session
     service = deps.database_maintenance_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Обслуживание БД недоступно.")
+        raise ApiError(status_code=503, detail="Обслуживание БД недоступно.")
     loop = asyncio.get_running_loop()
     candidates = await loop.run_in_executor(
         deps.api_executor,
@@ -70,18 +71,18 @@ async def restore_database(
     """Восстанавливает original из backup и сохраняет повреждённый файл."""
     _ = session
     if deps.database_mode != "recovery":
-        raise HTTPException(
+        raise ApiError(
             status_code=409,
             detail="Восстановление доступно только в recovery-режиме.",
         )
     if not request.confirm:
-        raise HTTPException(
+        raise ApiError(
             status_code=400,
             detail="Требуется confirm=true.",
         )
     service = deps.database_maintenance_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Обслуживание БД недоступно.")
+        raise ApiError(status_code=503, detail="Обслуживание БД недоступно.")
     candidates = await asyncio.get_running_loop().run_in_executor(
         deps.api_executor,
         service.candidates,
@@ -89,7 +90,7 @@ async def restore_database(
     )
     allowed = {item["path"] for item in candidates}
     if request.backup_path not in allowed:
-        raise HTTPException(
+        raise ApiError(
             status_code=400,
             detail="Backup не входит в список валидных кандидатов.",
         )
@@ -101,7 +102,7 @@ async def restore_database(
             request.backup_path,
         )
     except Exception as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка восстановления: {exc}",
         ) from exc
@@ -128,7 +129,7 @@ async def create_database_backup(
     _ = session
     service = deps.database_maintenance_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Обслуживание БД недоступно.")
+        raise ApiError(status_code=503, detail="Обслуживание БД недоступно.")
     original = str(deps.original_db_path)
     active = deps.active_db_path or original
     try:
@@ -139,7 +140,7 @@ async def create_database_backup(
             original,
         )
     except Exception as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=500,
             detail=f"Ошибка создания backup: {exc}",
         ) from exc

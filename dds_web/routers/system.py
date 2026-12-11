@@ -10,9 +10,10 @@ from pathlib import Path
 
 from dds_core.application.memory_guard import MemoryBudget, rss_mb
 from dds_core.domain import config as core_config
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
 
+from ..api_errors import ApiError
 from ..auth import AdminSessionDep
 from ..bootstrap.config_contract import resolve_path_value
 from ..bootstrap.startup_telemetry import read_startup_events
@@ -48,7 +49,7 @@ async def readyz(*, deps: SystemDepsDep) -> ReadyResponse:
     original = deps.original_db_path
     if service is None:
         if not Path(active).is_file():
-            raise HTTPException(status_code=503, detail="БД недоступна.")
+            raise ApiError(status_code=503, detail="БД недоступна.")
         return ReadyResponse(status="ready")
     loop = asyncio.get_running_loop()
     health = await loop.run_in_executor(
@@ -60,7 +61,7 @@ async def readyz(*, deps: SystemDepsDep) -> ReadyResponse:
     )
     active_health = health.get("active", health)
     if active_health.get("error") or not active_health.get("exists"):
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
             detail=f"БД не готова: {active_health.get('error') or 'файл не найден'}",
         )
@@ -225,7 +226,7 @@ async def telemetry_stream(
     _ = session
     ring = deps.telemetry_ring
     if ring is None:
-        raise HTTPException(status_code=503, detail="Telemetry недоступна.")
+        raise ApiError(status_code=503, detail="Telemetry недоступна.")
 
     async def _events() -> AsyncIterator[str]:
         last = last_event_id

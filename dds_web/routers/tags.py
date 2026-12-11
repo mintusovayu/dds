@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 
 from dds_core.domain.tags import TagCard
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
+from ..api_errors import ApiError
 from ..context import SearchDepsDep
 from ..schemas.tags import (
     TagCardResponse,
@@ -30,7 +31,7 @@ async def search_tags(
     """Returns canonical tags for the tags-only results table."""
     service = deps.tag_lookup_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Сервис тегов не инициализирован.")
+        raise ApiError(status_code=503, detail="Сервис тегов не инициализирован.")
     loop = asyncio.get_running_loop()
     items, total = await loop.run_in_executor(
         deps.api_executor, lambda: service.search_tags(q, limit=limit, offset=offset)
@@ -62,14 +63,15 @@ async def get_tag(tag: str, *, deps: SearchDepsDep) -> TagCardResponse:
     """Returns the evidence-backed card for a tag."""
     service = deps.tag_lookup_service
     if service is None:
-        raise HTTPException(status_code=503, detail="Сервис тегов не инициализирован.")
+        raise ApiError(status_code=503, detail="Сервис тегов не инициализирован.")
     loop = asyncio.get_running_loop()
+
     def _lookup() -> TagCard | None:
         return service.get(tag)
 
     card = await loop.run_in_executor(deps.api_executor, _lookup)
     if card is None:
-        raise HTTPException(status_code=404, detail=f"Тег не найден: {tag}")
+        raise ApiError(status_code=404, detail=f"Тег не найден: {tag}")
     return TagCardResponse(
         tag=card.tag,
         alias_of=card.alias_of,
