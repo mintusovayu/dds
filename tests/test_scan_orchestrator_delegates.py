@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from types import SimpleNamespace
 
 from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
@@ -11,7 +10,8 @@ from dds_core.domain.models import ScanProgress, ScanStatus
 
 def _obj(**attrs):
     obj = object.__new__(ScanOrchestrator)
-    for name, value in attrs.items():
+    defaults = {"_secondary": SimpleNamespace(is_active=lambda: False)}
+    for name, value in {**defaults, **attrs}.items():
         setattr(obj, name, value)
     return obj
 
@@ -85,13 +85,17 @@ def test_refresh_metadata_delegates() -> None:
 
 def test_secondary_recovery_and_run_delegate() -> None:
     result = SimpleNamespace(scan_id=3, correlation_id="c", module_results={"m": 2})
-    secondary = SimpleNamespace(required=lambda: True, run=lambda _c, _rd: result)
+    secondary = SimpleNamespace(
+        required=lambda: True,
+        run=lambda _c, _rd: result,
+        is_active=lambda: False,
+    )
     obj = _obj(
-        _secondary_scan_service=secondary,
-        _secondary_lock=threading.Lock(),
+        _secondary=secondary,
         _current_correlation_id="old",
         _current_scan_id=0,
         _rd_directory="/rd",
+        _document_relation_service=None,
     )
     assert obj.secondary_recovery_required() is True
     assert obj.run_secondary_scans() == {"m": 2}

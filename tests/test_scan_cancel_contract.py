@@ -13,7 +13,7 @@ def _bare_orchestrator() -> ScanOrchestrator:
     obj = object.__new__(ScanOrchestrator)
     obj._cancel_requested = False
     obj._cancel_pending = False
-    obj._secondary_active = False
+    obj._secondary = SimpleNamespace(is_active=lambda: False)
     obj._current_pipeline = None
     obj._current_scan_id = 7
     obj._current_correlation_id = "corr"
@@ -40,7 +40,7 @@ def test_active_cancel_targets_pipeline() -> None:
 
 def test_secondary_cancel_sets_flag_without_pipeline() -> None:
     obj = _bare_orchestrator()
-    obj._secondary_active = True
+    obj._secondary.is_active = lambda: True
     obj.cancel_scan()
     assert obj._cancel_requested is True
     assert obj._cancel_pending is False

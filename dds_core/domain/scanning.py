@@ -395,3 +395,10 @@ class IScannedPipeline(Protocol):
 
     @property
     def scanned_paths(self) -> set[str]: ...
+
+
+class ISecondaryLease(Protocol):
+    """Cross-process lease for the secondary scan phase."""
+
+    def acquire(self) -> bool: ...
+    def release(self) -> None: ...

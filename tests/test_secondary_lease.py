@@ -5,6 +5,19 @@ from __future__ import annotations
 import threading
 
 from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
+from dds_core.application.scan.scan_secondary import SecondaryScanCoordinator
+from dds_core.application.secondary_scan_service import SecondaryScanResult
+
+
+class _FakeService:
+    def run(self, correlation_id: str, rd_directory: str) -> SecondaryScanResult:
+        _ = rd_directory
+        return SecondaryScanResult(
+            scan_id=1, correlation_id=correlation_id, module_results={"ok": 1}
+        )
+
+    def required(self) -> bool:
+        return False
 
 
 class _Lease:
@@ -25,32 +38,41 @@ class _Lease:
 
 def test_secondary_skips_when_lease_is_held() -> None:
     obj = object.__new__(ScanOrchestrator)
-    obj._secondary_lock = threading.Lock()
-    obj._secondary_lease = _Lease()
-    obj._secondary_lease.acquired = True
+    coordinator = object.__new__(SecondaryScanCoordinator)
+    coordinator._lock = threading.Lock()
+    coordinator._lease = _Lease()
+    coordinator._lease.acquired = True
+    coordinator._active = False
+    coordinator._service = None
+    coordinator._required_lock = threading.Lock()
+    coordinator._required_at = 0.0
+    obj._secondary = coordinator
     obj._current_correlation_id = "c"
+    obj._current_scan_id = 0
     obj._rd_directory = ""
-    called = {"value": False}
+    obj._document_relation_service = None
 
-    def locked():
-        called["value"] = True
-        return {}
-
-    obj._run_secondary_locked = locked  # type: ignore[method-assign]
     assert obj.run_secondary_scans() == {}
-    assert called["value"] is False
-    assert obj._secondary_lease.released == 0
+    assert coordinator._lease.released == 0
 
 
 def test_secondary_releases_lease_after_run() -> None:
     obj = object.__new__(ScanOrchestrator)
-    obj._secondary_lock = threading.Lock()
-    obj._secondary_lease = _Lease()
+    coordinator = object.__new__(SecondaryScanCoordinator)
+    coordinator._lock = threading.Lock()
+    coordinator._lease = _Lease()
+    coordinator._active = False
+    coordinator._required_lock = threading.Lock()
+    coordinator._required_at = 0.0
+    coordinator._required_value = False
+    coordinator._service = _FakeService()
+    obj._secondary = coordinator
     obj._current_correlation_id = "c"
+    obj._current_scan_id = 0
     obj._rd_directory = ""
-    obj._run_secondary_locked = lambda: {"ok": 1}  # type: ignore[method-assign]
+    obj._document_relation_service = None
     assert obj.run_secondary_scans() == {"ok": 1}
-    assert obj._secondary_lease.released == 1
+    assert coordinator._lease.released == 1
 
 
 def test_file_secondary_lease_is_exclusive(tmp_path) -> None:

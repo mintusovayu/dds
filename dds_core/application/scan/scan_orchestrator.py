@@ -127,8 +127,6 @@ import asyncio
 import logging
 import os
 import socket
-import threading
-import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import Executor
@@ -168,10 +166,10 @@ from ...domain.scanning import (
 from ..async_utils import run_blocking_in_executor
 from ..document_metadata_service import DocumentMetadataService
 from ..index_status_service import IndexStatusService
-from ..secondary_scan_service import SecondaryScanService
 from .scan_finalization import ScanFinalizationService
 from .scan_pipeline import ScanPipeline
 from .scan_records import ScanRecordService
+from .scan_secondary import SecondaryScanCoordinator
 from .scan_status_service import ScanStatusService
 
 # ----------------------------------------------------------------------
@@ -467,7 +465,7 @@ class ScanOrchestrator:
         self._document_metadata_service = document_metadata_service
         self._document_relation_service = document_relation_service
         self._native_file_service = native_file_service
-        self._secondary_scan_service = SecondaryScanService(
+        self._secondary = SecondaryScanCoordinator(
             records=self._scan_records,
             state_repository=scan_state_repository,
             metadata_service=document_metadata_service,
@@ -475,6 +473,7 @@ class ScanOrchestrator:
             native_service=native_file_service,
             module_lifecycle=module_lifecycle,
             event_bus=event_bus,
+            cancel_check=self.is_cancel_requested,
         )
         self._scan_error_repository = scan_error_repository
         self._scan_metrics_repository = scan_metrics_repository
@@ -487,12 +486,6 @@ class ScanOrchestrator:
 
         self._cancel_requested = False
         self._cancel_pending = False
-        self._secondary_active = False
-        self._secondary_lock = threading.Lock()
-        self._secondary_lease: Any | None = None
-        self._secondary_required_lock = threading.Lock()
-        self._secondary_required_at: float = 0.0
-        self._secondary_required_value: bool = False
         self._rd_directory: str = ""
         self._current_pipeline: ScanPipeline | None = None
         self._drain_pipeline: ScanPipeline | None = None
@@ -854,84 +847,23 @@ class ScanOrchestrator:
     # Вторичное сканирование
     # ------------------------------------------------------------------
 
-    def _ensure_secondary_service(self) -> SecondaryScanService:
-        service = getattr(self, "_secondary_scan_service", None)
-        if service is None:
-            service = SecondaryScanService(
-                records=self._scan_records,
-                state_repository=self._scan_state_repository,
-                metadata_service=self._document_metadata_service,
-                relation_service=self._document_relation_service,
-                native_service=self._native_file_service,
-                module_lifecycle=self._module_lifecycle,
-                event_bus=self._event_bus,
-                cancel_check=self.is_cancel_requested,
-            )
-            self._secondary_scan_service = service
-        return service
-
     def secondary_recovery_required(self) -> bool:
-        """Проверяет необходимость вторичной фазы с коротким кэшем.
-
-        Проверка ``has_pending_documents`` читает ``documents`` и может
-        занимать сотни миллисекунд на большой БД. Раньше она вызывалась
-        из ``/api/scan/status`` в event loop на каждый polling и
-        сериализовала запросы. Кэш + single-flight lock убирают
-        повторные тяжёлые чтения при всплеске клиентов.
-        """
-        lock = getattr(self, "_secondary_required_lock", None)
-        if lock is None:
-            return self._ensure_secondary_service().required()
-        now = time.monotonic()
-        with lock:
-            if now - self._secondary_required_at < 5.0:
-                return self._secondary_required_value
-            value = self._ensure_secondary_service().required()
-            self._secondary_required_value = value
-            self._secondary_required_at = time.monotonic()
-            return value
+        """Returns whether the secondary phase is still pending."""
+        return self._secondary.required()
 
     def _invalidate_secondary_required_cache(self) -> None:
-        lock = getattr(self, "_secondary_required_lock", None)
-        if lock is None:
-            return
-        with lock:
-            self._secondary_required_at = 0.0
+        self._secondary.invalidate_required()
 
     def set_secondary_lease(self, lease: Any | None) -> None:
         """Injects a cross-process lease for secondary ownership."""
-        self._secondary_lease = lease
+        self._secondary.set_lease(lease)
 
     def run_secondary_scans(self) -> dict[str, int]:
-        """Делегирует вторичную фазу SecondaryScanService."""
-        with self._secondary_lock:
-            lease = getattr(self, "_secondary_lease", None)
-            if lease is not None and not lease.acquire():
-                print("WARNING:  secondary уже выполняется другим процессом; пропуск")
-                return {}
-            try:
-                return self._run_secondary_locked()
-            finally:
-                if lease is not None:
-                    lease.release()
-
-    def _run_secondary_locked(self) -> dict[str, int]:
-        self._secondary_active = True
-        try:
-            return self._run_secondary_body()
-        finally:
-            self._secondary_active = False
-
-    def _run_secondary_body(self) -> dict[str, int]:
-        self._invalidate_secondary_required_cache()
-        result = self._ensure_secondary_service().run(
-            self._current_correlation_id,
-            self._rd_directory,
-        )
+        """Runs the secondary phase under the coordinator lease/lock."""
+        result = self._secondary.run(self._current_correlation_id, self._rd_directory)
         self._current_scan_id = result.scan_id
         self._current_correlation_id = result.correlation_id
-        self._invalidate_secondary_required_cache()
-        relation_service = getattr(self, "_document_relation_service", None)
+        relation_service = self._document_relation_service
         if relation_service is not None and hasattr(relation_service, "invalidate_card_cache"):
             relation_service.invalidate_card_cache()
         return result.module_results
@@ -999,7 +931,7 @@ class ScanOrchestrator:
         текущей операции перед остановкой. Метод является
         синхронным и не блокирует event loop.
         """
-        if self._current_pipeline is not None or getattr(self, "_secondary_active", False):
+        if self._current_pipeline is not None or self._secondary.is_active():
             self._cancel_requested = True
             self._cancel_pending = False
             self._event_bus.publish(

@@ -220,3 +220,13 @@
   ломать инвариантность `dict`.
 - Full pytest: **1805 passed, 4 skipped**.
 - Coverage: **80.21% line / 68.75% branch**.
+
+## Secondary scan coordinator (round 18)
+
+- Ownership/lock/lease/cache вторичной фазы вынесены в
+  `SecondaryScanCoordinator` (`scan_secondary.py`).
+- `ScanOrchestrator` уменьшился с 1104 до 1036 LOC, число методов —
+  32 → 29.
+- В domain добавлен `ISecondaryLease`; coordinator не использует `Any`.
+- Full pytest: **1805 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.20% line / 68.69% branch**.

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
 from dds_core.application.scan.scan_records import ScanRecordService
+from dds_core.application.scan.scan_secondary import SecondaryScanCoordinator
 from dds_core.application.secondary_scan_service import SecondaryScanService
 from dds_core.domain.models import ScanPhase, ScanStatus
 from dds_core.infrastructure.database import DatabaseManager
@@ -47,7 +48,7 @@ def _orchestrator(state: _State, meta=None, rel=None) -> ScanOrchestrator:
     obj._document_metadata_service = meta
     obj._document_relation_service = rel
     obj._scan_records = ScanRecordService(state)  # type: ignore[arg-type]
-    obj._secondary_scan_service = SecondaryScanService(
+    obj._secondary = SecondaryScanCoordinator(
         records=obj._scan_records,
         state_repository=state,  # type: ignore[arg-type]
         metadata_service=meta,
@@ -55,6 +56,7 @@ def _orchestrator(state: _State, meta=None, rel=None) -> ScanOrchestrator:
         native_service=None,
         module_lifecycle=SimpleNamespace(),  # type: ignore[arg-type]
         event_bus=SimpleNamespace(),  # type: ignore[arg-type]
+        cancel_check=lambda: False,
     )
     return obj
 
@@ -103,7 +105,6 @@ def test_secondary_scan_is_persisted(tmp_path: Path) -> None:
         obj = object.__new__(ScanOrchestrator)
         obj._scan_state_repository = repo  # type: ignore[assignment]
         obj._scan_records = ScanRecordService(repo)
-        obj._secondary_lock = threading.Lock()
         obj._current_correlation_id = ""
         obj._current_scan_id = 0
         obj._rd_directory = ""
@@ -120,6 +121,16 @@ def test_secondary_scan_is_persisted(tmp_path: Path) -> None:
 
         obj._event_bus = SimpleNamespace(publish=_publish)
         obj._module_lifecycle = SimpleNamespace(run_secondary_scans=_run_modules)
+        obj._secondary = SecondaryScanCoordinator(
+            records=obj._scan_records,
+            state_repository=repo,
+            metadata_service=None,
+            relation_service=None,
+            native_service=None,
+            module_lifecycle=obj._module_lifecycle,
+            event_bus=obj._event_bus,
+            cancel_check=lambda: False,
+        )
 
         result = obj.run_secondary_scans()
 
@@ -205,9 +216,10 @@ def test_secondary_check_is_cached_and_invalidated() -> None:
 
     pending = _CountingPending()
     obj = _orchestrator(_State(), meta=pending, rel=None)
-    obj._secondary_required_lock = threading.Lock()
-    obj._secondary_required_at = 0.0
-    obj._secondary_required_value = False
+    coordinator = obj._secondary
+    coordinator._required_lock = threading.Lock()
+    coordinator.required_at = 0.0
+    coordinator.required_value = False
     assert obj.secondary_recovery_required() is True
     assert obj.secondary_recovery_required() is True
     assert pending.calls == 1
