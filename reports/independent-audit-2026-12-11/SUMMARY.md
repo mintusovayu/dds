@@ -109,3 +109,7 @@
   docs и ADR-039 обновлены.
 - Full pytest: **1798 passed, 4 skipped**.
 - Coverage: **80.10% line / 68.73% branch**.
+
+- `8279ed2` — удаление 36 compatibility-wrapper-модулей.
+- Full pytest после удаления wrappers: **1798 passed, 4 skipped**.
+- Coverage после удаления wrappers: **80.10% line / 68.73% branch**.
