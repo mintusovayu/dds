@@ -110,6 +110,7 @@ class OfficePdfPreviewService:
         self._slots = asyncio.Semaphore(max(1, int(concurrency)))
         self._locks: dict[str, asyncio.Lock] = {}
         self._version_cache: str | None = None
+        self._stores_since_prune = 0
 
     @property
     def enabled(self) -> bool:
@@ -296,7 +297,10 @@ class OfficePdfPreviewService:
         }
         metadata_path = target_dir / "document.json"
         metadata_path.write_text(json.dumps(metadata, ensure_ascii=False), encoding="utf-8")
-        self._prune()
+        self._stores_since_prune += 1
+        if self._stores_since_prune >= 8:
+            self._stores_since_prune = 0
+            self._prune()
 
     def _prune(self) -> None:
         entries: list[tuple[float, int, Path]] = []

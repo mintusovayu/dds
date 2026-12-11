@@ -129,3 +129,15 @@
 - Добавлены тесты eviction по entries/bytes и clear/stats.
 - Full pytest: **1803 passed, 4 skipped**.
 - Coverage: **80.13% line / 68.79% branch**.
+
+## Cache cleanup/registry optimizations (round 9)
+
+- `DiskRenderCache`: убран O(n) full scan на каждый `put`; cleanup
+  запускается только при превышении byte budget; lock registry
+  освобождает записи после последнего ожидающего.
+- `OfficePdfPreviewService`: prune каталога выполняется не на каждую
+  конвертацию, а по счётчику (каждые 8 stores); добавлен init счётчика.
+- Regression: `tests/test_disk_render_cache.py`, `test_cache_metrics.py`,
+  `test_office_pdf_preview_service.py`.
+- Full pytest: **1803 passed, 4 skipped**.
+- Coverage: **80.12% line / 68.75% branch**.
