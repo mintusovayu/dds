@@ -34,7 +34,19 @@ from fastapi.responses import StreamingResponse
 
 from ..auth import AdminSessionDep
 from ..context import ScanDeps, ScanDepsDep
-from ..schemas.scan import ScanStartResponse, ScanStatusResponse
+from ..schemas.scan import (
+    ScanDeleteErrorsResponse,
+    ScanErrorCount,
+    ScanErrorItem,
+    ScanErrorsResponse,
+    ScanErrorStatsResponse,
+    ScanMessageResponse,
+    ScanMetricItem,
+    ScanMetricsResponse,
+    ScanRefreshMetadataResponse,
+    ScanStartResponse,
+    ScanStatusResponse,
+)
 
 router = APIRouter()
 
@@ -217,17 +229,17 @@ async def start_scan(
     )
 
 
-@router.post("/scan/cancel")
+@router.post("/scan/cancel", response_model=ScanMessageResponse)
 async def cancel_scan(
     *,
     deps: ScanDepsDep,
     session: AdminSessionDep,
-) -> dict:
+) -> ScanMessageResponse:
     """Отменяет текущее сканирование."""
     _ = session
     if deps.scan_queue_enabled and deps.scan_command_store is not None:
         command_id = deps.scan_command_store.enqueue("cancel")
-        return {"message": f"Отмена поставлена в очередь (command-{command_id})."}
+        return ScanMessageResponse(message=f"Отмена поставлена в очередь (command-{command_id}).")
 
     task = deps.get_scan_task()
     if task is None or task.done():
@@ -242,15 +254,15 @@ async def cancel_scan(
     # reports the scan as finished.
     deps.scan_orchestrator.cancel_scan()
 
-    return {"message": "Отмена сканирования запрошена."}
+    return ScanMessageResponse(message="Отмена сканирования запрошена.")
 
 
-@router.post("/scan/refresh-metadata")
+@router.post("/scan/refresh-metadata", response_model=ScanRefreshMetadataResponse)
 async def refresh_document_metadata(
     *,
     deps: ScanDepsDep,
     session: AdminSessionDep,
-) -> dict:
+) -> ScanRefreshMetadataResponse:
     """Запускает повторное обновление метаданных документов."""
     _ = session
     loop = asyncio.get_running_loop()
@@ -265,10 +277,10 @@ async def refresh_document_metadata(
             detail=f"Ошибка обновления метаданных: {e}",
         ) from e
 
-    return {
-        "message": "Метаданные документов обновлены.",
-        "processed": count,
-    }
+    return ScanRefreshMetadataResponse(
+        message="Метаданные документов обновлены.",
+        processed=count,
+    )
 
 
 # ----------------------------------------------------------------------
@@ -276,12 +288,12 @@ async def refresh_document_metadata(
 # ----------------------------------------------------------------------
 
 
-@router.get("/scan/errors/stats")
+@router.get("/scan/errors/stats", response_model=ScanErrorStatsResponse)
 async def get_scan_error_stats(
     *,
     deps: ScanDepsDep,
     session: AdminSessionDep,
-) -> dict:
+) -> ScanErrorStatsResponse:
     """Возвращает статистику отчёта об ошибках (только администратор).
 
     Returns:
@@ -306,18 +318,18 @@ async def get_scan_error_stats(
             detail=f"Ошибка чтения отчёта об ошибках: {e}",
         ) from e
 
-    return {
-        "rows_total": int(stats.get("rows_total", 0)),
-        "scans_total": int(stats.get("scans_total", 0)),
-        "size_bytes": int(stats.get("size_bytes", 0)),
-        "scans": [
-            {"scan_id": scan_id, "errors": count}
+    return ScanErrorStatsResponse(
+        rows_total=int(stats.get("rows_total", 0)),
+        scans_total=int(stats.get("scans_total", 0)),
+        size_bytes=int(stats.get("size_bytes", 0)),
+        scans=[
+            ScanErrorCount(scan_id=scan_id, errors=count)
             for scan_id, count in sorted(counts.items(), reverse=True)
         ],
-    }
+    )
 
 
-@router.get("/scan/{scan_id}/errors")
+@router.get("/scan/{scan_id}/errors", response_model=ScanErrorsResponse)
 async def list_scan_errors(
     scan_id: int,
     *,
@@ -325,7 +337,7 @@ async def list_scan_errors(
     session: AdminSessionDep,
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-) -> dict:
+) -> ScanErrorsResponse:
     """Возвращает ошибки сканирования постранично (только администратор).
 
     Args:
@@ -358,31 +370,31 @@ async def list_scan_errors(
             detail=f"Ошибка чтения отчёта об ошибках: {e}",
         ) from e
 
-    return {
-        "scan_id": scan_id,
-        "total": total,
-        "errors": [
-            {
-                "error_id": error.error_id,
-                "doc_id": error.doc_id,
-                "file_path": error.file_path,
-                "stage": error.stage,
-                "error_code": error.error_code.value,
-                "message": error.message,
-                "occurred_at": error.occurred_at,
-            }
+    return ScanErrorsResponse(
+        scan_id=scan_id,
+        total=total,
+        errors=[
+            ScanErrorItem(
+                error_id=error.error_id,
+                doc_id=error.doc_id,
+                file_path=error.file_path,
+                stage=error.stage,
+                error_code=error.error_code.value,
+                message=error.message,
+                occurred_at=error.occurred_at,
+            )
             for error in errors
         ],
-    }
+    )
 
 
-@router.delete("/scan/{scan_id}/errors")
+@router.delete("/scan/{scan_id}/errors", response_model=ScanDeleteErrorsResponse)
 async def delete_scan_errors(
     scan_id: int,
     *,
     deps: ScanDepsDep,
     session: AdminSessionDep,
-) -> dict:
+) -> ScanDeleteErrorsResponse:
     """Удаляет ошибки сканирования (только администратор).
 
     Args:
@@ -409,10 +421,10 @@ async def delete_scan_errors(
             detail=f"Ошибка удаления отчёта об ошибках: {e}",
         ) from e
 
-    return {"scan_id": scan_id, "deleted": deleted}
+    return ScanDeleteErrorsResponse(scan_id=scan_id, deleted=deleted)
 
 
-@router.get("/scan/{scan_id}/metrics")
+@router.get("/scan/{scan_id}/metrics", response_model=ScanMetricsResponse)
 async def list_scan_metrics(
     scan_id: int,
     *,
@@ -420,7 +432,7 @@ async def list_scan_metrics(
     session: AdminSessionDep,
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-) -> dict:
+) -> ScanMetricsResponse:
     """Возвращает метрики сканирования (только администратор).
 
     Args:
@@ -454,36 +466,36 @@ async def list_scan_metrics(
             detail=f"Ошибка чтения метрик сканирования: {e}",
         ) from e
 
-    return {
-        "scan_id": scan_id,
-        "total": total,
-        "metrics": [
-            {
-                "metric_id": metric.metric_id,
-                "scan_id": metric.scan_id,
-                "stage": metric.stage,
-                "duration_ms": metric.duration_ms,
-                "files": metric.files,
-                "errors": metric.errors,
-                "bytes": metric.bytes,
-                "avg_file_ms": metric.avg_file_ms,
-                "p50_file_ms": metric.p50_file_ms,
-                "p95_file_ms": metric.p95_file_ms,
-                "p99_file_ms": metric.p99_file_ms,
-                "max_file_ms": metric.max_file_ms,
-                "processed_files": metric.processed_files,
-                "indexed_files": metric.indexed_files,
-                "skipped_files": metric.skipped_files,
-                "duplicate_files": metric.duplicate_files,
-                "bytes_read": metric.bytes_read,
-                "bytes_written": metric.bytes_written,
-                "config": metric.config,
-                "details": metric.details,
-                "created_at": metric.created_at,
-            }
+    return ScanMetricsResponse(
+        scan_id=scan_id,
+        total=total,
+        metrics=[
+            ScanMetricItem(
+                metric_id=metric.metric_id,
+                scan_id=metric.scan_id,
+                stage=metric.stage,
+                duration_ms=metric.duration_ms,
+                files=metric.files,
+                errors=metric.errors,
+                bytes=metric.bytes,
+                avg_file_ms=metric.avg_file_ms,
+                p50_file_ms=metric.p50_file_ms,
+                p95_file_ms=metric.p95_file_ms,
+                p99_file_ms=metric.p99_file_ms,
+                max_file_ms=metric.max_file_ms,
+                processed_files=metric.processed_files,
+                indexed_files=metric.indexed_files,
+                skipped_files=metric.skipped_files,
+                duplicate_files=metric.duplicate_files,
+                bytes_read=metric.bytes_read,
+                bytes_written=metric.bytes_written,
+                config=metric.config,
+                details=metric.details,
+                created_at=metric.created_at,
+            )
             for metric in metrics
         ],
-    }
+    )
 
 
 # ----------------------------------------------------------------------

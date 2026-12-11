@@ -162,3 +162,11 @@
   находятся в `dds_web/schemas/system.py`.
 - Full pytest: **1804 passed, 4 skipped**.
 - Coverage: **80.13% line / 68.74% branch**.
+
+## Typed scan responses (round 12)
+
+- Добавлены Pydantic-модели для `/scan/cancel`, `/scan/refresh-metadata`,
+  `/scan/errors/stats`, `/scan/{id}/errors`, delete-errors и `/metrics`.
+- Убраны неструктурированные `dict`-ответы на этих JSON-маршрутах.
+- Full pytest: **1804 passed, 4 skipped**.
+- Coverage: **80.16% line / 68.74% branch**.

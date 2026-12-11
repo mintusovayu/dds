@@ -53,7 +53,7 @@ def test_start_and_cancel_enqueue_commands() -> None:
     cancelled = _run(cancel_scan(deps=deps, session=None))
     assert started.task_id == "command-1"
     assert "поставлено" in started.message
-    assert "command-2" in cancelled["message"]
+    assert "command-2" in cancelled.message
     assert commands.actions == ["start", "cancel"]
 
 
