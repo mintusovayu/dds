@@ -109,7 +109,7 @@
     }
 
     function officeExtension(extension) {
-        return /\.(?:docx|xlsx|xlsm|xls)$/i.test(String(extension || ""));
+        return /\.(?:docx|doc|xlsx|xlsm|xls)$/i.test(String(extension || ""));
     }
 
     function renderFiles(container, files, select) {
@@ -138,6 +138,50 @@
         return { wrapper: wrapper, dropdown: dropdown };
     }
 
+
+    function renderPdfPages(container, payload, docId, selected) {
+        container.innerHTML = "";
+        var surface = document.createElement("div");
+        surface.className = "native-office-pdf";
+        var toolbar = document.createElement("div");
+        toolbar.className = "native-sheet-toolbar native-office-pdf__toolbar";
+        var summary = document.createElement("span");
+        summary.className = "native-office-pdf__summary";
+        summary.textContent = "Страниц: " + String(payload.page_count || 0);
+        toolbar.appendChild(summary);
+        if (payload.pdf_url) {
+            var pdfLink = document.createElement("a");
+            pdfLink.className = "btn btn--ghost btn--sm";
+            pdfLink.href = payload.pdf_url;
+            pdfLink.target = "_blank";
+            pdfLink.rel = "noopener";
+            pdfLink.textContent = "Скачать PDF";
+            toolbar.appendChild(pdfLink);
+        }
+        var original = downloadUrl(docId, selected);
+        if (original) {
+            var originalLink = document.createElement("a");
+            originalLink.className = "btn btn--ghost btn--sm";
+            originalLink.href = original;
+            originalLink.textContent = "Скачать оригинал";
+            toolbar.appendChild(originalLink);
+        }
+        surface.appendChild(toolbar);
+        (payload.pages || []).forEach(function (page) {
+            var image = document.createElement("img");
+            image.className = "native-office-pdf__page";
+            image.loading = "lazy";
+            image.decoding = "async";
+            image.alt = "Страница " + (Number(page.page) + 1);
+            image.src = page.url;
+            surface.appendChild(image);
+        });
+        container.appendChild(surface);
+        (payload.warnings || []).forEach(function (warning) {
+            showNotice(container, String(warning), "");
+        });
+    }
+
     function loadPreview(container, docId, fileId, signal) {
         var query = fileId ? "?file_id=" + encodeURIComponent(fileId) : "";
         return fetch(
@@ -156,6 +200,12 @@
                 container.innerHTML = payload.html || "";
             } else if (payload.kind === "office_sheet") {
                 renderSheets(container, payload.sheets || []);
+            } else if (payload.kind === "office_pdf") {
+                renderPdfPages(
+                    container, payload, docId,
+                    window.DdsEditableFormat
+                        ? window.DdsEditableFormat.getSelected(docId) : null
+                );
             } else {
                 message(container, "Формат доступен только для скачивания.");
             }

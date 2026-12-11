@@ -1915,6 +1915,17 @@
     var DocumentUtils = {
 
         /**
+         * Copies the input title to its wrapping checkbox label.
+         * A stateful checkbox owns `checked`; the label needs the same
+         * accessible/tooltip state and must not be updated ad hoc.
+         */
+        syncToggleTitle: function (input) {
+            var label = input && input.closest
+                ? input.closest(".doc-checkbox-label") : null;
+            if (label && input.title) label.title = input.title;
+        },
+
+        /**
          * Форматирует размер файла в человекочитаемый вид.
          *
          * Операции:
@@ -2053,6 +2064,161 @@
     window.DocumentUtils = DocumentUtils;
 })();
 
+/* ---- dds_api.js ---- */
+/**
+ * DdsApi — единственная точка HTTP-доступа для frontend-модулей.
+ *
+ * Нормализует:
+ * - same-origin credentials;
+ * - JSON-запросы/ответы;
+ * - AbortSignal и AbortError;
+ * - ошибки с status/payload;
+ * - построение URL документов.
+ */
+(function (root) {
+    "use strict";
+
+    function ApiError(message, status, payload) {
+        this.name = "DdsApiError";
+        this.message = message || "HTTP error";
+        this.status = status || 0;
+        this.payload = payload;
+    }
+    ApiError.prototype = Object.create(Error.prototype);
+    ApiError.prototype.constructor = ApiError;
+
+    function documentUrl(docId, suffix) {
+        return "/api/documents/" + encodeURIComponent(docId) +
+            (suffix || "");
+    }
+
+    function request(path, options) {
+        var opts = Object.assign({}, options || {});
+        var signal = opts.signal;
+        var headers = Object.assign({}, opts.headers || {});
+        if (opts.json !== undefined) {
+            opts.body = JSON.stringify(opts.json);
+            headers["Content-Type"] = "application/json";
+            delete opts.json;
+        }
+        opts.headers = headers;
+        opts.credentials = opts.credentials || "same-origin";
+
+        return fetch(path, opts).then(function (response) {
+            var contentType = (response.headers &&
+                response.headers.get("content-type")) || "";
+            var parsed = contentType.indexOf("application/json") !== -1
+                ? response.json()
+                : response.text();
+            return parsed.then(function (payload) {
+                if (!response.ok) {
+                    var message = payload && (payload.detail || payload.message)
+                        ? (payload.detail || payload.message)
+                        : "HTTP " + response.status;
+                    throw new ApiError(message, response.status, payload);
+                }
+                return payload;
+            });
+        }).catch(function (error) {
+            if (signal && signal.aborted) {
+                var aborted = new Error("Aborted");
+                aborted.name = "AbortError";
+                throw aborted;
+            }
+            throw error;
+        });
+    }
+
+    function getJson(path, options) {
+        return request(path, Object.assign({}, options || {}, {
+            method: "GET",
+        }));
+    }
+
+    function postJson(path, body, options) {
+        return request(path, Object.assign({}, options || {}, {
+            method: "POST",
+            json: body === undefined ? {} : body,
+        }));
+    }
+
+    root.DdsApi = {
+        ApiError: ApiError,
+        documentUrl: documentUrl,
+        request: request,
+        getJson: getJson,
+        postJson: postJson,
+    };
+}(typeof window !== "undefined" ? window : globalThis));
+
+/* ---- dds_control_state.js ---- */
+/**
+ * DdsControlState — единая проекция логического состояния контрола в DOM.
+ *
+ * Логическое состояние принадлежит владельцу (renderer, rail, preview).
+ * Этот модуль только синхронизирует aria/title/label; он не хранит state.
+ */
+(function (root) {
+    "use strict";
+
+    function _title(options, on, fallbackOn, fallbackOff) {
+        if (!options) return on ? fallbackOn : fallbackOff;
+        return on
+            ? (options.onTitle || fallbackOn)
+            : (options.offTitle || fallbackOff);
+    }
+
+    function _label(options, on, fallbackOn, fallbackOff) {
+        if (!options) return on ? fallbackOn : fallbackOff;
+        return on
+            ? (options.onLabel || options.onTitle || fallbackOn)
+            : (options.offLabel || options.offTitle || fallbackOff);
+    }
+
+    function setPressed(button, pressed, options) {
+        if (!button) return;
+        var on = !!pressed;
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+        button.dataset.controlState = on ? "on" : "off";
+        button.title = _title(options, on, "Включено", "Выключено");
+        button.setAttribute("aria-label", _label(options, on, button.title, button.title));
+    }
+
+    function setExpanded(button, expanded, options) {
+        if (!button) return;
+        var on = !!expanded;
+        button.setAttribute("aria-expanded", on ? "true" : "false");
+        button.dataset.controlState = on ? "open" : "closed";
+        if (options && (options.onTitle || options.offTitle)) {
+            button.title = _title(options, on, "", "");
+        }
+    }
+
+    function setChecked(input, checked, options) {
+        if (!input) return;
+        var on = !!checked;
+        input.checked = on;
+        input.dataset.controlState = on ? "on" : "off";
+        if (options && options.title !== undefined) {
+            input.title = options.title;
+        } else if (options && (options.onTitle || options.offTitle)) {
+            input.title = _title(options, on, "", "");
+        }
+        if (options && options.disabled !== undefined) {
+            input.disabled = !!options.disabled;
+        }
+        if (root.DocumentUtils && root.DocumentUtils.syncToggleTitle) {
+            root.DocumentUtils.syncToggleTitle(input);
+        }
+    }
+
+    root.DdsControlState = {
+        setPressed: setPressed,
+        setExpanded: setExpanded,
+        setChecked: setChecked,
+    };
+}(typeof window !== "undefined" ? window : globalThis));
+
 /* ---- document_view_mode.js ---- */
 /**
  * View mode (render/text) документа DDS.
@@ -2139,7 +2305,7 @@
             var switchEl = document.createElement("div");
             switchEl.className = "page-view-switch";
             switchEl.innerHTML =
-                '<button type="button" data-view-mode="render" aria-pressed="true">pdf</button>' +
+                '<button type="button" data-view-mode="render" aria-pressed="true">PDF</button>' +
                 '<button type="button" data-view-mode="text" aria-pressed="false">Текст</button>' +
                 '<button type="button" data-view-mode="native" aria-pressed="false" hidden title="Показать редактируемый документ">Native</button>';
             panelElement.insertBefore(switchEl, panelElement.firstChild);
@@ -2308,14 +2474,12 @@
             var cachedDoc = DocumentLoader._metadataCache.get(docId);
             var metadataRequest = cachedDoc
                 ? Promise.resolve(cachedDoc)
-                : fetch(
-                    "/api/documents/" + encodeURIComponent(docId),
+                : window.DdsApi.getJson(
+                    window.DdsApi.documentUrl(docId),
                     { signal: signal }
-                ).then(function (r) {
-                    // Прерывание через AbortController — тихий выход.
-                    if (signal && signal.aborted) return null;
-                    if (!r.ok) throw new Error("Документ не найден");
-                    return r.json();
+                ).catch(function (error) {
+                    if (error && error.name === "AbortError") throw error;
+                    throw new Error("Документ не найден");
                 });
 
             metadataRequest
@@ -2447,17 +2611,10 @@
             if (!textContainer) return;
             textContainer.innerHTML = '<div class="page-render-skeleton"></div>';
 
-            fetch(
-                "/api/documents/" + encodeURIComponent(docId) +
-                "/pages/" + pageNumber,
+            window.DdsApi.getJson(
+                window.DdsApi.documentUrl(docId, "/pages/" + pageNumber),
                 { signal: signal }
             )
-                .then(function (r) {
-                    // Прерывание через AbortController — тихий выход.
-                    if (signal && signal.aborted) return null;
-                    if (!r.ok) throw new Error("Страница не найдена");
-                    return r.json();
-                })
                 .then(function (pageData) {
                     if (pageData === null) return;
                     if (signal && signal.aborted) return;
@@ -2471,7 +2628,9 @@
                     if (signal && signal.aborted) return;
                     textContainer.innerHTML =
                         '<div class="alert alert--error">' +
-                        DocumentUtils.escapeHtml(err.message) +
+                        DocumentUtils.escapeHtml(
+                            err.status === 404 ? "Страница не найдена"
+                                : err.message) +
                         "</div>";
                 });
         },
@@ -2655,27 +2814,27 @@
  * Масштабирование:
  *
  * - При первом рендере страницы zoom автоматически устанавливается
- *   так, чтобы изображение полностью помещалось по ширине контейнера
- *   (fit-width). Значение ограничено диапазоном ``[0.25, 1.0]``:
- *   страница не увеличивается выше натурального размера.
- * - ``Ctrl + колесо`` — изменение zoom в диапазоне ``[0.25, 4.0]``.
- *   После первого ручного изменения автоматический fit-width больше
- *   не применяется для текущей вкладки.
+ *   так, чтобы изображение полностью помещалось в контейнер по ширине
+ *   и высоте (fit-page) и было центрировано.
+ * - ``колесо мыши`` — изменение zoom в диапазоне ``[0.05, 4.0]``;
+ *   точка под курсором остаётся на месте.
+ * - Кнопки ``+``/``−`` — zoom вокруг центра контейнера.
  * - ``Ctrl + 0`` — сброс zoom: если пользователь ещё не менял zoom,
- *   применяется fit-width; иначе — ``1.0``.
+ *   применяется fit-page; иначе — ``1.0``.
  *
- * Реализация fit-width:
+ * Реализация fit-page:
  * Размеры изображения задаются через явные ``style.width`` и
  * ``style.height`` на ``<img>`` (не через ``transform: scale``).
  * Это синхронизирует layout контейнера с визуальным отображением
  * и обеспечивает корректную работу скроллбара и панорамирования.
- * До применения fit-width (до события ``load``) на ``<img>``
+ * До применения fit-page (до события ``load``) на ``<img>``
  * временно устанавливается ``style.maxWidth = "100%"`` — защита
  * от flash гигантского изображения при первой отрисовке.
  *
  * Навигация по рендеру:
  *
- * - Скроллбар и колесо — нативная вертикальная прокрутка.
+ * - Колесо мыши — zoom вокруг точки под курсором.
+ * - Панорамирование — перетаскивание левой или правой кнопкой.
  * - Перетаскивание правой кнопкой мыши (drag) — панорамирование
  *   контейнера. Системное контекстное меню на рендере подавляется.
  *   Курсор: ``grab`` → ``grabbing`` при перетаскивании.
@@ -3093,13 +3252,13 @@
      *
      * Объект инкапсулирует per-tab состояние:
      * - ``_blobUrl`` — текущий blob URL отрисованного PNG-рендера.
-     * - ``_zoom`` — текущий zoom (``0.25..4.0``). Всегда число;
+     * - ``_zoom`` — текущий zoom (``0.05..4.0``). Всегда число;
      *   инициализируется ``1.0``.
-     * - ``_fitWidthPending`` — флаг «нужно применить fit-width
+     * - ``_fitPagePending`` — флаг «нужно применить fit-page
      *   после загрузки изображения». Устанавливается в ``renderPage``
      *   при ``!self._userZoomed``.
      * - ``_userZoomed`` — ``true`` после первого ручного изменения
-     *   zoom (через ``setZoom`` или ``Ctrl+колесо``).
+     *   zoom (через ``setZoom`` или колесо мыши).
      * - ``_container`` — внешний DOM-контейнер вкладки
      *   (``doc-text-{docId}``).
      * - ``_wrapper`` — обёртка ``.page-render-wrapper`` для ``<img>``
@@ -3107,7 +3266,7 @@
      * - ``_overlay`` — слой подсветки.
      * - ``_img`` — ссылка на текущий ``<img>``.
      * - ``_scroll`` — ссылка на ``.page-render-container`` (для
-     *   пересчёта fit-width в ``resetZoom``).
+     *   пересчёта fit-page в ``resetZoom``).
      * - ``_panMoveHandler``, ``_panUpHandler`` — сохранённые ссылки
      *   на обработчики панорамирования для снятия в ``cleanup``.
      * - ``_transformByPage`` — карта «номер страницы → флаг
@@ -3150,8 +3309,9 @@
             _docId: docId,
             _blobUrl: null,
             _zoom: 1.0,
-            _fitWidthPending: false,
+            _fitPagePending: false,
             _userZoomed: false,
+            _readingMode: false,
             _container: null,
             _wrapper: null,
             _overlay: null,
@@ -3159,6 +3319,8 @@
             _scroll: null,
             _panMoveHandler: null,
             _panUpHandler: null,
+            _panX: 0,
+            _panY: 0,
             _transformByPage: {},
             _onZoomChange: null,
         };
@@ -3191,33 +3353,26 @@
             if (!self._img || !self._scroll) return;
             var next = self._computeFitWidthZoom(self._scroll, self._img);
             self._userZoomed = true;
-            self._fitWidthPending = false;
+            self._fitPagePending = false;
             self._zoom = next;
+            // Fit-width overrides any previous pan/scroll state: the page
+            // must start at the left content edge and end at the right one.
+            self._panX = 0;
+            self._panY = 0;
+            self._applyPanOffset();
+            self._scroll.scrollLeft = 0;
+            self._scroll.scrollTop = 0;
             self._applyZoom();
         };
 
         self.fitPage = function () {
             if (!self._img || !self._scroll) return;
-            var img = self._img;
-            var scroll = self._scroll;
-            if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
-            var cs = window.getComputedStyle(scroll);
-            var padX = (parseFloat(cs.paddingLeft) || 0) +
-                (parseFloat(cs.paddingRight) || 0);
-            var padY = (parseFloat(cs.paddingTop) || 0) +
-                (parseFloat(cs.paddingBottom) || 0);
-            var availableW = Math.max(1, scroll.clientWidth - padX);
-            var availableH = Math.max(
-                200,
-                (scroll.closest(".doc-page-area") || scroll).clientHeight - padY
-            );
-            var fit = Math.min(
-                availableW / img.naturalWidth,
-                availableH / img.naturalHeight
-            );
             self._userZoomed = true;
-            self._fitWidthPending = false;
-            self._zoom = Math.max(0.25, Math.min(4.0, fit));
+            self._fitPagePending = false;
+            self._zoom = self._computeFitPageZoom(self._scroll, self._img);
+            self._panX = 0;
+            self._panY = 0;
+            self._applyPanOffset();
             self._applyZoom();
         };
 
@@ -3297,33 +3452,40 @@
         };
 
         /**
-         * Вычисляет значение zoom для fit-width: изображение
-         * полностью помещается по ширине видимой области
-         * скролл-контейнера.
-         *
-         * Операции:
-         * +---+-----------------------------------------------------+
-         * | № | Описание                                            |
-         * +===+=====================================================+
-         * | 1 | Если ``naturalW <= 0`` — возврат ``1.0``.           |
-         * +---+-----------------------------------------------------+
-         * | 2 | Получение padding контейнера.                       |
-         * +---+-----------------------------------------------------+
-         * | 3 | ``availableW = clientWidth - padding``.             |
-         * +---+-----------------------------------------------------+
-         * | 4 | Если ``availableW <= 0`` — возврат ``1.0``.         |
-         * +---+-----------------------------------------------------+
-         * | 5 | ``fit = availableW / naturalW``.                    |
-         * +---+-----------------------------------------------------+
-         * | 6 | Ограничение сверху ``1.0`` — не увеличивать выше    |
-         * |   | натурального размера.                               |
-         * +---+-----------------------------------------------------+
-         * | 7 | Ограничение диапазоном ``[0.25, 4.0]``.             |
-         * +---+-----------------------------------------------------+
+         * Вычисляет zoom для fit-page: страница целиком помещается
+         * в видимую область скролл-контейнера по ширине и высоте.
          *
          * @param {HTMLElement} scroll — ``.page-render-container``.
          * @param {HTMLImageElement} img — элемент изображения.
-         * @returns {number} Значение zoom в диапазоне ``[0.25, 1.0]``.
+         * @returns {number} Значение zoom в диапазоне ``[0.05, 4.0]``.
+         * @private
+         */
+        self._computeFitPageZoom = function (scroll, img) {
+            var naturalW = img.naturalWidth;
+            var naturalH = img.naturalHeight;
+            if (naturalW <= 0 || naturalH <= 0) return 1.0;
+            var cs = window.getComputedStyle(scroll);
+            var padX = (parseFloat(cs.paddingLeft) || 0) +
+                (parseFloat(cs.paddingRight) || 0);
+            var padY = (parseFloat(cs.paddingTop) || 0) +
+                (parseFloat(cs.paddingBottom) || 0);
+            var availableW = scroll.clientWidth - padX;
+            var availableH = scroll.clientHeight - padY;
+            if (availableW <= 0 || availableH <= 0) return 1.0;
+            var fit = Math.min(
+                availableW / naturalW,
+                availableH / naturalH
+            ) * 0.9;
+            return Math.max(0.05, Math.min(4.0, fit));
+        };
+
+        /**
+         * Вычисляет zoom для fit-width: страница помещается по ширине
+         * видимой области, но может не помещаться по высоте.
+         *
+         * @param {HTMLElement} scroll — ``.page-render-container``.
+         * @param {HTMLImageElement} img — элемент изображения.
+         * @returns {number} Значение zoom в диапазоне ``[0.25, 4.0]``.
          * @private
          */
         self._computeFitWidthZoom = function (scroll, img) {
@@ -3336,19 +3498,20 @@
             var availableW = scroll.clientWidth - padLeft - padRight;
             if (availableW <= 0) return 1.0;
 
+            // Exact edge-to-edge fit: do not cap at 100%, otherwise a
+            // small page leaves unexplained margins on the right.
             var fit = availableW / naturalW;
-            if (fit > 1.0) fit = 1.0;
-            return Math.max(0.25, Math.min(4.0, fit));
+            return Math.max(0.05, fit);
         };
 
         /**
          * Отрисовывает страницу в режиме рендера.
          *
          * Последовательность:
-         * 1. Сброс ``_zoom`` в ``1.0`` и установка ``_fitWidthPending``,
+         * 1. Сброс ``_zoom`` в ``1.0`` и установка ``_fitPagePending``,
          *    если пользователь ещё не менял zoom вручную. Это
          *    гарантирует, что при переключении страницы без ручного
-         *    zoom fit-width применяется заново, а при ручном zoom
+         *    zoom fit-page применяется заново, а при ручном zoom
          *    сохраняется пользовательское значение.
          * 2. Освобождение предыдущего blob URL.
          * 3. Показ скелетона в контейнере.
@@ -3359,8 +3522,8 @@
          *    scroll-container.
          * 7. Установка ``img.style.maxWidth = "100%"`` и
          *    ``img.style.height = "auto"`` — защита от flash
-         *    гигантского изображения до применения fit-width.
-         * 8. Планирование fit-width (при ``img.complete`` — сразу;
+         *    гигантского изображения до применения fit-page.
+         * 8. Планирование fit-page (при ``img.complete`` — сразу;
          *    иначе — по событию ``load``).
          * 9. Навешивание обработчиков zoom и panning.
          * 10. Опциональный fetch подсветки.
@@ -3377,11 +3540,16 @@
          *   вкладки. Может быть ``undefined`` (fallback без отмены).
          */
         self.renderPage = function (pageNumber, options, signal) {
+            var record = window.DDSApp && window.DDSApp.getDocumentRecord
+                ? window.DDSApp.getDocumentRecord(docId) : null;
+            self._readingMode = !!(record && record.readingMode);
+            self._panX = 0;
+            self._panY = 0;
             // При смене страницы без ручного zoom — сбросить zoom
-            // и запланировать пересчёт fit-width для новой страницы.
+            // и запланировать пересчёт fit-page для новой страницы.
             if (!self._userZoomed) {
                 self._zoom = 1.0;
-                self._fitWidthPending = true;
+                self._fitPagePending = true;
             }
 
             self._releaseBlob();
@@ -3397,7 +3565,8 @@
             _updateTransformCheckboxState(docId, pageNumber, options);
 
             var url = "/api/documents/" + encodeURIComponent(docId) +
-                "/pages/" + pageNumber + "/render?dpi=" + DEFAULT_RENDER_DPI;
+                "/pages/" + pageNumber + "/render?dpi=" + DEFAULT_RENDER_DPI +
+                "&render_rev=2";
 
             fetch(url, { signal: signal })
                 .then(function (response) {
@@ -3430,8 +3599,9 @@
                     // Асинхронное декодирование: большие PNG (A0 @ 300 dpi)
                     // не блокируют главный поток браузера при декодировании.
                     img.decoding = "async";
+                    img.draggable = false;
                     // Защита от flash гигантского изображения до применения
-                    // fit-width. Снимается в _applyZoom.
+                    // fit-page. Снимается в _applyZoom.
                     img.style.maxWidth = "100%";
                     img.style.height = "auto";
 
@@ -3453,14 +3623,15 @@
                     self._wrapper = wrapper;
                     self._overlay = overlay;
                     self._scroll = scroll;
+                    scroll.classList.toggle("is-reading", !!self._readingMode);
 
-                    // Планирование fit-width.
+                    // Планирование fit-page.
                     var applyInitialZoomOnce = function () {
                         if (self._userZoomed) return;
-                        if (!self._fitWidthPending) return;
+                        if (!self._fitPagePending) return;
                         if (img.naturalWidth <= 0) return;
-                        self._zoom = self._computeFitWidthZoom(scroll, img);
-                        self._fitWidthPending = false;
+                        self._zoom = self._computeFitPageZoom(scroll, img);
+                        self._fitPagePending = false;
                         self._applyZoom();
                     };
 
@@ -3476,6 +3647,7 @@
 
                     self._installWheelHandler(scroll);
                     self._installPanHandler(scroll);
+                    self._installResizeObserver(scroll);
 
                     var terms = (options && options.termsByPage &&
                         options.termsByPage[pageNumber]) || [];
@@ -3626,7 +3798,7 @@
 
         /**
          * Устанавливает обработчик ``wheel`` для zoom через
-         * ``Ctrl + колесо``.
+         * ``колесо мыши``.
          *
          * Опция ``{passive: false}`` обязательна: без неё
          * ``e.preventDefault()`` не остановит нативный browser zoom.
@@ -3636,10 +3808,10 @@
          */
         self._installWheelHandler = function (scroll) {
             scroll.addEventListener("wheel", function (e) {
-                if (!e.ctrlKey) return;
+                if (self._readingMode && !e.ctrlKey) return;
                 e.preventDefault();
-                var delta = e.deltaY > 0 ? -0.1 : 0.1;
-                self.setZoom(self._zoom + delta);
+                var factor = e.deltaY > 0 ? 0.9 : 1.1;
+                self.setZoomAt(self._zoom * factor, e.clientX, e.clientY);
             }, { passive: false });
         };
 
@@ -3682,32 +3854,14 @@
             var startY = 0;
             var scrollTargets = [];
 
-            function findScrollableTargets(start) {
-                var targets = [];
-                var node = start;
-                while (node && node !== document.body) {
-                    var style = window.getComputedStyle(node);
-                    var canX = node.scrollWidth > node.clientWidth + 1 &&
-                        /(auto|scroll)/.test(style.overflowX);
-                    var canY = node.scrollHeight > node.clientHeight + 1 &&
-                        /(auto|scroll)/.test(style.overflowY);
-                    if (canX || canY) {
-                        targets.push({
-                            element: node,
-                            left: node.scrollLeft,
-                            top: node.scrollTop
-                        });
-                    }
-                    node = node.parentElement;
-                }
-                if (!targets.length) {
-                    targets.push({
-                        element: scroll,
-                        left: scroll.scrollLeft,
-                        top: scroll.scrollTop
-                    });
-                }
-                return targets;
+            function findScrollableTargets() {
+                // PDF has a fixed opaque viewport; no scrollbar is visible.
+                // Panning must always move this viewport, not an ancestor.
+                return [{
+                    element: scroll,
+                    left: scroll.scrollLeft,
+                    top: scroll.scrollTop
+                }];
             }
 
             var onMouseMove = function (e) {
@@ -3716,19 +3870,35 @@
                 var dy = e.clientY - startY;
                 for (var i = 0; i < scrollTargets.length; i++) {
                     var target = scrollTargets[i];
-                    target.element.scrollLeft = target.left - dx;
-                    target.element.scrollTop = target.top - dy;
+                    if (self._readingMode) {
+                        target.element.scrollLeft = target.left - dx;
+                        target.element.scrollTop = target.top - dy;
+                        continue;
+                    }
+                    // Canvas mode always uses the same transform-based free
+                    // pan as DWG, including when the page is larger than the
+                    // viewport. Native scroll clamps at an edge and makes the
+                    // opposite side stick to the canvas border.
+                    self._panX = self._panStartX + dx;
+                    self._panY = self._panStartY + dy;
                 }
+                if (!self._readingMode) self._applyPanOffset();
             };
 
             var onMouseUp = function (e) {
-                if (e.button !== 0 && e.button !== 2) return;
+                if (e.type !== "pointercancel" && e.button !== 0 && e.button !== 2) return;
                 if (!isPanning) return;
                 isPanning = false;
                 scrollTargets = [];
                 scroll.classList.remove("is-panning");
-                document.removeEventListener("mousemove", onMouseMove);
-                document.removeEventListener("mouseup", onMouseUp);
+                if (scroll.hasPointerCapture && scroll.hasPointerCapture(
+                    self._panPointerId)) {
+                    scroll.releasePointerCapture(self._panPointerId);
+                }
+                self._panPointerId = null;
+                window.removeEventListener("pointermove", onMouseMove, true);
+                window.removeEventListener("pointerup", onMouseUp, true);
+                window.removeEventListener("pointercancel", onMouseUp, true);
                 // Снимаем выделение, которое могло начаться до drag.
                 window.getSelection && window.getSelection().removeAllRanges();
             };
@@ -3738,19 +3908,24 @@
                 e.preventDefault();
             });
 
-            // Левая и правая кнопка — свободное панорамирование по X/Y.
-            scroll.addEventListener("mousedown", function (e) {
+            // Pointer capture keeps the drag alive even when the page is
+            // moved under the cursor or the cursor leaves the viewport.
+            scroll.addEventListener("pointerdown", function (e) {
                 if (e.button !== 0 && e.button !== 2) return;
                 if (e.target && e.target.closest("button, a, input, select")) return;
                 e.preventDefault();
                 isPanning = true;
                 startX = e.clientX;
                 startY = e.clientY;
+                self._panStartX = self._panX;
+                self._panStartY = self._panY;
+                self._panPointerId = e.pointerId;
                 scrollTargets = findScrollableTargets(scroll);
                 scroll.classList.add("is-panning");
                 if (window.getSelection) window.getSelection().removeAllRanges();
-                document.addEventListener("mousemove", onMouseMove);
-                document.addEventListener("mouseup", onMouseUp);
+                window.addEventListener("pointermove", onMouseMove, true);
+                window.addEventListener("pointerup", onMouseUp, true);
+                window.addEventListener("pointercancel", onMouseUp, true);
             });
 
             // Запрет drag-and-drop изображения, который мешает pan.
@@ -3764,27 +3939,228 @@
         };
 
         /**
-         * Устанавливает zoom в допустимом диапазоне ``[0.25, 4.0]``
-         * и применяет размеры к изображению.
+         * Applies the canvas free-pan offset for both axes.
+         * Canvas mode never falls back to native scroll: scrolling clamps at
+         * an edge and makes the opposite side of the page stick to the border.
          *
-         * Флаг ``_userZoomed`` выставляется в ``true`` — после
-         * первого ручного изменения автоматический fit-width
-         * больше не применяется для текущей вкладки.
+         * @private
+         */
+        self._applyPanOffset = function () {
+            if (!self._wrapper) return;
+            self._wrapper.style.transform =
+                "translate(" + self._panX + "px, " + self._panY + "px)";
+            self._wrapper.dataset.pdfPanX = String(self._panX);
+            self._wrapper.dataset.pdfPanY = String(self._panY);
+        };
+
+        /**
+         * Returns a stable, testable snapshot of the PDF viewport.
          *
-         * @param {number} value — новое значение zoom.
+         * The values describe state after CSS layout, not intermediate
+         * drag/zoom values. Tests use this instead of inferring the view
+         * from scroll offsets, which are not used in canvas mode.
+         */
+        self.getViewState = function () {
+            if (!self._img || !self._scroll) return null;
+            var ir = self._img.getBoundingClientRect();
+            var sr = self._scroll.getBoundingClientRect();
+            return {
+                zoom: self._zoom,
+                panX: self._panX,
+                panY: self._panY,
+                imageWidth: self._img.offsetWidth,
+                imageHeight: self._img.offsetHeight,
+                viewportWidth: self._scroll.clientWidth,
+                viewportHeight: self._scroll.clientHeight,
+                imageLeft: ir.left,
+                imageTop: ir.top,
+                viewportLeft: sr.left,
+                viewportTop: sr.top,
+            };
+        };
+
+        /**
+         * Captures the document point currently at the viewport centre.
+         * Coordinates are natural image pixels, independent of pan/scroll.
+         *
+         * @returns {{x: number, y: number}|null}
+         * @private
+         */
+        self._viewportCenterPoint = function () {
+            if (!self._img || !self._scroll) return null;
+            var ir = self._img.getBoundingClientRect();
+            var sr = self._scroll.getBoundingClientRect();
+            if (!isFinite(self._zoom) || self._zoom <= 0) return null;
+            return {
+                x: (sr.left + sr.width / 2 - ir.left) / self._zoom,
+                y: (sr.top + sr.height / 2 - ir.top) / self._zoom,
+            };
+        };
+
+        /**
+         * Places a natural image point at the viewport centre in the current
+         * mode (transform in canvas mode, native scroll in reading mode).
+         *
+         * @param {{x: number, y: number}|null} point
+         * @private
+         */
+        self._placeViewportCenterPoint = function (point) {
+            if (!point || !self._img || !self._scroll) return;
+            var ir = self._img.getBoundingClientRect();
+            var sr = self._scroll.getBoundingClientRect();
+            var px = ir.left + point.x * self._zoom;
+            var py = ir.top + point.y * self._zoom;
+            if (self._readingMode) {
+                var scroll = self._scroll;
+                scroll.scrollLeft += px - (sr.left + sr.width / 2);
+                scroll.scrollTop += py - (sr.top + sr.height / 2);
+                return;
+            }
+            self._panX += (sr.left + sr.width / 2) - px;
+            self._panY += (sr.top + sr.height / 2) - py;
+            self._applyPanOffset();
+        };
+
+        /**
+         * Switches the PDF viewport between canvas and reading control.
+         *
+         * The zoom and the document point at the viewport centre are preserved.
+         * Reading mode exposes native vertical scrolling and moves wheel zoom
+         * behind Ctrl; canvas mode uses the free-pan transform.
+         *
+         * @param {boolean} enabled — reading mode state.
+         */
+        self.setReadingMode = function (enabled) {
+            if (self._readingMode === !!enabled) return;
+            var point = self._viewportCenterPoint();
+            self._readingMode = !!enabled;
+            var rec = window.DDSApp && window.DDSApp.getDocumentRecord
+                ? window.DDSApp.getDocumentRecord(docId) : null;
+            if (rec) rec.readingMode = self._readingMode;
+            if (!self._scroll) return;
+            var scroll = self._scroll;
+            scroll.classList.toggle("is-reading", self._readingMode);
+            // Reset the old coordinate system explicitly; leaving a canvas
+            // transform in place made reading mode appear pinned to zero.
+            self._panX = 0;
+            self._panY = 0;
+            self._applyPanOffset();
+            scroll.scrollLeft = 0;
+            scroll.scrollTop = 0;
+            self._placeViewportCenterPoint(point);
+            document.dispatchEvent(new CustomEvent("dds:reading-mode-change", {
+                detail: { docId: docId, enabled: self._readingMode },
+            }));
+        };
+
+        /**
+         * Applies a zoom value without changing the viewport anchor.
+         *
+         * @param {number} value — target zoom.
+         * @private
+         */
+        self._applyZoomValue = function (value) {
+            self._userZoomed = true;
+            self._fitPagePending = false;
+            self._zoom = Math.max(0.05, Math.min(4.0, value));
+            self._applyZoom();
+        };
+
+        /**
+         * Zooms around the center of the PDF viewport.
+         *
+         * The +/- controls and programmatic zoom use the viewport center,
+         * matching the DWG viewer. Cursor-anchored wheel zoom uses
+         * {@link setZoomAt} instead.
+         *
+         * @param {number} value — target zoom.
          */
         self.setZoom = function (value) {
-            self._userZoomed = true;
-            self._fitWidthPending = false;
-            self._zoom = Math.max(0.25, Math.min(4.0, value));
-            self._applyZoom();
+            if (!self._img || !self._scroll) {
+                self._applyZoomValue(value);
+                return;
+            }
+            var rect = self._scroll.getBoundingClientRect();
+            self.setZoomAt(
+                value,
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2
+            );
+            self._centerScroll();
+        };
+
+        /**
+         * Centers the image in the PDF viewport.
+         *
+         * Canvas mode uses the free-pan transform for both axes, so a page
+         * larger than the viewport can still be centered and overscrolled.
+         * Reading mode uses native scroll offsets.
+         *
+         * @private
+         */
+        self._centerScroll = function () {
+            if (!self._img || !self._scroll) return;
+            var scroll = self._scroll;
+            var sr = scroll.getBoundingClientRect();
+            var ir = self._img.getBoundingClientRect();
+            if (self._readingMode) {
+                var imageTop = ir.top - sr.top + scroll.scrollTop;
+                var imageLeft = ir.left - sr.left + scroll.scrollLeft;
+                scroll.scrollTop = imageTop + ir.height / 2 - scroll.clientHeight / 2;
+                scroll.scrollLeft = imageLeft + ir.width / 2 - scroll.clientWidth / 2;
+                return;
+            }
+            self._panX += (sr.left + sr.width / 2) - (ir.left + ir.width / 2);
+            self._panY += (sr.top + sr.height / 2) - (ir.top + ir.height / 2);
+            self._applyPanOffset();
+        };
+
+        /**
+         * Zooms while keeping the document point under the cursor fixed.
+         *
+         * The image is sized explicitly (not transformed), so after the
+         * resize the scroll offset must be corrected by the difference
+         * between the requested and actual image origin.
+         *
+         * @param {number} value — target zoom.
+         * @param {number} clientX — cursor viewport X.
+         * @param {number} clientY — cursor viewport Y.
+         */
+        self.setZoomAt = function (value, clientX, clientY) {
+            if (!self._img || !self._scroll) {
+                self._applyZoomValue(value);
+                return;
+            }
+            var oldZoom = self._zoom;
+            if (!isFinite(oldZoom) || oldZoom <= 0) {
+                self._applyZoomValue(value);
+                return;
+            }
+            var oldRect = self._img.getBoundingClientRect();
+            var anchorX = (clientX - oldRect.left) / oldZoom;
+            var anchorY = (clientY - oldRect.top) / oldZoom;
+            self._applyZoomValue(value);
+            var newRect = self._img.getBoundingClientRect();
+            var wantedLeft = clientX - anchorX * self._zoom;
+            var wantedTop = clientY - anchorY * self._zoom;
+            if (self._readingMode) {
+                self._scroll.scrollLeft += newRect.left - wantedLeft;
+                self._scroll.scrollTop += newRect.top - wantedTop;
+                return;
+            }
+            // Transform moves the image with pan in the same direction:
+            // positive pan shifts the image right/down. Move it by the
+            // delta needed to put the anchor back under the cursor.
+            self._panX += wantedLeft - newRect.left;
+            self._panY += wantedTop - newRect.top;
+            self._applyPanOffset();
         };
 
         /**
          * Сбрасывает zoom.
          *
          * Если пользователь ещё не менял zoom вручную
-         * (``_userZoomed === false``), применяется fit-width:
+         * (``_userZoomed === false``), применяется fit-page:
          * zoom пересчитывается для текущего изображения и
          * скролл-контейнера. Иначе — сброс к ``1.0`` через
          * ``setZoom``.
@@ -3801,10 +4177,10 @@
         self.resetZoom = function () {
             if (!self._userZoomed) {
                 if (!self._img || !self._scroll) return;
-                self._zoom = self._computeFitWidthZoom(
+                self._zoom = self._computeFitPageZoom(
                     self._scroll, self._img
                 );
-                self._fitWidthPending = false;
+                self._fitPagePending = false;
                 self._applyZoom();
                 return;
             }
@@ -3854,6 +4230,7 @@
             self._img.style.maxWidth = "none";
             self._img.style.width = (naturalW * self._zoom) + "px";
             self._img.style.height = (naturalH * self._zoom) + "px";
+            self._wrapper.dataset.pdfZoom = String(self._zoom);
             self._notifyZoom();
         };
 
@@ -3953,6 +4330,26 @@
         };
 
         /**
+         * Re-fits the page when the PDF viewport changes size.
+         *
+         * The DWG viewer observes its canvas and refits on resize. The PDF
+         * viewport follows the same rule until the user changes zoom.
+         *
+         * @param {HTMLElement} scroll — ``.page-render-container``.
+         * @private
+         */
+        self._installResizeObserver = function (scroll) {
+            if (typeof ResizeObserver !== "function") return;
+            if (self._resizeObserver) self._resizeObserver.disconnect();
+            self._resizeObserver = new ResizeObserver(function () {
+                if (!self._img || !self._scroll || self._userZoomed) return;
+                self._zoom = self._computeFitPageZoom(self._scroll, self._img);
+                self._applyZoom();
+            });
+            self._resizeObserver.observe(scroll);
+        };
+
+        /**
          * Освобождает все ресурсы renderer. Вызывается при
          * закрытии вкладки (``app.js::closeDocumentTab``).
          *
@@ -3972,7 +4369,7 @@
          * +---+-----------------------------------------------------+
          *
          * Примечание:
-         * Сброс числовых полей (``_zoom``, ``_fitWidthPending``,
+         * Сброс числовых полей (``_zoom``, ``_fitPagePending``,
          * ``_userZoomed``) не производится: renderer удаляется из
          * ``AppState`` сразу после ``cleanup``, и объект становится
          * недостижимым. Обнуление ``_transformByPage`` — симметричная
@@ -3981,12 +4378,22 @@
          */
         self.cleanup = function () {
             self._releaseBlob();
+            if (self._resizeObserver) {
+                self._resizeObserver.disconnect();
+                self._resizeObserver = null;
+            }
 
             if (self._panMoveHandler) {
+                window.removeEventListener(
+                    "pointermove", self._panMoveHandler, true);
                 document.removeEventListener("mousemove", self._panMoveHandler);
                 self._panMoveHandler = null;
             }
             if (self._panUpHandler) {
+                window.removeEventListener(
+                    "pointerup", self._panUpHandler, true);
+                window.removeEventListener(
+                    "pointercancel", self._panUpHandler, true);
                 document.removeEventListener("mouseup", self._panUpHandler);
                 self._panUpHandler = null;
             }
@@ -4062,9 +4469,10 @@
         var terms = (options && options.termsByPage &&
             options.termsByPage[pageNumber]) || [];
         if (terms.length === 0) {
-            cb.disabled = true;
-            cb.checked = false;
-            cb.title = "Подсветка не запрашивалась для этой страницы — нет совпадений.";
+            window.DdsControlState.setChecked(cb, false, {
+                disabled: true,
+                title: "Подсветка не запрашивалась для этой страницы — нет совпадений.",
+            });
             return;
         }
 
@@ -4073,13 +4481,15 @@
             rec.renderer.getTransformForPage(pageNumber);
 
         if (typeof saved === "boolean") {
-            cb.checked = saved;
-            cb.disabled = false;
-            cb.title = "Ручное управление коррекцией координат.";
+            window.DdsControlState.setChecked(cb, saved, {
+                disabled: false,
+                title: "Ручное управление коррекцией координат.",
+            });
         } else {
-            cb.checked = false;
-            cb.disabled = true;
-            cb.title = "Определяется…";
+            window.DdsControlState.setChecked(cb, false, {
+                disabled: true,
+                title: "Определяется…",
+            });
         }
     }
 
@@ -4133,23 +4543,25 @@
         var cb = document.getElementById("doc-transform-" + docId);
         if (!cb) return;
 
-        cb.disabled = false;
-        cb.checked = !!applied;
-
+        var title;
         if (confidence === "high") {
-            cb.title = "Аномалия системы координат (высокая уверенность). " +
+            title = "Аномалия системы координат (высокая уверенность). " +
                 "Коррекция включена автоматически.";
         } else if (confidence === "medium") {
-            cb.title = "Возможна аномалия системы координат (средняя уверенность). " +
+            title = "Возможна аномалия системы координат (средняя уверенность). " +
                 "Автокоррекция не применена; включите вручную при необходимости.";
         } else if (confidence === "manual") {
-            cb.title = "Ручное управление коррекцией координат.";
+            title = "Ручное управление коррекцией координат.";
         } else if (confidence === "rotation") {
-            cb.title = "Страница повёрнута (90/180/270°); " +
+            title = "Страница повёрнута (90/180/270°); " +
                 "координаты подсветки пересчитаны автоматически.";
         } else {
-            cb.title = "Аномалия системы координат не обнаружена.";
+            title = "Аномалия системы координат не обнаружена.";
         }
+        window.DdsControlState.setChecked(cb, !!applied, {
+            disabled: false,
+            title: title,
+        });
     }
 
     /* ==============================================================
@@ -4262,9 +4674,7 @@
 
     if (typeof window !== "undefined") {
         window.DocumentRenderer = DocumentRenderer;
-        window.DocumentUtils = DocumentUtils;
         window.createPageRenderer = createPageRenderer;
-        window.ViewModeManager = ViewModeManager;
     }
 })();
 
@@ -4866,12 +5276,11 @@
          *   }
          */
         fetchReferences: function () {
-            return fetch(API_ENDPOINT)
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки справочников фильтров");
-                    }
-                    return response.json();
+            return window.DdsApi.getJson(API_ENDPOINT)
+                .catch(function (error) {
+                    throw new Error(error && error.status
+                        ? "Ошибка загрузки справочников фильтров"
+                        : (error.message || "Ошибка загрузки справочников фильтров"));
                 });
         }
     };
@@ -8665,8 +9074,9 @@
  *   - successful-query history (localStorage);
  *   - object/discipline/document-type reference values.
  *
- * There is no network request in this stage. The dropdown only fills
- * the query or applies a filter; it never submits the search form.
+ * Local sources are used first; a debounced remote suggest request may
+ * enrich the dropdown. The dropdown only fills the query or applies a
+ * filter; it never submits the search form.
  */
 (function () {
     "use strict";
@@ -8982,13 +9392,10 @@
             );
             var controller = new AbortController();
             remoteController = controller;
-            fetch("/api/search/suggest?" + params.toString(), {
-                signal: controller.signal
-            })
-                .then(function (response) {
-                    if (!response.ok) throw new Error("suggest failed");
-                    return response.json();
-                })
+            window.DdsApi.getJson(
+                "/api/search/suggest?" + params.toString(),
+                { signal: controller.signal }
+            )
                 .then(function (data) {
                     if (pendingRemoteKey !== key) return;
                     if (queryKey(input.value.trim()) !== key) return;
@@ -9796,12 +10203,8 @@
         lastTag = tag;
         if (controller) { controller.abort(); }
         controller = new AbortController();
-        fetch("/api/tags/" + encodeURIComponent(tag), {
+        window.DdsApi.getJson("/api/tags/" + encodeURIComponent(tag), {
             signal: controller.signal,
-            headers: { "Accept": "application/json" }
-        }).then(function (response) {
-            if (!response.ok) { throw new Error("not found"); }
-            return response.json();
         }).then(function (data) {
             if (canonical(value) === lastTag) { render(data); }
         }).catch(function (error) {
@@ -9916,12 +10319,8 @@
         content.replaceChildren();
         content.className = "";
         modal.classList.remove("hidden");
-        fetch("/api/tags/" + encodeURIComponent(value), {
+        window.DdsApi.getJson("/api/tags/" + encodeURIComponent(value), {
             signal: modalController.signal,
-            headers: { "Accept": "application/json" }
-        }).then(function (response) {
-            if (!response.ok) { throw new Error("not found"); }
-            return response.json();
         }).then(function (data) {
             render(data, "tag-card-modal-content");
             var closeButton = modal.querySelector(".tag-card-modal__close");
@@ -10231,14 +10630,9 @@
         params.set("q", query);
         params.set("limit", String(perPage));
         params.set("offset", String((state.page - 1) * perPage));
-        fetch("/api/tags/search?" + params.toString(), {
+        window.DdsApi.getJson("/api/tags/search?" + params.toString(), {
             signal: requestController.signal,
-            headers: { "Accept": "application/json" }
         })
-            .then(function (response) {
-                if (!response.ok) { throw new Error("Ошибка поиска тегов"); }
-                return response.json();
-            })
             .then(function (data) {
                 if (controller !== requestController) { return; }
                 state.total = Number(data.total || 0);
@@ -10290,13 +10684,97 @@
 
 /* ---- vendor/emf2svg.umd.js ---- */
 (function(e,t){typeof exports==`object`&&typeof module<`u`?t(exports):typeof define==`function`&&define.amd?define([`exports`],t):(e=typeof globalThis<`u`?globalThis:e||self,t(e.emf2svg={}))})(this,function(e){Object.defineProperty(e,Symbol.toStringTag,{value:`Module`});var t=Object.defineProperty,__name=(e,n)=>t(e,`name`,{value:n,configurable:!0});__name(fmt$2,`fmt`),__name(transformScale$1,`transformScale`),__name(escapeXml$1,`escapeXml`),__name(fmt$1,`fmt`),__name(readTextDx$1,`readTextDx`),__name(processRecord$1,`processRecord`),__name(isWmf$1,`isWmf`),__name(wmf2svg$1,`wmf2svg`);var n=class BinaryReader{constructor(e){this.view=e instanceof Uint8Array?new DataView(e.buffer,e.byteOffset,e.byteLength):new DataView(e),this.pos=0}get position(){return this.pos}get remaining(){return this.view.byteLength-this.pos}get length(){return this.view.byteLength}seek(e){if(e<0||e>this.view.byteLength)throw RangeError(`Seek offset ${e} out of bounds [0, ${this.view.byteLength}]`);this.pos=e}skip(e){this.seek(this.pos+e)}readUint8(){let e=this.view.getUint8(this.pos);return this.pos+=1,e}readInt16(){let e=this.view.getInt16(this.pos,!0);return this.pos+=2,e}readUint16(){let e=this.view.getUint16(this.pos,!0);return this.pos+=2,e}readInt32(){let e=this.view.getInt32(this.pos,!0);return this.pos+=4,e}readUint32(){let e=this.view.getUint32(this.pos,!0);return this.pos+=4,e}readFloat32(){let e=this.view.getFloat32(this.pos,!0);return this.pos+=4,e}readUtf16String(e){let t=[];for(let n=0;n<e;n++){let r=this.view.getUint16(this.pos,!0);if(this.pos+=2,r===0){this.pos+=(e-n-1)*2;break}t.push(r)}return String.fromCharCode(...t)}readBytes(e){if(this.pos+e>this.view.byteLength)throw RangeError(`Cannot read ${e} bytes at position ${this.pos}, only ${this.remaining} remaining`);let t=new Uint8Array(e),n=new Uint8Array(this.view.buffer,this.view.byteOffset+this.pos,e);return t.set(n),this.pos+=e,t}readSlice(e){if(this.pos+e>this.view.byteLength)throw RangeError(`Cannot slice ${e} bytes at position ${this.pos}, only ${this.remaining} remaining`);let t=new Uint8Array(this.view.buffer,this.view.byteOffset+this.pos,e);return this.pos+=e,t}subReader(e,t){let n=new Uint8Array(this.view.buffer,this.view.byteOffset+e,t);return new BinaryReader(n)}};let r;(function(e){e.PS_SOLID=0,e.PS_DASH=1,e.PS_DOT=2,e.PS_DASHDOT=3,e.PS_DASHDOTDOT=4,e.PS_NULL=5,e.PS_INSIDEFRAME=6,e.PS_USERSTYLE=7,e.PS_ALTERNATE=8,e.PS_STYLE_MASK=15,e.PS_ENDCAP_ROUND=0,e.PS_ENDCAP_SQUARE=256,e.PS_ENDCAP_FLAT=512,e.PS_ENDCAP_MASK=3840,e.PS_JOIN_ROUND=0,e.PS_JOIN_BEVEL=4096,e.PS_JOIN_MITER=8192,e.PS_JOIN_MASK=61440,e.PS_COSMETIC=0,e.PS_GEOMETRIC=65536,e.PS_TYPE_MASK=983040})(r||={});let i;(function(e){e.TA_NOUPDATECP=0,e.TA_UPDATECP=1,e.TA_LEFT=0,e.TA_RIGHT=2,e.TA_CENTER=6,e.TA_TOP=0,e.TA_BOTTOM=8,e.TA_BASELINE=24,e.TA_RTLREADING=256})(i||={});let a={34:`∀`,36:`∃`,39:`∋`,40:`(`,41:`)`,42:`∗`,43:`+`,45:`−`,61:`=`,64:`≅`,65:`Α`,66:`Β`,67:`Χ`,68:`Δ`,69:`Ε`,70:`Φ`,71:`Γ`,72:`Η`,73:`Ι`,74:`ϑ`,75:`Κ`,76:`Λ`,77:`Μ`,78:`Ν`,79:`Ο`,80:`Π`,81:`Θ`,82:`Ρ`,83:`Σ`,84:`Τ`,85:`Υ`,86:`ς`,87:`Ω`,88:`Ξ`,89:`Ψ`,90:`Ζ`,92:`∴`,94:`⊥`,96:`‾`,97:`α`,98:`β`,99:`χ`,100:`δ`,101:`ε`,102:`φ`,103:`γ`,104:`η`,105:`ι`,106:`ϕ`,107:`κ`,108:`λ`,109:`μ`,110:`ν`,111:`ο`,112:`π`,113:`θ`,114:`ρ`,115:`σ`,116:`τ`,117:`υ`,118:`ϖ`,119:`ω`,120:`ξ`,121:`ψ`,122:`ζ`,126:`∼`,160:`€`,161:`ϒ`,162:`′`,163:`≤`,164:`⁄`,165:`∞`,166:`ƒ`,167:`♣`,168:`♦`,169:`♥`,170:`♠`,171:`↔`,172:`←`,173:`↑`,174:`→`,175:`↓`,176:`°`,177:`±`,178:`″`,179:`≥`,180:`×`,181:`∝`,182:`∂`,183:`•`,184:`÷`,185:`≠`,186:`≡`,187:`≈`,188:`…`,189:`⏐`,190:`⎯`,191:`↵`,192:`ℵ`,193:`ℑ`,194:`ℜ`,195:`℘`,196:`⊗`,197:`⊕`,198:`∅`,199:`∩`,200:`∪`,201:`⊃`,202:`⊇`,203:`⊄`,204:`⊂`,205:`⊆`,206:`∈`,207:`∉`,208:`∠`,209:`∇`,210:`®`,211:`©`,212:`™`,213:`∏`,214:`√`,215:`⋅`,216:`¬`,217:`∧`,218:`∨`,219:`⇔`,220:`⇐`,221:`⇑`,222:`⇒`,223:`⇓`,224:`◊`,225:`〈`,226:`®`,227:`©`,228:`™`,229:`∑`,230:`⎛`,231:`⎜`,232:`⎝`,233:`⎡`,234:`⎢`,235:`⎣`,236:`⎧`,237:`⎨`,238:`⎩`,239:`⎪`,241:`〉`,242:`∫`,243:`⌠`,244:`⎮`,245:`⌡`,246:`⎞`,247:`⎟`,248:`⎠`,249:`⎤`,250:`⎥`,251:`⎦`,252:`⎫`,253:`⎬`,254:`⎭`},o={76:`⋯`};function identity(){return[1,0,0,1,0,0]}function multiply(e,t){return[e[0]*t[0]+e[2]*t[1],e[1]*t[0]+e[3]*t[1],e[0]*t[2]+e[2]*t[3],e[1]*t[2]+e[3]*t[3],e[0]*t[4]+e[2]*t[5]+e[4],e[1]*t[4]+e[3]*t[5]+e[5]]}function transformPoint(e,t){return{x:e[0]*t.x+e[2]*t.y+e[4],y:e[1]*t.x+e[3]*t.y+e[5]}}function toSvgString(e){return`matrix(${e[0]},${e[1]},${e[2]},${e[3]},${e[4]},${e[5]})`}function isIdentity(e){return Math.abs(e[0]-1)<1e-10&&Math.abs(e[1])<1e-10&&Math.abs(e[2])<1e-10&&Math.abs(e[3]-1)<1e-10&&Math.abs(e[4])<1e-10&&Math.abs(e[5])<1e-10}let s={r:0,g:0,b:0,a:255},c={r:255,g:255,b:255,a:255};function defaultBrush(){return{type:`brush`,style:0,color:c,hatch:0}}function defaultPen(){return{type:`pen`,style:r.PS_SOLID,width:1,color:s,endCap:0,lineJoin:0}}function createSystemFont(){return{type:`font`,height:16,width:0,weight:400,italic:!1,underline:!1,strikeOut:!1,charSet:0,faceName:`Tahoma`,escapement:0,orientation:0}}function cloneState(e){return{worldTransform:[...e.worldTransform],windowOrgX:e.windowOrgX,windowOrgY:e.windowOrgY,windowExtX:e.windowExtX,windowExtY:e.windowExtY,viewportOrgX:e.viewportOrgX,viewportOrgY:e.viewportOrgY,viewportExtX:e.viewportExtX,viewportExtY:e.viewportExtY,hasExplicitWindowExt:e.hasExplicitWindowExt,hasExplicitViewportExt:e.hasExplicitViewportExt,currentPosX:e.currentPosX,currentPosY:e.currentPosY,textColor:{...e.textColor},bkColor:{...e.bkColor},bkMode:e.bkMode,textAlign:e.textAlign,polyFillMode:e.polyFillMode,miterLimit:e.miterLimit,mapMode:e.mapMode,brush:{...e.brush,color:{...e.brush.color}},pen:{...e.pen,color:{...e.pen.color}},font:{...e.font},arcDirection:e.arcDirection,clipPathIds:[...e.clipPathIds]}}var DeviceContext=class{constructor(){this.stack=[],this.state={worldTransform:identity(),windowOrgX:0,windowOrgY:0,windowExtX:1,windowExtY:1,viewportOrgX:0,viewportOrgY:0,viewportExtX:1,viewportExtY:1,hasExplicitWindowExt:!1,hasExplicitViewportExt:!1,currentPosX:0,currentPosY:0,textColor:{...s},bkColor:{...c},bkMode:2,textAlign:i.TA_LEFT|i.TA_TOP,polyFillMode:1,miterLimit:10,mapMode:1,brush:defaultBrush(),pen:defaultPen(),font:createSystemFont(),arcDirection:1,clipPathIds:[]}}save(){this.stack.push(cloneState(this.state))}restore(e){if(e<0){let t=-e;for(let e=0;e<t&&this.stack.length>0;e++)this.state=this.stack.pop()}else for(;this.stack.length>=e&&this.stack.length>0;)this.state=this.stack.pop()}getFillStyle(){return{enabled:!0,color:{...this.state.brush.color},brushStyle:this.state.brush.style}}getStrokeStyle(){return{enabled:!0,color:{...this.state.pen.color},width:this.state.pen.width,penStyle:this.state.pen.style}}getWindowToViewportScaleX(){return this.state.windowExtX===0?1:this.state.viewportExtX/this.state.windowExtX}getWindowToViewportScaleY(){return this.state.windowExtY===0?1:this.state.viewportExtY/this.state.windowExtY}};function encodeRgbaPng(e,t,n,r){if(!Number.isSafeInteger(e)||!Number.isSafeInteger(t)||e<=0||t<=0||e*t>16777216||n.length!==e*t*4)throw Error(`Invalid or oversized RGBA surface`);let i=new Uint8Array((e*4+1)*t);for(let r=0;r<t;r++)i.set(n.subarray(r*e*4,(r+1)*e*4),r*(e*4+1)+1);let a=new Uint8Array(2+i.length+Math.ceil(i.length/65535)*5+4);a.set([120,1]);let o=2;for(let e=0;e<i.length;){let t=Math.min(65535,i.length-e);a.set([+(e+t===i.length),t&255,t>>>8,~t&255,~t>>>8&255],o),o+=5,a.set(i.subarray(e,e+t),o),o+=t,e+=t}let s=1,c=0;for(let e of i)s=(s+e)%65521,c=(c+s)%65521;new DataView(a.buffer).setUint32(o,c<<16|s);let l=/* @__PURE__ */ new Uint8Array(13),u=new DataView(l.buffer);u.setUint32(0,e),u.setUint32(4,t),l[8]=8,l[9]=6;let d=[chunk(`IHDR`,l)];if(r&&[r.x,r.y].every(e=>Number.isInteger(e)&&e>0&&e<=0xffffffff)){let e=/* @__PURE__ */ new Uint8Array(9),t=new DataView(e.buffer);t.setUint32(0,r.x),t.setUint32(4,r.y),e[8]=1,d.push(chunk(`pHYs`,e))}d.push(chunk(`IDAT`,a),chunk(`IEND`,/* @__PURE__ */ new Uint8Array));let f=new Uint8Array(8+d.reduce((e,t)=>e+t.length,0));f.set([137,80,78,71,13,10,26,10]),o=8;for(let e of d)f.set(e,o),o+=e.length;return f}function chunk(e,t){let n=new Uint8Array(t.length+12),r=new DataView(n.buffer);r.setUint32(0,t.length);for(let t=0;t<4;t++)n[t+4]=e.charCodeAt(t);n.set(t,8);let i=0xffffffff;for(let e=4;e<n.length-4;e++){i^=n[e];for(let e=0;e<8;e++)i=i>>>1^(i&1?0xedb88320:0)}return r.setUint32(n.length-4,(i^0xffffffff)>>>0),n}let l=`ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/`;function dibToDataUri(e,t,n=!1){if(e.length<40)throw Error(`Truncated DIB header`);let r=readUint32(e,0),i=readInt32(e,8),a=readUint16(e,14),o=readUint32(e,16);if(n&&a===32&&(o===0||o===3)){let n=readInt32(e,4),r=Math.abs(i);if(n<=0||r<=0||n*r>16777216||t.length<n*r*4)throw Error(`Invalid alpha DIB surface`);if(o===3&&(e.length<52||readUint32(e,40)!==0xff0000||readUint32(e,44)!==65280||readUint32(e,48)!==255))throw Error(`Unsupported alpha DIB masks`);let a=new Uint8Array(n*r*4);for(let e=0;e<r;e++){let o=i<0?e:r-1-e;for(let r=0;r<n;r++){let i=(o*n+r)*4,s=(e*n+r)*4,c=t[i+3];for(let e=0;e<3;e++)a[s+e]=c?Math.min(255,Math.round(t[i+2-e]*255/c)):0;a[s+3]=c}}return`data:image/png;base64,`+uint8ToBase64(encodeRgbaPng(n,r,a))}i<0&&(i=-i);let s=0;if(a<=8){let t=readUint32(e,32);t===0&&(t=1<<a),s=t*4}let c=r+(r===40&&(o===3||o===6)?o===6?16:12:0)+s;if(r<40||c>e.length)throw Error(`Truncated DIB metadata`);let l=14+c,u=l+t.length,d=new Uint8Array(u);return d[0]=66,d[1]=77,writeUint32(d,2,u),writeUint32(d,10,l),d.set(e.subarray(0,c),14),d.set(t,l),`data:image/bmp;base64,`+uint8ToBase64(d)}function detectEmbeddedFormat(e){return e.length<4?null:e[0]===137&&e[1]===80&&e[2]===78&&e[3]===71?`png`:e[0]===255&&e[1]===216&&e[2]===255?`jpeg`:e[0]===66&&e[1]===77?`bmp`:null}function rawImageToDataUri(e){let t=detectEmbeddedFormat(e);return t===`png`?`data:image/png;base64,`+uint8ToBase64(e):t===`jpeg`?`data:image/jpeg;base64,`+uint8ToBase64(e):`data:image/bmp;base64,`+uint8ToBase64(e)}function readUint16(e,t){return e[t]|e[t+1]<<8}function readInt32(e,t){return e[t]|e[t+1]<<8|e[t+2]<<16|e[t+3]<<24}function readUint32(e,t){return readInt32(e,t)>>>0}function writeUint32(e,t,n){e[t]=n&255,e[t+1]=n>>8&255,e[t+2]=n>>16&255,e[t+3]=n>>24&255}function uint8ToBase64(e){let t=e.length,n=``,r=0;for(;r+2<t;r+=3){let t=e[r]<<16|e[r+1]<<8|e[r+2];n+=l[t>>18&63],n+=l[t>>12&63],n+=l[t>>6&63],n+=l[t&63]}if(r+1===t){let t=e[r]<<16;n+=l[t>>18&63],n+=l[t>>12&63],n+=`==`}else if(r+2===t){let t=e[r]<<16|e[r+1]<<8;n+=l[t>>18&63],n+=l[t>>12&63],n+=l[t>>6&63],n+=`=`}return n}var ObjectTable=class{constructor(){this.objects=/* @__PURE__ */ new Map}create(e,t){this.objects.set(e,t)}delete(e){this.objects.delete(e)}select(e,t){if(e&0x80000000)return this.selectStockObject(e,t);let n=this.objects.get(e);return n?(this.applyObject(n,t),!0):!1}applyObject(e,t){switch(e.type){case`brush`:t.state.brush={...e,color:{...e.color}};break;case`pen`:t.state.pen={...e,color:{...e.color}};break;case`font`:t.state.font={...e}}}selectStockObject(e,t){let n={r:255,g:255,b:255,a:255},i={r:0,g:0,b:0,a:255},a={r:192,g:192,b:192,a:255},o={r:128,g:128,b:128,a:255},s={r:64,g:64,b:64,a:255};switch(e){case 0x80000000:return t.state.brush={type:`brush`,style:0,color:n,hatch:0},!0;case 0x80000001:return t.state.brush={type:`brush`,style:0,color:a,hatch:0},!0;case 0x80000002:return t.state.brush={type:`brush`,style:0,color:o,hatch:0},!0;case 0x80000003:return t.state.brush={type:`brush`,style:0,color:s,hatch:0},!0;case 0x80000004:return t.state.brush={type:`brush`,style:0,color:i,hatch:0},!0;case 0x80000005:return t.state.brush={type:`brush`,style:1,color:n,hatch:0},!0;case 0x80000006:return t.state.pen={type:`pen`,style:r.PS_SOLID,width:1,color:n,endCap:0,lineJoin:0},!0;case 0x80000007:return t.state.pen={type:`pen`,style:r.PS_SOLID,width:1,color:i,endCap:0,lineJoin:0},!0;case 0x80000008:return t.state.pen={type:`pen`,style:r.PS_NULL,width:0,color:i,endCap:0,lineJoin:0},!0;case 0x8000000a:case 0x8000000b:case 0x80000010:return t.state.font={type:`font`,height:12,width:0,weight:400,italic:!1,underline:!1,strikeOut:!1,charSet:0,faceName:`Courier New`,escapement:0,orientation:0},!0;case 0x8000000c:case 0x80000011:return t.state.font={type:`font`,height:12,width:0,weight:400,italic:!1,underline:!1,strikeOut:!1,charSet:0,faceName:`Arial`,escapement:0,orientation:0},!0;case 0x8000000d:return t.state.font=createSystemFont(),!0;case 0x8000000e:return t.state.font={type:`font`,height:16,width:0,weight:700,italic:!1,underline:!1,strikeOut:!1,charSet:0,faceName:`System`,escapement:0,orientation:0},!0;case 0x80000012:case 0x80000013:return!0;default:return!1}}},PathBuilder=class{constructor(){this.commands=[],this._currentX=0,this._currentY=0,this._startX=0,this._startY=0,this._hasContent=!1,this.minX=1/0,this.maxX=-1/0,this.minY=1/0,this.maxY=-1/0}get currentX(){return this._currentX}get currentY(){return this._currentY}get hasContent(){return this._hasContent}trackXY(e,t){e<this.minX&&(this.minX=e),e>this.maxX&&(this.maxX=e),t<this.minY&&(this.minY=t),t>this.maxY&&(this.maxY=t)}moveTo(e,t){this.commands.push(`M${fmt$2(e)},${fmt$2(t)}`),this._currentX=e,this._currentY=t,this._startX=e,this._startY=t,this._hasContent=!0,this.trackXY(e,t)}lineTo(e,t){this.commands.push(`L${fmt$2(e)},${fmt$2(t)}`),this._currentX=e,this._currentY=t,this._hasContent=!0,this.trackXY(e,t)}curveTo(e,t,n,r,i,a){this.commands.push(`C${fmt$2(e)},${fmt$2(t)},${fmt$2(n)},${fmt$2(r)},${fmt$2(i)},${fmt$2(a)}`),this._currentX=i,this._currentY=a,this._hasContent=!0,this.trackXY(e,t),this.trackXY(n,r),this.trackXY(i,a)}arcTo(e,t,n,r,i,a,o){this.commands.push(`A${fmt$2(e)},${fmt$2(t)},${n},${r},${i},${fmt$2(a)},${fmt$2(o)}`),this._currentX=a,this._currentY=o,this._hasContent=!0,this.trackXY(a,o)}closePath(){this.commands.push(`Z`),this._currentX=this._startX,this._currentY=this._startY}toPathData(){return this.commands.join(``)}clear(){this.commands.length=0,this._currentX=0,this._currentY=0,this._startX=0,this._startY=0,this._hasContent=!1,this.minX=1/0,this.maxX=-1/0,this.minY=1/0,this.maxY=-1/0}};function fmt$2(e){return Number(e.toFixed(2)).toString()}var SvgWriter=class{constructor(){this.parts=[],this.clipCount=0,this.gradientCount=0,this.defs=[],this.groupScaleStack=[1],this.hasCosmeticStroke=!1}beginDocument(e,t,n,r){this.parts.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt$1(e)} ${fmt$1(t)} ${fmt$1(n)} ${fmt$1(r)}">`)}updateViewBox(e,t,n,r){this.parts.length>0&&(this.parts[0]=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt$1(e)} ${fmt$1(t)} ${fmt$1(n)} ${fmt$1(r)}">`)}setRootDataAttribute(e,t){this.parts.length>0&&/^data-[a-z0-9-]+$/.test(e)&&(this.parts[0]=this.parts[0].replace(`>`,` ${e}="${escapeXml$1(t)}">`))}preserveAspectRatioNone(){this.parts.length>0&&(this.parts[0]=this.parts[0].replace(`>`,` preserveAspectRatio="none">`))}endDocument(){let e=``;return this.parts.length>0&&(e=this.parts[0],this.defs.length>0&&(e+=`<defs>`+this.defs.join(``)+`</defs>`),e+=this.parts.slice(1).join(``),this.hasCosmeticStroke&&(e+=`<style>@media screen{[data-emf-cosmetic-stroke]{stroke-width:1px}}</style>`)),e+=`</svg>`,e}ellipse(e,t,n,r,i,a){let o=buildFillAttr(i),s=this.strokeAttributes(a);this.parts.push(`<ellipse cx="${fmt$1(e)}" cy="${fmt$1(t)}" rx="${fmt$1(n)}" ry="${fmt$1(r)}"${o}${s}/>`)}rect(e,t,n,r,i,a){let o=buildFillAttr(i),s=this.strokeAttributes(a);this.parts.push(`<rect x="${fmt$1(e)}" y="${fmt$1(t)}" width="${fmt$1(n)}" height="${fmt$1(r)}"${o}${s}/>`)}path(e,t,n,i){if(isDegenerateSingleLinePath(e)&&t.enabled&&t.brushStyle!==1&&(!n.enabled||(n.penStyle&r.PS_STYLE_MASK)===r.PS_NULL)){let n=buildStrokeAttr({enabled:!0,color:t.color,width:1,penStyle:r.PS_GEOMETRIC|r.PS_SOLID,opacity:degenerateLineStrokeOpacity(this.currentGroupScale())});this.parts.push(`<path d="${e}" fill="none"${n} vector-effect="non-scaling-stroke"/>`);return}let a=buildFillAttr(t),o=this.strokeAttributes(n),s=i?` fill-rule="${i}"`:``;this.parts.push(`<path d="${e}"${a}${o}${s}/>`)}polyline(e,t){let n=this.strokeAttributes(t);this.parts.push(`<polyline points="${e}" fill="none"${n}/>`)}strokeAttributes(e){return this.hasCosmeticStroke||=isCosmeticStroke(e),buildStrokeAttr(e)}text(e,t,n,r,i,a,o,s,c,l,u=`none`){let d=escapeXml$1(n),f=colorToHex(s),p=a===400?``:` font-weight="${a}"`,m=o===`normal`?``:` font-style="${o}"`,h=u===`none`?``:` text-decoration="${escapeXml$1(u)}"`;this.parts.push(`<text x="${fmt$1(e)}" y="${fmt$1(t)}" font-family="${escapeXml$1(r)}" font-size="${fmt$1(i)}"${p}${m}${h} fill="${f}" text-anchor="${c}" dominant-baseline="${l}">${d}</text>`)}image(e,t,n,r,i){this.parts.push(`<image x="${fmt$1(e)}" y="${fmt$1(t)}" width="${fmt$1(n)}" height="${fmt$1(r)}" href="${i}" preserveAspectRatio="none"/>`)}openGroup(e,t){let n=``;e&&(n+=` transform="${e}"`),t&&(n+=` clip-path="url(#${t})"`),this.groupScaleStack.push(this.currentGroupScale()*transformScale$1(e)),this.parts.push(`<g${n}>`)}closeGroup(){this.groupScaleStack.length>1&&this.groupScaleStack.pop(),this.parts.push(`</g>`)}addClipPath(e,t,n){let r=`clip${this.clipCount++}`,i=t?` clip-rule="${t}"`:``,a=n?` transform="${n}"`:``;return this.defs.push(`<clipPath id="${r}"><path d="${e}"${a}${i}/></clipPath>`),r}raw(e){this.parts.push(e)}currentGroupScale(){return this.groupScaleStack[this.groupScaleStack.length-1]??1}addLinearGradient(e,t,n,r,i){let a=`grad${this.gradientCount++}`,o=`<linearGradient id="${a}" gradientUnits="userSpaceOnUse" x1="${fmt$1(e)}" y1="${fmt$1(t)}" x2="${fmt$1(n)}" y2="${fmt$1(r)}">`;for(let e of i)o+=`<stop offset="${e.offset}" stop-color="${e.color}"/>`;return o+=`</linearGradient>`,this.defs.push(o),a}gradientRect(e,t,n,r,i){this.parts.push(`<rect x="${fmt$1(e)}" y="${fmt$1(t)}" width="${fmt$1(n)}" height="${fmt$1(r)}" fill="url(#${i})"/>`)}gradientPolygon(e,t){this.parts.push(`<polygon points="${e}" fill="${t}"/>`)}imageWithOpacity(e,t,n,r,i,a){let o=a<1?` opacity="${a.toFixed(2)}"`:``;this.parts.push(`<image x="${fmt$1(e)}" y="${fmt$1(t)}" width="${fmt$1(n)}" height="${fmt$1(r)}" href="${i}" preserveAspectRatio="none"${o}/>`)}};function buildFillAttr(e){return!e.enabled||e.brushStyle===1?` fill="none"`:` fill="${colorToRgba(e.color)}"`}function isCosmeticStroke(e){return e.enabled&&(e.penStyle&r.PS_STYLE_MASK)!==r.PS_NULL&&(e.penStyle&r.PS_TYPE_MASK)===r.PS_COSMETIC}function buildStrokeAttr(e){if(!e.enabled||(e.penStyle&r.PS_STYLE_MASK)===r.PS_NULL)return``;let t=` stroke="${colorToRgba(e.color)}"`;isCosmeticStroke(e)?t+=` stroke-width="${fmt$1(.32)}" vector-effect="non-scaling-stroke" data-emf-cosmetic-stroke=""`:e.width>0&&(t+=` stroke-width="${fmt$1(e.width)}"`),e.opacity!==void 0&&e.opacity<1&&(t+=` stroke-opacity="${fmt$1(e.opacity)}"`);let n=e.penStyle&r.PS_STYLE_MASK,i=e.penStyle&r.PS_ENDCAP_MASK;if((e.penStyle&r.PS_TYPE_MASK)===r.PS_GEOMETRIC&&e.width>0){let a=e.width*e.width,o=fmt$1(3*a),s=fmt$1(2*a),c=i===r.PS_ENDCAP_FLAT?fmt$1(a):`0`;n===r.PS_DASH?t+=` stroke-dasharray="${o},${s}"`:n===r.PS_DOT?t+=` stroke-dasharray="${c},${s}"`:n===r.PS_DASHDOT?t+=` stroke-dasharray="${o},${s},${c},${s}"`:n===r.PS_DASHDOTDOT&&(t+=` stroke-dasharray="${o},${s},${c},${s},${c},${s}"`)}else n===r.PS_DASH?t+=` stroke-dasharray="3,2"`:n===r.PS_DOT?t+=` stroke-dasharray="0,2"`:n===r.PS_DASHDOT?t+=` stroke-dasharray="3,2,0,2"`:n===r.PS_DASHDOTDOT&&(t+=` stroke-dasharray="3,2,0,2,0,2"`);i===r.PS_ENDCAP_SQUARE?t+=` stroke-linecap="square"`:i===r.PS_ENDCAP_FLAT?t+=` stroke-linecap="butt"`:t+=` stroke-linecap="round"`;let a=e.penStyle&r.PS_JOIN_MASK;return a===r.PS_JOIN_BEVEL?t+=` stroke-linejoin="bevel"`:a===r.PS_JOIN_MITER?t+=` stroke-linejoin="miter"`:t+=` stroke-linejoin="round"`,t}function isDegenerateSingleLinePath(e){return/^M-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?L-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?Z$/.test(e)}function degenerateLineStrokeOpacity(e){if(!(!Number.isFinite(e)||e>=1))return Math.max(.35,Math.min(1,Math.sqrt(e)))}function transformScale$1(e){if(!e)return 1;let t=e.match(/^matrix\((-?\d+(?:\.\d+)?(?:e[+-]?\d+)?),(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?),(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?),(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?),/);if(!t)return 1;let n=Number(t[1]),r=Number(t[2]),i=Number(t[3]),a=Number(t[4]),o=Math.abs(n*a-r*i);return!Number.isFinite(o)||o<=0?1:Math.sqrt(o)}function colorToHex(e){return`#${e.r.toString(16).padStart(2,`0`)}${e.g.toString(16).padStart(2,`0`)}${e.b.toString(16).padStart(2,`0`)}`}function colorToRgba(e){return e.a<255?`rgba(${e.r},${e.g},${e.b},${(e.a/255).toFixed(2)})`:colorToHex(e)}function escapeXml$1(e){return e.replace(/&/g,`&amp;`).replace(/</g,`&lt;`).replace(/>/g,`&gt;`).replace(/"/g,`&quot;`)}function fmt$1(e){return Number(e.toFixed(2)).toString()}function matricesEqual(e,t){for(let n=0;n<6;n++)if(Math.abs(e[n]-t[n])>1e-10)return!1;return!0}function recordingFrame(e){let{frame:t,deviceWidth:n,deviceHeight:r,deviceWidthMm:i,deviceHeightMm:a}=e;if(t.right<=t.left||t.bottom<=t.top||n<=0||r<=0||i<=0||a<=0)return;let o=n/(i*100),s=r/(a*100);return{left:t.left*o,top:t.top*s,right:t.right*o,bottom:t.bottom*s}}function usesExplicitPageTransform(e){let t=e.state;return!(!t.hasExplicitWindowExt||!t.hasExplicitViewportExt||t.windowExtX===0||t.windowExtY===0)}function getPageTransform(e){if(!usesExplicitPageTransform(e))return identity();let t=e.state,n=e.getWindowToViewportScaleX(),r=e.getWindowToViewportScaleY();return[n,0,0,r,t.viewportOrgX-t.windowOrgX*n,t.viewportOrgY-t.windowOrgY*r]}function getEffectiveTransform(e){return multiply(getPageTransform(e),e.state.worldTransform)}function getOptionalTransformString(e){let t=getEffectiveTransform(e);return isIdentity(t)?void 0:toSvgString(t)}function syncClipGroups(e,t,n){let r=t.state.clipPathIds,i=n.emittedClipPathIds,a=0;for(;a<r.length&&a<i.length&&r[a]===i[a];)a++;if(a!==r.length||a!==i.length){for(n.worldTransformGroup&&(e.closeGroup(),n.worldTransformGroup=!1,n.lastEmittedTransform=null);i.length>a;)e.closeGroup(),i.pop();for(let t=a;t<r.length;t++){let a=r[t];a&&(e.openGroup(void 0,a),i.push(a),n.hadClipGroups=!0)}}}function ensureWorldTransformGroup(e,t,n){syncClipGroups(e,t,n);let r=getEffectiveTransform(t),i=isIdentity(r);if(n.lastEmittedTransform!==null){if(matricesEqual(r,n.lastEmittedTransform))return;e.closeGroup(),n.worldTransformGroup=!1,n.lastEmittedTransform=null}i||(e.openGroup(toSvgString(r)),n.worldTransformGroup=!0,n.lastEmittedTransform=[...r])}function trackPoint(e,t,n,r){let i=getEffectiveTransform(t),a=i[0]*n+i[2]*r+i[4],o=i[1]*n+i[3]*r+i[5];a<e.contentMinX&&(e.contentMinX=a),a>e.contentMaxX&&(e.contentMaxX=a),o<e.contentMinY&&(e.contentMinY=o),o>e.contentMaxY&&(e.contentMaxY=o)}function trackClipPoint(e,t,n,r){let i=getEffectiveTransform(t),a=i[0]*n+i[2]*r+i[4],o=i[1]*n+i[3]*r+i[5];a<e.clipMinX&&(e.clipMinX=a),a>e.clipMaxX&&(e.clipMaxX=a),o<e.clipMinY&&(e.clipMinY=o),o>e.clipMaxY&&(e.clipMaxY=o)}function trackRect(e,t,n,r,i,a){trackPoint(e,t,n,r),trackPoint(e,t,n+i,r),trackPoint(e,t,n,r+a),trackPoint(e,t,n+i,r+a)}function estimateTextWidth(e,t,n){if(n>0)return Math.max(n*Array.from(e).length,1);let r=0;for(let n of Array.from(e))r+=n.codePointAt(0)>255?t:t*.62;return Math.max(r,t*.25)}function isSymbolEncodedFont(e){return e.charSet===2||e.faceName.toLowerCase()===`symbol`}function isMathTypeExtraFont(e){return e.faceName.toLowerCase().includes(`mt extra`)}function decodePrivateUseMathText(e,t){let n=isSymbolEncodedFont(t)?a:isMathTypeExtraFont(t)?o:void 0;if(!n)return e;let r=``;for(let t of Array.from(e)){let e=t.codePointAt(0),i=e&255;r+=e>=61440&&e<=61695?n[i]??t:t}return r}function svgFontFamilyForEmfText(e){return isSymbolEncodedFont(e)||isMathTypeExtraFont(e)?`serif`:e.faceName||`Arial`}function readTextDx$1(e,t,n,r,i){if(n<=0||r<=0)return;let a=i&8192?2:1,o=r*a;if(t+n+o*4>e.length)return;let s=e.position;e.seek(t+n);let c=[],l=[];for(let t=0;t<r;t++)c.push(e.readInt32()),a===2&&l.push(e.readInt32());return e.seek(s),{x:c,y:l}}function textOriginFromCurrentPosition(e,t,n){return e.state.textAlign&i.TA_UPDATECP?{x:e.state.currentPosX,y:e.state.currentPosY}:{x:t,y:n}}function updateCurrentTextPosition(e,t,n,r,a,o,s){if(!(e.state.textAlign&i.TA_UPDATECP))return;let c=Array.from(r),l=s?.x.length?s.x.slice(0,c.length).reduce((e,t)=>e+t,0):estimateTextWidth(r,a,o),u=s?.y.length?s.y.slice(0,c.length).reduce((e,t)=>e+t,0):0;e.state.currentPosX=t+l,e.state.currentPosY=n+u}function emitEmfText(e,t,n,r,i,a,o,s,c,l,u,d,f){let p=Array.from(a),m=[t.state.font.underline?`underline`:``,t.state.font.strikeOut?`line-through`:``].filter(Boolean).join(` `)||`none`;if(!f?.x.length||p.length<=1){trackTextBounds(n,t,r,i,a,s,t.state.font.width??0,u,d),e.text(r,i,a,o,s,c,l,t.state.textColor,u,d,m);return}let h=f.x.slice(0,p.length).reduce((e,t)=>e+t,0),g=r;u===`middle`?g-=h/2:u===`end`&&(g-=h);let _=i;for(let r=0;r<p.length;r++){let i=p[r];trackTextBounds(n,t,g,_,i,s,t.state.font.width??0,`start`,d),e.text(g,_,i,o,s,c,l,t.state.textColor,`start`,d,m),g+=f.x[r]??0,_+=f.y[r]??0}}function trackTextBounds(e,t,n,r,i,a,o,s,c){let l=estimateTextWidth(i,a,o),u=t.state.font.italic?a*.2:0,d=n;s===`middle`?d-=l/2:s===`end`&&(d-=l),d-=u*.5;let f=r,p=a;c===`auto`?(f=r-a,p=a*1.25):c===`text-after-edge`&&(f=r-a),trackRect(e,t,d,f,l+u,p)}function trackClipRect(e,t,n,r,i,a){trackClipPoint(e,t,n,r),trackClipPoint(e,t,n+i,r),trackClipPoint(e,t,n,r+a),trackClipPoint(e,t,n+i,r+a)}function transformRectBounds(e,t,n,r,i){let a=transformPoint(e,{x:t,y:n}),o=transformPoint(e,{x:t+r,y:n}),s=transformPoint(e,{x:t,y:n+i}),c=transformPoint(e,{x:t+r,y:n+i});return{left:Math.min(a.x,o.x,s.x,c.x),top:Math.min(a.y,o.y,s.y,c.y),right:Math.max(a.x,o.x,s.x,c.x),bottom:Math.max(a.y,o.y,s.y,c.y)}}function trackPoints(e,t,n){for(let r of n)trackPoint(e,t,r.x,r.y)}function trackPathBounds(e,t,n){n.minX<=n.maxX&&n.minY<=n.maxY&&(trackPoint(e,t,n.minX,n.minY),trackPoint(e,t,n.maxX,n.maxY),trackPoint(e,t,n.minX,n.maxY),trackPoint(e,t,n.maxX,n.minY))}function trackClipPathBounds(e,t,n){n.minX<=n.maxX&&n.minY<=n.maxY&&(trackClipPoint(e,t,n.minX,n.minY),trackClipPoint(e,t,n.maxX,n.maxY),trackClipPoint(e,t,n.minX,n.maxY),trackClipPoint(e,t,n.maxX,n.minY))}function rectsOverlap(e,t,n,r,i,a,o,s){return e<i+o&&e+n>i&&t<a+s&&t+r>a}function parseEmf(e){let t=new n(e),r=new DeviceContext,i=new ObjectTable,a=new SvgWriter,o=new PathBuilder,s={pathRecording:!1,worldTransformGroup:!1,emittedClipPathIds:[],lastEmittedTransform:null,hadClipGroups:!1,contentMinX:1/0,contentMaxX:-1/0,contentMinY:1/0,contentMaxY:-1/0,clipMinX:1/0,clipMaxX:-1/0,clipMinY:1/0,clipMaxY:-1/0,sourceCanvasBounds:void 0},c=parseHeader(t);if(!c)throw Error(`Invalid EMF file: could not parse header`);let l=c.bounds,u=l.left,d=l.top,f=l.right-l.left,p=l.bottom-l.top;if(f<=0||p<=0)throw Error(`Invalid EMF file: zero or negative bounds`);r.state.windowOrgX=u,r.state.windowOrgY=d,r.state.windowExtX=f,r.state.windowExtY=p,r.state.viewportOrgX=u,r.state.viewportOrgY=d,r.state.viewportExtX=f,r.state.viewportExtY=p,a.beginDocument(u,d,f,p),t.seek(c.size);let m=0;for(;t.remaining>=8&&m<c.numRecords;){let e=t.position,n=t.readUint32(),c=t.readUint32();if(c<8||e+c>t.length||(processRecord$1(n,t,e+8,e+c,r,i,a,o,s),n===59?s.pathRecording=!0:(n===60||n===62||n===64||n===63||n===68)&&(s.pathRecording=!1),t.seek(e+c),m++,n===14))break}for(s.worldTransformGroup&&a.closeGroup();s.emittedClipPathIds.length>0;)a.closeGroup(),s.emittedClipPathIds.pop();let h=transformRectBounds(getPageTransform(r),r.state.windowOrgX,r.state.windowOrgY,r.state.windowExtX,r.state.windowExtY),g=h.left,_=h.top,v=h.right-h.left,y=h.bottom-h.top,b=!1,x=recordingFrame(c);if(x)g=x.left,_=x.top,v=x.right-x.left,y=x.bottom-x.top;else if(s.sourceCanvasBounds&&s.contentMinX<s.contentMaxX)g=s.contentMinX,_=s.sourceCanvasBounds.top,v=s.contentMaxX-s.contentMinX,y=s.sourceCanvasBounds.bottom-s.sourceCanvasBounds.top,b=!0;else if(s.sourceCanvasBounds)g=s.sourceCanvasBounds.left,_=s.sourceCanvasBounds.top,v=s.sourceCanvasBounds.right-s.sourceCanvasBounds.left,y=s.sourceCanvasBounds.bottom-s.sourceCanvasBounds.top,b=!0;else if(s.contentMinX<s.contentMaxX&&s.contentMinY<s.contentMaxY){if(s.hadClipGroups){if(!(s.clipMinX<s.clipMaxX&&s.clipMinY<s.clipMaxY)||rectsOverlap(s.clipMinX,s.clipMinY,s.clipMaxX-s.clipMinX,s.clipMaxY-s.clipMinY,g,_,v,y)){let e=g+v,t=_+y,n=Math.max(s.contentMinX,g),r=Math.max(s.contentMinY,_),i=Math.min(s.contentMaxX,e),a=Math.min(s.contentMaxY,t);i>n&&a>r&&(g=n,_=r,v=i-n,y=a-r)}else g=s.contentMinX,_=s.contentMinY,v=s.contentMaxX-s.contentMinX,y=s.contentMaxY-s.contentMinY}else g=s.contentMinX,_=s.contentMinY,v=s.contentMaxX-s.contentMinX,y=s.contentMaxY-s.contentMinY}return v>0&&y>0&&(v!==f||y!==p||g!==u||_!==d)&&a.updateViewBox(g,_,v,y),b&&(a.setRootDataAttribute(`data-s8fy-preserves-src-rect`,`true`),a.preserveAspectRatioNone()),a.endDocument()}function processRecord$1(e,t,n,i,a,o,s,c,l){switch(t.seek(n),e){case 1:case 14:break;case 70:{let e=t.readUint32();if(e>=28&&t.remaining>=e){let n=t.readBytes(e);if(n[0]===71&&n[1]===68&&n[2]===73&&n[3]===67){let e=new DataView(n.buffer,n.byteOffset,n.byteLength),t=e.getInt32(16,!0),r=e.getInt32(20,!0);t>0&&r>0&&(l.sourceCanvasBounds=transformRectBounds(getEffectiveTransform(a),0,0,t,r))}}break}case 33:a.save();break;case 34:{let e=t.readInt32();a.restore(e),syncClipGroups(s,a,l);break}case 9:a.state.windowExtX=t.readInt32(),a.state.windowExtY=t.readInt32(),a.state.hasExplicitWindowExt=!0;break;case 10:a.state.windowOrgX=t.readInt32(),a.state.windowOrgY=t.readInt32();break;case 11:a.state.viewportExtX=t.readInt32(),a.state.viewportExtY=t.readInt32(),a.state.hasExplicitViewportExt=!0;break;case 12:a.state.viewportOrgX=t.readInt32(),a.state.viewportOrgY=t.readInt32();break;case 24:a.state.textColor=readColorRef(t);break;case 22:a.state.textAlign=t.readUint32();break;case 18:a.state.bkMode=t.readUint32();break;case 25:a.state.bkColor=readColorRef(t);break;case 19:a.state.polyFillMode=t.readUint32();break;case 58:a.state.miterLimit=t.readUint32();break;case 17:a.state.mapMode=t.readUint32();break;case 20:case 21:case 13:case 16:case 98:case 115:case 23:break;case 57:a.state.arcDirection=t.readUint32();break;case 35:a.state.worldTransform=readXForm(t);break;case 36:{let e=readXForm(t);switch(t.readUint32()){case 1:a.state.worldTransform=identity();break;case 2:a.state.worldTransform=multiply(e,a.state.worldTransform);break;case 3:a.state.worldTransform=multiply(a.state.worldTransform,e);break;case 4:a.state.worldTransform=e}break}case 37:{let e=t.readUint32();o.select(e,a);break}case 40:{let e=t.readUint32();o.delete(e);break}case 39:{let e=t.readUint32(),n=t.readUint32(),r=readColorRef(t),i=t.readUint32();o.create(e,{type:`brush`,style:n,color:r,hatch:i});break}case 38:{let e=t.readUint32(),n=t.readUint32(),r=t.readInt32();t.readInt32();let i=readColorRef(t);o.create(e,{type:`pen`,style:n,width:Math.max(r,1),color:i,endCap:0,lineJoin:0});break}case 95:{let e=t.readUint32();t.readUint32(),t.readUint32(),t.readUint32(),t.readUint32();let n=t.readUint32(),i=t.readUint32();t.readUint32();let a=readColorRef(t),s=n&r.PS_ENDCAP_MASK,c=n&r.PS_JOIN_MASK;o.create(e,{type:`pen`,style:n,width:Math.max(i,1),color:a,endCap:s,lineJoin:c});break}case 82:{let e=t.readUint32(),n=t.readInt32(),r=t.readInt32(),i=t.readInt32(),a=t.readInt32(),s=t.readInt32(),c=t.readUint8()!==0,l=t.readUint8()!==0,u=t.readUint8()!==0,d=t.readUint8();t.skip(4);let f=t.readUtf16String(32);o.create(e,{type:`font`,height:Math.abs(n),width:r,weight:s,italic:c,underline:l,strikeOut:u,charSet:d,faceName:f,escapement:i,orientation:a});break}case 48:case 49:case 50:case 51:case 52:break;case 27:{let e=t.readInt32(),n=t.readInt32();a.state.currentPosX=e,a.state.currentPosY=n,l.pathRecording&&c.moveTo(e,n);break}case 54:{let e=t.readInt32(),n=t.readInt32();l.pathRecording?(c.hasContent||c.moveTo(a.state.currentPosX,a.state.currentPosY),c.lineTo(e,n)):(ensureWorldTransformGroup(s,a,l),trackPoint(l,a,a.state.currentPosX,a.state.currentPosY),trackPoint(l,a,e,n),emitLine(s,a,a.state.currentPosX,a.state.currentPosY,e,n)),a.state.currentPosX=e,a.state.currentPosY=n;break}case 43:{let e=t.readInt32(),n=t.readInt32(),r=t.readInt32(),i=t.readInt32();l.pathRecording?(c.moveTo(e,n),c.lineTo(r,n),c.lineTo(r,i),c.lineTo(e,i),c.closePath()):(ensureWorldTransformGroup(s,a,l),trackRect(l,a,e,n,r-e,i-n),s.rect(e,n,r-e,i-n,a.getFillStyle(),a.getStrokeStyle()));break}case 42:{let e=t.readInt32(),n=t.readInt32(),r=t.readInt32(),i=t.readInt32(),o=(e+r)/2,u=(n+i)/2,d=(r-e)/2,f=(i-n)/2;l.pathRecording?approximateEllipse(c,o,u,d,f):(ensureWorldTransformGroup(s,a,l),trackRect(l,a,e,n,r-e,i-n),s.ellipse(o,u,d,f,a.getFillStyle(),a.getStrokeStyle()));break}case 44:{let e=t.readInt32(),n=t.readInt32(),r=t.readInt32(),i=t.readInt32(),o=t.readInt32(),c=t.readInt32();if(!l.pathRecording){let t=o/2,u=c/2,d=r-e,f=i-n,p=roundedRectPath(e,n,d,f,t,u);ensureWorldTransformGroup(s,a,l),trackRect(l,a,e,n,d,f),s.path(p,a.getFillStyle(),a.getStrokeStyle())}break}case 45:case 46:case 47:{let n=t.readInt32(),r=t.readInt32(),i=t.readInt32(),o=t.readInt32(),u=t.readInt32(),d=t.readInt32(),f=t.readInt32(),p=t.readInt32(),m=e===45?`arc`:e===46?`chord`:`pie`,h=buildArcPath(n,r,i,o,u,d,f,p,a.state.arcDirection,m);h&&(l.pathRecording?addArcToPathBuilder(c,h,a.state.arcDirection,m):(ensureWorldTransformGroup(s,a,l),trackRect(l,a,n,r,i-n,o-r),m===`arc`?s.path(h.d,{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},a.getStrokeStyle()):s.path(h.d,a.getFillStyle(),a.getStrokeStyle())));break}case 55:{let e=buildArcPath(t.readInt32(),t.readInt32(),t.readInt32(),t.readInt32(),t.readInt32(),t.readInt32(),t.readInt32(),t.readInt32(),a.state.arcDirection,`arc`);e&&l.pathRecording&&(c.hasContent||c.moveTo(a.state.currentPosX,a.state.currentPosY),c.lineTo(e.startX,e.startY),c.arcTo(e.rx,e.ry,0,e.largeArc,e.sweep,e.endX,e.endY),a.state.currentPosX=e.endX,a.state.currentPosY=e.endY);break}case 41:{let e=t.readInt32(),n=t.readInt32(),r=t.readUint32(),i=t.readFloat32(),o=t.readFloat32();if(r>0&&o!==0){let t=i*Math.PI/180,u=(i+o)*Math.PI/180,d=e+r*Math.cos(t),f=n+r*Math.sin(t),p=e+r*Math.cos(u),m=n+r*Math.sin(u),h=+(o>0),g=+(Math.abs(o)>180);if(l.pathRecording)c.hasContent||c.moveTo(a.state.currentPosX,a.state.currentPosY),c.lineTo(d,f),c.arcTo(r,r,0,g,h,p,m),a.state.currentPosX=p,a.state.currentPosY=m;else{let t=`M${fmtN(d)},${fmtN(f)}A${r},${r},0,${g},${h},${fmtN(p)},${fmtN(m)}`;ensureWorldTransformGroup(s,a,l),trackPoint(l,a,e-r,n-r),trackPoint(l,a,e+r,n+r),s.path(t,{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},a.getStrokeStyle())}}break}case 86:{readBoundsRect(t);let e=readPoints16(t,t.readUint32());if(l.pathRecording)addPolygonToPath(c,e);else{let t=polygonToPathData(e),n=a.state.polyFillMode===1?`evenodd`:`nonzero`;ensureWorldTransformGroup(s,a,l),trackPoints(l,a,e),s.path(t,a.getFillStyle(),a.getStrokeStyle(),n)}break}case 87:{readBoundsRect(t);let e=readPoints16(t,t.readUint32());if(l.pathRecording)addPolylineToPath(c,e);else{let t=polylineToPathData(e);ensureWorldTransformGroup(s,a,l),trackPoints(l,a,e),s.path(t,{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},a.getStrokeStyle())}break}case 85:{readBoundsRect(t);let e=readPoints16(t,t.readUint32());if(e.length>=4){if(l.pathRecording)addPolyBezierToPath(c,e);else{let t=polyBezierToPathData(e);ensureWorldTransformGroup(s,a,l),trackPoints(l,a,e),s.path(t,{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},a.getStrokeStyle())}}break}case 88:{readBoundsRect(t);let e=readPoints16(t,t.readUint32());if(l.pathRecording&&e.length>=3){c.hasContent||c.moveTo(a.state.currentPosX,a.state.currentPosY);for(let t=0;t+2<e.length;t+=3)c.curveTo(e[t].x,e[t].y,e[t+1].x,e[t+1].y,e[t+2].x,e[t+2].y);let t=e[e.length-1];a.state.currentPosX=t.x,a.state.currentPosY=t.y}break}case 89:{readBoundsRect(t);let e=readPoints16(t,t.readUint32());if(l.pathRecording){c.hasContent||c.moveTo(a.state.currentPosX,a.state.currentPosY);for(let t of e)c.lineTo(t.x,t.y);if(e.length>0){let t=e[e.length-1];a.state.currentPosX=t.x,a.state.currentPosY=t.y}}break}case 7:case 90:{let r=t.subReader(n,i-n),invalid=()=>/* @__PURE__ */ Error(`Invalid EMF PolyPolyline record`);if(r.remaining<24)throw invalid();readBoundsRect(r);let o=r.readUint32(),u=r.readUint32(),d=e===90?4:8;if(o===0||o>Math.floor(r.remaining/4)||u>Math.floor((r.remaining-o*4)/d))throw invalid();let f=[],p=0;for(let e=0;e<o;e++){let e=r.readUint32();if(e<2||e>u-p)throw invalid();f.push(e),p+=e}if(p!==u)throw invalid();let m=d===4?readPoints16(r,u):readPoints32(r,u),h=0,g=[];for(let e of f){let t=m.slice(h,h+e);if(l.pathRecording){c.moveTo(t[0].x,t[0].y);for(let e of t.slice(1))c.lineTo(e.x,e.y)}else g.push(polylineToPathData(t));h+=e}l.pathRecording||(ensureWorldTransformGroup(s,a,l),trackPoints(l,a,m),s.path(g.join(``),{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},a.getStrokeStyle()));break}case 91:{readBoundsRect(t);let e=t.readUint32(),n=t.readUint32(),r=[];for(let n=0;n<e;n++)r.push(t.readUint32());let i=readPoints16(t,n),o=0,c=``;for(let t=0;t<e;t++){let e=r[t],n=i.slice(o,o+e);c+=polygonToPathData(n),o+=e}if(!l.pathRecording){let e=a.state.polyFillMode===1?`evenodd`:`nonzero`;ensureWorldTransformGroup(s,a,l),trackPoints(l,a,i),s.path(c,a.getFillStyle(),a.getStrokeStyle(),e)}break}case 3:{readBoundsRect(t);let e=readPoints32(t,t.readUint32());if(!l.pathRecording){let t=polygonToPathData(e),n=a.state.polyFillMode===1?`evenodd`:`nonzero`;ensureWorldTransformGroup(s,a,l),trackPoints(l,a,e),s.path(t,a.getFillStyle(),a.getStrokeStyle(),n)}break}case 4:{readBoundsRect(t);let e=readPoints32(t,t.readUint32());if(!l.pathRecording){let t=polylineToPathData(e);ensureWorldTransformGroup(s,a,l),trackPoints(l,a,e),s.path(t,{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},a.getStrokeStyle())}break}case 2:{readBoundsRect(t);let e=readPoints32(t,t.readUint32());if(e.length>=4&&!l.pathRecording){let t=polyBezierToPathData(e);ensureWorldTransformGroup(s,a,l),trackPoints(l,a,e),s.path(t,{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},a.getStrokeStyle())}break}case 5:{readBoundsRect(t);let e=readPoints32(t,t.readUint32());if(l.pathRecording&&e.length>=3){c.hasContent||c.moveTo(a.state.currentPosX,a.state.currentPosY);for(let t=0;t+2<e.length;t+=3)c.curveTo(e[t].x,e[t].y,e[t+1].x,e[t+1].y,e[t+2].x,e[t+2].y);let t=e[e.length-1];a.state.currentPosX=t.x,a.state.currentPosY=t.y}break}case 6:{readBoundsRect(t);let e=readPoints32(t,t.readUint32());if(l.pathRecording){c.hasContent||c.moveTo(a.state.currentPosX,a.state.currentPosY);for(let t of e)c.lineTo(t.x,t.y);if(e.length>0){let t=e[e.length-1];a.state.currentPosX=t.x,a.state.currentPosY=t.y}}break}case 59:c.clear();break;case 60:break;case 61:l.pathRecording&&c.closePath();break;case 62:{let e=c.toPathData();if(e){let t=a.state.polyFillMode===1?`evenodd`:`nonzero`;ensureWorldTransformGroup(s,a,l),trackPathBounds(l,a,c),s.path(e,a.getFillStyle(),{enabled:!1,color:{r:0,g:0,b:0,a:0},width:0,penStyle:r.PS_NULL},t)}c.clear();break}case 64:{let e=c.toPathData();e&&(ensureWorldTransformGroup(s,a,l),trackPathBounds(l,a,c),s.path(e,{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},a.getStrokeStyle())),c.clear();break}case 63:{let e=c.toPathData();if(e){let t=a.state.polyFillMode===1?`evenodd`:`nonzero`;ensureWorldTransformGroup(s,a,l),trackPathBounds(l,a,c),s.path(e,a.getFillStyle(),a.getStrokeStyle(),t)}c.clear();break}case 68:c.clear();break;case 65:case 66:break;case 67:{let e=c.toPathData(),n=t.readUint32();if(e){let t=a.state.polyFillMode===1?`evenodd`:`nonzero`,r=s.addClipPath(e,t,getOptionalTransformString(a));trackClipPathBounds(l,a,c),n===1?a.state.clipPathIds=[...a.state.clipPathIds,r]:a.state.clipPathIds=[r],syncClipGroups(s,a,l)}c.clear();break}case 30:{let e=t.readInt32(),n=t.readInt32(),r=t.readInt32(),i=t.readInt32(),o=r-e,c=i-n;if(o>0&&c>0){let t=`M${e},${n}L${r},${n}L${r},${i}L${e},${i}Z`,u=s.addClipPath(t,void 0,getOptionalTransformString(a));trackClipRect(l,a,e,n,o,c),a.state.clipPathIds=[...a.state.clipPathIds,u],syncClipGroups(s,a,l)}break}case 84:{readBoundsRect(t),t.skip(4),t.skip(4),t.skip(4);let e=t.readInt32(),r=t.readInt32(),i=t.readUint32(),o=t.readUint32(),c=t.readUint32();t.skip(16);let u=t.readUint32();if(i>0&&o>0){let d=n-8;t.seek(d+o);let f=decodePrivateUseMathText(t.readUtf16String(i),a.state.font);if(f.length>0){let n=a.state.font,o=n.height>0?n.height:12,p=n.weight,m=n.italic?`italic`:`normal`,h=svgFontFamilyForEmfText(n),g=textOriginFromCurrentPosition(a,e,r),_=`start`,v=a.state.textAlign&6;v===6?_=`middle`:v===2&&(_=`end`);let y=`auto`,b=a.state.textAlign&24;y=b===24?`auto`:b===8?`text-after-edge`:`text-before-edge`;let x=y===`auto`&&g.y===0?g.y+o:g.y,S=readTextDx$1(t,d,u,i,c);ensureWorldTransformGroup(s,a,l),emitEmfText(s,a,l,g.x,x,f,h,o,p,m,_,y,S),updateCurrentTextPosition(a,g.x,x,f,o,n.width??0,S)}}break}case 81:{readBoundsRect(t);let e=t.readInt32(),r=t.readInt32();t.skip(4),t.skip(4),t.skip(4),t.skip(4);let i=t.readUint32(),o=t.readUint32(),c=t.readUint32(),u=t.readUint32();t.skip(4),t.skip(4);let d=t.readInt32(),f=t.readInt32();if(o>0&&u>0){let p=n-8;t.seek(p+i);let m=t.readSlice(o);t.seek(p+c);let h=t.readSlice(u),g=detectEmbeddedFormat(h),_;_=g===`png`||g===`jpeg`?rawImageToDataUri(h):dibToDataUri(m,h),ensureWorldTransformGroup(s,a,l),trackRect(l,a,e,r,Math.abs(d),Math.abs(f)),s.image(e,r,Math.abs(d),Math.abs(f),_)}break}case 76:{readBoundsRect(t);let e=t.readInt32(),i=t.readInt32(),o=t.readInt32(),c=t.readInt32(),u=t.readUint32();t.skip(4),t.skip(4),t.skip(24),t.skip(4),t.skip(4);let d=t.readUint32(),f=t.readUint32(),p=t.readUint32(),m=t.readUint32();if(f>0&&m>0){let r=n-8;t.seek(r+d);let u=t.readSlice(f);t.seek(r+p);let h=t.readSlice(m),g=detectEmbeddedFormat(h),_;_=g===`png`||g===`jpeg`?rawImageToDataUri(h):dibToDataUri(u,h),ensureWorldTransformGroup(s,a,l),s.image(e,i,Math.abs(o),Math.abs(c),_)}else u===0xf00021&&o!==0&&c!==0&&(ensureWorldTransformGroup(s,a,l),trackRect(l,a,e,i,Math.abs(o),Math.abs(c)),s.rect(e,i,Math.abs(o),Math.abs(c),a.getFillStyle(),{enabled:!1,color:a.state.pen.color,penStyle:r.PS_NULL,width:0}));break}case 15:case 26:case 28:case 29:case 31:case 32:case 75:case 71:case 72:case 74:case 73:case 53:case 56:case 92:case 77:case 78:case 79:case 80:case 83:case 93:case 94:case 96:case 97:case 108:break;case 118:{readBoundsRect(t);let e=t.readUint32(),n=t.readUint32(),r=t.readUint32(),i=[];for(let n=0;n<e;n++){let e=t.readInt32(),n=t.readInt32(),r=t.readUint16()>>8,a=t.readUint16()>>8,o=t.readUint16()>>8,s=t.readUint16()>>8;i.push({x:e,y:n,r,g:a,b:o,a:s})}if(ensureWorldTransformGroup(s,a,l),r===0||r===1)for(let e=0;e<n;e++){let e=t.readUint32(),n=t.readUint32(),o=i[e],c=i[n];if(!o||!c)continue;let u=`rgb(${o.r},${o.g},${o.b})`,d=`rgb(${c.r},${c.g},${c.b})`,f=o.x,p=o.y,m=r===0?c.x:o.x,h=r===0?o.y:c.y,g=s.addLinearGradient(f,p,m,h,[{offset:0,color:u},{offset:1,color:d}]),_=Math.min(o.x,c.x),v=Math.min(o.y,c.y),y=Math.abs(c.x-o.x),b=Math.abs(c.y-o.y);trackRect(l,a,_,v,y,b),s.gradientRect(_,v,y,b,g)}else if(r===2)for(let e=0;e<n;e++){let e=t.readUint32(),n=t.readUint32(),r=t.readUint32(),o=i[e],c=i[n],u=i[r];if(!o||!c||!u)continue;let d=Math.round((o.r+c.r+u.r)/3),f=Math.round((o.g+c.g+u.g)/3),p=Math.round((o.b+c.b+u.b)/3),m=`${o.x},${o.y} ${c.x},${c.y} ${u.x},${u.y}`;trackPoint(l,a,o.x,o.y),trackPoint(l,a,c.x,c.y),trackPoint(l,a,u.x,u.y),s.gradientPolygon(m,`rgb(${d},${f},${p})`)}break}case 114:{readBoundsRect(t);let e=t.readInt32(),r=t.readInt32(),i=t.readInt32(),o=t.readInt32();t.readUint8(),t.readUint8();let c=t.readUint8(),u=t.readUint8();t.skip(4),t.skip(4),t.skip(24),t.skip(4),t.skip(4);let d=t.readUint32(),f=t.readUint32(),p=t.readUint32(),m=t.readUint32();if(f>0&&m>0){let h=n-8;t.seek(h+d);let g=t.readSlice(f);t.seek(h+p);let _=t.readSlice(m),v=detectEmbeddedFormat(_),y;y=v===`png`||v===`jpeg`?rawImageToDataUri(_):dibToDataUri(g,_,!!(u&1));let b=c/255;ensureWorldTransformGroup(s,a,l),trackRect(l,a,e,r,Math.abs(i),Math.abs(o)),s.imageWithOpacity(e,r,Math.abs(i),Math.abs(o),y,b)}break}case 116:{readBoundsRect(t);let e=t.readInt32(),r=t.readInt32(),i=t.readInt32(),o=t.readInt32();t.skip(4),t.skip(4),t.skip(4),t.skip(24),t.skip(4),t.skip(4);let c=t.readUint32(),u=t.readUint32(),d=t.readUint32(),f=t.readUint32();if(u>0&&f>0){let p=n-8;t.seek(p+c);let m=t.readSlice(u);t.seek(p+d);let h=t.readSlice(f),g=detectEmbeddedFormat(h),_;_=g===`png`||g===`jpeg`?rawImageToDataUri(h):dibToDataUri(m,h),ensureWorldTransformGroup(s,a,l),trackRect(l,a,e,r,Math.abs(i),Math.abs(o)),s.image(e,r,Math.abs(i),Math.abs(o),_)}break}}}function parseHeader(e){if(e.remaining<88)return null;let t=e.position,n=e.readUint32(),r=e.readUint32();if(n!==1)return null;let i=e.readInt32(),a=e.readInt32(),o=e.readInt32(),s=e.readInt32(),c=e.readInt32(),l=e.readInt32(),u=e.readInt32(),d=e.readInt32(),f=e.readUint32();if(f!==0x464d4520)return null;let p=e.readUint32();e.readUint32();let m=e.readUint32(),h=e.readUint16();e.readUint16();let g=e.readUint32(),_=e.readUint32(),v=e.readUint32(),y=e.readInt32(),b=e.readInt32(),x=e.readInt32(),S=e.readInt32(),C=``;if(g>0&&_>0){let n=e.position;e.seek(t+_),C=e.readUtf16String(g),e.seek(n)}let w=0,T=0,E=!1,D=0,O=0;return r>=100&&(e.seek(t+88),w=e.readUint32(),T=e.readUint32(),E=e.readUint32()!==0),r>=108&&(D=e.readUint32(),O=e.readUint32()),{bounds:{left:i,top:a,right:o,bottom:s},frame:{left:c,top:l,right:u,bottom:d},signature:f,version:p,size:r,numRecords:m,numHandles:h,description:C,nPalEntries:v,deviceWidth:y,deviceHeight:b,deviceWidthMm:x,deviceHeightMm:S,pixelFormatSize:w,pixelFormatOff:T,hasOpenGl:E,deviceWidthUm:D,deviceHeightUm:O}}function readColorRef(e){let t=e.readUint8(),n=e.readUint8(),r=e.readUint8(),i=e.readUint8();return{r:t,g:n,b:r,a:i===0?255:i}}function readXForm(e){return[e.readFloat32(),e.readFloat32(),e.readFloat32(),e.readFloat32(),e.readFloat32(),e.readFloat32()]}function readBoundsRect(e){return{left:e.readInt32(),top:e.readInt32(),right:e.readInt32(),bottom:e.readInt32()}}function readPoints16(e,t){let n=[];for(let r=0;r<t;r++){let t=e.readInt16(),r=e.readInt16();n.push({x:t,y:r})}return n}function readPoints32(e,t){let n=[];for(let r=0;r<t;r++){let t=e.readInt32(),r=e.readInt32();n.push({x:t,y:r})}return n}function emitLine(e,t,n,r,i,a){let o=`M${n},${r}L${i},${a}`;e.path(o,{enabled:!1,color:{r:0,g:0,b:0,a:0},brushStyle:1},t.getStrokeStyle())}function polygonToPathData(e){if(e.length===0)return``;let t=`M${e[0].x},${e[0].y}`;for(let n=1;n<e.length;n++)t+=`L${e[n].x},${e[n].y}`;return t+=`Z`,t}function polylineToPathData(e){if(e.length===0)return``;let t=`M${e[0].x},${e[0].y}`;for(let n=1;n<e.length;n++)t+=`L${e[n].x},${e[n].y}`;return t}function polyBezierToPathData(e){if(e.length<4)return``;let t=`M${e[0].x},${e[0].y}`;for(let n=1;n+2<e.length;n+=3)t+=`C${e[n].x},${e[n].y},${e[n+1].x},${e[n+1].y},${e[n+2].x},${e[n+2].y}`;return t}function addPolygonToPath(e,t){if(t.length!==0){e.moveTo(t[0].x,t[0].y);for(let n=1;n<t.length;n++)e.lineTo(t[n].x,t[n].y);e.closePath()}}function addPolylineToPath(e,t){if(t.length!==0){e.moveTo(t[0].x,t[0].y);for(let n=1;n<t.length;n++)e.lineTo(t[n].x,t[n].y)}}function addPolyBezierToPath(e,t){if(!(t.length<4)){e.moveTo(t[0].x,t[0].y);for(let n=1;n+2<t.length;n+=3)e.curveTo(t[n].x,t[n].y,t[n+1].x,t[n+1].y,t[n+2].x,t[n+2].y)}}function approximateEllipse(e,t,n,r,i){let a=.5522847498,o=r*a,s=i*a;e.moveTo(t+r,n),e.curveTo(t+r,n+s,t+o,n+i,t,n+i),e.curveTo(t-o,n+i,t-r,n+s,t-r,n),e.curveTo(t-r,n-s,t-o,n-i,t,n-i),e.curveTo(t+o,n-i,t+r,n-s,t+r,n),e.closePath()}function roundedRectPath(e,t,n,r,i,a){let o=Math.min(i,n/2),s=Math.min(a,r/2);return`M${e+o},${t}L${e+n-o},${t}Q${e+n},${t},${e+n},${t+s}L${e+n},${t+r-s}Q${e+n},${t+r},${e+n-o},${t+r}L${e+o},${t+r}Q${e},${t+r},${e},${t+r-s}L${e},${t+s}Q${e},${t},${e+o},${t}Z`}function fmtN(e){return Number(e.toFixed(2)).toString()}function intersectEllipseRay(e,t,n,r,i,a){let o=i-e,s=a-t;if(o===0&&s===0)return{x:e+n,y:t,angle:0};let c=1/Math.sqrt((o/n)**2+(s/r)**2),l=e+o*c,u=t+s*c;return{x:l,y:u,angle:Math.atan2(u-t,l-e)}}function computeArcFlags(e,t,n){let r=+(n===2),i;return r===1?(i=t-e,i<=0&&(i+=2*Math.PI)):(i=e-t,i<=0&&(i+=2*Math.PI)),{largeArc:+(i>Math.PI),sweepFlag:r}}function buildArcPath(e,t,n,r,i,a,o,s,c,l){let u=(n-e)/2,d=(r-t)/2;if(u<=0||d<=0)return null;let f=e+u,p=t+d,m=intersectEllipseRay(f,p,u,d,i,a),h=intersectEllipseRay(f,p,u,d,o,s),{largeArc:g,sweepFlag:_}=computeArcFlags(m.angle,h.angle,c),v;return v=l===`pie`?`M${fmtN(f)},${fmtN(p)}L${fmtN(m.x)},${fmtN(m.y)}A${fmtN(u)},${fmtN(d)},0,${g},${_},${fmtN(h.x)},${fmtN(h.y)}Z`:l===`chord`?`M${fmtN(m.x)},${fmtN(m.y)}A${fmtN(u)},${fmtN(d)},0,${g},${_},${fmtN(h.x)},${fmtN(h.y)}Z`:`M${fmtN(m.x)},${fmtN(m.y)}A${fmtN(u)},${fmtN(d)},0,${g},${_},${fmtN(h.x)},${fmtN(h.y)}`,{d:v,startX:m.x,startY:m.y,endX:h.x,endY:h.y,rx:u,ry:d,largeArc:g,sweep:_}}function addArcToPathBuilder(e,t,n,r){e.moveTo(t.startX,t.startY),e.arcTo(t.rx,t.ry,0,t.largeArc,t.sweep,t.endX,t.endY),(r===`chord`||r===`pie`)&&e.closePath()}let u=0x9ac6cdd7,d=1042,f=1051;var WmfReader=class{constructor(e){this.pos=0,this.view=e instanceof Uint8Array?new DataView(e.buffer,e.byteOffset,e.byteLength):new DataView(e)}get length(){return this.view.byteLength}get remaining(){return this.length-this.pos}seek(e){if(e<0||e>this.length)throw Error(`Invalid WMF seek`);this.pos=e}readUint16(){let e=this.view.getUint16(this.pos,!0);return this.pos+=2,e}readInt16(){let e=this.view.getInt16(this.pos,!0);return this.pos+=2,e}readUint32(){let e=this.view.getUint32(this.pos,!0);return this.pos+=4,e}uint32At(e){return e+4<=this.length?this.view.getUint32(e,!0):0}bytesAt(e,t){let n=Math.max(0,Math.min(e,this.length)),r=Math.max(n,Math.min(t,this.length)),i=new Uint8Array(r-n);for(let e=0;e<i.length;e++)i[e]=this.view.getUint8(n+e);return i}};function isWmf$1(e){let t=new WmfReader(e);if(t.length<18)return!1;let n=t.uint32At(0)===u?22:0;if(t.length<n+18)return!1;t.seek(n);let r=t.readUint16(),i=t.readUint16(),a=t.readUint16();return(r===1||r===2)&&i===9&&a>=256}function wmf2svg$1(e){let t=new WmfReader(e);if(!isWmf$1(e))throw Error(`Invalid WMF file`);let n=t.uint32At(0)===u,i=n?readPlaceableHeader(t):void 0,a=n?22:0;t.seek(a),t.seek(a+18);let o={windowX:i?.left??0,windowY:i?.top??0,windowW:Math.max((i?.right??1e3)-(i?.left??0),1),windowH:Math.max((i?.bottom??1e3)-(i?.top??0),1),canvasX:i?.left??0,canvasY:i?.top??0,canvasW:Math.max((i?.right??1e3)-(i?.left??0),1),canvasH:Math.max((i?.bottom??1e3)-(i?.top??0),1),drawingStarted:!1,currentX:0,currentY:0,pen:{type:`pen`,style:r.PS_SOLID,color:{r:0,g:0,b:0,a:255},width:1},brush:{type:`brush`,style:0,color:{r:255,g:255,b:255,a:255}},font:{type:`font`,style:0,color:{r:0,g:0,b:0,a:255}},textColor:{r:0,g:0,b:0,a:255},textAlignUpdateCP:!1,textAlignVertical:0,objects:[],parts:[],savedStates:[]};for(;t.remaining>=6;){let e=t.pos,n=t.readUint32(),r=t.readUint16();if((r===525||r===526||r===d)&&(n<3||n>Math.floor((t.length-e)/2)))throw Error(`Invalid WMF viewport record size`);if(r===30&&n!==3||r===295&&n!==4)throw Error(`Invalid WMF state record size`);let i=n*2;if(i<6||e+i>t.length){if(r===30||r===295)throw Error(`Truncated WMF state record`);break}let a=t.bytesAt(e,e+i);if(processRecord(r,readParams(t,e+i),o,a),t.seek(e+i),r===0)break}let s=Math.min(o.canvasY,o.textMinY??o.canvasY),c=o.canvasY+o.canvasH;return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${fmt(o.canvasX)} ${fmt(s)} ${fmt(o.canvasW)} ${fmt(c-s)}">${o.parts.join(``)}</svg>`}function readPlaceableHeader(e){return e.seek(6),{left:e.readInt16(),top:e.readInt16(),right:e.readInt16(),bottom:e.readInt16()}}function readParams(e,t){let n=[];for(;e.pos+2<=t;)n.push(e.readInt16());return n}function processRecord(e,t,n,r){switch(e){case 30:n.savedStates.push({windowX:n.windowX,windowY:n.windowY,windowW:n.windowW,windowH:n.windowH,currentX:n.currentX,currentY:n.currentY,pen:n.pen,brush:n.brush,font:n.font,textColor:n.textColor,textAlignUpdateCP:n.textAlignUpdateCP,textAlignVertical:n.textAlignVertical,viewport:n.viewport});break;case 295:{let e=t[0],r=e<0?n.savedStates.length+e:e-1;r>=0&&r<n.savedStates.length&&(Object.assign(n,n.savedStates[r]),n.savedStates.length=r,syncCanvasWindow(n));break}case 521:t.length>=2&&(n.textColor=colorRef(t[0],t[1]));break;case 523:t.length>=2&&(n.windowX=t[1],n.windowY=t[0],syncCanvasWindow(n));break;case 524:t.length>=2&&t[0]!==0&&t[1]!==0&&(n.windowW=t[1],n.windowH=t[0],syncCanvasWindow(n),validateViewport(n,currentViewport(n)));break;case 525:case 526:case d:{let r=e===d?4:2;if(t.length<r)throw Error(`Truncated WMF viewport record`);let i=currentViewport(n);e===525?setViewport(n,{...i,x:t[1],y:t[0]}):e===526&&t[0]!==0&&t[1]!==0?setViewport(n,{...i,width:t[1],height:t[0]}):e===d&&t[0]!==0&&t[1]!==0&&t[2]!==0&&t[3]!==0&&setViewport(n,{...i,width:i.width*t[3]/t[2],height:i.height*t[1]/t[0]});break}case 532:t.length>=2&&(n.currentX=t[1],n.currentY=t[0]);break;case 302:t.length>=1&&(n.textAlignUpdateCP=(t[0]&1)==1,n.textAlignVertical=t[0]&24);break;case 531:if(t.length>=2){let e=t[1],r=t[0];beginDrawing(n),n.parts.push(`<path d="M${fmt(transformX(n,n.currentX))} ${fmt(transformY(n,n.currentY))} L${fmt(transformX(n,e))} ${fmt(transformY(n,r))}"${strokeAttr(n.pen,n)} fill="none"/>`),n.currentX=e,n.currentY=r}break;case f:case 1048:if(t.length>=4){let{left:r,top:i,right:a,bottom:o}=rectParams(t);beginDrawing(n),e===f?n.parts.push(`<rect x="${fmt(Math.min(transformX(n,r),transformX(n,a)))}" y="${fmt(Math.min(transformY(n,i),transformY(n,o)))}" width="${fmt(transformWidth(n,a-r))}" height="${fmt(transformHeight(n,o-i))}"${fillAttr(n.brush)}${strokeAttr(n.pen,n)}/>`):n.parts.push(`<ellipse cx="${fmt(transformX(n,(r+a)/2))}" cy="${fmt(transformY(n,(i+o)/2))}" rx="${fmt(transformWidth(n,(a-r)/2))}" ry="${fmt(transformHeight(n,(o-i)/2))}"${fillAttr(n.brush)}${strokeAttr(n.pen,n)}/>`)}break;case 1564:if(t.length>=6){let{left:e,top:r,right:i,bottom:a}=rectParams(t.slice(2));beginDrawing(n),n.parts.push(`<rect x="${fmt(Math.min(transformX(n,e),transformX(n,i)))}" y="${fmt(Math.min(transformY(n,r),transformY(n,a)))}" width="${fmt(transformWidth(n,i-e))}" height="${fmt(transformHeight(n,a-r))}" rx="${fmt(transformWidth(n,Math.abs(t[1])/2))}" ry="${fmt(transformHeight(n,Math.abs(t[0])/2))}"${fillAttr(n.brush)}${strokeAttr(n.pen,n)}/>`)}break;case 1565:drawPatBlt(t,n);break;case 804:case 805:drawPoly(e,t,n);break;case 1336:drawPolyPolygon(t,n);break;case 1313:drawTextOut(r,n);break;case 2610:drawExtTextOut(r,n);break;case 762:t.length>=5&&addWmfObject(n,{type:`pen`,style:t[0],width:Math.max(Math.abs(t[2]),Math.abs(t[1]),1),color:colorRef(t[3],t[4])});break;case 763:addWmfObject(n,readFontObject(r));break;case 764:t.length>=4&&addWmfObject(n,{type:`brush`,style:t[0],color:colorRef(t[1],t[2])});break;case 301:{let e=n.objects[t[0]];e?.type===`pen`&&(n.pen=e),e?.type===`brush`&&(n.brush=e),e?.type===`font`&&(n.font=e);break}case 496:n.objects[t[0]]=void 0}}function syncCanvasWindow(e){e.drawingStarted||(e.canvasX=e.windowX,e.canvasY=e.windowY,e.canvasW=Math.abs(e.windowW),e.canvasH=Math.abs(e.windowH))}function beginDrawing(e){e.drawingStarted=!0}function transformX(e,t){return currentViewport(e).x+(t-e.windowX)*scaleX(e)}function transformY(e,t){return currentViewport(e).y+(t-e.windowY)*scaleY(e)}function currentViewport(e){return e.viewport??{x:e.canvasX,y:e.canvasY,width:e.canvasW,height:e.canvasH}}function validateViewport(e,t){if([t.width,t.height].some(e=>Math.abs(e)<1||e<-0x80000000||e>0x7fffffff))throw Error(`Invalid WMF viewport extent`);let n=t.width/e.windowW,r=t.height/e.windowH;if([t.width,t.height,n,r,n/Math.abs(r)].some(e=>!Number.isFinite(e)||e===0))throw Error(`Invalid WMF viewport extent`)}function setViewport(e,t){validateViewport(e,t),e.viewport=t}function scaleX(e){return currentViewport(e).width/e.windowW}function scaleY(e){return currentViewport(e).height/e.windowH}function transformWidth(e,t){return Math.abs(t*scaleX(e))}function transformHeight(e,t){return Math.abs(t*scaleY(e))}function transformScale(e){return(Math.abs(scaleX(e))+Math.abs(scaleY(e)))/2}function transformFontSize(e,t){return t*Math.abs(scaleY(e))}function includeTextVerticalBounds(e,t,n){let r=n*scaleY(e),i=transformY(e,t)-(e.textAlignVertical===0?0:r),a=transformY(e,t)+r*(e.textAlignVertical===0?1.25:e.textAlignVertical===8?0:.25),o=Math.min(i,a),s=Math.max(i,a);e.textMinY=e.textMinY===void 0?o:Math.min(e.textMinY,o),e.textMaxY=e.textMaxY===void 0?s:Math.max(e.textMaxY,s)}function addWmfObject(e,t){let n=e.objects.findIndex(e=>e===void 0);n>=0?e.objects[n]=t:e.objects.push(t)}function rectParams(e){let t=e[0],n=e[1],r=e[2],i=e[3];return{left:Math.min(i,n),top:Math.min(r,t),right:Math.max(i,n),bottom:Math.max(r,t)}}function drawPoly(e,t,n){let r=t[0]??0;if(r<=0||t.length<1+r*2)return;let i=[];for(let e=0;e<r;e++)i.push(`${fmt(transformX(n,t[1+e*2]))} ${fmt(transformY(n,t[2+e*2]))}`);e===804?(beginDrawing(n),n.parts.push(`<polygon points="${i.join(` `)}"${fillAttr(n.brush)}${strokeAttr(n.pen,n)}/>`)):(beginDrawing(n),n.parts.push(`<polyline points="${i.join(` `)}"${strokeAttr(n.pen,n)} fill="none"/>`))}function drawPatBlt(e,t){if(e.length<6||unsignedLongFromWords(e[0],e[1])!==0xf00021)return;let n=Math.abs(e[2]),r=Math.abs(e[3]),i=e[4],a=e[5];r!==0&&n!==0&&(beginDrawing(t),t.parts.push(`<rect x="${fmt(Math.min(transformX(t,a),transformX(t,a+r)))}" y="${fmt(Math.min(transformY(t,i),transformY(t,i+n)))}" width="${fmt(transformWidth(t,r))}" height="${fmt(transformHeight(t,n))}"${fillAttr(t.brush)}/>`))}function unsignedLongFromWords(e,t){return(e&65535|(t&65535)<<16)>>>0}function drawPolyPolygon(e,t){let n=e[0]??0;if(n<=0||e.length<1+n)return;let r=1+n;for(let i=0;i<n;i++){let n=e[1+i]??0;if(n<=0||e.length<r+n*2)return;let a=[];for(let i=0;i<n;i++)a.push(`${fmt(transformX(t,e[r+i*2]))} ${fmt(transformY(t,e[r+i*2+1]))}`);beginDrawing(t),t.parts.push(`<polygon points="${a.join(` `)}"${fillAttr(t.brush)}${strokeAttr(t.pen,t)}/>`),r+=n*2}}function drawTextOut(e,t){if(e.length<12)return;let n=int16At(e,6);if(n<=0)return;let r=Math.min(8+n,e.length),i=8+n+n%2;if(i+4>e.length)return;let a=int16At(e,i),o=resolveTextPoint(t,int16At(e,i+2),a),s=decodeWmfText(e.subarray(8,r),t.font);drawText(t,o.x,o.y,s.text),updateTextCurrentPosition(t,o.x,o.y,s.text)}function drawExtTextOut(e,t){if(e.length<14)return;let n=int16At(e,6),r=int16At(e,8),i=int16At(e,10),a=uint16At(e,12);if(i<=0)return;let o=14+(a&6?8:0),s=Math.min(o+i,e.length);if(o>=e.length)return;let c=resolveTextPoint(t,r,n),l=decodeWmfText(e.subarray(o,s),t.font),u=readTextDx(e,o+i+i%2,l);drawText(t,c.x,c.y,l.text,u),updateTextCurrentPosition(t,c.x,c.y,l.text,u)}function resolveTextPoint(e,t,n){return e.textAlignUpdateCP&&t===0&&n===0?{x:e.currentX,y:e.currentY}:{x:t,y:n}}function readTextDx(e,t,n){let r=n.byteLengths.length;if(r<=0)return;let i=n.byteLengths.reduce((e,t)=>e+t,0);if(i>r&&t+i*2<=e.length){let r=[];for(let n=0;n<i;n++)r.push(uint16At(e,t+n*2));let a=[],o=0;for(let e of n.byteLengths){let t=0;for(let n=0;n<e;n++)t+=r[o++]??0;a.push(t)}return a}if(t+r*2>e.length)return;let a=[];for(let n=0;n<r;n++)a.push(uint16At(e,t+n*2));return a}function updateTextCurrentPosition(e,t,n,r,i){if(!e.textAlignUpdateCP)return;let a=Array.from(r);e.currentX=t+(i?.length?i.slice(0,a.length).reduce((e,t)=>e+t,0):estimateWmfTextWidth(e,a)),e.currentY=n}function wmfFontSize(e){return e.font.height||Math.max(Math.min(Math.abs(e.windowH),Math.abs(e.windowW))*.04,1)}function estimateWmfTextWidth(e,t){let n=wmfFontSize(e);return t.reduce((e,t)=>e+(t.codePointAt(0)>255?n:n*.62),0)}function drawText(e,t,n,r,i){let a=escapeXml(r);if(!a)return;let o=wmfFontSize(e),s=textFontAttrs(e.font),c=textBaselineAttrs(e),l=Array.from(r),u=isSymbolFont(e.font);if(i&&l.length>1||u&&l.some(isVectorMathDelimiterPiece)){let r=t;for(let t=0;t<l.length;t++)drawTextChar(e,r,n,l[t],o,s,u),r+=i?.[t]??estimateWmfTextWidth(e,[l[t]]);return}beginDrawing(e),includeTextVerticalBounds(e,n,o);let d=projectText(e,t,n);e.parts.push(`<text x="${fmt(d.x)}" y="${fmt(d.y)}" fill="${color(e.textColor)}" font-size="${fmt(transformFontSize(e,o))}"${s}${c}${d.transform}>${a}</text>`)}function drawTextChar(e,t,n,r,i,a,o){if(o&&drawVectorMathDelimiterPiece(e,t,n,r,i))return;let s=escapeXml(r);if(!s)return;beginDrawing(e),includeTextVerticalBounds(e,n,i);let c=projectText(e,t,n);e.parts.push(`<text x="${fmt(c.x)}" y="${fmt(c.y)}" fill="${color(e.textColor)}" font-size="${fmt(transformFontSize(e,i))}"${a}${textBaselineAttrs(e)}${c.transform}>${s}</text>`)}function isVectorMathDelimiterPiece(e){return`⎛⎜⎝⎞⎟⎠⎡⎢⎣⎤⎥⎦⎧⎨⎩⎪⎫⎬⎭`.includes(e)}function drawVectorMathDelimiterPiece(e,t,n,r,i){if(!isVectorMathDelimiterPiece(r))return!1;let a=transformX(e,t),o=transformY(e,n),s=transformFontSize(e,i),c=o-i*scaleY(e)*(e.textAlignVertical===0?0:e.textAlignVertical===8?.96:.84),l=c+i*scaleY(e)*.96,u=(c+l)/2,d=i*scaleX(e)*(r===`⎧`||r===`⎨`||r===`⎩`||r===`⎫`||r===`⎬`||r===`⎭`?.34:.28),f=Math.max(s*.052,1),p=mathDelimiterPiecePath(r,a,c,u,l,d);if(!p)return!1;beginDrawing(e);let m=Math.min(c,l);return e.textMinY=e.textMinY===void 0?m:Math.min(e.textMinY,m),e.textMaxY=e.textMaxY===void 0?l:Math.max(e.textMaxY,l),e.parts.push(`<path d="${p}" fill="none" stroke="${color(e.textColor)}" stroke-width="${fmt(f)}" stroke-linecap="round" stroke-linejoin="round"/>`),!0}function mathDelimiterPiecePath(e,t,n,r,i,a){let o=t,s=t+a,c=t+a*.08,l=t+a*.92,u=t+a*.5;switch(e){case`⎛`:return pathData([`M`,s,n,`C`,u,n,c,r,c,i]);case`⎜`:return pathData([`M`,c,n,`L`,c,i]);case`⎝`:return pathData([`M`,c,n,`C`,c,r,u,i,s,i]);case`⎞`:return pathData([`M`,o,n,`C`,u,n,l,r,l,i]);case`⎟`:return pathData([`M`,l,n,`L`,l,i]);case`⎠`:return pathData([`M`,l,n,`C`,l,r,u,i,o,i]);case`⎡`:return pathData([`M`,s,n,`L`,c,n,`L`,c,i]);case`⎢`:return pathData([`M`,c,n,`L`,c,i]);case`⎣`:return pathData([`M`,c,n,`L`,c,i,`L`,s,i]);case`⎤`:return pathData([`M`,o,n,`L`,l,n,`L`,l,i]);case`⎥`:return pathData([`M`,l,n,`L`,l,i]);case`⎦`:return pathData([`M`,l,n,`L`,l,i,`L`,o,i]);case`⎧`:case`⎨`:case`⎩`:return pathData([`M`,s,n,`C`,u,n,u,r,c,r,`C`,u,r,u,i,s,i]);case`⎪`:return pathData([`M`,c,n,`L`,c,i]);case`⎫`:case`⎬`:case`⎭`:return pathData([`M`,o,n,`C`,u,n,u,r,l,r,`C`,u,r,u,i,o,i]);default:return}}function pathData(e){return e.map(e=>typeof e==`number`?fmt(e):e).join(` `)}function readFontObject(e){let t=e[19];return{type:`font`,style:0,color:{r:0,g:0,b:0,a:255},height:Math.abs(int16At(e,6)),weight:int16At(e,14),italic:e[16]!==0,charset:t,faceName:readNullTerminatedAnsi(e,24,t)}}function int16At(e,t){let n=uint16At(e,t);return n>=32768?n-65536:n}function uint16At(e,t){return t+2>e.length?0:e[t]|e[t+1]<<8}function decodeWmfText(e,t){if(!isSymbolFont(t))return decodeAnsiText(stripNullBytes(e),t?.charset);let n=``,r=[];for(let t of e)t!==0&&(n+=a[t]??String.fromCharCode(t),r.push(1));return{text:n,byteLengths:r}}function isSymbolFont(e){let t=e?.faceName?.toLowerCase();return e?.charset===2||t===`symbol`}function stripNullBytes(e){let t=[];for(let n of e)n!==0&&t.push(n);return new Uint8Array(t)}function textDecoderLabel(e){switch(e){case 128:return`shift_jis`;case 129:return`ks_c_5601-1987`;case 134:return`gb18030`;case 136:return`big5`;case 161:return`windows-1253`;case 162:return`windows-1254`;case 163:return`windows-1258`;case 177:return`windows-1255`;case 178:return`windows-1256`;case 186:return`windows-1257`;case 204:return`windows-1251`;case 222:return`windows-874`;case 238:return`windows-1250`;default:return}}function decodeAnsiBytes(e,t){let n=textDecoderLabel(t);if(n&&typeof TextDecoder<`u`)try{return new TextDecoder(n).decode(e)}catch{}let r=``;for(let t of e)r+=String.fromCharCode(t);return r}function decodeAnsiText(e,t){let n=splitAnsiTextBytes(e,t);return{text:n.map(e=>decodeAnsiBytes(e,t)).join(``),byteLengths:n.map(e=>e.length)}}function splitAnsiTextBytes(e,t){let n=[];for(let r=0;r<e.length;){let i=ansiCharByteLength(e,r,t);n.push(e.subarray(r,r+i)),r+=i}return n}function ansiCharByteLength(e,t,n){let r=e[t]??0;if(r<128)return 1;switch(n){case 128:return isShiftJisLead(r)&&t+1<e.length?2:1;case 129:return isDoubleByteLead(r)&&t+1<e.length?2:1;case 134:return gb18030CharByteLength(e,t);case 136:return isBig5Lead(r)&&t+1<e.length?2:1;default:return 1}}function gb18030CharByteLength(e,t){let n=e[t]??0,r=e[t+1]??0,i=e[t+2]??0,a=e[t+3]??0;return n>=129&&n<=254&&r>=48&&r<=57&&i>=129&&i<=254&&a>=48&&a<=57?4:n>=129&&n<=254&&t+1<e.length?2:1}function isShiftJisLead(e){return e>=129&&e<=159||e>=224&&e<=252}function isBig5Lead(e){return e>=129&&e<=254}function isDoubleByteLead(e){return e>=129&&e<=254}function readNullTerminatedAnsi(e,t,n){let r=[];for(let n=t;n<e.length;n++){let t=e[n];if(t===0)break;r.push(t)}return decodeAnsiBytes(new Uint8Array(r),n)}function textFontAttrs(e){let t=[` font-family="${escapeXml(isSymbolFont(e)?`serif`:e.faceName||`sans-serif`)}"`];return e.italic&&t.push(` font-style="italic"`),e.weight&&e.weight>=700&&t.push(` font-weight="700"`),t.join(``)}function textBaselineAttrs(e){return e.textAlignVertical===24?``:e.textAlignVertical===8?` dominant-baseline="text-after-edge"`:` dominant-baseline="text-before-edge"`}function projectText(e,t,n){let r=Math.abs(scaleY(e)),i=scaleX(e)/r,a=scaleY(e)/r,o=transformX(e,t),s=transformY(e,n);return Math.abs(i-1)<1e-10&&a===1?{x:o,y:s,transform:``}:{x:0,y:0,transform:` transform="matrix(${i} 0 0 ${a} ${fmt(o)} ${fmt(s)})"`}}function escapeXml(e){return e.replace(/&/g,`&amp;`).replace(/</g,`&lt;`).replace(/>/g,`&gt;`).replace(/"/g,`&quot;`)}function colorRef(e,t){let n=e&65535,r=t&65535;return{r:n&255,g:n>>8&255,b:r&255,a:255}}function fillAttr(e){return e.style===1?` fill="none"`:` fill="${color(e.color)}"`}function strokeAttr(e,t){if(e.style===r.PS_NULL)return``;let n=e.width&&t?e.width*transformScale(t):e.width,i=n&&n>0?` stroke-width="${fmt(n)}"`:``;return` stroke="${color(e.color)}"${i}`}function color(e){return`rgb(${e.r},${e.g},${e.b})`}function fmt(e){return Number(e.toFixed(2)).toString()}e.emf2svg=function emf2svg(e){return parseEmf(e)},e.encodeRgbaPng=encodeRgbaPng,e.isEmf=function isEmf(e){let t=e instanceof Uint8Array?new DataView(e.buffer,e.byteOffset,e.byteLength):new DataView(e);return t.byteLength<88||t.getUint32(0,!0)!==1?!1:t.getUint32(40,!0)===0x464d4520},e.isWmf=function isWmf(e){return isWmf$1(e)},e.wmf2svg=function wmf2svg(e){return wmf2svg$1(e)}});
+/* ---- dds_byte_lru.js ---- */
+/**
+ * DdsByteLru — bounded LRU with both entry and byte limits.
+ *
+ * Used by frontend scene/overlay caches where one entry can be much
+ * larger than another; a count-only cache can retain hundreds of MiB.
+ */
+(function (root) {
+    "use strict";
+
+    function ByteLru(maxEntries, maxBytes, weigh) {
+        this._maxEntries = Math.max(1, Number(maxEntries) || 1);
+        this._maxBytes = Math.max(1, Number(maxBytes) || 1);
+        this._weigh = typeof weigh === "function" ? weigh : function () {
+            return 1;
+        };
+        this._items = new Map();
+        this._bytes = 0;
+        this._evictions = 0;
+        this._rejections = 0;
+    }
+
+    ByteLru.prototype._weight = function (value) {
+        var weight = Math.max(0, Number(this._weigh(value)) || 0);
+        return weight;
+    };
+
+    ByteLru.prototype._delete = function (key) {
+        var entry = this._items.get(key);
+        if (!entry) return false;
+        this._items.delete(key);
+        this._bytes -= entry.weight;
+        return true;
+    };
+
+    ByteLru.prototype.get = function (key) {
+        var entry = this._items.get(key);
+        if (!entry) return null;
+        this._items.delete(key);
+        this._items.set(key, entry);
+        return entry.value;
+    };
+
+    ByteLru.prototype.has = function (key) {
+        return this._items.has(key);
+    };
+
+    ByteLru.prototype.set = function (key, value) {
+        var weight = this._weight(value);
+        if (weight > this._maxBytes) {
+            this._rejections += 1;
+            return false;
+        }
+        this._delete(key);
+        this._items.set(key, { value: value, weight: weight });
+        this._bytes += weight;
+        while (this._items.size > this._maxEntries ||
+                this._bytes > this._maxBytes) {
+            var oldest = this._items.keys().next().value;
+            this._delete(oldest);
+            this._evictions += 1;
+        }
+        return true;
+    };
+
+    ByteLru.prototype.clear = function () {
+        this._items.clear();
+        this._bytes = 0;
+    };
+
+    ByteLru.prototype.stats = function () {
+        return {
+            entries: this._items.size,
+            bytes: this._bytes,
+            max_entries: this._maxEntries,
+            max_bytes: this._maxBytes,
+            evictions: this._evictions,
+            rejections: this._rejections,
+        };
+    };
+
+    root.DdsByteLru = ByteLru;
+}(typeof window !== "undefined" ? window : globalThis));
+
 /* ---- dwg_scene_contract.generated.js ---- */
 /* Generated by tools/generate_scene_contract.py; do not edit. */
 (function () {
     "use strict";
     window.DDS_DWG_SCENE_META = Object.freeze({
         formatVersion: 3,
-        extractorVersion: 58,
+        extractorVersion: 68,
         geometryKinds: Object.freeze({
             line: true, polyline: true, point: true, circle: true, arc: true, text: true, fill: true, rect: true, wipeout: true, wipeout_inverted: true, image: true, unsupported: true
         })
@@ -11409,7 +11887,10 @@
     "use strict";
 var API = "/api/documents/";
     var metaCache = new Map();
-    var sceneCache = new Map();
+    var sceneCache = new window.DdsByteLru(
+        16, 96 * 1024 * 1024, estimateScene);
+    var overlayCache = new window.DdsByteLru(
+        64, 8 * 1024 * 1024, estimateJson);
     var inflight = new Map();
     var prefetchState = Object.create(null);
     var previews = Object.create(null);
@@ -11421,6 +11902,22 @@ var API = "/api/documents/";
     function sourceKey(docId) {
         return window.DdsEditableFormat && window.DdsEditableFormat.getSourceQuery
             ? window.DdsEditableFormat.getSourceQuery(docId) : "";
+    }
+
+    function estimateJson(value) {
+        try {
+            return Math.max(64, JSON.stringify(value).length * 2);
+        } catch (error) {
+            return 1024;
+        }
+    }
+
+    function estimateScene(scenePayload) {
+        // 4 KiB/entity is the same conservative estimate used by the
+        // backend DWG viewport cache. Avoid stringifying large scenes.
+        var count = scenePayload && scenePayload.entities
+            ? scenePayload.entities.length : 0;
+        return 1024 + count * 4096;
     }
 
     function url(docId, suffix) {
@@ -11480,7 +11977,6 @@ var API = "/api/documents/";
         var request = jsonFetch(target, opts.signal)
             .then(function (payload) {
                 sceneCache.set(key, payload);
-                if (sceneCache.size > 16) sceneCache.delete(sceneCache.keys().next().value);
                 return payload;
             })
             .finally(function () { inflight.delete(key); });
@@ -11492,6 +11988,18 @@ var API = "/api/documents/";
         var layouts = (payload && payload.layouts) || [];
         var paper = layouts.filter(function (layout) { return layout.kind === "paper"; })[0];
         return (paper || layouts[0] || { name: "Model" }).name;
+    }
+
+    function overlayCheck(docId, layout, page) {
+        var key = docId + ":" + sourceKey(docId) + ":" + layout + ":" + page;
+        if (overlayCache.has(key)) return Promise.resolve(overlayCache.get(key));
+        var target = url(docId, "overlay-check?layout=" + encodeURIComponent(layout) +
+            "&page=" + encodeURIComponent(page));
+        var request = jsonFetch(target).then(function (payload) {
+            overlayCache.set(key, payload);
+            return payload;
+        });
+        return request;
     }
 
     function prefetch(docId, opts) {
@@ -11577,6 +12085,7 @@ var API = "/api/documents/";
     window.DdsDwgClient = {
         meta: meta,
         scene: scene,
+        overlayCheck: overlayCheck,
         prefetch: prefetch,
         cancel: cancel,
         status: status,
@@ -11590,7 +12099,14 @@ var API = "/api/documents/";
             return sceneCache.get("scene:" + docId + ":" + source + ":" + layout + ":" +
                 (meta.extractor_version || "")) || null;
         },
-        clear: function () { metaCache.clear(); sceneCache.clear(); },
+        getCacheStats: function () {
+            return {scene: sceneCache.stats(), overlay: overlayCache.stats()};
+        },
+        clear: function () {
+            metaCache.clear();
+            sceneCache.clear();
+            overlayCache.clear();
+        },
     };
 }());
 
@@ -11665,11 +12181,7 @@ var API = "/api/documents/";
         }
     }
 
-    function escapeHtml(value) {
-        return String(value === null || value === undefined ? "" : value)
-            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    }
+    var escapeHtml = window.DocumentUtils.escapeHtml;
 
     function icon(name) {
         var paths = {
@@ -11679,7 +12191,6 @@ var API = "/api/documents/";
             fullExit: '<path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"/>',
             gray: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
             overlay: '<rect x="3" y="4" width="11" height="14"/><rect x="9" y="2" width="11" height="14" opacity=".65"/>',
-            crop: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/>',
         };
         return '<svg viewBox="0 0 24 24" class="icon" aria-hidden="true">' +
             (paths[name] || "") + "</svg>";
@@ -11711,7 +12222,16 @@ var API = "/api/documents/";
         this.userAdjusted = false;
         this.gray = false;
         this.overlay = false;
-        this.crop = false;
+        this.overlayCompatible = null;
+        this.overlayCrop = null;
+        this.overlayPage = null;
+        this.overlayResult = (this.opts && this.opts.overlayResult) || null;
+        if (this.overlayResult && this.overlayResult.compatible) {
+            this.overlayCompatible = true;
+            this.overlayCrop = this.overlayResult.crop || null;
+            this.overlayPage = this.overlayResult.page_rect || null;
+        }
+        this.overlayCheckPromise = null;
         this.overlayRatio = 0.5;
         this.pdfImage = null;
         this.destroyed = false;
@@ -11729,8 +12249,7 @@ var API = "/api/documents/";
             '<button type="button" data-tool="zoomout" title="Отдалить" aria-label="Отдалить">' + icon("minus") + "</button>" +
             '<button type="button" data-tool="full" title="Полный экран" aria-label="Полный экран" aria-pressed="false">' + icon("full") + "</button>" +
             '<button type="button" data-tool="gray" title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">' + icon("gray") + "</button>" +
-            (this.opts.pdfUrl ? '<button type="button" data-tool="overlay" title="Наложение DWG/PDF" aria-label="Наложение DWG/PDF" aria-pressed="false">' + icon("overlay") + "</button>" : "") +
-            (this.opts.pdfUrl ? '<button type="button" data-tool="crop" title="Обрезка по PDF" aria-label="Обрезка по PDF" aria-pressed="false">' + icon("crop") + "</button>" : "") +
+            '<button type="button" data-tool="overlay" title="Проверка совмещения DWG/PDF" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>' + icon("overlay") + "</button>" +
             "</div>" +
             '<div class="dwg-embed__canvas-wrap"><canvas class="dwg-embed__canvas" tabindex="0" ' +
             'role="img" aria-label="Просмотр DWG. Стрелки — панорама, плюс и минус — масштаб."></canvas>' +
@@ -11745,9 +12264,9 @@ var API = "/api/documents/";
         var grayButton = this.root.querySelector('[data-tool="gray"]');
         grayButton.addEventListener("click", function () { self.setGray(!self.gray); });
         var overlayButton = this.root.querySelector('[data-tool="overlay"]');
-        if (overlayButton) overlayButton.addEventListener("click", function () { self.setOverlay(!self.overlay); });
-        var cropButton = this.root.querySelector('[data-tool="crop"]');
-        if (cropButton) cropButton.addEventListener("click", function () { self.setCrop(!self.crop); });
+        if (overlayButton) overlayButton.addEventListener("click", function () {
+            if (self.overlayCompatible) self.setOverlay(!self.overlay);
+        });
         var slider = document.createElement("input");
         slider.type = "range"; slider.min = "0"; slider.max = "100"; slider.value = "50";
         slider.className = "dwg-embed__overlay-slider"; slider.hidden = true;
@@ -11817,7 +12336,10 @@ var API = "/api/documents/";
         var self = this;
         if (!this.opts.pdfUrl || this.pdfImage) return;
         var image = new Image();
-        image.onload = function () { self.pdfImage = image; self.draw(); };
+        image.onload = function () {
+            self.pdfImage = image;
+            self.draw();
+        };
         image.src = this.opts.pdfUrl;
     };
 
@@ -11833,15 +12355,75 @@ var API = "/api/documents/";
         this.draw();
     };
 
-    Preview.prototype.setCrop = function (value) {
-        this.crop = !!value;
-        var button = this.root.querySelector('[data-tool="crop"]');
-        if (button) {
-            button.classList.toggle("is-active", this.crop);
-            button.setAttribute("aria-pressed", this.crop ? "true" : "false");
+    Preview.prototype._checkOverlay = function () {
+        var self = this;
+        var button = this.root.querySelector('[data-tool="overlay"]');
+        var precomputed = this.overlayResult;
+        this.overlayCompatible = null;
+        this.overlayCrop = null;
+        this.overlayPage = null;
+        this.overlayResult = null;
+        if (!this.opts.pdfUrl) {
+            if (button) {
+                button.disabled = true;
+                button.title = "PDF недоступен";
+            }
+            return;
         }
-        if (this.crop && this.opts.pdfUrl) this._pdf();
-        this.draw();
+        if (precomputed && (!precomputed.layout || precomputed.layout === this.layout)) {
+            this.overlayCompatible = !!precomputed.compatible;
+            this.overlayCrop = this.overlayCompatible && precomputed.crop ? precomputed.crop : null;
+            this.overlayPage = this.overlayCompatible && precomputed.page_rect ? precomputed.page_rect : null;
+            if (button) {
+                button.disabled = !this.overlayCompatible;
+                button.title = this.overlayCompatible
+                    ? "Наложение DWG/PDF"
+                    : "Совмещение недоступно: " + (precomputed.reason || "нет границы");
+            }
+            if (this.overlayCompatible) self.fit(); else self.draw();
+            return;
+        }
+        if (button) {
+            button.disabled = true;
+            button.title = "Проверка совмещения…";
+        }
+        if (!this.opts.overlayCheck) {
+            if (button) {
+                button.disabled = true;
+                button.title = "Совмещение недоступно";
+            }
+            return;
+        }
+        this.overlayCheckPromise = this.opts.overlayCheck(this.layout).then(function (result) {
+            if (self.destroyed) return;
+            self.overlayCompatible = !!(result && result.compatible);
+            self.overlayCrop = self.overlayCompatible && result.crop ? result.crop : null;
+            self.overlayPage = self.overlayCompatible && result.page_rect ? result.page_rect : null;
+            if (self.overlayCompatible && result.layout && result.layout !== self.layout &&
+                    (self.meta && (self.meta.layouts || []).some(function (item) {
+                        return item.name === result.layout;
+                    }))) {
+                self.setLayout(result.layout);
+                return;
+            }
+            if (button) {
+                button.disabled = !self.overlayCompatible;
+                button.title = self.overlayCompatible
+                    ? "Наложение DWG/PDF"
+                    : "Совмещение недоступно: " + ((result && result.reason) || "нет границы");
+            }
+            if (self.overlayCompatible) self.fit(); else self.draw();
+        }).catch(function () {
+            if (self.destroyed) return;
+            self.overlayCompatible = false;
+            self.overlayCrop = null;
+            self.overlayPage = null;
+            if (button) {
+                button.disabled = true;
+                button.title = "Совмещение недоступно";
+            }
+            self.draw();
+        });
     };
 
     Preview.prototype._restoreGray = function () {
@@ -11854,9 +12436,10 @@ var API = "/api/documents/";
         var button = this.root && this.root.querySelector('[data-tool="gray"]');
         if (!button) return;
         button.classList.toggle("is-active", this.gray);
-        button.setAttribute("aria-pressed", this.gray ? "true" : "false");
-        button.title = this.gray ? "Цветное изображение" : "Серое изображение";
-        button.setAttribute("aria-label", button.title);
+        window.DdsControlState.setPressed(button, this.gray, {
+            onTitle: "Цветное изображение",
+            offTitle: "Серое изображение",
+        });
     };
 
     Preview.prototype.setGray = function (value) {
@@ -11871,9 +12454,10 @@ var API = "/api/documents/";
         if (!button) return;
         var full = document.body.classList.contains("doc-fullscreen-active");
         button.innerHTML = icon(full ? "fullExit" : "full");
-        button.title = full ? "Выйти из полного экрана" : "Полный экран";
-        button.setAttribute("aria-label", button.title);
-        button.setAttribute("aria-pressed", full ? "true" : "false");
+        window.DdsControlState.setPressed(button, full, {
+            onTitle: "Выйти из полного экрана",
+            offTitle: "Полный экран",
+        });
     };
 
     Preview.prototype.ensure = function () {
@@ -11895,6 +12479,7 @@ var API = "/api/documents/";
                 self._prepareColors();
                 self.fit();
                 self.setStatus("");
+                self._checkOverlay();
                 self.opts.onScene && self.opts.onScene(payload);
                 return payload;
             });
@@ -12018,6 +12603,7 @@ var API = "/api/documents/";
             self._prepareColors();
             self.fit();
             self.setStatus("");
+            self._checkOverlay();
             self.publishLayers();
         }).catch(function (error) {
             if (self.destroyed || self._layoutRequest !== request) return;
@@ -12050,8 +12636,11 @@ var API = "/api/documents/";
 
     Preview.prototype.fit = function () {
         if (!this.scene || !this.canvas) return;
-        var ext = this.scene.extents;
-        if (this.meta && this.meta.layout_extents && this.meta.layout_extents[this.layout]) {
+        var ext = this.overlayCrop
+            ? [this.overlayCrop[0], this.overlayCrop[1], 0,
+               this.overlayCrop[2], this.overlayCrop[3], 0]
+            : this.scene.extents;
+        if (!this.overlayCrop && this.meta && this.meta.layout_extents && this.meta.layout_extents[this.layout]) {
             ext = this.meta.layout_extents[this.layout];
         }
         var width = this.canvas.clientWidth || 1;
@@ -12094,44 +12683,18 @@ var API = "/api/documents/";
 
     Preview.prototype.paperBounds = function () {
         if (!this.scene) return null;
+        if (this.overlayCrop) {
+            return [this.overlayCrop[0], this.overlayCrop[1], 0,
+                this.overlayCrop[2], this.overlayCrop[3], 0];
+        }
         var ext = this.scene.extents;
         if (this.meta && this.meta.layout_extents &&
                 this.meta.layout_extents[this.layout]) {
             ext = this.meta.layout_extents[this.layout];
         }
-        var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        var found = false;
-        (this.scene.entities || []).forEach(function (entity) {
-            if (entity.space !== "paper" || entity.kind === "VIEWPORT" ||
-                    entity.viewport_id !== undefined && entity.viewport_id !== null) {
-                return;
-            }
-            var bbox = entity.bbox;
-            if (!bbox || bbox.length !== 6 ||
-                    !isFinite(bbox[0]) || !isFinite(bbox[1]) ||
-                    !isFinite(bbox[3]) || !isFinite(bbox[4])) {
-                return;
-            }
-            minX = Math.min(minX, bbox[0]);
-            minY = Math.min(minY, bbox[1]);
-            maxX = Math.max(maxX, bbox[3]);
-            maxY = Math.max(maxY, bbox[4]);
-            found = true;
-        });
-        if (!found) return ext && ext.length === 6 ? ext : null;
-        // Only trust the paper-entity union when it covers a meaningful
-        // part of the layout; otherwise fall back to the layout extents.
-        if (ext && ext.length === 6) {
-            var spanX = Math.max(1e-9, ext[3] - ext[0]);
-            var spanY = Math.max(1e-9, ext[4] - ext[1]);
-            if (maxX - minX < spanX * 0.5 || maxY - minY < spanY * 0.5) {
-                return ext;
-            }
-        }
-        var spanX = Math.max(1e-9, maxX - minX);
-        var spanY = Math.max(1e-9, maxY - minY);
-        var pad = Math.max(1.0, Math.max(spanX, spanY) * 0.01);
-        return [minX - pad, minY - pad, 0, maxX + pad, maxY + pad, 0];
+        return ext && ext.length === 6
+            ? [ext[0], ext[1], 0, ext[3], ext[4], 0]
+            : null;
     };
 
     Preview.prototype._prepareColors = function () {
@@ -12206,10 +12769,6 @@ var API = "/api/documents/";
         var plot = function (value) { return value; };
         var clip = function () { return null; };
         var hatch = window.DDSDwgHatch && window.DDSDwgHatch.draw;
-        if (this.crop) {
-            ctx.fillStyle = "#1b2433";
-            ctx.fillRect(0, 0, width, height);
-        }
         if (paperMode) {
             ctx.save();
             if (paperBounds) {
@@ -12227,17 +12786,6 @@ var API = "/api/documents/";
             } else {
                 ctx.fillStyle = "#ffffff";
                 ctx.fillRect(0, 0, width, height);
-            }
-        }
-        if (this.overlay && this.pdfImage) {
-            var bounds = paperMode ? this.paperBounds() : this.scene.extents;
-            if (bounds) {
-                var q0 = this._screen([bounds[0], bounds[1]]);
-                var q1 = this._screen([bounds[3], bounds[4]]);
-                ctx.save();
-                ctx.globalAlpha = 1 - this.overlayRatio;
-                ctx.drawImage(this.pdfImage, Math.min(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.abs(q1[0] - q0[0]), Math.abs(q1[1] - q0[1]));
-                ctx.restore();
             }
         }
         var entities = (this.scene.entities || []).slice();
@@ -12269,6 +12817,19 @@ var API = "/api/documents/";
                 entityColor, aci, plot, clip, hatch
             );
         });
+        if (this.overlay && this.pdfImage) {
+            var bounds = this.overlayPage || (paperMode ? this.paperBounds() : this.scene.extents);
+            if (bounds) {
+                var q0 = this._screen([bounds[0], bounds[1]]);
+                var q1 = bounds.length === 4
+                    ? this._screen([bounds[2], bounds[3]])
+                    : this._screen([bounds[3], bounds[4]]);
+                ctx.save();
+                ctx.globalAlpha = 1 - this.overlayRatio;
+                ctx.drawImage(this.pdfImage, Math.min(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.abs(q1[0] - q0[0]), Math.abs(q1[1] - q0[1]));
+                ctx.restore();
+            }
+        }
         if (paperMode) ctx.restore();
     };
 
@@ -12442,7 +13003,7 @@ var API = "/api/documents/";
     }
 
     function officeExtension(extension) {
-        return /\.(?:docx|xlsx|xlsm|xls)$/i.test(String(extension || ""));
+        return /\.(?:docx|doc|xlsx|xlsm|xls)$/i.test(String(extension || ""));
     }
 
     function renderFiles(container, files, select) {
@@ -12471,6 +13032,50 @@ var API = "/api/documents/";
         return { wrapper: wrapper, dropdown: dropdown };
     }
 
+
+    function renderPdfPages(container, payload, docId, selected) {
+        container.innerHTML = "";
+        var surface = document.createElement("div");
+        surface.className = "native-office-pdf";
+        var toolbar = document.createElement("div");
+        toolbar.className = "native-sheet-toolbar native-office-pdf__toolbar";
+        var summary = document.createElement("span");
+        summary.className = "native-office-pdf__summary";
+        summary.textContent = "Страниц: " + String(payload.page_count || 0);
+        toolbar.appendChild(summary);
+        if (payload.pdf_url) {
+            var pdfLink = document.createElement("a");
+            pdfLink.className = "btn btn--ghost btn--sm";
+            pdfLink.href = payload.pdf_url;
+            pdfLink.target = "_blank";
+            pdfLink.rel = "noopener";
+            pdfLink.textContent = "Скачать PDF";
+            toolbar.appendChild(pdfLink);
+        }
+        var original = downloadUrl(docId, selected);
+        if (original) {
+            var originalLink = document.createElement("a");
+            originalLink.className = "btn btn--ghost btn--sm";
+            originalLink.href = original;
+            originalLink.textContent = "Скачать оригинал";
+            toolbar.appendChild(originalLink);
+        }
+        surface.appendChild(toolbar);
+        (payload.pages || []).forEach(function (page) {
+            var image = document.createElement("img");
+            image.className = "native-office-pdf__page";
+            image.loading = "lazy";
+            image.decoding = "async";
+            image.alt = "Страница " + (Number(page.page) + 1);
+            image.src = page.url;
+            surface.appendChild(image);
+        });
+        container.appendChild(surface);
+        (payload.warnings || []).forEach(function (warning) {
+            showNotice(container, String(warning), "");
+        });
+    }
+
     function loadPreview(container, docId, fileId, signal) {
         var query = fileId ? "?file_id=" + encodeURIComponent(fileId) : "";
         return fetch(
@@ -12489,6 +13094,12 @@ var API = "/api/documents/";
                 container.innerHTML = payload.html || "";
             } else if (payload.kind === "office_sheet") {
                 renderSheets(container, payload.sheets || []);
+            } else if (payload.kind === "office_pdf") {
+                renderPdfPages(
+                    container, payload, docId,
+                    window.DdsEditableFormat
+                        ? window.DdsEditableFormat.getSelected(docId) : null
+                );
             } else {
                 message(container, "Формат доступен только для скачивания.");
             }
@@ -12593,8 +13204,8 @@ var API = "/api/documents/";
     "use strict";
 
     var ARCHIVE_RE = /\.(?:zip|7z|rar)$/i;
-    var OFFICE_RE = /\.(?:docx|xlsx|xlsm|xls)$/i;
-    var SUPPORTED_FILE_RE = /\.(?:dwg|docx|xlsx|xlsm|xls|pdf)$/i;
+    var OFFICE_RE = /\.(?:docx|doc|xlsx|xlsm|xls)$/i;
+    var SUPPORTED_FILE_RE = /\.(?:dwg|docx|doc|xlsx|xlsm|xls|pdf)$/i;
     var states = Object.create(null);
 
     function state(docId) {
@@ -12611,11 +13222,7 @@ var API = "/api/documents/";
         return states[docId];
     }
 
-    function escapeHtml(value) {
-        return String(value === null || value === undefined ? "" : value)
-            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    }
+    var escapeHtml = window.DocumentUtils.escapeHtml;
 
     function extension(file) {
         var value = String((file && (file.extension || file.file_name || file.file_path)) || "");
@@ -12632,7 +13239,7 @@ var API = "/api/documents/";
         if (!selected) return "NO";
         if (selected.kind === "entry") {
             var ext = String(selected.entry.path || "").match(/\.([A-Za-z0-9]+)$/);
-            return ext && /^(docx|xlsx|xlsm|xls)$/i.test(ext[1]) ? ext[1].toUpperCase() : "NO";
+            return ext && /^(docx|doc|xlsx|xlsm|xls)$/i.test(ext[1]) ? ext[1].toUpperCase() : "NO";
         }
         return SUPPORTED_FILE_RE.test(extension(selected.file)) ? fileLabel(selected.file) : "NO";
     }
@@ -12812,9 +13419,6 @@ var API = "/api/documents/";
         document.dispatchEvent(new CustomEvent("dds:editable-select", {
             detail: { docId: docId, selected: selected, format: labelFor(selected) }
         }));
-        if (window.DdsWorkspace && window.DdsWorkspace.refreshForSelection) {
-            window.DdsWorkspace.refreshForSelection(docId);
-        }
     }
 
     function toggleArchive(docId, archiveId) {
@@ -12908,9 +13512,6 @@ var API = "/api/documents/";
                             format: labelFor(st.selected)
                         }
                     }));
-                    if (window.DdsWorkspace && window.DdsWorkspace.refreshForSelection) {
-                        window.DdsWorkspace.refreshForSelection(docId);
-                    }
                 }
                 return st.files;
             })
@@ -14599,11 +15200,7 @@ var API = "/api/documents/";
 (function () {
     "use strict";
 
-    function escapeHtml(value) {
-        return String(value === null || value === undefined ? "" : value)
-            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    }
+    var escapeHtml = window.DocumentUtils.escapeHtml;
 
     function icon(name, extraClass) {
         var paths = {
@@ -14763,7 +15360,7 @@ var API = "/api/documents/";
                 var section = head.closest("[data-rail-section]");
                 var open = !section.classList.contains("is-open");
                 section.classList.toggle("is-open", open);
-                head.setAttribute("aria-expanded", open ? "true" : "false");
+                window.DdsControlState.setExpanded(head, open);
                 remember(docId, section.dataset.railSection, open);
             });
         });
@@ -15733,7 +16330,12 @@ var API = "/api/documents/";
             data.native_file_name || "").toLowerCase();
         if (descriptor && descriptor.available === false) return;
         if (!/\.dwg$/.test(native)) return;
-        if (window.DdsWorkspace) window.DdsWorkspace.ensurePrefetch(docId, { scene: false });
+        if (window.DdsWorkspace) {
+            window.DdsWorkspace.ensurePrefetch(docId, { scene: true });
+            if (window.DdsWorkspace.ensureCompatibility) {
+                window.DdsWorkspace.ensureCompatibility(docId, {});
+            }
+        }
     }
 
     if (typeof window !== "undefined") {
@@ -15747,13 +16349,8 @@ var API = "/api/documents/";
     function loadDocumentCard(docId) {
         // Отдельный запрос карточки не должен прерываться сменой
         // страницы/режима предпросмотра (у него свой AbortController).
-        fetch("/api/documents/" + encodeURIComponent(docId) + "/card")
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("Ошибка загрузки карточки: " + response.status);
-                }
-                return response.json();
-            })
+        window.DdsApi.getJson(
+            window.DdsApi.documentUrl(docId, "/card"))
             .then(function (data) {
                 renderDocumentCard(docId, data);
             })
@@ -15792,6 +16389,7 @@ var API = "/api/documents/";
 
     var controllers = Object.create(null);
     var railStates = Object.create(null);
+    var compatibility = Object.create(null);
 
     function app() { return window.DDSApp || null; }
 
@@ -15916,13 +16514,62 @@ var API = "/api/documents/";
         return railStates[railKey(docId)] || railStates[docId] || null;
     }
 
+    function compatibilityPage(docId) {
+        var rec = record(docId);
+        return (rec && Number.isInteger(rec.page)) ? rec.page : 0;
+    }
+
+    function ensureCompatibility(docId, opts) {
+        var page = (opts && Number.isInteger(opts.page))
+            ? opts.page : compatibilityPage(docId);
+        var layout = (opts && opts.layout) || "auto";
+        var state = compatibility[docId];
+        if (state && state.promise && state.page === page &&
+                (state.layout === "auto" || layout === "auto" ||
+                 state.layout === layout)) {
+            return state.promise;
+        }
+        state = {ready: false, result: null, promise: null, page: page, layout: layout};
+        compatibility[docId] = state;
+        state.promise = window.DdsDwgClient.overlayCheck(docId, layout, page)
+            .then(function (result) {
+                state.result = Object.assign({}, result || {
+                    compatible: false, crop: null, reason: "нет ответа"
+                }, {page: page});
+                state.ready = true;
+                return state.result;
+            }).catch(function () {
+                state.result = {
+                    compatible: false, crop: null, reason: "проверка недоступна", page: page
+                };
+                state.ready = true;
+                return state.result;
+            });
+        return state.promise;
+    }
+
+    function getCompatibility(docId) {
+        return compatibility[docId] || null;
+    }
+
     function mountPreview(docId) {
         var target = container(docId);
         if (!target) return null;
         var rec = record(docId);
         var preview = window.DdsDwgPreview.mount(target, docId,
             (rec && rec.fileName) || "DWG", {
-                pdfUrl: "/api/documents/" + encodeURIComponent(docId) + "/pages/" + encodeURIComponent((rec && rec.page) || 0) + "/render",
+                pdfUrl: "/api/documents/" + encodeURIComponent(docId) + "/pages/" + encodeURIComponent((rec && rec.page) || 0) + "/render?render_rev=2",
+                overlayResult: (function () {
+                    var state = compatibility[docId];
+                    var page = compatibilityPage(docId);
+                    return state && state.page === page ? state.result : null;
+                })(),
+                overlayCheck: function (layout) {
+                    if (!window.DdsDwgClient || !window.DdsDwgClient.overlayCheck) {
+                        return Promise.resolve({compatible: false, layout: layout, crop: null, reason: "Проверка недоступна"});
+                    }
+                    return window.DdsDwgClient.overlayCheck(docId, layout, (rec && rec.page) || 0);
+                },
                 onLayers: function (layers, info) {
                     updateRail(docId, layers, "ready");
                     if (info && info.layout) {
@@ -15949,6 +16596,25 @@ var API = "/api/documents/";
         var wasActive = !target.hidden && !!root &&
             root.classList.contains("is-dwg-mode");
         showDwg(docId);
+        var page = compatibilityPage(docId);
+        var state = compatibility[docId];
+        if (!controllers[docId] && (!state || !state.ready || state.page !== page)) {
+            if (!state || state.page !== page) {
+                ensureCompatibility(docId, {page: page});
+                state = compatibility[docId];
+            }
+            target.innerHTML = '<div class="page-render-skeleton"></div>';
+            state.promise.then(function () {
+                if (controllers[docId]) return;
+                if (getMode(docId) !== "dwg") return;
+                if (compatibilityPage(docId) !== page) return;
+                target.innerHTML = "";
+                mountPreview(docId);
+                var pending = controllers[docId];
+                if (pending) pending.ensure();
+            });
+            return true;
+        }
         if (!controllers[docId]) mountPreview(docId);
         var preview = controllers[docId];
         if (preview) {
@@ -16028,6 +16694,9 @@ var API = "/api/documents/";
             if (meta) {
                 setDwgAvailable(docId, true);
                 updateRail(docId, layersFromMeta(meta), "ready");
+                ensureCompatibility(docId, {
+                    layout: window.DdsDwgClient.defaultLayout(meta)
+                });
             }
             return scenePayload;
         });
@@ -16076,6 +16745,8 @@ var API = "/api/documents/";
     });
 
     function onEditableSelection(docId) {
+        // A different native file has a different geometry and PDF mapping.
+        delete compatibility[docId];
         var selected = window.DdsEditableFormat
             ? window.DdsEditableFormat.getSelected(docId) : null;
         var ext = selected && selected.kind === "file"
@@ -16098,6 +16769,11 @@ var API = "/api/documents/";
             setDwgAvailable(docId, false);
             updateRail(docId, [], "unavailable");
             if (getMode(docId) === "dwg") showPdf(docId);
+        }
+        // Keep the Native tab in sync with the selected editable file.
+        // Selecting another DOCX/XLSX while Native is open must re-render it.
+        if (getMode(docId) === "native") {
+            showNative(docId);
         }
     }
 
@@ -16130,6 +16806,8 @@ var API = "/api/documents/";
         showDwg: showDwg,
         setDwgAvailable: setDwgAvailable,
         ensurePrefetch: ensurePrefetch,
+        ensureCompatibility: ensureCompatibility,
+        getCompatibility: getCompatibility,
         toggleFullscreen: toggleFullscreen,
         getRailState: getRailState,
         updateRail: updateRail,
@@ -16137,7 +16815,12 @@ var API = "/api/documents/";
             if (window.DdsDwgPreview) window.DdsDwgPreview.destroy(docId);
             if (window.DdsDocumentRail) window.DdsDocumentRail.clearState(docId);
             delete controllers[docId];
-            delete railStates[docId];
+            delete compatibility[docId];
+            Object.keys(railStates).forEach(function (key) {
+                if (key === docId || key.indexOf(docId + ":") === 0) {
+                    delete railStates[key];
+                }
+            });
             window.DdsDwgClient && window.DdsDwgClient.cancel(docId);
         },
     };
@@ -16251,8 +16934,7 @@ var API = "/api/documents/";
             "SSE-поток прерван; выполняется резервная проверка /api/scan/status."
         );
         setTimeout(function () {
-            fetch("/api/scan/status")
-                .then(function (r) { return r.json(); })
+            window.DdsApi.getJson("/api/scan/status")
                 .then(function (data) {
                     if (data.status === "running") {
                         _scanMonitoringStarted = false;
@@ -16297,8 +16979,7 @@ var API = "/api/documents/";
                 return;
             }
             window._ddsScanWatchAttempts += 1;
-            fetch("/api/scan/status")
-                .then(function (r) { return r.json(); })
+            window.DdsApi.getJson("/api/scan/status")
                 .then(function (data) {
                     if (data.status === "running") {
                         _scanMonitoringStarted = false;
@@ -16336,13 +17017,7 @@ var API = "/api/documents/";
         if (forceRefresh) {
             url += "?refresh=true";
         }
-        fetch(url)
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("Ошибка получения состояния");
-                }
-                return response.json();
-            })
+        window.DdsApi.getJson(url)
             .then(function (data) {
                 var state = data.state;
                 var message = data.message || "";
@@ -16983,11 +17658,7 @@ var API = "/api/documents/";
         if (!open || !form || !select || !submit) return;
 
         open.addEventListener("click", function () {
-            fetch("/api/database/restore/candidates")
-                .then(function (response) {
-                    if (!response.ok) throw new Error("HTTP " + response.status);
-                    return response.json();
-                })
+            window.DdsApi.getJson("/api/database/restore/candidates")
                 .then(function (data) {
                     var items = data.candidates || [];
                     select.textContent = "";
@@ -17018,17 +17689,10 @@ var API = "/api/documents/";
             if (!window.confirm("Заменить исходную БД выбранным backup? " +
                     "Повреждённый файл будет сохранён рядом.")) return;
             submit.disabled = true;
-            fetch("/api/database/restore", {
-                method: "POST",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({backup_path: path, confirm: true})
+            window.DdsApi.postJson("/api/database/restore", {
+                backup_path: path,
+                confirm: true,
             })
-                .then(function (response) {
-                    return response.json().then(function (data) {
-                        if (!response.ok) throw new Error(data.detail || "Ошибка");
-                        return data;
-                    });
-                })
                 .then(function () {
                     status.textContent =
                         "БД восстановлена. Перезапустите DDS.";
@@ -17045,13 +17709,7 @@ var API = "/api/documents/";
        ============================================================== */
 
     function initStatusBar() {
-        fetch("/api/scan/status")
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("Ошибка получения статуса сканирования");
-                }
-                return response.json();
-            })
+        window.DdsApi.getJson("/api/scan/status")
             .then(function (data) {
                 if (typeof UIStateManager !== "undefined") {
                     UIStateManager.update({ scan_status: data.status });

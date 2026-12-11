@@ -7,6 +7,7 @@
 
     var controllers = Object.create(null);
     var railStates = Object.create(null);
+    var compatibility = Object.create(null);
 
     function app() { return window.DDSApp || null; }
 
@@ -131,13 +132,62 @@
         return railStates[railKey(docId)] || railStates[docId] || null;
     }
 
+    function compatibilityPage(docId) {
+        var rec = record(docId);
+        return (rec && Number.isInteger(rec.page)) ? rec.page : 0;
+    }
+
+    function ensureCompatibility(docId, opts) {
+        var page = (opts && Number.isInteger(opts.page))
+            ? opts.page : compatibilityPage(docId);
+        var layout = (opts && opts.layout) || "auto";
+        var state = compatibility[docId];
+        if (state && state.promise && state.page === page &&
+                (state.layout === "auto" || layout === "auto" ||
+                 state.layout === layout)) {
+            return state.promise;
+        }
+        state = {ready: false, result: null, promise: null, page: page, layout: layout};
+        compatibility[docId] = state;
+        state.promise = window.DdsDwgClient.overlayCheck(docId, layout, page)
+            .then(function (result) {
+                state.result = Object.assign({}, result || {
+                    compatible: false, crop: null, reason: "нет ответа"
+                }, {page: page});
+                state.ready = true;
+                return state.result;
+            }).catch(function () {
+                state.result = {
+                    compatible: false, crop: null, reason: "проверка недоступна", page: page
+                };
+                state.ready = true;
+                return state.result;
+            });
+        return state.promise;
+    }
+
+    function getCompatibility(docId) {
+        return compatibility[docId] || null;
+    }
+
     function mountPreview(docId) {
         var target = container(docId);
         if (!target) return null;
         var rec = record(docId);
         var preview = window.DdsDwgPreview.mount(target, docId,
             (rec && rec.fileName) || "DWG", {
-                pdfUrl: "/api/documents/" + encodeURIComponent(docId) + "/pages/" + encodeURIComponent((rec && rec.page) || 0) + "/render",
+                pdfUrl: "/api/documents/" + encodeURIComponent(docId) + "/pages/" + encodeURIComponent((rec && rec.page) || 0) + "/render?render_rev=2",
+                overlayResult: (function () {
+                    var state = compatibility[docId];
+                    var page = compatibilityPage(docId);
+                    return state && state.page === page ? state.result : null;
+                })(),
+                overlayCheck: function (layout) {
+                    if (!window.DdsDwgClient || !window.DdsDwgClient.overlayCheck) {
+                        return Promise.resolve({compatible: false, layout: layout, crop: null, reason: "Проверка недоступна"});
+                    }
+                    return window.DdsDwgClient.overlayCheck(docId, layout, (rec && rec.page) || 0);
+                },
                 onLayers: function (layers, info) {
                     updateRail(docId, layers, "ready");
                     if (info && info.layout) {
@@ -164,6 +214,25 @@
         var wasActive = !target.hidden && !!root &&
             root.classList.contains("is-dwg-mode");
         showDwg(docId);
+        var page = compatibilityPage(docId);
+        var state = compatibility[docId];
+        if (!controllers[docId] && (!state || !state.ready || state.page !== page)) {
+            if (!state || state.page !== page) {
+                ensureCompatibility(docId, {page: page});
+                state = compatibility[docId];
+            }
+            target.innerHTML = '<div class="page-render-skeleton"></div>';
+            state.promise.then(function () {
+                if (controllers[docId]) return;
+                if (getMode(docId) !== "dwg") return;
+                if (compatibilityPage(docId) !== page) return;
+                target.innerHTML = "";
+                mountPreview(docId);
+                var pending = controllers[docId];
+                if (pending) pending.ensure();
+            });
+            return true;
+        }
         if (!controllers[docId]) mountPreview(docId);
         var preview = controllers[docId];
         if (preview) {
@@ -243,6 +312,9 @@
             if (meta) {
                 setDwgAvailable(docId, true);
                 updateRail(docId, layersFromMeta(meta), "ready");
+                ensureCompatibility(docId, {
+                    layout: window.DdsDwgClient.defaultLayout(meta)
+                });
             }
             return scenePayload;
         });
@@ -291,6 +363,8 @@
     });
 
     function onEditableSelection(docId) {
+        // A different native file has a different geometry and PDF mapping.
+        delete compatibility[docId];
         var selected = window.DdsEditableFormat
             ? window.DdsEditableFormat.getSelected(docId) : null;
         var ext = selected && selected.kind === "file"
@@ -313,6 +387,11 @@
             setDwgAvailable(docId, false);
             updateRail(docId, [], "unavailable");
             if (getMode(docId) === "dwg") showPdf(docId);
+        }
+        // Keep the Native tab in sync with the selected editable file.
+        // Selecting another DOCX/XLSX while Native is open must re-render it.
+        if (getMode(docId) === "native") {
+            showNative(docId);
         }
     }
 
@@ -345,6 +424,8 @@
         showDwg: showDwg,
         setDwgAvailable: setDwgAvailable,
         ensurePrefetch: ensurePrefetch,
+        ensureCompatibility: ensureCompatibility,
+        getCompatibility: getCompatibility,
         toggleFullscreen: toggleFullscreen,
         getRailState: getRailState,
         updateRail: updateRail,
@@ -352,7 +433,12 @@
             if (window.DdsDwgPreview) window.DdsDwgPreview.destroy(docId);
             if (window.DdsDocumentRail) window.DdsDocumentRail.clearState(docId);
             delete controllers[docId];
-            delete railStates[docId];
+            delete compatibility[docId];
+            Object.keys(railStates).forEach(function (key) {
+                if (key === docId || key.indexOf(docId + ":") === 0) {
+                    delete railStates[key];
+                }
+            });
             window.DdsDwgClient && window.DdsDwgClient.cancel(docId);
         },
     };

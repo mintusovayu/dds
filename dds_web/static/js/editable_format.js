@@ -8,8 +8,8 @@
     "use strict";
 
     var ARCHIVE_RE = /\.(?:zip|7z|rar)$/i;
-    var OFFICE_RE = /\.(?:docx|xlsx|xlsm|xls)$/i;
-    var SUPPORTED_FILE_RE = /\.(?:dwg|docx|xlsx|xlsm|xls|pdf)$/i;
+    var OFFICE_RE = /\.(?:docx|doc|xlsx|xlsm|xls)$/i;
+    var SUPPORTED_FILE_RE = /\.(?:dwg|docx|doc|xlsx|xlsm|xls|pdf)$/i;
     var states = Object.create(null);
 
     function state(docId) {
@@ -26,11 +26,7 @@
         return states[docId];
     }
 
-    function escapeHtml(value) {
-        return String(value === null || value === undefined ? "" : value)
-            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    }
+    var escapeHtml = window.DocumentUtils.escapeHtml;
 
     function extension(file) {
         var value = String((file && (file.extension || file.file_name || file.file_path)) || "");
@@ -47,7 +43,7 @@
         if (!selected) return "NO";
         if (selected.kind === "entry") {
             var ext = String(selected.entry.path || "").match(/\.([A-Za-z0-9]+)$/);
-            return ext && /^(docx|xlsx|xlsm|xls)$/i.test(ext[1]) ? ext[1].toUpperCase() : "NO";
+            return ext && /^(docx|doc|xlsx|xlsm|xls)$/i.test(ext[1]) ? ext[1].toUpperCase() : "NO";
         }
         return SUPPORTED_FILE_RE.test(extension(selected.file)) ? fileLabel(selected.file) : "NO";
     }
@@ -227,9 +223,6 @@
         document.dispatchEvent(new CustomEvent("dds:editable-select", {
             detail: { docId: docId, selected: selected, format: labelFor(selected) }
         }));
-        if (window.DdsWorkspace && window.DdsWorkspace.refreshForSelection) {
-            window.DdsWorkspace.refreshForSelection(docId);
-        }
     }
 
     function toggleArchive(docId, archiveId) {
@@ -323,9 +316,6 @@
                             format: labelFor(st.selected)
                         }
                     }));
-                    if (window.DdsWorkspace && window.DdsWorkspace.refreshForSelection) {
-                        window.DdsWorkspace.refreshForSelection(docId);
-                    }
                 }
                 return st.files;
             })

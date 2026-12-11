@@ -382,3 +382,34 @@
 .doc-native-surface .native-sheet-body .office-freeze-row td { position: sticky; top: 0; z-index: 2; }
 .doc-native-surface .native-sheet-body .office-freeze-col { position: sticky; left: 0; z-index: 2; background: var(--bg-subtle); }
 .doc-native-surface .native-preview__notice { display:flex; align-items:center; gap:10px; justify-content:space-between; margin:0 0 10px; padding:8px 10px; border:1px solid var(--border-color); border-left:3px solid var(--color-warning, #d7a44b); border-radius:6px; background:var(--bg-subtle); color:var(--fg-secondary); font-size:var(--font-size-xs); }
+
+/* LibreOffice PDF preview: page images instead of semantic HTML. */
+.doc-native-surface .native-office-pdf {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-bottom: 16px;
+}
+.doc-native-surface .native-office-pdf__toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 6px 0;
+    background: var(--bg-editor);
+}
+.doc-native-surface .native-office-pdf__summary {
+    color: var(--fg-muted);
+    font: 10px var(--font-mono);
+    margin-right: auto;
+}
+.doc-native-surface .native-office-pdf__page {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 1100px;
+    margin: 0 auto;
+    background: #fff;
+    border: 1px solid var(--border-color);
+    border-radius: 2px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+}
