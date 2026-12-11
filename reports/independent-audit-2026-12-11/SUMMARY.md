@@ -81,3 +81,9 @@
   (`coverage-after-remediation.json`).
 - ruff / mypy / lint-imports / quality runner / vulture / markdown /
   docs-consistency — PASS.
+
+## Коммиты
+
+- `6469f4a` — docs(audit): отчёты независимого аудита.
+- `4fd25fc` — refactor: унификация editable-модели и усиление
+  архитектурных/тестовых контрактов, P0/P1-исправления.
