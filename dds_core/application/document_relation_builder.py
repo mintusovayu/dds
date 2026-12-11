@@ -9,8 +9,8 @@ from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from typing import Any
 
+from ..domain.file_name_parser import ParsedDocumentName, parse_document_name
 from ..domain.repositories import IDocumentRelationRepository
-from .file_name_parser import ParsedDocumentName, parse_document_name
 from .tqr_reference_extractor import TqrReferenceExtractor
 from .tqr_resolution_service import TqrResolutionService
 

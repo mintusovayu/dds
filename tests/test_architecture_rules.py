@@ -235,7 +235,7 @@ def _compat_wrapper_files() -> list[Path]:
 def test_compatibility_wrapper_budget_does_not_grow() -> None:
     """Do not add new import-star compatibility modules."""
     wrappers = [str(path.relative_to(ROOT)) for path in _compat_wrapper_files()]
-    assert len(wrappers) <= 36, wrappers
+    assert not wrappers, wrappers
 
 
 def test_production_does_not_import_compatibility_wrappers() -> None:

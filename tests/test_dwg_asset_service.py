@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from dds_core.application.dwg_asset_service import DwgAssetService
+from dds_core.application.dwg.asset_service import DwgAssetService
 
 
 class _Renderer:

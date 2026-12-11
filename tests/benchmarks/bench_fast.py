@@ -132,7 +132,7 @@ from typing import Any
 import pymupdf
 import pytest
 from dds_core.application.highlights_service import HighlightsService
-from dds_core.application.search_engine import SearchEngine
+from dds_core.application.search.engine import SearchEngine
 from dds_core.domain import config as core_config
 from dds_core.domain.models import WordIndex
 from dds_core.domain.text_normalization import normalize_text

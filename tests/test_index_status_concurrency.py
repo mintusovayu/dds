@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from dds_core.application.index_status_service import IndexStatusService
-from dds_core.application.scan_orchestrator import ScanOrchestrator
+from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
 from dds_core.domain.models import IndexState, IndexStatus
 
 

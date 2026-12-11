@@ -96,16 +96,16 @@ import time
 from collections import OrderedDict
 
 from ...domain import config
-from ...domain.models import Document, PageHit, SearchFilters, SearchResult
-from ...domain.repositories import IDocumentRepository, IIdentifierRepository
-from ...domain.search import ISearchBackend
-from ..file_name_parser import parse_document_name
-from ..identifier_extraction import (
+from ...domain.file_name_parser import parse_document_name
+from ...domain.identifier_extraction import (
     confusable_query_variants,
     is_identifier_query,
     is_letter_tag_query,
 )
-from ..snippet_builder import build_snippet
+from ...domain.models import Document, PageHit, SearchFilters, SearchResult
+from ...domain.repositories import IDocumentRepository, IIdentifierRepository
+from ...domain.search import ISearchBackend
+from ...domain.snippet_builder import build_snippet
 
 # ----------------------------------------------------------------------
 # Поисковый движок

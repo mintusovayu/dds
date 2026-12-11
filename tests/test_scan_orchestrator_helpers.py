@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from types import SimpleNamespace
 
-from dds_core.application import scan_orchestrator as orchestrator_module
-from dds_core.application.scan_orchestrator import ScanOrchestrator
+from dds_core.application.scan import scan_orchestrator as orchestrator_module
+from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
 from dds_core.domain.models import ScanPhase, ScanProgress, ScanStatus
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
-from dds_core.application.search_suggestion_service import SearchSuggestionService
+from dds_core.application.search.suggestion_service import SearchSuggestionService
 from dds_core.domain.search import SearchSuggestion
 from dds_core.infrastructure.database import CURRENT_SCHEMA_VERSION, DatabaseManager
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter

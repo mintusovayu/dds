@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dds_core.application.scan_hash import FileHashService
+from dds_core.application.scan.scan_hash import FileHashService
 from dds_core.domain.models import HashOutcome
 
 

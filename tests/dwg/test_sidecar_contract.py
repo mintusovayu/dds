@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
-from dds_core.application.dwg_extraction_service import DwgExtractionService
+from dds_core.application.dwg.extraction_service import DwgExtractionService
 from dds_core.domain.dwg import DwgLimits
 from dds_core.infrastructure.file_dwg_artifact_cache import FileDwgArtifactCache
 from dds_core.infrastructure.file_hasher import FileHasher

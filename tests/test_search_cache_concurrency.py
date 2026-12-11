@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from dds_core.application.search_engine import SearchEngine
+from dds_core.application.search.engine import SearchEngine
 from dds_core.domain.models import SearchFilters
 
 

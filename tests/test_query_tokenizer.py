@@ -4,7 +4,7 @@
 Назначение
 ----------
 Проверка контракта
-:func:`dds_core.application.query_tokenizer.tokenize_search_query`:
+:func:`dds_core.domain.query_tokenizer.tokenize_search_query`:
 функция разбирает поисковый запрос с учётом синтаксиса поисковой
 грамматики DDS (логические операторы, фразы в двойных кавычках,
 круглые скобки) в список типизированных токенов.
@@ -12,7 +12,7 @@
 Модуль введён в Фазе 3 (Domain cleanup) как часть разделения
 удалённого ``dds_core.application.search_query_normalizer``:
 
-- :mod:`dds_core.application.query_tokenizer` (этот модуль
+- :mod:`dds_core.domain.query_tokenizer` (этот модуль
   тестирует его) — структурный разбор запроса в токены.
 - :mod:`dds_core.infrastructure.fts5.match_builder` — сборка
   FTS5 MATCH-выражения из токенов.
@@ -117,7 +117,7 @@
 from __future__ import annotations
 
 import pytest
-from dds_core.application.query_tokenizer import (
+from dds_core.domain.query_tokenizer import (
     OperatorToken,
     ParenToken,
     PhraseToken,

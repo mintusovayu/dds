@@ -16,13 +16,13 @@ from ..domain.events import (
     ScanSecondaryProgressUpdated,
     ScanSecondaryStarted,
 )
-from ..domain.maintenance import INativeFileService
+from ..domain.maintenance import IEditableFileService
 from ..domain.models import ScanPhase, ScanProgress, ScanStatus
 from ..domain.modules import IModuleLifecycle
 from ..domain.relations import IDocumentRelationService
 from ..domain.repositories import IScanStateRepository
 from .document_metadata_service import DocumentMetadataService
-from .scan_records import ScanRecordService
+from .scan.scan_records import ScanRecordService
 
 _logger = logging.getLogger("dds.scan_orchestrator")
 
@@ -55,7 +55,7 @@ class SecondaryScanService:
         state_repository: IScanStateRepository,
         metadata_service: DocumentMetadataService | None,
         relation_service: IDocumentRelationService | None,
-        native_service: INativeFileService | None,
+        native_service: IEditableFileService | None,
         module_lifecycle: IModuleLifecycle,
         event_bus: IEventBus,
         on_completed: Callable[[], None] | None = None,

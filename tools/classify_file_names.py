@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from dds_core.application.file_name_parser import parse_document_name
+from dds_core.domain.file_name_parser import parse_document_name
 
 
 def main() -> None:

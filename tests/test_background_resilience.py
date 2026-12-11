@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 import threading
 
-from dds_core.application.scan_event_journal import ScanEventJournal
-from dds_core.application.scan_event_relay import ScanEventRelay
+from dds_core.application.scan.scan_event_journal import ScanEventJournal
+from dds_core.application.scan.scan_event_relay import ScanEventRelay
 from dds_core.domain.events import ScanProgressUpdated
 from dds_core.infrastructure.event_bus import AsyncEventBus
 

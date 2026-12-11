@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from dds_core.application.scan_orchestrator import ScanOrchestrator
+from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
 from dds_core.domain.models import ScanPhase, ScanProgress, ScanStatus
 
 

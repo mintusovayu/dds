@@ -131,7 +131,7 @@ entries:
       делегируется в репозиторий; application-слой не содержит
       SQL-строк ни на запись, ни на чтение. См. ADR-008.
 
-  - symbol: dds_core.application.search_engine.SearchEngine.__init__
+  - symbol: dds_core.application.search.engine.SearchEngine.__init__
     type: direct_removal
     module_users: []
     removed_in_phase: 8

@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from dds_core.application.dwg_scene_service import DwgSceneError, DwgSceneService
+from dds_core.application.dwg.scene_service import DwgSceneError, DwgSceneService
 from dds_core.domain.dwg import DwgLimits
 from dds_core.domain.dwg_scene import (
     DWG_SCENE_EXTRACTOR_VERSION,
@@ -112,7 +112,7 @@ def test_scene_service_cache_hit(tmp_path: Path) -> None:
             return "a" * 64
 
     class Extractor:
-        extractor_version = 58
+        extractor_version = 68
 
         def __init__(self) -> None:
             self.calls = 0
@@ -122,7 +122,7 @@ def test_scene_service_cache_hit(tmp_path: Path) -> None:
             return scene
 
     class Cache:
-        extractor_version = 58
+        extractor_version = 68
 
         def __init__(self) -> None:
             self.items = {}
@@ -363,7 +363,7 @@ def test_tile_bbox_and_min_span() -> None:
 
 
 def test_viewport_cache_lru() -> None:
-    from dds_core.application.dwg_scene_viewport_cache import DwgSceneViewportCache
+    from dds_core.application.dwg.viewport_cache import DwgSceneViewportCache
 
     cache = DwgSceneViewportCache(max_entries=2)
     key1 = ("a", "Model", 0.0, 0.0, 1.0, 1.0, 1, 0.0)
@@ -383,7 +383,7 @@ def test_viewport_cache_lru() -> None:
 
 
 def test_scene_service_viewport_cache_and_errors(tmp_path: Path) -> None:
-    from dds_core.application.dwg_scene_viewport_cache import DwgSceneViewportCache
+    from dds_core.application.dwg.viewport_cache import DwgSceneViewportCache
     from dds_core.domain.dwg_scene import DWG_SCENE_EXTRACTOR_VERSION
 
     class Hasher:
@@ -608,8 +608,8 @@ def test_scene_cache_variant_isolated(tmp_path: Path) -> None:
 
 
 def test_spatial_index_and_metrics() -> None:
-    from dds_core.application.dwg_scene_service import DwgSceneMetrics
-    from dds_core.application.dwg_scene_spatial_index import DwgSceneSpatialIndex
+    from dds_core.application.dwg.scene_service import DwgSceneMetrics
+    from dds_core.application.dwg.spatial_index import DwgSceneSpatialIndex
 
     scene = _scene()
     index = DwgSceneSpatialIndex(scene)
@@ -653,7 +653,7 @@ def test_tile_bbox_uses_layout_extents() -> None:
 
 
 def test_spatial_index_bounds_pathological_ranges() -> None:
-    from dds_core.application.dwg_scene_spatial_index import DwgSceneSpatialIndex
+    from dds_core.application.dwg.spatial_index import DwgSceneSpatialIndex
 
     scene = _scene()
     entity = scene.entities[0]
@@ -764,15 +764,15 @@ def test_scene_cache_prunes_old_files(tmp_path: Path) -> None:
 
 
 def test_viewport_cache_distinguishes_none_bbox_from_zero_bbox() -> None:
-    from dds_core.application.dwg_scene_viewport_cache import DwgSceneViewportCache
+    from dds_core.application.dwg.viewport_cache import DwgSceneViewportCache
 
     scene = _scene()
 
     class Cache:
-        extractor_version = 58
+        extractor_version = 68
 
     class Extractor:
-        extractor_version = 58
+        extractor_version = 68
 
     service = DwgSceneService(
         Extractor(), Cache(), object(), DwgLimits(), viewport_cache=DwgSceneViewportCache()
@@ -862,7 +862,7 @@ def test_scene_layout_extraction_is_cached(tmp_path: Path) -> None:
     source.write_bytes(b"x")
 
     class Extractor:
-        extractor_version = 58
+        extractor_version = 68
 
         def __init__(self) -> None:
             self.layouts: list[str | None] = []
@@ -872,7 +872,7 @@ def test_scene_layout_extraction_is_cached(tmp_path: Path) -> None:
             return scene
 
     class Cache:
-        extractor_version = 58
+        extractor_version = 68
 
         def get(self, sha):
             return None

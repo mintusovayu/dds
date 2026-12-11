@@ -165,3 +165,13 @@ DWG и архивы ZIP/7Z/RAR. Ранее UI использовал два не
 - `NativeFileRecord` остаётся read-DTO для compatibility-view.
 - Публичные `native_*`-поля API пока сохранены как deprecated aliases;
   их удаление — отдельный контрактный этап.
+
+## Реализация цикла 12: удаление compatibility-обёрток
+
+- Все 36 модулей `dds_core/application/*` с docstring
+  `Compatibility wrapper`/`Compatibility re-export`/
+  `Deprecated compatibility import` удалены.
+- Внутренние импорты тестов и tools переведены на канонические пути
+  (`application/scan/*`, `application/search/*`, `application/dwg/*`,
+  `application/documents/*`, `domain/*`).
+- Architecture guard теперь требует **0** таких модулей.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 
-from dds_core.application.scan_event_journal import ScanEventJournal
+from dds_core.application.scan.scan_event_journal import ScanEventJournal
 from dds_core.domain.events import ScanProgressUpdated
 from dds_core.infrastructure.event_bus import AsyncEventBus
 from dds_core.infrastructure.sqlite_scan_event_store import SqliteScanEventStore
@@ -122,7 +122,7 @@ def test_journal_drains_queue_on_stop(tmp_path) -> None:
 def test_journal_stop_drains_preexisting_subscription_queue() -> None:
     import asyncio
 
-    from dds_core.application.scan_event_journal import ScanEventJournal
+    from dds_core.application.scan.scan_event_journal import ScanEventJournal
     from dds_core.domain.events import ScanProgressUpdated
 
     class _Store:

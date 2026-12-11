@@ -7,8 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from dds_core.application.scan_orchestrator import ScanOrchestrator
-from dds_core.application.scan_records import ScanRecordService
+from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
+from dds_core.application.scan.scan_records import ScanRecordService
 from dds_core.application.secondary_scan_service import SecondaryScanService
 from dds_core.domain.models import ScanPhase, ScanStatus
 from dds_core.infrastructure.database import DatabaseManager

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from dds_core.application.native_file_service import NativeFileService
+from dds_core.application.documents.editable_file_service import EditableFileService
 from dds_core.domain.models import DocumentMetadata
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.file_scanner import DirectoryScanner
@@ -56,7 +56,7 @@ def test_rebuild_matches_native_files(tmp_path: Path) -> None:
     (tmp_path / "docs" / "1800-1410-214-DTL-001-0.pdf").write_bytes(b"pdf")
     (tmp_path / "docs" / "1800-1410-214-DTL-001-0_NATIVE.dwg").write_bytes(b"dwg")
     native = _NativeRepo()
-    service = NativeFileService(
+    service = EditableFileService(
         DirectoryScanner(),
         _Docs({"docs/1800-1410-214-DTL-001-0.pdf": _meta("d1")}),
         native,
@@ -86,7 +86,7 @@ def test_v1_builds_audit_and_best_native(tmp_path: Path) -> None:
             base + "_TRANSLATION.pdf": _meta("d2"),
         }
     )
-    service = NativeFileService(
+    service = EditableFileService(
         DirectoryScanner(),
         docs,
         native,
@@ -120,7 +120,7 @@ def test_shadow_builds_audit_but_keeps_legacy_native(tmp_path: Path) -> None:
             base + "_TRANSLATION.pdf": _meta("d2"),
         }
     )
-    service = NativeFileService(
+    service = EditableFileService(
         DirectoryScanner(),
         docs,
         native,
@@ -139,7 +139,7 @@ def test_v1_requires_link_repository(tmp_path: Path) -> None:
     import pytest
 
     with pytest.raises(ValueError, match="v1 требует"):
-        NativeFileService(
+        EditableFileService(
             DirectoryScanner(),
             _Docs({}),
             _NativeRepo(),
@@ -150,7 +150,7 @@ def test_v1_requires_link_repository(tmp_path: Path) -> None:
 
 def test_missing_directory_does_not_wipe_associations(tmp_path: Path) -> None:
     native = _NativeRepo()
-    service = NativeFileService(DirectoryScanner(), _Docs({}), native, str(tmp_path / "missing"))
+    service = EditableFileService(DirectoryScanner(), _Docs({}), native, str(tmp_path / "missing"))
     assert service.rebuild()["skipped"] == 1
     assert native.rows == []
 
@@ -242,7 +242,7 @@ def test_zip_archive_is_matched_as_native(tmp_path: Path) -> None:
     (tmp_path / "docs" / "1800-1410-214-DTL-001-0.pdf").write_bytes(b"pdf")
     (tmp_path / "docs" / "1800-1410-214-DTL-001-0_NATIVE.zip").write_bytes(b"PK")
     native = _NativeRepo()
-    service = NativeFileService(
+    service = EditableFileService(
         DirectoryScanner(),
         _Docs({"docs/1800-1410-214-DTL-001-0.pdf": _meta("d1")}),
         native,
@@ -263,7 +263,7 @@ def test_v1_includes_zip_when_no_dwg(tmp_path: Path) -> None:
     (tmp_path / "docs" / "1800-1410-214-DTL-002-0_NATIVE.zip").write_bytes(b"PK")
     native = _NativeRepo()
     links = _LinkRepo()
-    service = NativeFileService(
+    service = EditableFileService(
         DirectoryScanner(),
         _Docs({base + ".pdf": _meta("d2")}),
         native,

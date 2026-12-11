@@ -9,7 +9,7 @@ import os
 import time
 from pathlib import Path
 
-from dds_core.application.native_file_service import NativeFileService
+from dds_core.application.documents.editable_file_service import EditableFileService
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_document_repository import SqliteDocumentRepository
@@ -91,7 +91,7 @@ def run(db_path: Path, inventory: Path, mode: str) -> dict[str, object]:
         document_repository = SqliteDocumentRepository(adapter)
         native_repository = SqliteNativeFileRepository(adapter)
         link_repository = SqliteDwgPdfLinkRepository(adapter)
-        service = NativeFileService(
+        service = EditableFileService(
             scanner=scanner,
             document_repository=document_repository,
             native_repository=native_repository,

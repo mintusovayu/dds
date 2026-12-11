@@ -100,3 +100,12 @@
 - Удалён мёртвый `_extract_impl` и `_META_CACHE`.
 - Добавлен schema v37 covering index `documents(last_modified, doc_id)`.
 - Full pytest после изменений: см. `pytest-after-v37.log`.
+
+## Удаление compatibility-обёрток (round 4)
+
+- Удалены все **36** legacy wrapper-модулей в `dds_core/application/`.
+- Все внутренние импорты tests/tools переведены на canonical-пути.
+- Architecture guard теперь требует 0 wrapper-модулей;
+  docs и ADR-039 обновлены.
+- Full pytest: **1798 passed, 4 skipped**.
+- Coverage: **80.10% line / 68.73% branch**.

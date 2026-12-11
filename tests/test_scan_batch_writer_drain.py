@@ -6,7 +6,7 @@ import asyncio
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from dds_core.application.scan_batch_writer import ScanBatchWriter
+from dds_core.application.scan.scan_batch_writer import ScanBatchWriter
 from dds_core.domain.index_plan import DocumentIndexPlan
 
 

@@ -1,6 +1,6 @@
 """Расширенный разбор имён документов."""
 
-from dds_core.application.file_name_parser import parse_document_name
+from dds_core.domain.file_name_parser import parse_document_name
 
 
 def test_official_document() -> None:
@@ -43,7 +43,7 @@ def test_bad_name() -> None:
 
 
 def test_legacy_parse_file_name_contract() -> None:
-    from dds_core.application.file_name_parser import parse_file_name
+    from dds_core.domain.file_name_parser import parse_file_name
 
     parsed = parse_file_name("/data/1800-7350-265-DTL-007-5 - copy.pdf")
     assert parsed.is_valid
@@ -67,7 +67,7 @@ def test_official_suffix_and_compound() -> None:
 
 
 def test_windows_path_is_normalized_on_posix() -> None:
-    from dds_core.application.file_name_parser import parse_file_name
+    from dds_core.domain.file_name_parser import parse_file_name
 
     path = r"TDM\A9PKS300-0000-265-LST-003-X1_Z1.PDF"
     parsed = parse_document_name(path)

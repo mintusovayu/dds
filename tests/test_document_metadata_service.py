@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dds_core.application.document_metadata_service import DocumentMetadataService
-from dds_core.application.file_name_parser import ParsedFileName
+from dds_core.domain.file_name_parser import ParsedFileName
 
 
 class _RefRepo:

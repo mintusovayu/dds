@@ -42,7 +42,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from dds_core.application.indexer import TextIndexer
 from dds_core.domain import config as core_config
-from dds_core.application.scan_pipeline import ScanPipeline
+from dds_core.application.scan.scan_pipeline import ScanPipeline
 from dds_core.infrastructure.database import DatabaseManager
 from dds_core.infrastructure.event_bus import AsyncEventBus
 from dds_core.infrastructure.file_hasher import FileHasher

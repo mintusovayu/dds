@@ -252,7 +252,7 @@ python tools/verify_docs_consistency.py
   `auth_service.py` ≤ 846, `document_pages.py` ≤ 608,
   `document_preview.py` ≤ 539;
   проверка `test_architecture_rules.py::test_module_size_budgets_do_not_grow`.
-- Compatibility-wrapper-ы: не более 36 (текущий замороженный уровень); production не импортирует их.
+- Compatibility-wrapper-ы: 0; production не импортирует их. Все старые пути удалены.
 - SQL-проверка application рекурсивна (`rglob`), включая подпакеты.
 - Database routes вынесены в `dds_web/routers/database.py`.
 - CI запускает ruff/mypy/lint-imports/unit/bundle check.

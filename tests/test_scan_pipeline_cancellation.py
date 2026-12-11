@@ -169,7 +169,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 import pytest
-from dds_core.application.scan_pipeline import ScanPipeline
+from dds_core.application.scan.scan_pipeline import ScanPipeline
 from dds_core.domain.index_plan import DocumentIndexPlan
 from dds_core.domain.interfaces import IDatabase, IEventBus
 from dds_core.domain.models import ScanStatus

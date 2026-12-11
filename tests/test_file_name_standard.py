@@ -1,6 +1,6 @@
 """Стандартная часть имени файла."""
 
-from dds_core.application.file_name_parser import parse_document_name
+from dds_core.domain.file_name_parser import parse_document_name
 
 
 def test_standard_part_of_construction_sheet() -> None:

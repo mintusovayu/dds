@@ -49,9 +49,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..domain.file_name_parser import ParsedFileName, parse_file_name
 from ..domain.reference_repository import ReferenceRepository
 from ..domain.repositories import IDocumentMetadataRepository
-from .file_name_parser import ParsedFileName, parse_file_name
 
 # ----------------------------------------------------------------------
 # Результат разрешения одного кода

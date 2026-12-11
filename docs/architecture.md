@@ -173,7 +173,7 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 - Безопасность веб-слоя — `dds_web/security.py`.
 - Таймауты блокирующих операций — `timeout_guard.py`.
 - Выполнение блокирующих операций в executor — `async_utils.py`.
-- **Парсинг имени файла** — `dds_core/application/file_name_parser.py`.
+- **Парсинг имени файла** — `dds_core/domain/file_name_parser.py`.
 - **Построение условий фильтрации** —
   `dds_core/application/metadata_filter_query_builder.py`.
 - **Обновление метаданных документов** —
@@ -187,7 +187,7 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 - **Построение плана индексации** —
   `dds_core/application/index_plan_builder.py`.
 - **Извлечение терминов подсветки из сниппета** —
-  `dds_core/application/snippet_builder.py` (Фаза 6, ADR-006).
+  `dds_core/domain/snippet_builder.py` (Фаза 6, ADR-006).
 - **Поиск совпадений для подсветки** —
   `dds_core/application/highlights_service.py`.
 - **Диагностика и коррекция системы координат подсветки** —
@@ -195,7 +195,7 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 - **Кэширование индексов слов** —
   `dds_core/application/word_index_cache.py`.
 - **Кэширование текста страниц** — `SearchEngine.get_page_text` в
-  `dds_core/application/search_engine.py` (LRU с ключом
+  `dds_core/application/search/engine.py` (LRU с ключом
   `(doc_id, page, file_hash)`).
 - **Построение имён env-переменных для паролей** —
   `dds_web/lifespan.py::_env_var_name`.
@@ -232,7 +232,7 @@ Deep Doc Search (DDS) — расширяемая система полнотек
 
 Модуль `dds_core/infrastructure/fts5_search_backend.py` импортирует
 функцию `extract_terms_from_snippet` из
-`dds_core/application/snippet_builder.py` (Фаза 6, ADR-006).
+`dds_core/domain/snippet_builder.py` (Фаза 6, ADR-006).
 Формально это infrastructure → application.
 
 Оправдание:
@@ -999,7 +999,7 @@ LIMIT ? OFFSET ?
 сниппеты; он использует `pages[i].terms` напрямую.
 
 Функция `extract_terms_from_snippet` находится в модуле
-`dds_core/application/snippet_builder.py`. Она покрыта
+`dds_core/domain/snippet_builder.py`. Она покрыта
 23 unit-тестами (`tests/test_snippet_builder.py`) и 11
 интеграционными (`tests/test_fts5_search_backend.py`).
 
@@ -1234,7 +1234,7 @@ WARNING.
 #### Источник терминов для подсветки (Фаза 6, ADR-006)
 
 Термины извлекаются на **сервере** при формировании результатов
-поиска (модуль `dds_core/application/snippet_builder.py`)
+поиска (модуль `dds_core/domain/snippet_builder.py`)
 и передаются клиенту в поле `pages[i].terms` ответа `/api/search`.
 
 Клиент не парсит сниппеты: `search.js` формирует карту

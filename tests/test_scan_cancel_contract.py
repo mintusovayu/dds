@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from dds_core.application.scan_orchestrator import ScanOrchestrator
+from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
 from dds_core.infrastructure.sqlite_scan_command_store import SqliteScanCommandStore
 
 
@@ -63,7 +63,7 @@ def test_command_store_cancels_pending_start(tmp_path: Path) -> None:
 def test_pending_cancel_is_consumed_by_next_run(monkeypatch) -> None:
     import asyncio
 
-    from dds_core.application import scan_orchestrator as module
+    from dds_core.application.scan import scan_orchestrator as module
     from dds_core.domain.models import ScanPhase, ScanStatus
 
     obj = _bare_orchestrator()

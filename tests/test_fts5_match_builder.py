@@ -7,7 +7,7 @@
 :mod:`dds_core.infrastructure.fts5.match_builder`:
 
 - :func:`build_match_expression` — сборка MATCH-выражения из
-  списка :class:`~dds_core.application.query_tokenizer.QueryToken`;
+  списка :class:`~dds_core.domain.query_tokenizer.QueryToken`;
 - :func:`normalize_search_query` — обёртка над
   ``tokenize_search_query + build_match_expression``, сохраняющая
   привычный API для потребителя
@@ -150,7 +150,7 @@
 from __future__ import annotations
 
 import pytest
-from dds_core.application.query_tokenizer import (
+from dds_core.domain.query_tokenizer import (
     OperatorToken,
     ParenToken,
     PhraseToken,

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
-from dds_core.application.dwg_scene_service import DwgSceneService
+from dds_core.application.dwg.scene_service import DwgSceneService
 from dds_core.domain.dwg import DwgLimits
 from dds_core.infrastructure.file_dwg_scene_cache import FileDwgSceneCache
 from dds_core.infrastructure.file_hasher import FileHasher

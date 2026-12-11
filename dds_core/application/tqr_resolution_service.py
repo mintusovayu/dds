@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.documents import ITextExtractor
+from ..domain.file_name_parser import parse_document_name
 from ..domain.repositories import ITqrResolutionRepository
-from .file_name_parser import parse_document_name
 from .tqr_resolution_extractor import TqrResolutionExtractor
 
 

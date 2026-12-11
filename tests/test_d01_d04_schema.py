@@ -177,7 +177,7 @@ def test_migrate_v30_cli_makes_backup(tmp_path: Path) -> None:
 
 
 def test_keyset_cursor_returns_disjoint_next_page(tmp_path: Path) -> None:
-    from dds_core.application.search_cursor import decode_cursor, encode_cursor
+    from dds_core.domain.search_cursor import decode_cursor, encode_cursor
 
     db = SQLiteAdapter(str(tmp_path / "cursor.db"))
     try:
@@ -213,7 +213,7 @@ def test_keyset_cursor_returns_disjoint_next_page(tmp_path: Path) -> None:
 
 
 def test_invalid_cursor_falls_back_to_offset(tmp_path: Path) -> None:
-    from dds_core.application.search_cursor import decode_cursor
+    from dds_core.domain.search_cursor import decode_cursor
 
     assert decode_cursor("not-a-cursor") is None
     db = SQLiteAdapter(str(tmp_path / "badcursor.db"))

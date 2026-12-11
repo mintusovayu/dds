@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dds_core.application.scan_status_service import ScanStatusService
+from dds_core.application.scan.scan_status_service import ScanStatusService
 
 
 class _State:

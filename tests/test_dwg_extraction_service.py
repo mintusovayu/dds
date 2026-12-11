@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from dds_core.application.dwg_extraction_service import (
+from dds_core.application.dwg.extraction_service import (
     DwgArtifactInvalidError,
     DwgExtractionError,
     DwgExtractionService,

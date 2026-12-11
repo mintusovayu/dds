@@ -41,8 +41,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from dds_core.application.identifier_extraction import is_identifier_query
-from dds_core.application.search_engine import SearchEngine
+from dds_core.application.search.engine import SearchEngine
+from dds_core.domain.identifier_extraction import is_identifier_query
 from dds_core.domain.models import SearchFilters
 from dds_core.infrastructure.fts5_search_backend import FTS5SearchBackend
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter

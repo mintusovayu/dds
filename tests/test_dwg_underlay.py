@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from dds_core.application.dwg_asset_service import DwgAssetService
+from dds_core.application.dwg.asset_service import DwgAssetService
 from dds_core.infrastructure.dwg_asset_renderer import PdfAssetRenderer
 from dds_web.routers.dwg import _resolve_underlay_path
 from fastapi import HTTPException

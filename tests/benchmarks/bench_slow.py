@@ -167,7 +167,7 @@ from typing import Any
 import pymupdf
 import pytest
 from dds_core.application.indexer import TextIndexer
-from dds_core.application.scan_pipeline import ScanPipeline
+from dds_core.application.scan.scan_pipeline import ScanPipeline
 from dds_core.domain import config
 from dds_core.domain.models import ScanStatus
 from dds_core.infrastructure.database import DatabaseManager

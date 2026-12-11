@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dds_core.application.identifier_extraction import (
+from dds_core.domain.identifier_extraction import (
     confusable_query_variants,
     extract_identifiers,
     is_identifier_query,

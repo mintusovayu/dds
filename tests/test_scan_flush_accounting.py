@@ -58,7 +58,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
-from dds_core.application.scan_pipeline import ScanPipeline
+from dds_core.application.scan.scan_pipeline import ScanPipeline
 from dds_core.domain import config as core_config
 from dds_core.domain.index_plan import (
     DocumentIndexPlan,
