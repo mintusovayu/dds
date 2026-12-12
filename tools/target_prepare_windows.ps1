@@ -102,7 +102,7 @@ param(
     [string]$AdminPassword = '',
     [switch]$SkipDependencies,
     [string]$ExpectedSidecarSha256 = 'dedee6545c870cb946a5b2d1306fe13c2184ae1bc7b2213e93c8c5c93f594198',
-    [string]$ExpectedReleaseSha256 = 'd68726225ca1c3272ae7469f2b9189612de8ce860b9460253945aab9d6830dd1',
+    [string]$ExpectedReleaseSha256 = '1829a45e46683eea68ab0bc0df0f03d1d13b6524cc786d677997bbb021403474',
     [switch]$SkipDeploy,
     [int]$AuditTimeoutSeconds = 180,
     [switch]$OpenBrowser
