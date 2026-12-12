@@ -1,0 +1,728 @@
+# DDS aspect catalog.
+#
+# An aspect is a vertical, reviewable slice of the system.  Every runtime
+# file has exactly one primary owner (ownership rules below); an aspect
+# must declare entrypoints, invariants, tests, dependencies and known
+# influences.  Patterns use fnmatch syntax relative to repo root.
+
+version: 1
+scope:
+  include:
+  - run.py
+  - dds_core/**/*.py
+  - dds_web/**/*.py
+  - dds_web/static/js/**/*.js
+  - dds_web/static/css/**/*.css
+  - dds_web/templates/**/*.html
+  - tools/**/*.py
+  - deploy/**/*
+  exclude:
+  - '**/__pycache__/**'
+  - '**/*.bundle.js'
+  - dds_web/static/js/**/*.min.js
+ownership:
+  default: platform_shared
+  rules:
+  - - run.py
+    - startup_lifecycle
+  - - dds_core/domain/**/*.py
+    - domain_contracts
+  - - dds_core/application/scan/**/*.py
+    - scan_indexing
+  - - dds_core/application/search/**/*.py
+    - search_retrieval
+  - - dds_core/application/documents/**/*.py
+    - documents_preview
+  - - dds_core/application/dwg/**/*.py
+    - dwg_viewer
+  - - dds_core/infrastructure/database_backup.py
+    - backup_restore
+  - - dds_core/infrastructure/database_recovery.py
+    - backup_restore
+  - - dds_core/infrastructure/database_maintenance.py
+    - backup_restore
+  - - dds_core/infrastructure/maintenance_lock.py
+    - backup_restore
+  - - dds_core/infrastructure/database*.py
+    - database_storage
+  - - dds_core/infrastructure/sqlite_*.py
+    - database_storage
+  - - dds_core/infrastructure/fts5*.py
+    - search_retrieval
+  - - dds_core/infrastructure/dwg*.py
+    - dwg_viewer
+  - - dds_core/infrastructure/file_dwg_scene_cache.py
+    - dwg_viewer
+  - - dds_core/application/*.py
+    - platform_shared
+  - - dds_core/infrastructure/*.py
+    - platform_shared
+  - - dds_core/subprocess_tasks/**/*.py
+    - platform_shared
+  - - dds_web/bootstrap/supervisor*.py
+    - supervisor_control
+  - - dds_web/supervisor_client.py
+    - supervisor_control
+  - - dds_web/bootstrap/startup*.py
+    - startup_lifecycle
+  - - dds_web/bootstrap/config*.py
+    - startup_lifecycle
+  - - dds_web/bootstrap/runtime_layout.py
+    - startup_lifecycle
+  - - dds_web/bootstrap/leader_lease.py
+    - startup_lifecycle
+  - - dds_web/bootstrap/process_control.py
+    - startup_lifecycle
+  - - dds_web/bootstrap/shutdown.py
+    - startup_lifecycle
+  - - dds_web/bootstrap/release_manager.py
+    - release_deploy
+  - - dds_web/auth.py
+    - auth_access
+  - - dds_web/auth_service.py
+    - auth_access
+  - - dds_web/security.py
+    - auth_access
+  - - dds_web/auto_login.py
+    - auth_access
+  - - dds_web/routers/auth.py
+    - auth_access
+  - - dds_web/routers/scan.py
+    - scan_indexing
+  - - dds_web/routers/database.py
+    - backup_restore
+  - - dds_web/database_operations.py
+    - backup_restore
+  - - dds_web/routers/search.py
+    - search_retrieval
+  - - dds_web/routers/documents.py
+    - documents_preview
+  - - dds_web/routers/document*.py
+    - documents_preview
+  - - dds_web/routers/dwg*.py
+    - dwg_viewer
+  - - dds_web/observability.py
+    - observability
+  - - dds_web/process_metrics.py
+    - observability
+  - - dds_web/runtime_snapshot.py
+    - observability
+  - - dds_web/routers/system.py
+    - observability
+  - - dds_web/templates/supervisor_maintenance.html
+    - supervisor_control
+  - - dds_web/static/css/supervisor.css
+    - supervisor_control
+  - - dds_web/static/js/supervisor.js
+    - supervisor_control
+  - - dds_web/static/js/search*.js
+    - search_retrieval
+  - - dds_web/static/js/document*.js
+    - documents_preview
+  - - dds_web/static/js/native_preview.js
+    - documents_preview
+  - - dds_web/static/js/editable_format.js
+    - documents_preview
+  - - dds_web/static/js/dwg*.js
+    - dwg_viewer
+  - - dds_web/static/css/dwg*.css
+    - dwg_viewer
+  - - dds_web/**/*.py
+    - web_ui_shell
+  - - dds_web/static/**/*.css
+    - web_ui_shell
+  - - dds_web/static/**/*.js
+    - web_ui_shell
+  - - dds_web/templates/**/*.html
+    - web_ui_shell
+  - - tools/dds_release.py
+    - release_deploy
+  - - tools/target_prepare_windows.ps1
+    - release_deploy
+  - - tools/dds_backup_job.py
+    - backup_restore
+  - - tools/**/*.py
+    - platform_tooling
+  - - deploy/**/*
+    - release_deploy
+aspects:
+- id: startup_lifecycle
+  title: Startup, recovery and shutdown
+  summary: Process entrypoint, config/runtime layout, DB preflight and lifespan.
+  entrypoints:
+  - run.py
+  - dds_web/lifespan.py::create_app_with_lifespan
+  files:
+  - run.py
+  - dds_web/lifespan.py
+  - dds_web/bootstrap/startup*.py
+  - dds_web/bootstrap/config*.py
+  - dds_web/bootstrap/runtime_layout.py
+  - dds_web/bootstrap/leader_lease.py
+  - dds_web/bootstrap/process_control.py
+  - dds_web/bootstrap/shutdown.py
+  tests:
+  - tests/test_bootstrap_*.py
+  - tests/test_db_recovery.py
+  - tests/test_startup_*.py
+  - tests/test_runtime_snapshot.py
+  invariants:
+  - id: startup-no-backup
+    statement: DDS starts without a backup; corrupt DB without backup uses an empty
+      recovery DB.
+    checks:
+    - tests/test_db_recovery.py
+  - id: startup-layout
+    statement: Runtime layout is validated before binding the app.
+    checks:
+    - tests/test_bootstrap_*.py
+  states:
+  - id: startup
+    states:
+    - config
+    - worker_starting
+    - database
+    - migration
+    - application
+    - server
+    - ready
+    - failed
+    - stopped
+    transitions:
+    - - config
+      - database
+    - - database
+      - migration
+    - - database
+      - application
+    - - migration
+      - application
+    - - application
+      - server
+    - - server
+      - ready
+    - - worker_starting
+      - failed
+    checks:
+    - tests/test_bootstrap_lifecycle.py
+  depends_on:
+  - database_storage
+  - observability
+  influences:
+  - auth_access
+  - backup_restore
+  - platform_shared
+  - supervisor_control
+  - web_ui_shell
+- id: supervisor_control
+  title: Supervisor and maintenance UI
+  summary: External supervisor process, admin actions and maintenance page.
+  entrypoints:
+  - dds_web/bootstrap/supervisor.py::run_supervisor
+  - dds_web/bootstrap/supervisor_http.py::_Handler
+  files:
+  - dds_web/bootstrap/supervisor*.py
+  - dds_web/supervisor_client.py
+  - dds_web/static/js/supervisor.js
+  - dds_web/static/css/supervisor.css
+  - dds_web/templates/supervisor_maintenance.html
+  tests:
+  - tests/test_supervisor*.py
+  - tests/smoke/test_supervisor_playwright.py
+  invariants:
+  - id: supervisor-fail-closed
+    statement: Admin actions require the action token; loopback is not authentication.
+    checks:
+    - tests/test_supervisor_auth.py
+  - id: supervisor-busy
+    statement: backup/restore/retry/migrate are rejected while a maintenance command
+      owns the DB.
+    checks:
+    - tests/test_supervisor.py
+  states:
+  - id: supervisor
+    states:
+    - starting
+    - ready
+    - failed
+    - stopped
+    - restarting
+    transitions:
+    - - starting
+      - ready
+    - - starting
+      - failed
+    - - ready
+      - restarting
+    - - restarting
+      - ready
+    - - ready
+      - stopped
+    checks:
+    - tests/test_supervisor.py
+  depends_on:
+  - backup_restore
+  - startup_lifecycle
+  influences: []
+- id: backup_restore
+  title: Database backup and restore
+  summary: Snapshot, compression, verification, retention, restore and command locking.
+  entrypoints:
+  - dds_core/infrastructure/database_backup.py::create_compressed_backup
+  - dds_core/infrastructure/database_recovery.py::restore_from_backup
+  - dds_web/routers/database.py
+  files:
+  - dds_core/infrastructure/database_backup.py
+  - dds_core/infrastructure/database_recovery.py
+  - dds_core/infrastructure/database_maintenance.py
+  - dds_core/infrastructure/maintenance_lock.py
+  - dds_core/application/database_maintenance_service.py
+  - dds_core/domain/maintenance.py
+  - dds_web/database_operations.py
+  - dds_web/routers/database.py
+  - tools/dds_backup_job.py
+  - tools/dds_release.py
+  tests:
+  - tests/test_db_recovery.py
+  - tests/test_system_api.py
+  - tests/test_supervisor_restore_e2e.py
+  invariants:
+  - id: backup-atomic
+    statement: Backup metadata is durable and atomic; compressed backup is verified.
+    checks:
+    - tests/test_db_recovery.py
+  - id: restore-atomic
+    statement: Restore validates schema/FK and never removes original before atomic
+      replace.
+    checks:
+    - tests/test_db_recovery.py
+  - id: maintenance-exclusive
+    statement: backup and restore cannot overlap.
+    checks:
+    - tests/test_db_recovery.py
+    - tests/test_system_api.py
+  states:
+  - id: maintenance
+    states:
+    - idle
+    - backup
+    - restore
+    transitions:
+    - - idle
+      - backup
+    - - idle
+      - restore
+    - - backup
+      - idle
+    - - restore
+      - idle
+    checks:
+    - tests/test_db_recovery.py
+  depends_on:
+  - database_storage
+  - supervisor_control
+  influences:
+  - auth_access
+  - platform_shared
+  - release_deploy
+  - startup_lifecycle
+  - web_ui_shell
+- id: database_storage
+  title: Database schema and repositories
+  summary: SQLite adapter, schema, migrations, repositories and diagnostics.
+  entrypoints:
+  - dds_core/infrastructure/database.py::DatabaseManager
+  - dds_core/infrastructure/sqlite_adapter.py
+  files:
+  - dds_core/infrastructure/database*.py
+  - dds_core/infrastructure/sqlite_*.py
+  - dds_core/infrastructure/*repository*.py
+  - dds_core/domain/repositories.py
+  - dds_core/domain/scan_state_records.py
+  - dds_core/domain/document_card_records.py
+  tests:
+  - tests/test_database*.py
+  - tests/test_schema*.py
+  - tests/test_sqlite*.py
+  - tests/test_db_*.py
+  invariants:
+  - id: schema-versioned
+    statement: Schema changes require migrations and CURRENT_SCHEMA_VERSION.
+    checks:
+    - tests/test_database*.py
+  - id: read-only-diagnostics
+    statement: Diagnostics never mutate the inspected DB.
+    checks:
+    - tests/test_db_recovery.py
+  depends_on:
+  - domain_contracts
+  influences:
+  - backup_restore
+  - platform_shared
+- id: scan_indexing
+  title: Scan and index pipeline
+  summary: Scan state machine, phases, queues, indexing and progress.
+  entrypoints:
+  - dds_core/application/scan/scan_orchestrator.py::ScanOrchestrator
+  - dds_web/routers/scan.py
+  files:
+  - dds_core/application/scan/**/*.py
+  - dds_core/domain/scan*.py
+  - dds_core/domain/scanning.py
+  - dds_core/infrastructure/sqlite_scan*.py
+  - dds_web/routers/scan.py
+  - dds_web/bootstrap/scan_worker*.py
+  - dds_core/application/index*.py
+  - dds_core/domain/index_plan.py
+  tests:
+  - tests/test_scan_*.py
+  - tests/test_scan*.py
+  - tests/test_index*.py
+  - tests/test_secondary_*.py
+  invariants:
+  - id: scan-lease
+    statement: A live scan is not interrupted by stale recovery.
+    checks:
+    - tests/test_scan_state_v29.py
+  - id: scan-cancel
+    statement: Cancellation is cooperative and terminal states are explicit.
+    checks:
+    - tests/test_scan_cancel_contract.py
+  states:
+  - id: scan
+    states:
+    - idle
+    - running
+    - stopping
+    - completed
+    - cancelled
+    - failed
+    - interrupted
+    transitions:
+    - - idle
+      - running
+    - - running
+      - stopping
+    - - stopping
+      - cancelled
+    - - running
+      - completed
+    - - running
+      - failed
+    - - running
+      - interrupted
+    checks:
+    - tests/test_scan_state_v29.py
+  depends_on:
+  - database_storage
+  - search_retrieval
+  influences:
+  - auth_access
+  - platform_shared
+  - startup_lifecycle
+  - web_ui_shell
+- id: search_retrieval
+  title: Search and retrieval
+  summary: FTS5 backends, query planning, ranking, snippets, tags and suggestions.
+  entrypoints:
+  - dds_core/application/search/engine.py
+  - dds_web/routers/search.py
+  files:
+  - dds_core/application/search/**/*.py
+  - dds_core/infrastructure/fts5/**/*.py
+  - dds_core/infrastructure/fts5_*.py
+  - dds_core/domain/search*.py
+  - dds_core/domain/snippet_builder.py
+  - dds_core/domain/index_plan.py
+  - dds_web/routers/search.py
+  - dds_web/static/js/search*.js
+  tests:
+  - tests/test_search*.py
+  - tests/test_fts*.py
+  - tests/test_snippet*.py
+  - tests/test_tag*.py
+  invariants:
+  - id: snippet-server
+    statement: Highlight terms are extracted on the server, not parsed from FTS markers
+      by JS.
+    checks:
+    - tests/test_documents_api_contracts.py
+  - id: fts-parity
+    statement: public search and page FTS stay in parity with page_text.
+    checks:
+    - tests/test_fts*.py
+  depends_on:
+  - database_storage
+  - domain_contracts
+  influences:
+  - platform_shared
+  - web_ui_shell
+- id: documents_preview
+  title: Documents and preview
+  summary: Document card, metadata, relations, editable/native/office/PDF preview.
+  entrypoints:
+  - dds_web/routers/documents.py
+  - dds_web/routers/documents.py
+  files:
+  - dds_core/application/documents/**/*.py
+  - dds_core/application/document_*.py
+  - dds_core/domain/document*.py
+  - dds_core/domain/editable_files.py
+  - dds_core/domain/database.py
+  - dds_web/routers/document*.py
+  - dds_web/static/js/document*.js
+  - dds_web/static/js/native_preview.js
+  - dds_web/static/js/editable_format.js
+  tests:
+  - tests/test_document*.py
+  - tests/test_office*.py
+  - tests/test_native*.py
+  - tests/test_preview*.py
+  invariants:
+  - id: document-read-only
+    statement: Preview and document card do not mutate source documents.
+    checks:
+    - tests/test_document*.py
+  - id: office-fallback
+    statement: DOC/DOCX/XLS/XLSX preview has an explicit fallback or error contract.
+    checks:
+    - tests/test_office*.py
+  depends_on:
+  - database_storage
+  - search_retrieval
+  influences:
+  - auth_access
+  - platform_shared
+  - web_ui_shell
+- id: dwg_viewer
+  title: DWG sidecar and viewer
+  summary: DWG scene extraction, geometry, tiling, viewer and cache.
+  entrypoints:
+  - dds_web/routers/dwg.py
+  - dds_core/domain/dwg_scene.py
+  files:
+  - dds_core/application/dwg/**/*.py
+  - dds_core/domain/dwg_scene.py
+  - dds_core/infrastructure/dwg*.py
+  - dds_core/infrastructure/file_dwg_scene_cache.py
+  - dds_web/routers/dwg*.py
+  - dds_web/static/js/dwg*.js
+  - dds_web/static/css/dwg*.css
+  tests:
+  - tests/test_dwg*.py
+  - tests/dwg/**/*.py
+  - tests/smoke/test_dwg_viewer.py
+  invariants:
+  - id: scene-contract
+    statement: Scene JSON validates against the documented DWG scene contract.
+    checks:
+    - tests/dwg/test_sidecar_contract.py
+  - id: cache-addressed
+    statement: DWGs are cached by content hash and extractor version.
+    checks:
+    - tests/test_dwg*.py
+  depends_on:
+  - documents_preview
+  - database_storage
+  influences:
+  - platform_shared
+  - web_ui_shell
+- id: auth_access
+  title: Authentication and authorization
+  summary: Users, sessions, password policy, CSRF and admin access.
+  entrypoints:
+  - dds_web/auth.py
+  - dds_web/routers/auth.py
+  files:
+  - dds_web/auth.py
+  - dds_web/auth_service.py
+  - dds_web/security.py
+  - dds_web/auto_login.py
+  - dds_web/routers/auth.py
+  tests:
+  - tests/test_auth*.py
+  - tests/test_api_auth.py
+  - tests/test_security*.py
+  invariants:
+  - id: fail-closed-admin
+    statement: Admin routes require an admin session; weak passwords are rejected.
+    checks:
+    - tests/test_auth*.py
+    - tests/test_api_auth.py
+  depends_on:
+  - web_ui_shell
+  influences:
+  - platform_shared
+- id: web_ui_shell
+  title: Web shell and UI
+  summary: FastAPI app, routers, templates, static CSS/JS and frontend contracts.
+  entrypoints:
+  - dds_web/app_factory.py
+  - dds_web/templates/main.html
+  files:
+  - dds_web/**/*.py
+  - dds_web/static/**/*.css
+  - dds_web/static/**/*.js
+  - dds_web/templates/**/*.html
+  tests:
+  - tests/test_frontend_*.py
+  - tests/test_ui_*.py
+  - tests/smoke/**/*.py
+  - tests/js/**/*.mjs
+  invariants:
+  - id: cache-busting
+    statement: All static assets are linked with build_hash cache busting.
+    checks:
+    - tests/test_frontend_static.py
+  - id: theme-tokens
+    statement: Themes change tokens, not geometry.
+    checks:
+    - tests/smoke/test_ui_appearance.py
+  depends_on:
+  - auth_access
+  influences:
+  - backup_restore
+  - database_storage
+  - dwg_viewer
+  - platform_shared
+  - search_retrieval
+- id: observability
+  title: Observability and runtime health
+  summary: Metrics, health, startup telemetry, logs and runtime snapshots.
+  entrypoints:
+  - dds_web/routers/system.py
+  - dds_web/observability.py
+  files:
+  - dds_web/observability.py
+  - dds_web/process_metrics.py
+  - dds_web/runtime_snapshot.py
+  - dds_web/routers/system.py
+  - dds_web/bootstrap/startup_status.py
+  - dds_web/bootstrap/startup_telemetry.py
+  - dds_core/infrastructure/logging_subscriber.py
+  tests:
+  - tests/test_observability*.py
+  - tests/test_startup_*.py
+  - tests/test_process_metrics.py
+  - tests/test_runtime_snapshot.py
+  invariants:
+  - id: public-ready-no-leak
+    statement: Public readiness does not expose paths, schema or document counts.
+    checks:
+    - tests/test_system_api.py
+  - id: startup-status-atomic
+    statement: Startup status is written atomically.
+    checks:
+    - tests/test_startup_reporter.py
+  depends_on:
+  - database_storage
+  - startup_lifecycle
+  influences:
+  - auth_access
+  - platform_shared
+  - supervisor_control
+  - web_ui_shell
+- id: release_deploy
+  title: Release and deployment
+  summary: Release archive, target scripts, deployment docs and platform startup.
+  entrypoints:
+  - tools/dds_release.py
+  - dds_web/bootstrap/release_manager.py
+  files:
+  - tools/dds_release.py
+  - dds_web/bootstrap/release_manager.py
+  - tools/target_prepare_windows.ps1
+  - deploy/**/*
+  tests:
+  - tests/test_release*.py
+  - tests/test_release_clean_install.py
+  - tests/test_windows_scripts.py
+  invariants:
+  - id: runtime-only
+    statement: Release archive contains only runtime files and passes clean-install.
+    checks:
+    - tests/test_release_manager.py
+    - tests/test_release_clean_install.py
+  - id: windows-portable
+    statement: Windows scripts and runtime imports are portable.
+    checks:
+    - tests/test_windows_scripts.py
+    - tests/test_process_metrics.py
+  depends_on:
+  - startup_lifecycle
+  - supervisor_control
+  influences:
+  - backup_restore
+  - platform_shared
+- id: platform_tooling
+  title: Platform tooling and governance
+  summary: Development tools, aspect catalog, quality gates and docs contracts.
+  entrypoints:
+  - tools/check_quality_gates.py
+  - tools/check_aspects.py
+  files:
+  - tools/**/*.py
+  tests:
+  - tests/test_architecture_rules.py
+  - tests/test_aspect_catalog.py
+  invariants:
+  - id: aspects-cover-runtime
+    statement: Every runtime file is claimed by an aspect.
+    checks:
+    - tests/test_aspect_catalog.py
+  depends_on: []
+  influences:
+  - backup_restore
+  - database_storage
+  - dwg_viewer
+  - platform_shared
+  - release_deploy
+  - search_retrieval
+  - startup_lifecycle
+  - web_ui_shell
+- id: domain_contracts
+  title: Domain contracts
+  summary: Shared domain models, protocols, events, config and pure helpers.
+  entrypoints:
+  - dds_core/domain/models.py
+  - dds_core/domain/events.py
+  files:
+  - dds_core/domain/**/*.py
+  tests:
+  - tests/test_domain*.py
+  - tests/test_event*.py
+  - tests/test_config*.py
+  invariants:
+  - id: domain-no-io
+    statement: Domain modules do not import infrastructure or web layers.
+    checks:
+    - tests/test_architecture_rules.py
+  depends_on: []
+  influences: []
+- id: platform_shared
+  title: Shared application and infrastructure utilities
+  summary: Generic caches, helpers, archives, pools and runtime utilities shared by
+    aspects.
+  entrypoints:
+  - dds_core/application/progress_tracker.py
+  - dds_core/infrastructure/connection_pool.py
+  files:
+  - dds_core/application/*.py
+  - dds_core/infrastructure/*.py
+  - dds_core/subprocess_tasks/**/*.py
+  tests:
+  - tests/test_architecture_rules.py
+  - tests/test_*cache*.py
+  - tests/test_*archive*.py
+  - tests/test_*pool*.py
+  invariants:
+  - id: shared-no-cycles
+    statement: Shared utilities respect the inward dependency direction.
+    checks:
+    - tests/test_architecture_rules.py
+  depends_on:
+  - domain_contracts
+  - database_storage
+  - observability
+  influences:
+  - search_retrieval

@@ -505,3 +505,10 @@ research/visual-eval скриптов в `tools/` (например, `dwg_pdf_*`
 `dds_release`, `build_frontend_bundle`, `migrate_*`, `target_*`)
 остаются под ruff/mypy. Новый research-скрипт нельзя исключать
 молча — только добавив его в явный список с обоснованием.
+
+
+## Aspect analysis
+
+Для полного анализа вертикальных подсистем используйте
+[aspect-analysis-method.md](aspect-analysis-method.md) и каталог
+`architecture/aspects.yaml`.

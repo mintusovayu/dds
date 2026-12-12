@@ -495,3 +495,18 @@
   `dds_docs/`, matching existing target configs.
 - Full pytest: **1832 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.41% line / 68.74% branch**.
+
+## Aspect analysis method
+
+- `architecture/aspects.yaml`: 15 vertical aspects with primary ownership,
+  entrypoints, invariants, state machines, tests, dependencies and
+  declared influences.
+- `tools/check_aspects.py`: completeness gate and closed-slice report
+  (`--check`, `--list`, `--aspect`, `--json`).
+- Every scoped runtime file has exactly one primary owner; every aspect
+  has invariants/checks/tests; import boundaries are reported and must
+  be declared.
+- `tools/check_quality_gates.py` now runs the aspects gate.
+- Method/process: `docs/aspect-analysis-method.md`.
+- Full pytest: **1838 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.41% line / 68.74% branch**.
