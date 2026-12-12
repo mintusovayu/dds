@@ -17521,10 +17521,12 @@ var API = "/api/documents/";
         } catch (e) {
             sse = "—";
         }
-        el.innerHTML =
-            '<span class="status-bar__dot status-bar__dot--' + dotClass() + '"></span> ' +
-            statusText();
-        el.dataset.quality = state.quality;
+        if (el.dataset.quality !== state.quality || !el.firstChild) {
+            el.innerHTML =
+                '<span class="status-bar__dot status-bar__dot--' + dotClass() + '"></span> ' +
+                statusText();
+            el.dataset.quality = state.quality;
+        }
         el.title =
             "HTTP p50: " + formatMs(percentile(state.samples, 0.5)) +
             "; p95: " + formatMs(percentile(state.samples, 0.95)) +

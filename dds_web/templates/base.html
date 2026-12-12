@@ -183,7 +183,7 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
     </head>
 
     <body class="{% block body_class %}{% endblock %}">
-        <a class="skip-link" href="#search-input">Перейти к поиску</a>
+        <a class="skip-link" href="#main-content">Перейти к содержимому</a>
         <!-- ================================================================
     Основной контейнер
     ================================================================ -->
@@ -201,7 +201,7 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
             <!-- ============================================================
         Editor Area
         ================================================================ -->
-            <main class="editor-area">
+            <main class="editor-area" id="main-content">
                 {% block mobile_toolbar %}{% endblock %}
                 <!-- Tab Bar -->
                 <div class="tab-bar">
