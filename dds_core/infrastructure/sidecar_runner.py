@@ -46,18 +46,16 @@ class SidecarRunner:
             raise DwgExtractorError(f"{label} sidecar cannot start: {exc}") from exc
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or "").strip()[-500:]
-            raise DwgExtractorError(
-                f"{label} sidecar exited {completed.returncode}: {detail}"
-            )
+            raise DwgExtractorError(f"{label} sidecar exited {completed.returncode}: {detail}")
         return completed
 
-    def run_json_file(
-        self, args: list[str], *, timeout: int, label: str
-    ) -> dict[str, Any]:
+    def run_json_file(self, args: list[str], *, timeout: int, label: str) -> dict[str, Any]:
         fd, temporary = tempfile.mkstemp(prefix=f".dwg-{label}-", suffix=".json")
         os.close(fd)
         try:
             self.run([*args, "--output", temporary], timeout=timeout, label=label)
+            if Path(temporary).stat().st_size > 512 * 1024 * 1024:
+                raise DwgExtractorError(f"{label} sidecar payload exceeds 512 MiB")
             with open(temporary, encoding="utf-8") as stream:
                 payload = json.load(stream)
             if not isinstance(payload, dict):

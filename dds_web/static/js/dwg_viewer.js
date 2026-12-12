@@ -724,6 +724,7 @@
         } else if (STATE.tool === "pan") {
             text = "Панорама: перетаскивайте чертёж";
         }
+        if (STATE.truncated) text += " · показано частично (лимит)";
         if (STATE.unsupported > 0) text += " · неподдержано: " + STATE.unsupported;
         hint.textContent = text;
     }

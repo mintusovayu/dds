@@ -239,10 +239,10 @@ def _restore_from_backup_locked(
     meta_path = Path(str(backup) + ".json")
     if meta_path.is_file():
         verify_backup_file(backup)
-    if progress is not None:
-        progress("materialize", 0, 1)
-    materialize_source(str(backup), str(stage))
     try:
+        if progress is not None:
+            progress("materialize", 0, 1)
+        materialize_source(str(backup), str(stage))
         if progress is not None:
             progress("verify", 0, 1)
         check = _restore_basic_checks(stage)

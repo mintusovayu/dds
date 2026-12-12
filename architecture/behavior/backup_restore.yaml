@@ -141,6 +141,11 @@ invariants:
   enforcement: preserve_sidecars
   tests:
   - tests/test_restore_preserves_wal.py
+- id: backup-artifact-atomic
+  statement: a failed compression leaves no final backup artifact
+  enforcement: compressed_cleanup
+  tests:
+  - tests/test_db_recovery.py
 locks:
 - id: maintenance
   scope: db_directory

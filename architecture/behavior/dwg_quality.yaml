@@ -61,6 +61,21 @@ invariants:
   enforcement: scene_transform
   tests:
   - tests/test_dwg_scene.py
+- id: bounded-underlay
+  statement: underlay pixel budget is checked before rasterization
+  enforcement: page_budget
+  tests:
+  - tests/test_dwg_asset_renderer_limits.py
+- id: bounded-sidecar-output
+  statement: sidecar JSON payload is bounded
+  enforcement: payload_limit
+  tests:
+  - tests/test_dwg_subprocess_contract.py
+- id: truncation-visible
+  statement: truncated scenes expose a visible partial-result hint
+  enforcement: viewer_hint
+  tests:
+  - tests/smoke/test_dwg_viewer.py
 events:
 - id: dwg.quality.reported
   producer: dwg_quality

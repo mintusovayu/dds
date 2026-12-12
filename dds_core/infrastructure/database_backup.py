@@ -386,5 +386,8 @@ def _create_compressed_backup_locked(
             meta["pruned_backups"] = removed
             _write_json_atomic(_metadata_path(result_path), meta)
         return meta
+    except BaseException:
+        compressed.unlink(missing_ok=True)
+        raise
     finally:
         plain.unlink(missing_ok=True)

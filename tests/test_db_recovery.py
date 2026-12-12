@@ -434,3 +434,26 @@ def test_recovery_env_not_leaked() -> None:
 
     assert "DDS_DB_PATH_OVERRIDE" not in os.environ
     assert "DDS_DB_DEGRADED_REASON" not in os.environ
+
+
+def test_failed_compression_leaves_no_final_artifact(tmp_path: Path, monkeypatch) -> None:
+    from dds_core.infrastructure import database_backup
+
+    source = tmp_path / "source.db"
+    adapter = SQLiteAdapter(str(source))
+    try:
+        DatabaseManager(adapter).ensure_all()
+    finally:
+        adapter.close()
+    backups = tmp_path / "backups"
+    backups.mkdir()
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("compression failed")
+
+    monkeypatch.setattr(database_backup, "compress_database", fail)
+    import pytest
+
+    with pytest.raises(RuntimeError, match="compression failed"):
+        database_backup.create_compressed_backup(str(source), str(backups))
+    assert not list(backups.glob("dds_backup_*.xz"))

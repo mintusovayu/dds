@@ -8,6 +8,18 @@ _MAX_PIXELS = 16_000_000
 _MAX_DIMENSION = 8_000
 
 
+def _check_page_budget(page: object, dpi: int) -> None:
+    rect = getattr(page, "rect", None)
+    if rect is None:
+        return
+    width = float(getattr(rect, "width", 0)) * int(dpi) / 72.0
+    height = float(getattr(rect, "height", 0)) * int(dpi) / 72.0
+    if width <= 0 or height <= 0:
+        raise ValueError("underlay page has no area")
+    if width > _MAX_DIMENSION or height > _MAX_DIMENSION or width * height > _MAX_PIXELS:
+        raise ValueError("underlay render budget exceeded before rasterization")
+
+
 def _check_pixmap(pixmap: object) -> None:
     width = int(getattr(pixmap, "width", 0))
     height = int(getattr(pixmap, "height", 0))
@@ -54,7 +66,9 @@ def _render_image_cached(path: str, mtime_ns: int, dpi: int) -> tuple[bytes, flo
         if document.page_count <= 0:
             raise ValueError("image has no pages")
         page = document[0]
-        pixmap = page.get_pixmap(dpi=min(int(dpi), 300), alpha=False)
+        render_dpi = min(int(dpi), 300)
+        _check_page_budget(page, render_dpi)
+        pixmap = page.get_pixmap(dpi=render_dpi, alpha=False)
         _check_pixmap(pixmap)
         return pixmap.tobytes("png"), float(page.rect.width), float(page.rect.height)
     finally:
@@ -63,7 +77,7 @@ def _render_image_cached(path: str, mtime_ns: int, dpi: int) -> tuple[bytes, flo
 
 @lru_cache(maxsize=8)
 def _render_pdf_cached(
-path: str, mtime_ns: int, page_name: str, dpi: int
+    path: str, mtime_ns: int, page_name: str, dpi: int
 ) -> tuple[bytes, float, float, int]:
     del mtime_ns
     import fitz
@@ -83,7 +97,9 @@ path: str, mtime_ns: int, page_name: str, dpi: int
                     break
         if page is None:
             page = document[0]
-        pixmap = page.get_pixmap(dpi=min(int(dpi), 144), alpha=False)
+        render_dpi = min(int(dpi), 144)
+        _check_page_budget(page, render_dpi)
+        pixmap = page.get_pixmap(dpi=render_dpi, alpha=False)
         _check_pixmap(pixmap)
         return (
             pixmap.tobytes("png"),
