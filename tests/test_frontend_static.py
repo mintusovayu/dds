@@ -23,6 +23,7 @@ def test_javascript_syntax(path: Path) -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node не установлен")
+    assert node is not None
     result = subprocess.run(
         [node, "--check", str(path)],
         capture_output=True,
@@ -38,6 +39,7 @@ def test_document_utils_behavior() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node не установлен")
+    assert node is not None
     script = Path(__file__).resolve().parent / "js" / "check_document_utils.js"
     result = subprocess.run(
         [node, str(script)],
@@ -54,6 +56,7 @@ def test_document_card_behavior() -> None:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node не установлен")
+    assert node is not None
     script = Path(__file__).resolve().parent / "js" / "check_document_card.js"
     result = subprocess.run(
         [node, str(script)],
@@ -70,6 +73,7 @@ def test_document_viewer_uses_interactive_dpi() -> None:
     source = (JS_DIR / "document.js").read_text(encoding="utf-8")
     assert "DEFAULT_RENDER_DPI = 150" in source
     assert '/render?dpi=" + DEFAULT_RENDER_DPI' in source
+    assert 'render_rev=2' in source
 
 
 def test_search_child_rows_are_lazy() -> None:
@@ -359,7 +363,8 @@ def test_stage2_search_suggestions_contract() -> None:
     assert "search_suggestion_service" in router
     assert "SearchSuggestionsResponse" in schema
     assert "SearchSuggestionItem" in schema
-    assert 'fetch("/api/search/suggest?' in autocomplete
+    assert '"/api/search/suggest?"' in autocomplete
+    assert "DdsApi.getJson" in autocomplete
     assert "AbortController" in autocomplete
     assert "180" in autocomplete
     assert "scheduleRemote" in autocomplete
@@ -611,3 +616,108 @@ def test_equipment_type_labels_include_verified_codes() -> None:
     assert 'CON: "Контейнер / ящик"' in source
     assert 'MCC: "Центр управления двигателями"' in source
     assert 'EQUIPMENT_LABELS[normalized]' in source
+
+
+def test_state_control_helpers_are_single_source() -> None:
+    """Stateful checkbox title sync and pointer cleanup have one source."""
+    utils = (JS_DIR / "document_utils.js").read_text(encoding="utf-8")
+    app = (JS_DIR / "app.js").read_text(encoding="utf-8")
+    document = (JS_DIR / "document.js").read_text(encoding="utf-8")
+    assert "syncToggleTitle: function" in utils
+    assert "function _syncToggleTitle" not in app
+    assert "function _syncToggleTitle" not in document
+    assert "DdsControlState.setChecked" in app
+    assert "DdsControlState.setChecked" in document
+    assert 'window.removeEventListener(\n                    "pointermove"' in document
+    assert "dds:reading-mode-change" in document
+    assert "dds:reading-mode-change" in app
+    assert "DdsControlState.setPressed" in app
+    assert "DdsControlState.setChecked" in app
+    assert "DdsControlState.setChecked" in document
+    assert "DdsControlState.setExpanded" in (JS_DIR / "document_rail.js").read_text(encoding="utf-8")
+    assert "DdsControlState.setPressed" in (JS_DIR / "dwg_preview.js").read_text(encoding="utf-8")
+    assert ".checked =" not in app
+    assert ".checked =" not in document
+
+
+def test_dds_api_contract() -> None:
+    """Shared API facade normalizes URL/credentials/errors."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node не установлен")
+    assert node is not None
+    script = Path(__file__).resolve().parent / "js" / "check_dds_api.js"
+    result = subprocess.run(
+        [node, str(script)],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_dds_control_state_contract() -> None:
+    """Shared control-state facade projects pressed/expanded/checked."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node не установлен")
+    assert node is not None
+    script = Path(__file__).resolve().parent / "js" / "check_dds_control_state.js"
+    result = subprocess.run(
+        [node, str(script)],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_shared_escape_html_in_document_modules() -> None:
+    """Document modules use the DocumentUtils escape helper."""
+    for name in ("document_rail.js", "editable_format.js", "dwg_preview.js"):
+        source = (JS_DIR / name).read_text(encoding="utf-8")
+        assert "window.DocumentUtils.escapeHtml" in source, name
+        assert "function escapeHtml" not in source, name
+
+
+def test_migrated_api_modules_have_no_direct_fetch() -> None:
+    """Modules migrated to DdsApi must not bypass it with raw fetch."""
+    for name in (
+        "document_loader.js",
+        "tag_card.js",
+        "tag_results.js",
+        "settings_api.js",
+        "search_autocomplete.js",
+        "filter_coordinator.js",
+        "scan_monitor.js",
+        "app_ui.js",
+    ):
+        source = (JS_DIR / name).read_text(encoding="utf-8")
+        assert "fetch(" not in source, name
+
+
+def test_dds_byte_lru_contract() -> None:
+    """Frontend caches evict by bytes, not only by entry count."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node не установлен")
+    assert node is not None
+    script = Path(__file__).resolve().parent / "js" / "check_dds_byte_lru.js"
+    result = subprocess.run(
+        [node, str(script)],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    source = (JS_DIR / "dwg_client.js").read_text(encoding="utf-8")
+    assert "DdsByteLru" in source
+    assert "96 * 1024 * 1024" in source
+    assert "8 * 1024 * 1024" in source
+    assert "getCacheStats" in source

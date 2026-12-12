@@ -37,6 +37,10 @@ def _commands(*, full: bool, coverage: bool) -> list[tuple[str, list[str]]]:
             ],
         ),
         ("mypy", [python, "-m", "mypy", "dds_core", "dds_web", "tools"]),
+        (
+            "mypy-tests",
+            [python, "-m", "mypy", "--config-file", "tests/mypy.ini", "tests"],
+        ),
         ("import-linter", _which("lint-imports", [python, "-m", "importlinter"])),
     ]
     js_tests = sorted(glob.glob(str(ROOT / "tests" / "js" / "*.test.mjs")))

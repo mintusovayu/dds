@@ -386,3 +386,14 @@
   собираются в один `execute_write_many` вместо отдельных транзакций.
 - Full pytest: **1808 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.35% line / 68.74% branch**.
+
+## Test mypy gate (round 38)
+
+- Добавлен `tests/mypy.ini` и отдельный gate `mypy-tests`
+  в `tools/check_quality_gates.py`.
+- Профиль намеренно разрешает динамические test doubles
+  (`SimpleNamespace`, fake repositories), сохраняя syntax/name проверку.
+- Исправлены 6 реальных `list-item` ошибок в `test_frontend_static.py`.
+- Полный `mypy tests` остаётся 427 структурных ошибок; они вынесены
+  в явную политику профиля, а не скрыты случайно.
+- Full pytest: **1808 passed, 4 skipped, 8 warnings**.
