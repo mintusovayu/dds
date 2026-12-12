@@ -1,0 +1,85 @@
+aspect: concurrency_locks
+version: 1
+commands:
+- id: lock.acquire
+  entrypoint: dds_core/infrastructure/maintenance_lock.py
+  preconditions:
+  - lock.free
+  effects:
+  - lock.held
+  tests:
+  - tests/test_db_recovery.py
+  - tests/test_instance_lock.py
+- id: lock.release
+  entrypoint: dds_core/infrastructure/maintenance_lock.py
+  preconditions:
+  - lock.owner
+  effects:
+  - lock.free
+  tests:
+  - tests/test_db_recovery.py
+state_machines:
+- id: lock
+  initial: free
+  states:
+  - free
+  - held
+  - stale
+  transitions:
+  - id: L1
+    from: free
+    to: held
+    event: lock.acquire
+    tests:
+    - tests/test_instance_lock.py
+  - id: L2
+    from: held
+    to: free
+    event: lock.release
+    tests:
+    - tests/test_instance_lock.py
+  - id: L3
+    from: held
+    to: stale
+    event: lock.stale
+    tests:
+    - tests/test_db_recovery.py
+  - id: L4
+    from: stale
+    to: held
+    event: lock.recover
+    tests:
+    - tests/test_db_recovery.py
+invariants:
+- id: maintenance-mutual-exclusion
+  statement: backup and restore never overlap
+  enforcement: maintenance_lock
+  tests:
+  - tests/test_db_recovery.py
+- id: lease-not-stolen
+  statement: live scan/cache ownership is not stolen by stale recovery
+  enforcement: lease_owner
+  tests:
+  - tests/test_scan_state_v29.py
+- id: lock-identity
+  statement: release only by the owner; stale recovery checks identity
+  enforcement: lock_token
+  tests:
+  - tests/test_db_recovery.py
+locks:
+- id: maintenance
+  scope: db_directory
+  order: 10
+  stale_after: 6h
+  release: finally
+  tests:
+  - tests/test_db_recovery.py
+events:
+- id: lock.changed
+  producer: lock_service
+  consumers:
+  - supervisor
+  - telemetry
+  ordering: append-only
+  tests:
+  - tests/test_instance_lock.py

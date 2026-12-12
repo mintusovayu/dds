@@ -1,0 +1,88 @@
+aspect: network_transport
+version: 1
+commands:
+- id: http.request
+  entrypoint: dds_web/static/js/dds_api.js
+  preconditions:
+  - origin.same
+  - request.valid
+  effects:
+  - response.or_error
+  tests:
+  - tests/test_api_error_codes.py
+  - tests/test_supervisor*.py
+- id: sse.connect
+  entrypoint: dds_web/static/js/sse.js
+  preconditions:
+  - endpoint.valid
+  effects:
+  - stream.event
+  tests:
+  - tests/test_scan_sse.py
+  - tests/test_telemetry_sse_load.py
+state_machines:
+- id: connection
+  initial: idle
+  states:
+  - idle
+  - connecting
+  - open
+  - reconnecting
+  - closed
+  - failed
+  transitions:
+  - id: N1
+    from: idle
+    to: connecting
+    event: connection.open
+    tests:
+    - tests/test_scan_sse.py
+  - id: N2
+    from: connecting
+    to: open
+    event: connection.established
+    tests:
+    - tests/test_scan_sse.py
+  - id: N3
+    from: open
+    to: reconnecting
+    event: connection.lost
+    tests:
+    - tests/test_scan_sse.py
+  - id: N4
+    from: reconnecting
+    to: open
+    event: connection.retry
+    tests:
+    - tests/test_scan_sse.py
+  - id: N5
+    from: reconnecting
+    to: failed
+    event: connection.exhausted
+    tests:
+    - tests/test_scan_sse.py
+invariants:
+- id: no-silent-network-failure
+  statement: network failures surface an explicit error state, not a false success
+  enforcement: api_error
+  tests:
+  - tests/test_api_error_codes.py
+- id: terminal-sse-event
+  statement: every stream ends with an explicit terminal event; empty payload is not
+    success
+  enforcement: sse_terminal
+  tests:
+  - tests/test_scan_sse.py
+- id: default-timeout
+  statement: browser API requests have a timeout/AbortSignal
+  enforcement: dds_api_timeout
+  tests:
+  - tests/smoke/**/*.py
+events:
+- id: network.error
+  producer: transport
+  consumers:
+  - feedback_observability
+  ordering: per-request
+  tests:
+  - tests/test_api_error_codes.py

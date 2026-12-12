@@ -1,6 +1,26 @@
-# Aspects that must have an executable behavior contract before release.
 required_aspects:
-  - backup_restore
-  - startup_lifecycle
-  - supervisor_control
-  - scan_indexing
+- startup_lifecycle
+- supervisor_control
+- backup_restore
+- database_storage
+- scan_indexing
+- search_retrieval
+- documents_preview
+- dwg_viewer
+- auth_access
+- web_ui_shell
+- observability
+- release_deploy
+- platform_tooling
+- domain_contracts
+- platform_shared
+- network_transport
+- async_runtime
+- feedback_observability
+- concurrency_locks
+- database_queries
+- security_surface
+- ui_experience
+- dwg_quality
+- usage_scenarios
+- architecture_unification

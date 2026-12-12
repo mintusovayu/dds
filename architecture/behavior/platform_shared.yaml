@@ -1,0 +1,67 @@
+aspect: platform_shared
+version: 1
+commands:
+- id: cache.get
+  entrypoint: dds_core/application/progress_tracker.py
+  preconditions:
+  - cache.available
+  effects:
+  - cache.hit_or_miss
+  tests:
+  - tests/test_*cache*.py
+- id: pool.acquire
+  entrypoint: dds_core/infrastructure/connection_pool.py
+  preconditions:
+  - pool.ready
+  effects:
+  - connection.leased
+  tests:
+  - tests/test_*pool*.py
+  - tests/test_sqlite*.py
+state_machines:
+- id: resource
+  initial: idle
+  states:
+  - idle
+  - leased
+  - released
+  - failed
+  transitions:
+  - id: S1
+    from: idle
+    to: leased
+    event: resource.acquire
+    tests:
+    - tests/test_*pool*.py
+  - id: S2
+    from: leased
+    to: released
+    event: resource.release
+    tests:
+    - tests/test_*pool*.py
+  - id: S3
+    from: leased
+    to: failed
+    event: resource.error
+    tests:
+    - tests/test_*pool*.py
+invariants:
+- id: shared-no-cycles
+  statement: Shared utilities respect the inward dependency direction
+  enforcement: lint_imports
+  tests:
+  - tests/test_architecture_rules.py
+- id: resource-released
+  statement: Every leased connection/cache resource is released
+  enforcement: context_manager
+  tests:
+  - tests/test_*pool*.py
+  - tests/test_*cache*.py
+events:
+- id: resource.released
+  producer: platform_shared
+  consumers:
+  - telemetry
+  ordering: in-process
+  tests:
+  - tests/test_*pool*.py

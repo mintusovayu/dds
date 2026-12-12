@@ -65,6 +65,8 @@ def validate_contract(
         errors.append(f"{name}: version must be an integer")
     if not _items(contract.get("invariants")):
         errors.append(f"{name}: at least one invariant is required")
+    if not any(_items(contract.get(key)) for key in ("commands", "state_machines", "conditions")):
+        errors.append(f"{name}: at least one command/state machine/condition is required")
 
     command_ids: set[str] = set()
     for command in _items(contract.get("commands")):

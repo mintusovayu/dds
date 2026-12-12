@@ -1,0 +1,72 @@
+aspect: database_queries
+version: 1
+commands:
+- id: query.search
+  entrypoint: dds_core/infrastructure/fts5_search_backend.py
+  preconditions:
+  - query.valid
+  - index.ready
+  effects:
+  - rows.returned
+  tests:
+  - tests/test_query_plans.py
+  - tests/test_fts*.py
+- id: query.stats
+  entrypoint: dds_core/infrastructure/database.py::DatabaseManager
+  preconditions:
+  - db.readable
+  effects:
+  - stats.returned
+  tests:
+  - tests/test_query_plans.py
+state_machines:
+- id: query
+  initial: planning
+  states:
+  - planning
+  - executing
+  - completed
+  - failed
+  transitions:
+  - id: X1
+    from: planning
+    to: executing
+    event: query.plan
+    tests:
+    - tests/test_query_plans.py
+  - id: X2
+    from: executing
+    to: completed
+    event: query.result
+    tests:
+    - tests/test_fts*.py
+  - id: X3
+    from: executing
+    to: failed
+    event: query.error
+    tests:
+    - tests/test_query_plans.py
+invariants:
+- id: query-plan-indexed
+  statement: hot search/scan queries use declared indexes
+  enforcement: query_plan_gate
+  tests:
+  - tests/test_query_plans.py
+- id: fts-parity
+  statement: page_text and FTS counts/content stay in parity
+  enforcement: parity_check
+  tests:
+  - tests/test_fts*.py
+- id: bounded-results
+  statement: queries have explicit limits and pagination
+  enforcement: limit_contract
+  tests:
+  - tests/test_fts*.py
+events:
+- id: query.slow
+  producer: db_query
+  consumers:
+  - observability
+  ordering: per-query
+  tests:
+  - tests/test_query_plans.py

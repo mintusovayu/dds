@@ -1,0 +1,72 @@
+aspect: web_ui_shell
+version: 1
+commands:
+- id: page.render
+  entrypoint: dds_web/app_factory.py::create_app
+  preconditions:
+  - app.ready
+  - request.authorized
+  effects:
+  - html.rendered
+  tests:
+  - tests/test_frontend_*.py
+  - tests/smoke/**/*.py
+- id: static.serve
+  entrypoint: dds_web/app_factory.py
+  preconditions:
+  - asset.exists
+  effects:
+  - asset.served
+  tests:
+  - tests/test_frontend_*.py
+state_machines:
+- id: shell
+  initial: loading
+  states:
+  - loading
+  - ready
+  - empty
+  - error
+  transitions:
+  - id: U1
+    from: loading
+    to: ready
+    event: shell.ready
+    tests:
+    - tests/smoke/**/*.py
+  - id: U2
+    from: loading
+    to: empty
+    event: shell.empty
+    tests:
+    - tests/smoke/**/*.py
+  - id: U3
+    from: loading
+    to: error
+    event: shell.error
+    tests:
+    - tests/smoke/**/*.py
+invariants:
+- id: cache-busting
+  statement: All static assets are linked with build_hash cache busting
+  enforcement: template_global
+  tests:
+  - tests/test_frontend_*.py
+- id: theme-tokens
+  statement: Themes change tokens, not geometry
+  enforcement: css_tokens
+  tests:
+  - tests/smoke/**/*.py
+- id: no-store-auth
+  statement: 'Authenticated HTML/JSON carries no-store and Vary: Cookie'
+  enforcement: security_headers
+  tests:
+  - tests/test_security*.py
+events:
+- id: page.rendered
+  producer: web_shell
+  consumers:
+  - observability
+  ordering: per-request
+  tests:
+  - tests/smoke/**/*.py

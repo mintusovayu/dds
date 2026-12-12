@@ -1,0 +1,72 @@
+aspect: dwg_quality
+version: 1
+commands:
+- id: scene.validate
+  entrypoint: dds_core/domain/dwg_scene.py
+  preconditions:
+  - scene.loaded
+  effects:
+  - scene.valid_or_rejected
+  tests:
+  - tests/dwg/**/*.py
+  - tests/test_dwg_scene.py
+- id: scene.render
+  entrypoint: dds_web/routers/dwg.py
+  preconditions:
+  - scene.valid
+  effects:
+  - scene.rendered
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+state_machines:
+- id: quality
+  initial: extracted
+  states:
+  - extracted
+  - validated
+  - degraded
+  - rejected
+  transitions:
+  - id: DQ1
+    from: extracted
+    to: validated
+    event: quality.validate
+    tests:
+    - tests/dwg/**/*.py
+  - id: DQ2
+    from: extracted
+    to: degraded
+    event: quality.partial
+    tests:
+    - tests/test_dwg_scene.py
+  - id: DQ3
+    from: extracted
+    to: rejected
+    event: quality.invalid
+    tests:
+    - tests/dwg/**/*.py
+invariants:
+- id: scene-contract-complete
+  statement: every supported entity/table/underlay validates against the scene contract
+  enforcement: scene_schema
+  tests:
+  - tests/dwg/**/*.py
+- id: no-silent-geometry-loss
+  statement: unsupported DWG constructs fail visibly or are represented explicitly
+  enforcement: completeness_report
+  tests:
+  - tests/test_dwg_scene.py
+- id: color-gray-aligned
+  statement: color_gray stays index-aligned with entities through filtering/layout
+  enforcement: scene_transform
+  tests:
+  - tests/test_dwg_scene.py
+events:
+- id: dwg.quality.reported
+  producer: dwg_quality
+  consumers:
+  - viewer
+  - telemetry
+  ordering: per-document
+  tests:
+  - tests/dwg/**/*.py

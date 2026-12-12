@@ -1,0 +1,64 @@
+aspect: architecture_unification
+version: 1
+commands:
+- id: boundary.check
+  entrypoint: tools/check_quality_gates.py
+  preconditions:
+  - tree.loaded
+  effects:
+  - boundaries.valid
+  tests:
+  - tests/test_architecture_rules.py
+- id: contract.check
+  entrypoint: dds_web/context.py::APIContext
+  preconditions:
+  - app.ready
+  effects:
+  - dependencies.explicit
+  tests:
+  - tests/test_api_context_dependency.py
+state_machines:
+- id: architecture
+  initial: unchecked
+  states:
+  - unchecked
+  - valid
+  - violation
+  transitions:
+  - id: AR1
+    from: unchecked
+    to: valid
+    event: architecture.pass
+    tests:
+    - tests/test_architecture_rules.py
+  - id: AR2
+    from: unchecked
+    to: violation
+    event: architecture.fail
+    tests:
+    - tests/test_architecture_rules.py
+invariants:
+- id: layer-direction
+  statement: dependencies point inward only
+  enforcement: lint_imports
+  tests:
+  - tests/test_architecture_rules.py
+- id: contract-symmetry
+  statement: read-side and write-side document contracts stay symmetric
+  enforcement: interface_audit
+  tests:
+  - tests/test_architecture_rules.py
+- id: no-service-locator
+  statement: dependencies are explicit through context/DI
+  enforcement: di_contract
+  tests:
+  - tests/test_api_context_dependency.py
+events:
+- id: architecture.checked
+  producer: quality_gate
+  consumers:
+  - ci
+  - audit
+  ordering: per-run
+  tests:
+  - tests/test_architecture_rules.py

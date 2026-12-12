@@ -9,11 +9,15 @@
 ```text
 AGENTS.md                         — команды, gotchas, запреты
 architecture/aspects.yaml         — владение, entrypoints, tests, влияния
-architecture/behavior/*.yaml      — команды, автоматы, guards, locks, events
+architecture/behavior/*.yaml      — контракты для всех 25 аспектов
 tools/check_aspects.py            — полнота аспекта
 tools/check_behavior.py           — полнота поведения
 tools/agent_context.py            — контекстный пакет для агента
 ```
+
+`architecture/behavior/required.yaml` перечисляет все аспекты, для
+которых контракт обязателен; `check_behavior --check` проверяет
+наличие, transitions, locks, events и traceability.
 
 ## Роли
 

@@ -1,0 +1,59 @@
+aspect: platform_tooling
+version: 1
+commands:
+- id: gate.run
+  entrypoint: tools/check_quality_gates.py
+  preconditions:
+  - repo.clean_enough
+  effects:
+  - gates.reported
+  tests:
+  - tests/test_architecture_rules.py
+  - tests/test_aspect_catalog.py
+state_machines:
+- id: gate
+  initial: idle
+  states:
+  - idle
+  - running
+  - passed
+  - failed
+  transitions:
+  - id: G1
+    from: idle
+    to: running
+    event: gate.start
+    tests:
+    - tests/test_aspect_catalog.py
+  - id: G2
+    from: running
+    to: passed
+    event: gate.pass
+    tests:
+    - tests/test_aspect_catalog.py
+  - id: G3
+    from: running
+    to: failed
+    event: gate.fail
+    tests:
+    - tests/test_aspect_catalog.py
+invariants:
+- id: aspects-cover-runtime
+  statement: Every runtime file is claimed by an aspect
+  enforcement: check_aspects
+  tests:
+  - tests/test_aspect_catalog.py
+- id: behavior-required
+  statement: Every required aspect has a behavior contract
+  enforcement: check_behavior
+  tests:
+  - tests/test_behavior_catalog.py
+events:
+- id: gate.completed
+  producer: quality_gate
+  consumers:
+  - ci
+  - audit
+  ordering: per-run
+  tests:
+  - tests/test_aspect_catalog.py

@@ -1,0 +1,91 @@
+aspect: security_surface
+version: 1
+commands:
+- id: auth.authorize
+  entrypoint: dds_web/security.py
+  preconditions:
+  - request.valid
+  effects:
+  - decision.allow_or_deny
+  tests:
+  - tests/test_api_auth.py
+  - tests/test_supervisor_auth.py
+- id: security.headers
+  entrypoint: dds_web/security.py
+  preconditions:
+  - response.ready
+  effects:
+  - headers.applied
+  tests:
+  - tests/test_security*.py
+state_machines:
+- id: request
+  initial: anonymous
+  states:
+  - anonymous
+  - authenticated
+  - denied
+  transitions:
+  - id: SEC1
+    from: anonymous
+    to: authenticated
+    event: auth.login
+    tests:
+    - tests/test_api_auth.py
+  - id: SEC2
+    from: anonymous
+    to: denied
+    event: auth.deny
+    tests:
+    - tests/test_api_auth.py
+  - id: SEC3
+    from: authenticated
+    to: denied
+    event: auth.expired
+    tests:
+    - tests/test_api_auth.py
+invariants:
+- id: admin-fail-closed
+  statement: admin routes and supervisor mutations fail closed without authorization
+  enforcement: admin_guard
+  tests:
+  - tests/test_api_auth.py
+- id: no-secret-in-public-error
+  statement: errors/status do not expose secrets or paths to unauthenticated users
+  enforcement: public_error
+  tests:
+  - tests/test_api_error_codes.py
+- id: escape-output
+  statement: all user-controlled values are escaped in HTML text/attributes
+  enforcement: escape_contract
+  tests:
+  - tests/js/**/*.mjs
+- id: no-store
+  statement: authenticated responses are no-store and vary by cookie
+  enforcement: cache_policy
+  tests:
+  - tests/test_security*.py
+conditions:
+- id: request.policy
+  table:
+  - role: user
+    route: search
+    result: allow
+  - role: user
+    route: admin
+    result: deny-403
+  - role: admin
+    route: admin
+    result: allow
+  - role: anonymous
+    route: api
+    result: deny-401
+events:
+- id: security.denied
+  producer: security
+  consumers:
+  - audit
+  - observability
+  ordering: append-only
+  tests:
+  - tests/test_api_auth.py

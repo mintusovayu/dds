@@ -518,8 +518,8 @@
   coverage/logs. Каталог уменьшен с ~60 ГБ до ~16 ГБ.
 - Сохранены toolchains, testdata, `.dwg-samples`, release dist,
   актуальные reports и runtime data.
-- Добавлены `architecture/behavior/*.yaml` для startup, maintenance,
-  supervisor access и scan; `tools/check_behavior.py` и
+- Добавлены `architecture/behavior/*.yaml` для всех 25 аспектов;
+  `tools/check_behavior.py` и
   `tools/agent_context.py`; `docs/aspect-agent-protocol.md`;
   `AGENTS.md` protocol section.
 - Aspect gate теперь enforced: ownership, entrypoints, invariants,

@@ -1,0 +1,101 @@
+aspect: auth_access
+version: 1
+commands:
+- id: auth.login
+  entrypoint: dds_web/pages.py::login_submit
+  preconditions:
+  - credentials.present
+  - rate.allowed
+  effects:
+  - session.created
+  tests:
+  - tests/test_auth*.py
+  - tests/test_api_auth.py
+- id: auth.logout
+  entrypoint: dds_web/pages.py::logout
+  preconditions:
+  - session.present
+  effects:
+  - session.revoked
+  tests:
+  - tests/test_auth*.py
+- id: auth.change_password
+  entrypoint: dds_web/routers/auth.py
+  preconditions:
+  - session.authenticated
+  - old_password.valid
+  effects:
+  - password.updated
+  tests:
+  - tests/test_auth*.py
+state_machines:
+- id: session
+  initial: anonymous
+  states:
+  - anonymous
+  - authenticated
+  - expired
+  transitions:
+  - id: A1
+    from: anonymous
+    to: authenticated
+    event: auth.login
+    tests:
+    - tests/test_auth*.py
+  - id: A2
+    from: authenticated
+    to: anonymous
+    event: auth.logout
+    tests:
+    - tests/test_auth*.py
+  - id: A3
+    from: authenticated
+    to: expired
+    event: session.expired
+    tests:
+    - tests/test_auth*.py
+invariants:
+- id: fail-closed-admin
+  statement: Admin routes require an admin session; weak passwords are rejected
+  enforcement: admin_dependency
+  tests:
+  - tests/test_api_auth.py
+  - tests/test_auth*.py
+- id: no-admin-auto-login
+  statement: IP auto-login never grants an admin role without step-up
+  enforcement: auto_login_policy
+  tests:
+  - tests/test_auth*.py
+- id: csrf-same-site
+  statement: state-changing requests enforce SameSite/Origin policy
+  enforcement: origin_guard
+  tests:
+  - tests/test_security*.py
+conditions:
+- id: login.policy
+  table:
+  - ip: mapped
+    password: valid
+    role: user
+    result: allow
+  - ip: mapped
+    password: valid
+    role: admin
+    result: deny-step-up
+  - ip: mapped
+    password: invalid
+    role: any
+    result: deny-401
+  - ip: unknown
+    password: valid
+    role: user
+    result: allow
+events:
+- id: auth.session.created
+  producer: auth_service
+  consumers:
+  - audit
+  - observability
+  ordering: append-only
+  tests:
+  - tests/test_auth*.py

@@ -1,0 +1,77 @@
+aspect: ui_experience
+version: 1
+commands:
+- id: ui.render
+  entrypoint: dds_web/static/js/app.js
+  preconditions:
+  - dom.ready
+  effects:
+  - view.rendered
+  tests:
+  - tests/smoke/**/*.py
+- id: ui.state
+  entrypoint: dds_web/static/js/app_ui.js
+  preconditions:
+  - view.ready
+  effects:
+  - state.visible
+  tests:
+  - tests/js/**/*.mjs
+state_machines:
+- id: view
+  initial: loading
+  states:
+  - loading
+  - ready
+  - empty
+  - error
+  - partial
+  transitions:
+  - id: UX1
+    from: loading
+    to: ready
+    event: view.loaded
+    tests:
+    - tests/smoke/**/*.py
+  - id: UX2
+    from: loading
+    to: empty
+    event: view.empty
+    tests:
+    - tests/smoke/**/*.py
+  - id: UX3
+    from: loading
+    to: error
+    event: view.error
+    tests:
+    - tests/smoke/**/*.py
+  - id: UX4
+    from: loading
+    to: partial
+    event: view.partial
+    tests:
+    - tests/smoke/**/*.py
+invariants:
+- id: theme-tokens-only
+  statement: themes change tokens without changing geometry
+  enforcement: css_tokens
+  tests:
+  - tests/smoke/**/*.py
+- id: stateful-icon-contract
+  statement: stateful icon controls expose both glyph and aria state
+  enforcement: icon_contract
+  tests:
+  - tests/smoke/**/*.py
+- id: a11y-focus
+  statement: modals trap focus and return it; skip links target existing element
+  enforcement: a11y_contract
+  tests:
+  - tests/smoke/**/*.py
+events:
+- id: ui.state.changed
+  producer: ui
+  consumers:
+  - feedback_observability
+  ordering: in-process
+  tests:
+  - tests/smoke/**/*.py

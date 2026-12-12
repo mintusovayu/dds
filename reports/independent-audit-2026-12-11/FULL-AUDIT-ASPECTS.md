@@ -21,40 +21,42 @@ DWG/scan. Runtime-код в рамках аудита не менялся; ка�
 | 1 | `startup_lifecycle` | entrypoint, config, preflight, recovery, lifespan | yes |
 | 2 | `supervisor_control` | supervisor process/admin/maintenance UI | yes |
 | 3 | `backup_restore` | snapshot/compress/verify/restore/lock | yes |
-| 4 | `database_storage` | SQLite schema/migrations/repositories | no |
+| 4 | `database_storage` | SQLite schema/migrations/repositories | yes |
 | 5 | `scan_indexing` | scan phases/state/leases/indexer | yes |
-| 6 | `search_retrieval` | FTS5/query/ranking/snippets/tags | no |
-| 7 | `documents_preview` | card/metadata/relations/office/PDF | no |
-| 8 | `dwg_viewer` | DWG sidecar/scene/tiles/cache/viewer | no |
-| 9 | `auth_access` | users/sessions/password policy | no |
-| 10 | `web_ui_shell` | FastAPI web shell/templates/static | no |
-| 11 | `observability` | metrics/health/telemetry/logs | no |
-| 12 | `release_deploy` | release archive/target/deploy | no |
-| 13 | `platform_tooling` | CLI/checks/governance | no |
-| 14 | `domain_contracts` | domain models/protocols/events | no |
-| 15 | `platform_shared` | shared caches/helpers/pools | no |
-| 16 | `network_transport` | HTTP/SSE/WS/proxy/timeouts | no |
-| 17 | `async_runtime` | event loop/executors/processes/timeouts | no |
-| 18 | `feedback_observability` | progress/status/errors/loading/SSE | no |
-| 19 | `concurrency_locks` | maintenance/scan/cache/leader locks | no |
-| 20 | `database_queries` | tables/indexes/query plans/FTS parity | no |
-| 21 | `security_surface` | auth/CSRF/headers/token/secrets/path | no |
-| 22 | `ui_experience` | tokens/layout/loading/empty/error/a11y | no |
-| 23 | `dwg_quality` | reader completeness/geometry/quality | no |
-| 24 | `usage_scenarios` | admin/user journeys | no |
-| 25 | `architecture_unification` | layers/interfaces/models/symmetry | no |
+| 6 | `search_retrieval` | FTS5/query/ranking/snippets/tags | yes |
+| 7 | `documents_preview` | card/metadata/relations/office/PDF | yes |
+| 8 | `dwg_viewer` | DWG sidecar/scene/tiles/cache/viewer | yes |
+| 9 | `auth_access` | users/sessions/password policy | yes |
+| 10 | `web_ui_shell` | FastAPI web shell/templates/static | yes |
+| 11 | `observability` | metrics/health/telemetry/logs | yes |
+| 12 | `release_deploy` | release archive/target/deploy | yes |
+| 13 | `platform_tooling` | CLI/checks/governance | yes |
+| 14 | `domain_contracts` | domain models/protocols/events | yes |
+| 15 | `platform_shared` | shared caches/helpers/pools | yes |
+| 16 | `network_transport` | HTTP/SSE/WS/proxy/timeouts | yes |
+| 17 | `async_runtime` | event loop/executors/processes/timeouts | yes |
+| 18 | `feedback_observability` | progress/status/errors/loading/SSE | yes |
+| 19 | `concurrency_locks` | maintenance/scan/cache/leader locks | yes |
+| 20 | `database_queries` | tables/indexes/query plans/FTS parity | yes |
+| 21 | `security_surface` | auth/CSRF/headers/token/secrets/path | yes |
+| 22 | `ui_experience` | tokens/layout/loading/empty/error/a11y | yes |
+| 23 | `dwg_quality` | reader completeness/geometry/quality | yes |
+| 24 | `usage_scenarios` | admin/user journeys | yes |
+| 25 | `architecture_unification` | layers/interfaces/models/symmetry | yes |
 
 Проверки каталога:
 
 ```text
 aspects OK: 25 aspects, every scoped file claimed
-behavior OK: 4 contracts
+behavior OK: 25 contracts
 ```
 
-`behavior` contracts пока покрывают четыре критичных аспекта:
-startup, supervisor, backup/restore, scan. Остальные аспекты имеют
-entrypoints, invariants и tests, но behavior-контракт нужно добавить
-следующим этапом.
+`behavior` contracts теперь есть для **всех 25 аспектов**; они
+перечислены в `architecture/behavior/required.yaml` и проверяются
+`tools/check_behavior.py --check`. Контракт фиксирует baseline
+поведения и traceability, но не заменяет тесты: часть контрактов
+(особенно scan/network/async) требует синхронизации с кодом в рамках
+P1-исправлений.
 
 ## Requested dimensions → aspects
 
@@ -240,28 +242,28 @@ LAN-IP, получает admin-доступ к settings/scan/DB.
 | startup_lifecycle | yes | yes | coverage good; no-backup policy tested |
 | supervisor_control | yes | yes | retry/max-restarts and proxy timeout gaps |
 | backup_restore | yes | yes | P0 WAL preservation; lock identity |
-| database_storage | yes | no | indexes/transactions/pool debt |
+| database_storage | yes | yes | indexes/transactions/pool debt |
 | scan_indexing | yes | yes | heartbeat/terminal/cancel/SSE gaps |
-| search_retrieval | yes | no | FTS title/body parity, dedup |
-| documents_preview | yes | no | XSS attribute, preview fallback |
-| dwg_viewer | yes | no | color_gray, limits, cache, truncation |
-| auth_access | yes | no | auto-login admin, brute-force |
-| web_ui_shell | yes | no | supervisor headers/cache, monitor |
-| observability | yes | no | span/body/shutdown telemetry |
-| release_deploy | yes | no | plaintext passwords in scripts |
-| platform_tooling | yes | no | quality gates present |
-| domain_contracts | yes | no | layer contracts enforced |
-| platform_shared | yes | no | shared utilities unowned only by aspect |
-| network_transport | yes | no | needs behavior contract and timeout |
-| async_runtime | yes | no | needs timeout/cancellation contract |
-| feedback_observability | yes | no | needs operation state tests |
-| concurrency_locks | yes | no | needs lock ordering/identity tests |
-| database_queries | yes | no | needs query-plan/FTS parity tests |
-| security_surface | yes | no | needs policy DMN/tests |
-| ui_experience | yes | no | needs a11y/error-state tests |
-| dwg_quality | yes | no | needs completeness contract |
-| usage_scenarios | yes | no | admin/user journeys need explicit matrix |
-| architecture_unification | yes | no | layer rules pass; contract symmetry partial |
+| search_retrieval | yes | yes | FTS title/body parity, dedup |
+| documents_preview | yes | yes | XSS attribute, preview fallback |
+| dwg_viewer | yes | yes | color_gray, limits, cache, truncation |
+| auth_access | yes | yes | auto-login admin, brute-force |
+| web_ui_shell | yes | yes | supervisor headers/cache, monitor |
+| observability | yes | yes | span/body/shutdown telemetry |
+| release_deploy | yes | yes | plaintext passwords in scripts |
+| platform_tooling | yes | yes | quality gates present |
+| domain_contracts | yes | yes | layer contracts enforced |
+| platform_shared | yes | yes | shared utilities unowned only by aspect |
+| network_transport | yes | yes | contract present; needs timeout enforcement |
+| async_runtime | yes | yes | contract present; needs cancellation enforcement |
+| feedback_observability | yes | yes | contract present; needs operation-state tests |
+| concurrency_locks | yes | yes | contract present; needs lock identity tests |
+| database_queries | yes | yes | contract present; needs query-plan/FTS parity tests |
+| security_surface | yes | yes | contract present; needs policy tests |
+| ui_experience | yes | yes | contract present; needs a11y/error-state tests |
+| dwg_quality | yes | yes | contract present; needs completeness enforcement |
+| usage_scenarios | yes | yes | contract present; needs journey matrix tests |
+| architecture_unification | yes | yes | contract present; layer rules pass; symmetry partial |
 
 ## Recommended remediation order
 
@@ -282,10 +284,10 @@ LAN-IP, получает admin-доступ к settings/scan/DB.
 
 ```text
 aspects OK: 25 aspects, every scoped file claimed
-behavior OK: 4 contracts
+behavior OK: 25 contracts
 pytest tests/test_aspect_catalog.py tests/test_behavior_catalog.py: 10 passed
 quality gates: PASS
 ```
 
-Полный pytest после расширения каталога — см. отдельный прогон
-`pytest-full-audit-25.log`; аудит не менял runtime-код.
+Полный pytest после добавления контрактов: **1842 passed, 4 skipped,
+8 warnings** (`pytest-all-behavior.log`). Аудит не менял runtime-код.

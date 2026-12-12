@@ -1,0 +1,91 @@
+aspect: usage_scenarios
+version: 1
+commands:
+- id: user.login
+  entrypoint: dds_web/pages.py::login_submit
+  preconditions:
+  - credentials.present
+  effects:
+  - session.created
+  tests:
+  - tests/smoke/test_smoke_playwright.py
+- id: admin.maintenance
+  entrypoint: dds_web/templates/supervisor_maintenance.html
+  preconditions:
+  - admin.session
+  - action.token
+  effects:
+  - maintenance.action
+  tests:
+  - tests/smoke/test_supervisor_playwright.py
+  - tests/test_system_api.py
+state_machines:
+- id: journey
+  initial: entry
+  states:
+  - entry
+  - action
+  - feedback
+  - done
+  - error
+  transitions:
+  - id: US1
+    from: entry
+    to: action
+    event: journey.start
+    tests:
+    - tests/smoke/test_smoke_playwright.py
+  - id: US2
+    from: action
+    to: feedback
+    event: journey.submit
+    tests:
+    - tests/smoke/test_smoke_playwright.py
+  - id: US3
+    from: feedback
+    to: done
+    event: journey.success
+    tests:
+    - tests/smoke/test_smoke_playwright.py
+  - id: US4
+    from: feedback
+    to: error
+    event: journey.error
+    tests:
+    - tests/smoke/test_p2_ux.py
+invariants:
+- id: admin-only-actions
+  statement: admin-only controls are hidden/denied for regular users
+  enforcement: role_ui
+  tests:
+  - tests/test_api_auth.py
+- id: empty-error-loading
+  statement: each main scenario has explicit loading, empty and error feedback
+  enforcement: ux_state_matrix
+  tests:
+  - tests/smoke/test_p2_ux.py
+- id: no-admin-recovery-control
+  statement: regular users never see an actionable DB recovery control
+  enforcement: role_ui
+  tests:
+  - tests/smoke/test_p2_ux.py
+conditions:
+- id: scenario.access
+  table:
+  - role: user
+    scenario: search
+    result: allow
+  - role: user
+    scenario: maintenance
+    result: deny-403
+  - role: admin
+    scenario: maintenance
+    result: allow
+events:
+- id: journey.completed
+  producer: ui
+  consumers:
+  - feedback_observability
+  ordering: per-session
+  tests:
+  - tests/smoke/test_smoke_playwright.py

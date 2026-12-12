@@ -1,0 +1,101 @@
+aspect: dwg_viewer
+version: 1
+commands:
+- id: dwg.scene
+  entrypoint: dds_web/routers/dwg.py
+  preconditions:
+  - document.dwg
+  - sidecar.available
+  effects:
+  - scene.validated
+  tests:
+  - tests/test_dwg*.py
+  - tests/dwg/**/*.py
+  lock: scene_cache
+- id: dwg.tiles
+  entrypoint: dds_web/routers/dwg.py
+  preconditions:
+  - scene.ready
+  - viewport.valid
+  effects:
+  - tiles.returned
+  tests:
+  - tests/test_dwg*.py
+  lock: scene_cache
+state_machines:
+- id: viewer
+  initial: empty
+  states:
+  - empty
+  - extracting
+  - rendering
+  - ready
+  - partial
+  - failed
+  transitions:
+  - id: W1
+    from: empty
+    to: extracting
+    event: dwg.open
+    tests:
+    - tests/smoke/test_dwg_viewer.py
+  - id: W2
+    from: extracting
+    to: rendering
+    event: scene.extracted
+    tests:
+    - tests/test_dwg_router.py
+  - id: W3
+    from: rendering
+    to: ready
+    event: render.complete
+    tests:
+    - tests/smoke/test_dwg_viewer.py
+  - id: W4
+    from: rendering
+    to: partial
+    event: scene.truncated
+    tests:
+    - tests/test_dwg_scene.py
+  - id: W5
+    from: rendering
+    to: failed
+    event: render.error
+    tests:
+    - tests/test_dwg_router.py
+invariants:
+- id: scene-contract
+  statement: Scene JSON validates against the documented DWG scene contract
+  enforcement: scene_schema
+  tests:
+  - tests/test_dwg_scene.py
+  - tests/dwg/**/*.py
+- id: cache-addressed
+  statement: DWG cache is addressed by content hash and extractor version
+  enforcement: cache_key
+  tests:
+  - tests/test_dwg_cache.py
+  - tests/test_dwg_scene_cache.py
+- id: truncation-visible
+  statement: truncated scenes expose a visible partial-result state
+  enforcement: truncated_flag
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+locks:
+- id: scene_cache
+  scope: scene-cache
+  order: 40
+  stale_after: 5m
+  release: finally
+  tests:
+  - tests/test_dwg_cache.py
+  - tests/test_dwg_scene_cache.py
+events:
+- id: dwg.scene.ready
+  producer: dwg_scene_service
+  consumers:
+  - viewer
+  - telemetry
+  ordering: per-document
+  tests:
+  - tests/test_dwg_router.py

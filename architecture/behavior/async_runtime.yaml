@@ -1,0 +1,85 @@
+aspect: async_runtime
+version: 1
+commands:
+- id: task.submit
+  entrypoint: dds_web/lifespan.py::create_app_with_lifespan
+  preconditions:
+  - loop.ready
+  - pool.available
+  effects:
+  - task.queued
+  tests:
+  - tests/test_process_runner_timeout.py
+- id: task.cancel
+  entrypoint: dds_core/application/async_utils.py
+  preconditions:
+  - task.running
+  effects:
+  - task.cancelled
+  tests:
+  - tests/test_process_runner_timeout.py
+state_machines:
+- id: task
+  initial: queued
+  states:
+  - queued
+  - running
+  - succeeded
+  - failed
+  - cancelled
+  - timed_out
+  transitions:
+  - id: T1
+    from: queued
+    to: running
+    event: task.start
+    tests:
+    - tests/test_process_runner_timeout.py
+  - id: T2
+    from: running
+    to: succeeded
+    event: task.complete
+    tests:
+    - tests/test_preview_concurrency.py
+  - id: T3
+    from: running
+    to: failed
+    event: task.error
+    tests:
+    - tests/test_process_runner_timeout.py
+  - id: T4
+    from: running
+    to: cancelled
+    event: task.cancel
+    tests:
+    - tests/test_process_runner_timeout.py
+  - id: T5
+    from: running
+    to: timed_out
+    event: task.timeout
+    tests:
+    - tests/test_process_runner_timeout.py
+invariants:
+- id: no-blocking-event-loop
+  statement: blocking DB/render work runs outside the event loop
+  enforcement: executor_boundary
+  tests:
+  - tests/test_preview_concurrency.py
+- id: timeout-cancels-work
+  statement: timeouts terminate or cancel work and release resources
+  enforcement: timeout_guard
+  tests:
+  - tests/test_process_runner_timeout.py
+- id: shutdown-closes-resources
+  statement: shutdown closes pools, DB and background tasks in finally
+  enforcement: shutdown_runtime
+  tests:
+  - tests/test_bootstrap_lifecycle.py
+events:
+- id: task.state.changed
+  producer: async_runtime
+  consumers:
+  - feedback_observability
+  ordering: in-process
+  tests:
+  - tests/test_process_runner_timeout.py

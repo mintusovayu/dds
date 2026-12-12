@@ -1,0 +1,80 @@
+aspect: feedback_observability
+version: 1
+commands:
+- id: operation.start
+  entrypoint: dds_web/database_operations.py
+  preconditions:
+  - operation.valid
+  effects:
+  - operation.running
+  tests:
+  - tests/test_system_api.py
+  - tests/test_supervisor.py
+- id: operation.progress
+  entrypoint: dds_web/runtime_snapshot.py
+  preconditions:
+  - operation.running
+  effects:
+  - progress.visible
+  tests:
+  - tests/test_system_api.py
+state_machines:
+- id: operation
+  initial: idle
+  states:
+  - idle
+  - running
+  - succeeded
+  - failed
+  - cancelled
+  transitions:
+  - id: F1
+    from: idle
+    to: running
+    event: operation.start
+    tests:
+    - tests/test_supervisor.py
+  - id: F2
+    from: running
+    to: succeeded
+    event: operation.complete
+    tests:
+    - tests/test_system_api.py
+  - id: F3
+    from: running
+    to: failed
+    event: operation.error
+    tests:
+    - tests/test_supervisor.py
+  - id: F4
+    from: running
+    to: cancelled
+    event: operation.cancel
+    tests:
+    - tests/test_system_api.py
+invariants:
+- id: every-long-op-visible
+  statement: every long DB operation exposes stage/progress/error
+  enforcement: operation_registry
+  tests:
+  - tests/test_system_api.py
+- id: public-status-no-leak
+  statement: public status exposes no paths/schema/counts
+  enforcement: public_snapshot
+  tests:
+  - tests/test_system_api.py
+- id: feedback-terminal
+  statement: loading, empty, error and success states are explicit for every operation
+  enforcement: ui_state_contract
+  tests:
+  - tests/smoke/**/*.py
+events:
+- id: operation.changed
+  producer: operations
+  consumers:
+  - supervisor
+  - ui
+  - telemetry
+  ordering: append-only
+  tests:
+  - tests/test_supervisor.py

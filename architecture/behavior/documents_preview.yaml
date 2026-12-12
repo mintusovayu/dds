@@ -1,0 +1,88 @@
+aspect: documents_preview
+version: 1
+commands:
+- id: document.card
+  entrypoint: dds_web/routers/documents.py
+  preconditions:
+  - document.exists
+  effects:
+  - card.returned
+  tests:
+  - tests/test_document*.py
+- id: document.preview
+  entrypoint: dds_web/routers/documents.py
+  preconditions:
+  - document.exists
+  - preview.supported
+  effects:
+  - preview.rendered_or_fallback
+  tests:
+  - tests/test_office*.py
+  - tests/test_native*.py
+  - tests/test_preview*.py
+state_machines:
+- id: preview
+  initial: idle
+  states:
+  - idle
+  - resolving
+  - rendering
+  - ready
+  - fallback
+  - failed
+  transitions:
+  - id: P1
+    from: idle
+    to: resolving
+    event: preview.open
+    tests:
+    - tests/test_preview*.py
+  - id: P2
+    from: resolving
+    to: rendering
+    event: preview.supported
+    tests:
+    - tests/test_office*.py
+  - id: P3
+    from: rendering
+    to: ready
+    event: render.complete
+    tests:
+    - tests/test_preview*.py
+  - id: P4
+    from: resolving
+    to: fallback
+    event: preview.unsupported
+    tests:
+    - tests/test_native*.py
+  - id: P5
+    from: resolving
+    to: failed
+    event: preview.error
+    tests:
+    - tests/test_preview*.py
+invariants:
+- id: document-read-only
+  statement: Preview and document card never mutate source documents
+  enforcement: read_only_repository
+  tests:
+  - tests/test_document*.py
+- id: office-fallback
+  statement: DOC/DOCX/XLS/XLSX preview has an explicit fallback or error contract
+  enforcement: office_preview_contract
+  tests:
+  - tests/test_office*.py
+- id: attribute-escaped
+  statement: file and layer names are escaped for HTML attributes
+  enforcement: escape_attr
+  tests:
+  - tests/js/**/*.mjs
+events:
+- id: preview.ready
+  producer: preview_service
+  consumers:
+  - ui
+  - telemetry
+  ordering: per-document
+  tests:
+  - tests/test_preview*.py

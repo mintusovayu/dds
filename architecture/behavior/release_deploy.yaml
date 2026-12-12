@@ -1,0 +1,94 @@
+aspect: release_deploy
+version: 1
+commands:
+- id: release.build
+  entrypoint: tools/dds_release.py build
+  preconditions:
+  - version.consistent
+  - tree.known
+  effects:
+  - archive.built
+  tests:
+  - tests/test_release*.py
+- id: release.verify
+  entrypoint: tools/dds_release.py verify
+  preconditions:
+  - archive.exists
+  effects:
+  - archive.verified
+  tests:
+  - tests/test_release*.py
+  - tests/test_release_clean_install.py
+- id: target.deploy
+  entrypoint: tools/target_prepare_windows.ps1
+  preconditions:
+  - target.reachable
+  - archive.verified
+  effects:
+  - deployment.applied
+  tests:
+  - tests/test_windows_scripts.py
+state_machines:
+- id: release
+  initial: source
+  states:
+  - source
+  - built
+  - verified
+  - archived
+  - failed
+  transitions:
+  - id: R1
+    from: source
+    to: built
+    event: release.build
+    tests:
+    - tests/test_release*.py
+  - id: R2
+    from: built
+    to: verified
+    event: release.verify
+    tests:
+    - tests/test_release*.py
+  - id: R3
+    from: verified
+    to: archived
+    event: release.archive
+    tests:
+    - tests/test_release*.py
+  - id: R4
+    from: built
+    to: failed
+    event: release.error
+    tests:
+    - tests/test_release*.py
+invariants:
+- id: runtime-only
+  statement: Release archive contains only runtime files and passes clean-install
+  enforcement: release_manifest
+  tests:
+  - tests/test_release_clean_install.py
+- id: windows-portable
+  statement: Windows scripts and runtime imports are portable
+  enforcement: windows_prepare
+  tests:
+  - tests/test_windows_scripts.py
+- id: version-consistent
+  statement: APP_VERSION and pyproject version match archive name
+  enforcement: version_gate
+  tests:
+  - tests/test_version_consistency.py
+- id: no-plaintext-secret
+  statement: install scripts do not persist plaintext admin passwords
+  enforcement: secret_scan
+  tests:
+  - tests/test_release*.py
+events:
+- id: release.verified
+  producer: release_manager
+  consumers:
+  - target
+  - audit
+  ordering: append-only
+  tests:
+  - tests/test_release*.py

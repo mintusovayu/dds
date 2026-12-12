@@ -1,0 +1,94 @@
+aspect: database_storage
+version: 1
+commands:
+- id: schema.migrate
+  entrypoint: dds_core/infrastructure/database.py::DatabaseManager.initialize
+  preconditions:
+  - db.reachable
+  - schema.known
+  effects:
+  - schema.current
+  tests:
+  - tests/test_database*.py
+  - tests/test_schema*.py
+- id: repository.read
+  entrypoint: dds_core/domain/repositories.py::IDocumentRepository
+  preconditions:
+  - repo.ready
+  effects:
+  - documents.returned
+  tests:
+  - tests/test_sqlite*.py
+- id: repository.write
+  entrypoint: dds_core/domain/repositories.py::IIndexWriter
+  preconditions:
+  - repo.ready
+  - write.owner
+  effects:
+  - documents.persisted
+  tests:
+  - tests/test_sqlite_index_writer.py
+state_machines:
+- id: schema
+  initial: uninitialized
+  states:
+  - uninitialized
+  - current
+  - migrating
+  - failed
+  transitions:
+  - id: D1
+    from: uninitialized
+    to: migrating
+    event: schema.initialize
+    tests:
+    - tests/test_database*.py
+  - id: D2
+    from: migrating
+    to: current
+    event: migration.complete
+    tests:
+    - tests/test_database*.py
+  - id: D3
+    from: migrating
+    to: failed
+    event: migration.error
+    tests:
+    - tests/test_database*.py
+  - id: D4
+    from: current
+    to: migrating
+    event: schema.upgrade
+    tests:
+    - tests/test_database*.py
+invariants:
+- id: schema-versioned
+  statement: Schema changes go through migrations and CURRENT_SCHEMA_VERSION
+  enforcement: migration_gate
+  tests:
+  - tests/test_database*.py
+  - tests/test_schema*.py
+- id: single-writer
+  statement: Only one writer owns a DB write transaction
+  enforcement: sqlite_write_lock
+  tests:
+  - tests/test_sqlite*.py
+  - tests/test_instance_lock.py
+locks:
+- id: db_write
+  scope: sqlite
+  order: 30
+  stale_after: 30s
+  release: finally
+  tests:
+  - tests/test_sqlite*.py
+  - tests/test_instance_lock.py
+events:
+- id: schema.migrated
+  producer: database
+  consumers:
+  - startup
+  - observability
+  ordering: append-only
+  tests:
+  - tests/test_database*.py

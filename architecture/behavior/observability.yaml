@@ -1,0 +1,80 @@
+aspect: observability
+version: 1
+commands:
+- id: health.read
+  entrypoint: dds_web/routers/system.py
+  preconditions:
+  - app.started
+  effects:
+  - public_health.returned
+  tests:
+  - tests/test_observability*.py
+  - tests/test_system_api.py
+- id: telemetry.stream
+  entrypoint: dds_web/routers/system.py
+  preconditions:
+  - telemetry.authorized
+  - shutdown.inactive
+  effects:
+  - events.streamed
+  tests:
+  - tests/test_telemetry_sse_load.py
+state_machines:
+- id: health
+  initial: starting
+  states:
+  - starting
+  - ready
+  - degraded
+  - failed
+  - stopping
+  transitions:
+  - id: O1
+    from: starting
+    to: ready
+    event: startup.ready
+    tests:
+    - tests/test_observability*.py
+  - id: O2
+    from: ready
+    to: degraded
+    event: health.degraded
+    tests:
+    - tests/test_observability*.py
+  - id: O3
+    from: ready
+    to: stopping
+    event: shutdown.begin
+    tests:
+    - tests/test_bootstrap_lifecycle.py
+  - id: O4
+    from: degraded
+    to: failed
+    event: health.fatal
+    tests:
+    - tests/test_observability*.py
+invariants:
+- id: public-ready-no-leak
+  statement: Public readiness does not expose paths, schema or document counts
+  enforcement: public_snapshot
+  tests:
+  - tests/test_system_api.py
+- id: startup-status-atomic
+  statement: Startup status is written atomically
+  enforcement: atomic_write
+  tests:
+  - tests/test_startup_*.py
+- id: telemetry-stops
+  statement: Telemetry stream observes shutdown_event
+  enforcement: shutdown_event
+  tests:
+  - tests/test_telemetry_sse_load.py
+events:
+- id: health.changed
+  producer: runtime_snapshot
+  consumers:
+  - supervisor
+  - telemetry
+  ordering: append-only
+  tests:
+  - tests/test_observability*.py

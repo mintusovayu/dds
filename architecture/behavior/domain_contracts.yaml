@@ -1,0 +1,58 @@
+aspect: domain_contracts
+version: 1
+commands:
+- id: domain.model
+  entrypoint: dds_core/domain/models.py
+  preconditions:
+  - model.valid
+  effects:
+  - model.immutable
+  tests:
+  - tests/test_event_model.py
+- id: domain.event
+  entrypoint: dds_core/domain/events.py
+  preconditions:
+  - event.valid
+  effects:
+  - event.published
+  tests:
+  - tests/test_event*.py
+state_machines:
+- id: document
+  initial: draft
+  states:
+  - draft
+  - indexed
+  - deleted
+  transitions:
+  - id: M1
+    from: draft
+    to: indexed
+    event: document.indexed
+    tests:
+    - tests/test_event_model.py
+  - id: M2
+    from: indexed
+    to: deleted
+    event: document.deleted
+    tests:
+    - tests/test_event_model.py
+invariants:
+- id: domain-no-io
+  statement: Domain modules do not import infrastructure or web layers
+  enforcement: lint_imports
+  tests:
+  - tests/test_architecture_rules.py
+- id: event-immutable
+  statement: Domain events are immutable and typed
+  enforcement: frozen_event
+  tests:
+  - tests/test_event*.py
+events:
+- id: domain.event
+  producer: domain
+  consumers:
+  - application
+  ordering: in-process
+  tests:
+  - tests/test_event*.py

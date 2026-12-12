@@ -1,0 +1,90 @@
+aspect: search_retrieval
+version: 1
+commands:
+- id: search.run
+  entrypoint: dds_core/application/search/engine.py::SearchEngine.search
+  preconditions:
+  - query.valid
+  - db.ready
+  effects:
+  - results.ranked
+  - snippets.server_side
+  tests:
+  - tests/test_search*.py
+  - tests/test_fts*.py
+- id: search.suggest
+  entrypoint: dds_web/routers/search.py
+  preconditions:
+  - query.prefix
+  effects:
+  - suggestions.returned
+  tests:
+  - tests/test_search*.py
+  - tests/test_tag*.py
+state_machines:
+- id: query
+  initial: idle
+  states:
+  - idle
+  - parsing
+  - searching
+  - completed
+  - failed
+  transitions:
+  - id: Q1
+    from: idle
+    to: parsing
+    event: query.submit
+    tests:
+    - tests/test_search*.py
+  - id: Q2
+    from: parsing
+    to: searching
+    event: query.valid
+    tests:
+    - tests/test_search*.py
+  - id: Q3
+    from: searching
+    to: completed
+    event: query.result
+    tests:
+    - tests/test_fts*.py
+  - id: Q4
+    from: parsing
+    to: failed
+    event: query.invalid
+    tests:
+    - tests/test_search*.py
+  - id: Q5
+    from: searching
+    to: failed
+    event: query.error
+    tests:
+    - tests/test_search*.py
+invariants:
+- id: snippet-server
+  statement: Highlight terms are extracted on the server and never parsed from FTS
+    markers by JS
+  enforcement: snippet_builder
+  tests:
+  - tests/test_highlight*.py
+- id: fts-parity
+  statement: public search and page FTS stay in parity with page_text
+  enforcement: parity_check
+  tests:
+  - tests/test_fts*.py
+  - tests/test_system_api.py
+- id: filter-dedup
+  statement: module filters do not duplicate documents or inflate totals
+  enforcement: distinct_query
+  tests:
+  - tests/test_search*.py
+events:
+- id: search.completed
+  producer: search_engine
+  consumers:
+  - ui
+  - observability
+  ordering: per-query
+  tests:
+  - tests/test_search*.py
