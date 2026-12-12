@@ -161,6 +161,8 @@ def client_ip(request: Any, settings: SecuritySettings | None = None) -> str:
     if direct in _LOOPBACK_HOSTS:
         expected = os.environ.get("DDS_SUPERVISOR_CLIENT_IP_SECRET", "")
         supplied = str(headers.get("X-DDS-Client-IP-Secret", "") or "")
+        if os.environ.get("DDS_SUPERVISOR_CHILD") == "1" and not expected:
+            return direct
         if expected and not hmac.compare_digest(supplied, expected):
             return direct
         internal = _valid_ip(str(headers.get(_INTERNAL_CLIENT_IP_HEADER, "") or ""))

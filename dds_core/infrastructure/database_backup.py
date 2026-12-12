@@ -315,6 +315,7 @@ def _create_compressed_backup_locked(
         stamp = f"{stamp}_{suffix}"
     plain = directory / f".dds_backup_{stamp}.db"
     compressed = directory / f"dds_backup_{stamp}.db.xz"
+    part = compressed.with_name(f"{compressed.stem}.part.xz")
     if progress is not None:
         progress("snapshot", 0, max(1, source_size))
     copy_database(
@@ -342,7 +343,7 @@ def _create_compressed_backup_locked(
             raise RuntimeError("Проверка SQLite-снимка не прошла quick_check")
         result_path = compress_database(
             str(plain),
-            str(compressed),
+            str(part),
             progress=progress,
             timeout_seconds=compress_timeout_seconds,
         )
@@ -359,11 +360,12 @@ def _create_compressed_backup_locked(
                     raise RuntimeError("Проверка сжатого backup не прошла quick_check")
             finally:
                 check_path.unlink(missing_ok=True)
-        compressed_path = Path(result_path)
+        os.replace(part, compressed)
+        compressed_path = compressed
         compressed_size = compressed_path.stat().st_size
         meta = {
             "source": str(source_path),
-            "backup": str(result_path),
+            "backup": str(compressed),
             "created_at": stamp,
             "schema_version": checked.get("schema_version"),
             "documents": checked.get("documents"),
@@ -380,13 +382,14 @@ def _create_compressed_backup_locked(
                 else ("zstd" if compressed_path.suffix == ".zst" else "gzip")
             ),
         }
-        _write_json_atomic(_metadata_path(result_path), meta)
+        _write_json_atomic(_metadata_path(compressed), meta)
         removed = prune_backups(directory, keep)
         if removed:
             meta["pruned_backups"] = removed
-            _write_json_atomic(_metadata_path(result_path), meta)
+            _write_json_atomic(_metadata_path(compressed), meta)
         return meta
     except BaseException:
+        part.unlink(missing_ok=True)
         compressed.unlink(missing_ok=True)
         raise
     finally:

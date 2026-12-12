@@ -146,6 +146,16 @@ invariants:
   enforcement: compressed_cleanup
   tests:
   - tests/test_db_recovery.py
+- id: restore-sidecar-order
+  statement: old WAL/SHM are removed before the main file is replaced
+  enforcement: _restore_sidecars before os.replace
+  tests:
+  - tests/test_restore_preserves_wal.py
+- id: backup-part-atomic
+  statement: compressed backup is published from a .part file only after verification
+  enforcement: os.replace(part, compressed)
+  tests:
+  - tests/test_db_recovery.py
 locks:
 - id: maintenance
   scope: db_directory

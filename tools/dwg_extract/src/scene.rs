@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 58;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 68;
 pub const SCENE_GEOMETRY_KINDS: [&str; 12] = [
     "line",
     "polyline",
@@ -1068,7 +1068,7 @@ pub(super) fn collect(
         return;
     }
     if let EntityType::Table(table) = entity {
-        table::collect_table(doc, table, space, layout, block_path, out);
+        table::collect_table(doc, table, space, layout, block_path, depth, host_path, out);
         return;
     }
     if let EntityType::Dimension(dimension) = entity {
@@ -1553,7 +1553,7 @@ pub fn extract_scene_file_layout(
         let layout = layout_name(&record.name, record.handle.value(), &names);
         for entity in doc.entities_in_block(&record.name) {
             if let EntityType::Viewport(viewport) = entity {
-                if viewport.id == 1 || !viewport.status.is_on || viewport.status.is_off {
+                if !viewport.status.is_on || viewport.status.is_off {
                     continue;
                 }
                 let vp = PaperViewport {
@@ -2091,7 +2091,16 @@ mod tests {
             .push(acadrust::entities::CellRange::new(0, 0, 0, 1));
         let mut out = Vec::new();
         let doc = acadrust::CadDocument::new();
-        table::collect_table(&doc, &table, "paper", "Layout1", &[], &mut out);
+        table::collect_table(
+            &doc,
+            &table,
+            "paper",
+            "Layout1",
+            &[],
+            0,
+            std::path::Path::new(""),
+            &mut out,
+        );
         let rects: Vec<_> = out.iter().filter(|entity| entity.kind == "TABLE").collect();
         assert_eq!(rects.len(), 3);
         assert!(rects.iter().any(|entity| {
@@ -2110,7 +2119,16 @@ mod tests {
         table.rows[0].cells[0] = acadrust::entities::TableCell::text("HEADER");
         let mut out = Vec::new();
         let doc = acadrust::CadDocument::new();
-        table::collect_table(&doc, &table, "paper", "Layout1", &[], &mut out);
+        table::collect_table(
+            &doc,
+            &table,
+            "paper",
+            "Layout1",
+            &[],
+            0,
+            std::path::Path::new(""),
+            &mut out,
+        );
         assert!(out.len() >= 5);
         assert!(out.iter().any(
             |entity| entity.kind == "TEXT" && entity.geometry.text.as_deref() == Some("HEADER")

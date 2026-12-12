@@ -84,7 +84,7 @@ openpyxl>=3.1
 
 # Проверка архитектурных контрактов: запрет импортов между слоями
 # в неверном направлении. Конфигурация генерируется скриптом
-# tools/generate_importlinter_config.py из docs/architecture-decisions/exceptions.yaml.
+# tools/generate_importlinter_config.py из architecture/exceptions.yaml.
 import-linter>=2.0
 
 # Статическая типизация. Критично для контроля протечек типов

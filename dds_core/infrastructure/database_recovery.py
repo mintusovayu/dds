@@ -275,15 +275,16 @@ def _restore_from_backup_locked(
                 preserved_sidecars.append(str(target_sidecar))
         if progress is not None:
             progress("replace", 0, 1)
+        # Sidecars belong to the old database. Remove them before the
+        # atomic replace so a crash cannot pair the new main file with
+        # old WAL/SHM frames. The copies above are the recovery artifact.
+        removed = _restore_sidecars(original)
         os.replace(stage, original)
         try:
             with original.open("rb") as stream:
                 os.fsync(stream.fileno())
         except OSError:
             pass
-        if progress is not None:
-            progress("sidecars", 0, 1)
-        removed = _restore_sidecars(original)
         return {
             "restored": True,
             "original": str(original),

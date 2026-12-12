@@ -53,6 +53,11 @@ invariants:
   enforcement: di_contract
   tests:
   - tests/test_api_context_dependency.py
+- id: ownership-glob-semantics
+  statement: ownership and slice matching use the same zero-or-more-directory semantics
+  enforcement: _match_files
+  tests:
+  - tests/test_aspect_ownership_semantics.py
 events:
 - id: architecture.checked
   producer: quality_gate

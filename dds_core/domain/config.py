@@ -52,7 +52,7 @@ from .native_formats import NATIVE_FILE_EXTENSIONS as _NATIVE_FILE_EXTENSIONS
 # 0. Версия приложения
 # ======================================================================
 
-APP_VERSION: str = "1.4.34"
+APP_VERSION: str = "1.4.36"
 
 # Политика audit-карты DWG → PDF. legacy сохраняет текущий native-UI;
 # shadow заполняет audit без смены UI; v1 выбирает native через v1.
@@ -407,7 +407,7 @@ PyMuPDF, а ``forkserver``-контекст гарантирует старт в
 
 Важно: web runtime исторически передаёт в runner
 ``SCAN_EXTRACT_WORKERS``; это расхождение зафиксировано в
-``docs/resource-audit-2026-12-10.md`` (F2) и не меняется без benchmark.
+``docs/operations.md`` (F2) и не меняется без benchmark.
 """
 
 PROCESS_RUNNER_BATCH_SLOTS: int = 4

@@ -80,6 +80,11 @@ invariants:
   enforcement: _BATCH_FLUSH_SIZE
   tests:
   - tests/test_document_relation_batch.py
+- id: relation-batch-atomic
+  statement: relation rebuild writes one transaction, not partial chunks
+  enforcement: write_batch
+  tests:
+  - tests/test_document_relation_batch.py
 locks:
 - id: db_write
   scope: sqlite

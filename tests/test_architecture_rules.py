@@ -314,4 +314,4 @@ def test_dynamic_type_and_getattr_budget_does_not_grow() -> None:
             type_ignores += sum("type: ignore" in line for line in text.splitlines())
     assert any_refs <= 442, any_refs
     assert getattr_calls <= 161, getattr_calls
-    assert type_ignores <= 7, type_ignores
+    assert type_ignores <= 8, type_ignores

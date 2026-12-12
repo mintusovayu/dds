@@ -1,6 +1,7 @@
 use std::collections::HashSet;
+use std::path::Path;
 
-use super::{color_hex, font_for_style, SceneEntity, SceneGeometry, SceneTextLayout};
+use super::{color_hex, font_for_style, SceneClip, SceneEntity, SceneGeometry, SceneTextLayout};
 
 pub(super) fn collect_table(
     doc: &acadrust::CadDocument,
@@ -8,6 +9,8 @@ pub(super) fn collect_table(
     space: &str,
     layout: &str,
     block_path: &[String],
+    depth: usize,
+    host_path: &Path,
     out: &mut Vec<SceneEntity>,
 ) {
     if table.rows.is_empty() || table.columns.is_empty() {
@@ -146,13 +149,132 @@ pub(super) fn collect_table(
             };
             out.push(base);
             if let Some(cell) = cell_ref {
-                let text = if cell.cell_type == acadrust::entities::CellType::Block {
-                    cell.contents
-                        .iter()
-                        .map(|content| crate::normalize_mtext(&content.value.formatted_value))
-                        .find(|value| !value.is_empty())
-                        .unwrap_or_else(|| "[BLOCK]".to_string())
-                } else {
+                if cell.cell_type == acadrust::entities::CellType::Block {
+                    for content in &cell.contents {
+                        if let Some(handle) = content.block_handle {
+                            let Some(record) = doc.block_records.iter().find(|record| record.handle == handle) else {
+                                continue;
+                            };
+                            let block_entities: Vec<acadrust::EntityType> =
+                                doc.entities_in_block(&record.name).cloned().collect();
+                            if block_entities.is_empty() {
+                                continue;
+                            }
+                            let mut insert = acadrust::entities::Insert::new(
+                                record.name.clone(),
+                                acadrust::types::Vector3::new(
+                                    (x0 + x1) / 2.0,
+                                    (y0 + y1) / 2.0,
+                                    origin.z,
+                                ),
+                            );
+                            let scale = if content.scale.is_finite() && content.scale.abs() > 1e-12 {
+                                content.scale.abs()
+                            } else {
+                                1.0
+                            };
+                            insert.set_x_scale(scale);
+                            insert.set_y_scale(scale);
+                            insert.rotation = content.rotation;
+                            let mut path = block_path.to_vec();
+                            path.push(record.name.clone());
+                            let mut block_out = Vec::new();
+                            for child in insert.explode(&block_entities) {
+                                super::collect(
+                                    doc,
+                                    &child,
+                                    space,
+                                    layout,
+                                    &path,
+                                    depth + 1,
+                                    &mut block_out,
+                                    host_path,
+                                );
+                            }
+                            if block_out.is_empty() {
+                                continue;
+                            }
+                            let has_pic = block_out.iter().any(|item| item.layer == "PIC");
+                            if has_pic {
+                                block_out.retain(|item| item.layer == "PIC");
+                            }
+                            if has_pic && !block_out.is_empty() {
+                                let mut bx0 = f64::INFINITY;
+                                let mut by0 = f64::INFINITY;
+                                let mut bx1 = f64::NEG_INFINITY;
+                                let mut by1 = f64::NEG_INFINITY;
+                                for item in &block_out {
+                                    if let Some(bb) = &item.bbox {
+                                        if bb.len() == 6 && bb.iter().all(|v| v.is_finite()) {
+                                            bx0 = bx0.min(bb[0]);
+                                            by0 = by0.min(bb[1]);
+                                            bx1 = bx1.max(bb[3]);
+                                            by1 = by1.max(bb[4]);
+                                        }
+                                    }
+                                }
+                                if bx1 > bx0 && by1 > by0 {
+                                    let geom = content.geometry.as_ref();
+                                    let tw = geom
+                                        .map(|value| value.width)
+                                        .filter(|value| value.is_finite() && *value > 0.0)
+                                        .unwrap_or(x1 - x0);
+                                    let th = geom
+                                        .map(|value| value.height)
+                                        .filter(|value| value.is_finite() && *value > 0.0)
+                                        .unwrap_or(y1 - y0);
+                                    let sx = tw / (bx1 - bx0);
+                                    let sy = th / (by1 - by0);
+                                    let cx = (x0 + x1) / 2.0;
+                                    let cy = (y0 + y1) / 2.0;
+                                    let scx = (bx0 + bx1) / 2.0;
+                                    let scy = (by0 + by1) / 2.0;
+                                    for item in &mut block_out {
+                                        if let Some(points) = &mut item.geometry.points {
+                                            for point in points.iter_mut() {
+                                                point[0] = cx + (point[0] - scx) * sx;
+                                                point[1] = cy + (point[1] - scy) * sy;
+                                            }
+                                        }
+                                        if let Some(anchor) = &mut item.geometry.anchor {
+                                            anchor[0] = cx + (anchor[0] - scx) * sx;
+                                            anchor[1] = cy + (anchor[1] - scy) * sy;
+                                        }
+                                        if let Some(center) = &mut item.geometry.center {
+                                            center[0] = cx + (center[0] - scx) * sx;
+                                            center[1] = cy + (center[1] - scy) * sy;
+                                        }
+                                        if let Some(radius) = &mut item.geometry.radius {
+                                            *radius *= (sx.abs() + sy.abs()) / 2.0;
+                                        }
+                                        if let Some(height) = &mut item.geometry.height {
+                                            *height *= sy.abs();
+                                        }
+                                    }
+                                }
+                            }
+                            let cell_clip = SceneClip {
+                                points: vec![
+                                    [x0, y0],
+                                    [x1, y0],
+                                    [x1, y1],
+                                    [x0, y1],
+                                ],
+                            };
+                            for item in &mut block_out {
+                                item.color = "#1f2937".to_string();
+                                item.aci = None;
+                                item.lineweight = Some(0.1);
+                                item.clip = Some(cell_clip.clone());
+                                item.bbox = Some(vec![x0, y0, 0.0, x1, y1, 0.0]);
+                            }
+                            out.extend(block_out);
+                        }
+                    }
+                    x += width;
+                    continue;
+                }
+                let text = {
                     cell.contents
                         .iter()
                         .map(|content| {
@@ -270,5 +392,118 @@ pub(super) fn collect_table(
             x += width;
         }
         y += height;
+    }
+}
+
+#[cfg(test)]
+mod block_cell_tests {
+    use super::*;
+    use acadrust::entities::{CellContentGeometry, EntityType, Line, Table, TableCell};
+    use acadrust::tables::BlockRecord;
+    use acadrust::types::{DxfVersion, Vector3};
+    use acadrust::CadDocument;
+
+    #[test]
+    fn block_cell_emits_geometry_not_placeholder() {
+        let mut doc = CadDocument::with_version(DxfVersion::AC1032);
+        let mut block = BlockRecord::new("symbol");
+        block.handle = doc.allocate_handle();
+        block.block_entity_handle = doc.allocate_handle();
+        block.block_end_handle = doc.allocate_handle();
+        let block_handle = block.handle;
+        doc.block_records.add(block).unwrap();
+        let mut line = Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(10.0, 10.0, 0.0),
+        );
+        line.common.owner_handle = block_handle;
+        doc.add_entity(EntityType::Line(line)).unwrap();
+
+        let mut table = Table::new(Vector3::ZERO, 1, 1);
+        table.rows[0].height = 10.0;
+        table.columns[0].width = 10.0;
+        table.rows[0].cells[0] = TableCell::block(block_handle);
+        if let Some(content) = table.rows[0].cells[0].contents.first_mut() {
+            content.geometry = Some(CellContentGeometry {
+                distance_to_top_left: Vector3::ZERO,
+                distance_to_center: Vector3::ZERO,
+                width: 8.0,
+                height: 8.0,
+                outer_width: 8.0,
+                outer_height: 8.0,
+                flags: 0,
+            });
+        }
+        let mut out = Vec::new();
+        collect_table(
+            &doc,
+            &table,
+            "paper",
+            "Layout1",
+            &[],
+            0,
+            std::path::Path::new(""),
+            &mut out,
+        );
+        assert!(out.iter().any(|entity| entity.kind == "LINE"));
+        assert!(!out.iter().any(|entity| {
+            entity.kind == "TEXT" && entity.geometry.text.as_deref() == Some("[BLOCK]")
+        }));
+    }
+
+    #[test]
+    fn block_cell_prefers_pic_schematic_geometry() {
+        let mut doc = CadDocument::with_version(DxfVersion::AC1032);
+        let mut block = BlockRecord::new("section");
+        block.handle = doc.allocate_handle();
+        block.block_entity_handle = doc.allocate_handle();
+        block.block_end_handle = doc.allocate_handle();
+        let block_handle = block.handle;
+        doc.block_records.add(block).unwrap();
+        let mut pic = Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(10.0, 10.0, 0.0),
+        );
+        pic.common.owner_handle = block_handle;
+        pic.common.layer = "PIC".to_string();
+        doc.add_entity(EntityType::Line(pic)).unwrap();
+        let mut dim = Line::from_points(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(20.0, 20.0, 0.0),
+        );
+        dim.common.owner_handle = block_handle;
+        dim.common.layer = "_0.13_РАЗМЕРЫ".to_string();
+        doc.add_entity(EntityType::Line(dim)).unwrap();
+
+        let mut table = Table::new(Vector3::ZERO, 1, 1);
+        table.rows[0].height = 10.0;
+        table.columns[0].width = 10.0;
+        table.rows[0].cells[0] = TableCell::block(block_handle);
+        if let Some(content) = table.rows[0].cells[0].contents.first_mut() {
+            content.geometry = Some(CellContentGeometry {
+                distance_to_top_left: Vector3::ZERO,
+                distance_to_center: Vector3::ZERO,
+                width: 8.0,
+                height: 8.0,
+                outer_width: 8.0,
+                outer_height: 8.0,
+                flags: 0,
+            });
+        }
+        let mut out = Vec::new();
+        collect_table(
+            &doc,
+            &table,
+            "paper",
+            "Layout1",
+            &[],
+            0,
+            std::path::Path::new(""),
+            &mut out,
+        );
+        let lines: Vec<_> = out.iter().filter(|entity| entity.kind == "LINE").collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].layer, "PIC");
+        assert_eq!(lines[0].color, "#1f2937");
     }
 }

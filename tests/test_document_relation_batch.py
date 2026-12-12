@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dds_core.infrastructure.sqlite_document_relation_repository import (
-    _BATCH_FLUSH_SIZE,
     SqliteDocumentRelationRepository,
 )
 
@@ -16,11 +15,10 @@ class _Db:
         self.batches.append(len(list(queries)))
 
 
-def test_write_batch_flushes_bounded_chunks() -> None:
+def test_write_batch_is_one_transaction() -> None:
     db = _Db()
     repo = SqliteDocumentRelationRepository(db)
-    total = _BATCH_FLUSH_SIZE * 2 + 1
     with repo.write_batch():
-        for _ in range(total):
+        for _ in range(1001):
             repo._write("INSERT INTO x VALUES (?)", (1,))
-    assert db.batches == [_BATCH_FLUSH_SIZE, _BATCH_FLUSH_SIZE, 1]
+    assert db.batches == [1001]

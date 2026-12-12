@@ -158,3 +158,6 @@ coverage*.json
 /dds_assets
 /dds_tools
 /*.pptx
+
+# sqlite/local startup telemetry
+dds-startup-events.jsonl

@@ -4,7 +4,7 @@
 в трёх тестовых файлах, накопленное в Фазах 4 и 5.
 
 Применение и обоснование — см.
-``docs/architecture-decisions/notes/async-test-isolation.md``.
+``docs/development.md``.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def _run(coro: Coroutine[Any, Any, _T]) -> _T:
     создаёт свежий loop.
 
     Подробности — в
-    ``docs/architecture-decisions/notes/async-test-isolation.md``.
+    ``docs/development.md``.
 
     Args:
         coro: Корутина для выполнения.

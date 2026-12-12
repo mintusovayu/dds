@@ -357,8 +357,8 @@ def test_stage2_search_suggestions_contract() -> None:
     schema = (root / "dds_web" / "schemas" / "search.py").read_text(
         encoding="utf-8"
     )
-    adr = (root / "docs" / "architecture-decisions" / "ADR-019-search-suggestions.md")
-    assert adr.is_file()
+    decisions = (root / "docs" / "decisions.md").read_text(encoding="utf-8")
+    assert "ADR-019" in decisions
     assert '@router.get("/search/suggest"' in router
     assert "search_suggestion_service" in router
     assert "SearchSuggestionsResponse" in schema
@@ -389,7 +389,7 @@ def test_stage3_term_dictionary_contract() -> None:
     orchestrator = (
         root / "dds_core" / "application" / "scan" / "scan_orchestrator.py"
     ).read_text(encoding="utf-8")
-    assert (root / "docs" / "architecture-decisions" / "ADR-020-suggestion-terms.md").is_file()
+    assert "ADR-020" in (root / "docs" / "decisions.md").read_text(encoding="utf-8")
     assert "suggestion_term" in database
     assert "idx_suggestion_term_prefix" in database
     assert "_rebuild_global_from_context" in term_repo
@@ -414,7 +414,7 @@ def test_stage4_quality_contract() -> None:
     autocomplete = (JS_DIR / "search_autocomplete.js").read_text(
         encoding="utf-8"
     )
-    assert (root / "docs" / "architecture-decisions" / "ADR-021-suggestion-quality.md").is_file()
+    assert "ADR-021" in (root / "docs" / "decisions.md").read_text(encoding="utf-8")
     assert "query_popularity" in database
     assert "suggestion_term_context" in database
     assert "record_query" in service
@@ -438,7 +438,7 @@ def test_tag_card_contract() -> None:
     orchestrator = (
         root / "dds_core" / "application" / "scan" / "scan_orchestrator.py"
     ).read_text(encoding="utf-8")
-    assert (root / "docs" / "architecture-decisions" / "ADR-024-tag-cards.md").is_file()
+    assert "ADR-024" in (root / "docs" / "decisions.md").read_text(encoding="utf-8")
     assert 'id="tag-card"' in template
     assert "/api/tags/" in js
     assert "tag-card__source" in js

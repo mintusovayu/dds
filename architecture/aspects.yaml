@@ -204,7 +204,9 @@ aspects:
   influences:
   - auth_access
   - backup_restore
+  - domain_contracts
   - platform_shared
+  - scan_indexing
   - supervisor_control
   - web_ui_shell
   behavior: architecture/behavior/startup_lifecycle.yaml
@@ -318,6 +320,7 @@ aspects:
   - supervisor_control
   influences:
   - auth_access
+  - domain_contracts
   - platform_shared
   - release_deploy
   - startup_lifecycle
@@ -415,6 +418,7 @@ aspects:
   - search_retrieval
   influences:
   - auth_access
+  - domain_contracts
   - platform_shared
   - startup_lifecycle
   - web_ui_shell
@@ -491,6 +495,7 @@ aspects:
   - search_retrieval
   influences:
   - auth_access
+  - domain_contracts
   - platform_shared
   - web_ui_shell
   behavior: architecture/behavior/documents_preview.yaml
@@ -525,6 +530,7 @@ aspects:
   - documents_preview
   - database_storage
   influences:
+  - domain_contracts
   - platform_shared
   - web_ui_shell
   behavior: architecture/behavior/dwg_viewer.yaml
@@ -553,6 +559,7 @@ aspects:
   depends_on:
   - web_ui_shell
   influences:
+  - domain_contracts
   - platform_shared
   behavior: architecture/behavior/auth_access.yaml
 - id: web_ui_shell
@@ -585,8 +592,11 @@ aspects:
   influences:
   - backup_restore
   - database_storage
+  - documents_preview
+  - domain_contracts
   - dwg_viewer
   - platform_shared
+  - scan_indexing
   - search_retrieval
   behavior: architecture/behavior/web_ui_shell.yaml
 - id: observability
@@ -622,6 +632,7 @@ aspects:
   - startup_lifecycle
   influences:
   - auth_access
+  - domain_contracts
   - platform_shared
   - supervisor_control
   - web_ui_shell
@@ -657,6 +668,7 @@ aspects:
   - supervisor_control
   influences:
   - backup_restore
+  - domain_contracts
   - platform_shared
   behavior: architecture/behavior/release_deploy.yaml
 - id: platform_tooling
@@ -679,6 +691,8 @@ aspects:
   influences:
   - backup_restore
   - database_storage
+  - documents_preview
+  - domain_contracts
   - dwg_viewer
   - platform_shared
   - release_deploy
@@ -732,6 +746,7 @@ aspects:
   - database_storage
   - observability
   influences:
+  - scan_indexing
   - search_retrieval
   behavior: architecture/behavior/platform_shared.yaml
 - id: network_transport
@@ -814,8 +829,11 @@ aspects:
   - auth_access
   - backup_restore
   - database_storage
+  - domain_contracts
   - platform_shared
+  - scan_indexing
   - supervisor_control
+  - web_ui_shell
   behavior: architecture/behavior/async_runtime.yaml
 - id: feedback_observability
   title: Feedback across all operating states
@@ -889,6 +907,7 @@ aspects:
   - backup_restore
   - scan_indexing
   influences:
+  - domain_contracts
   - platform_shared
   behavior: architecture/behavior/concurrency_locks.yaml
 - id: database_queries
@@ -924,6 +943,7 @@ aspects:
   depends_on:
   - database_storage
   influences:
+  - domain_contracts
   - platform_shared
   behavior: architecture/behavior/database_queries.yaml
 - id: security_surface
@@ -963,6 +983,7 @@ aspects:
   - network_transport
   influences:
   - backup_restore
+  - domain_contracts
   - observability
   - platform_shared
   - startup_lifecycle
@@ -1032,6 +1053,7 @@ aspects:
   - dwg_viewer
   - documents_preview
   influences:
+  - domain_contracts
   - platform_shared
   - web_ui_shell
   behavior: architecture/behavior/dwg_quality.yaml
@@ -1071,6 +1093,7 @@ aspects:
   - feedback_observability
   influences:
   - auth_access
+  - domain_contracts
   - observability
   - platform_shared
   - startup_lifecycle

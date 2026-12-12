@@ -1,179 +1,81 @@
-# Безопасность и сеть
+# Безопасность
 
-## Security config
+## Аутентификация
 
-```json
-{
-  "security": {
-    "headers_enabled": true,
-    "trusted_proxies": ["127.0.0.1/32", "10.0.0.0/8"],
-    "login_max_attempts": 5,
-    "login_window_seconds": 900,
-    "hsts_seconds": 31536000
-  }
-}
-```
+- пароли: PBKDF2-HMAC-SHA256, 100 000 итераций, random salt;
+- сравнение `secrets.compare_digest`;
+- слабые пароли отклоняются;
+- сессии: random token, TTL, in-memory/shared auth store;
+- cookies: `HttpOnly`, `SameSite=Lax`, `Secure` при HTTPS;
+- logout удаляет все токены клиента и ставит auto-login opt-out.
 
-- `trusted_proxies` — CIDR, от которых принимаются
-  `X-Real-IP`/`X-Forwarded-Proto`; `X-Forwarded-For` не
-  используется для определения IP;
-- `login_max_attempts=0` не отключает защиту по умолчанию: значение
-  поднимается до 5. Явное отключение — только
-  `DDS_ALLOW_INSECURE_LOGIN=1` для изолированной разработки;
-- `headers_enabled=false` отключает CSP (остальные заголовки
-  остаются).
+## IP auto-login
 
-## Security headers
+Предназначен только для ordinary users в доверенной сети.
 
-Все HTTP-ответы получают:
+- IP map + allowed networks;
+- admin **никогда** не получает сессию только по IP;
+- admin требует пароль/step-up;
+- `X-DDS-Client-IP` принимается только от supervisor с
+  `X-DDS-Client-IP-Secret`; secret генерируется supervisor на процесс;
+- `X-Real-IP` — только от `security.trusted_proxies`;
+- `X-Forwarded-For` не используется для IP.
 
-```text
-X-Content-Type-Options: nosniff
-X-Frame-Options: DENY
-Referrer-Policy: same-origin
-Permissions-Policy: geolocation=(), microphone=(), camera=()
-Cross-Origin-Opener-Policy: same-origin
-Content-Security-Policy: default-src 'self'; ...
-```
+## Rate limiting
 
-При HTTPS (напрямую) добавляется:
+- ключ `username + client_ip`;
+- `login_max_attempts` по умолчанию 5;
+- `0` не отключает защиту, а поднимается до 5;
+- отключение — только `DDS_ALLOW_INSECURE_LOGIN=1` для изолированной
+  разработки;
+- окно 900s; успешный вход сбрасывает счётчик.
 
-```text
-Strict-Transport-Security: max-age=31536000
-```
+## Авторизация
 
-## Auto-login by IP
+- `/api/*` — сессия;
+- admin routes — `AdminSessionDep`;
+- supervisor mutations — action token (`hmac.compare_digest`);
+- fail-closed: без токена/сессии — 403/401;
+- recovery UI скрыт для non-admin.
 
-IP auto-login is intended for ordinary users on trusted, static
-DHCP-bound networks.  Admin accounts are never auto-authenticated:
-even when an admin is present in `ip_user_map`, the middleware skips
-the auto-login and redirects to the password form.  Admin actions
-require an explicit password/step-up session.
+## Headers / CSRF
 
-This prevents a host that receives a former admin IP from inheriting
-destructive maintenance/database rights.
+`SecurityHeadersMiddleware`:
 
-## Canonical client IP
+- `X-Content-Type-Options: nosniff`;
+- `X-Frame-Options: DENY`;
+- `Referrer-Policy: same-origin`;
+- `Permissions-Policy`;
+- `COOP`;
+- CSP (inline разрешён для текущего UI);
+- HSTS при HTTPS;
+- `Cache-Control: no-store`, `Vary: Cookie` для dynamic responses.
 
-Приложение не доверяет клиентскому `X-Forwarded-For`.
-Единственный источник IP:
+CSRF: SameSite=Lax + `OriginGuardMiddleware`; requests без Origin/Referer
+не блокируются — остаточный риск, токен-механизма нет.
 
-1. `X-DDS-Client-IP` от локального supervisor;
-2. `X-Real-IP` от доверенного reverse proxy
-   (`security.trusted_proxies`);
-3. иначе TCP peer.
+Supervisor direct responses дублируют nosniff/XFO/CSP/referrer.
 
-nginx обязан:
+## Ввод и пути
 
-```nginx
-proxy_set_header X-Real-IP $remote_addr;
-proxy_set_header X-Forwarded-For "";
-```
-
-Supervisor перезаписывает IP-заголовки; доверяет `X-Real-IP` только
-от `DDS_TRUSTED_PROXY_CIDRS` (default loopback). Rate-limit,
-auto-login и аудит используют один canonical IP.
-
-## Reverse proxy
-
-Рекомендуемая production-схема:
-
-```text
-client → nginx TLS :443 → DDS supervisor 127.0.0.1:8000
-```
-
-Пример:
-
-```text
-deploy/nginx/dds.conf
-```
-
-Важно:
-
-- supervisor слушает `127.0.0.1` по умолчанию;
-  не-loopback host принудительно заменяется, пока не задан
-  `DDS_SUPERVISOR_ALLOW_REMOTE=1`;
-- nginx передаёт `X-Forwarded-For` и `X-Forwarded-Proto`;
-- `trusted_proxies` должен содержать адрес nginx;
-- TLS завершается на nginx; DDS остаётся HTTP внутри.
-
-## API authentication
-
-Все маршруты `/api/*`, кроме probe-эндпоинтов `/api/healthz` и
-`/api/readyz`, требуют валидную сессию (cookie или Bearer token).
-Это касается поиска, документов, тегов, статусов, SSE и скачивания
-файлов. Автологин по IP создаёт сессию до вызова API, поэтому
-штатный браузерный сценарий не меняется.
-
-Публичные probe-эндпоинты оставлены для балансировщика и мониторинга.
-
-## Login rate limit
-
-In-memory limiter по IP:
-
-- по умолчанию **0 — ограничение отключено** (по явному требованию
-  локального интерфейса);
-- при `login_max_attempts > 0` — N неудачных попыток за 15 минут;
-- успешный вход сбрасывает счётчик;
-- при превышении — редирект на `/login` без проверки пароля.
-
-Ограничение действует в рамках одного worker-процесса.
-
-## Cookies
-
-```text
-HttpOnly
-SameSite=Lax
-Secure — при HTTPS/доверенном X-Forwarded-Proto
-```
+- document paths: realpath + commonpath + `..` check;
+- archive: zip-slip protection;
+- supervisor static: whitelist;
+- uploads: size limit, basename, temp file;
+- HTML: `escapeHtml` экранирует `& < > " '`; использовать для текста
+  и атрибутов;
+- никаких секретов в публичных ошибках/статусах.
 
 ## Секреты
 
-- `config.json` не включать в release;
-- установщики записывают `password_hash` + `salt`, а не открытый
-  `password`; ручной `password` допустим только для локальной разработки;
-- пароли — через env `DDS_USER_<NAME>_PASSWORD` или
-  `_PASSWORD_HASH`/`_PASSWORD_SALT`;
-- `config.json` и `dds_base` — права только сервисной учётки;
-- supervisor action token:
+- `config.json` ignored; не включать в release;
+- installer пишет `password_hash` + `salt`, не plaintext;
+- env `DDS_USER_<NAME>_PASSWORD_HASH/SALT`;
+- supervisor token и client-IP secret — env/private file;
+- `reports/cookies-*.txt` не публиковать.
 
-```bash
-DDS_SUPERVISOR_ACTION_TOKEN=...
-```
+## Проверки
 
-Токен обязателен для всех изменяющих `/api/bootstrap/*`, для
-`/api/bootstrap/telemetry` и для полного `/api/bootstrap/status`
-(log_tail, пути, backups). Публичный status отдаёт только
-`ready/phase/worker_alive`.
-Без токена supervisor работает, но admin-действия отвечают 403
-(fail closed). Localhost не считается аутентификацией, потому что
-nginx проксирует внешние запросы с `127.0.0.1`. В maintenance UI
-токен вводится в поле «action token». Файл токена должен быть
-доступен только сервисной учётке (`0600`/ограниченный ACL).
-
-## Firewall
-
-Открывать только:
-
-```text
-443/tcp  — HTTPS через reverse proxy
-8000/tcp — только если DDS слушает локально/для пилота
-```
-
-RDP/SSH — отдельно, по политике.
-
-## Проверка
-
-```bash
-python run.py --validate-config --config config.json
-curl -I https://dds.example.local/
-```
-
-Ожидаемые заголовки:
-
-```text
-x-content-type-options: nosniff
-x-frame-options: DENY
-content-security-policy: ...
-strict-transport-security: ...
-```
+`tests/test_security.py`, `tests/test_api_auth.py`,
+`tests/test_supervisor_auth.py`, `tests/test_auto_login_security.py`,
+`tests/test_admin_auto_login_step_up.py`.

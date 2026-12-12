@@ -81,6 +81,11 @@ invariants:
   enforcement: DDS_ALLOW_INSECURE_LOGIN
   tests:
   - tests/test_security.py
+- id: no-client-ip-header-shadow
+  statement: client-supplied client-ip secret cannot shadow supervisor header
+  enforcement: strip both headers
+  tests:
+  - tests/test_security.py
 conditions:
 - id: request.policy
   table:

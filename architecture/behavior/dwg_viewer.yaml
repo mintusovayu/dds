@@ -86,6 +86,11 @@ invariants:
   enforcement: aligned_color_gray
   tests:
   - tests/test_dwg_scene.py
+- id: sidecar-hash-pinned
+  statement: target sidecar hash matches shipped exe
+  enforcement: ExpectedSidecarSha256
+  tests:
+  - tests/test_sidecar_hash_consistency.py
 locks:
 - id: scene_cache
   scope: scene-cache

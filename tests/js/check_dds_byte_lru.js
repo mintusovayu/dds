@@ -1,0 +1,24 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const source = fs.readFileSync("dds_web/static/js/dds_byte_lru.js", "utf8");
+const window = {};
+vm.runInNewContext(source, {window, console, Map, Number, Math});
+const Cache = window.DdsByteLru;
+
+const cache = new Cache(3, 10, (value) => value.size);
+cache.set("a", {size: 4});
+cache.set("b", {size: 4});
+cache.set("c", {size: 4});
+assert.equal(cache.get("a"), null);
+assert.equal(cache.get("b").size, 4);
+assert.equal(cache.get("c").size, 4);
+assert.equal(cache.stats().evictions, 1);
+cache.set("big", {size: 20});
+assert.equal(cache.has("big"), false);
+assert.equal(cache.stats().rejections, 1);
+cache.clear();
+assert.equal(cache.stats().entries, 0);
+assert.equal(cache.stats().bytes, 0);
+process.stdout.write("dds_byte_lru contract ok\n");

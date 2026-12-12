@@ -57,14 +57,17 @@ def owner_map(catalog: dict[str, Any], root: Path = ROOT) -> dict[str, str]:
     ownership = catalog.get("ownership") or {}
     default = str(ownership.get("default") or "platform_shared")
     rules = ownership.get("rules") or ()
+    rule_files: list[tuple[set[str], str]] = []
+    for rule in rules:
+        if not isinstance(rule, list) or len(rule) != 2:
+            continue
+        pattern, aspect_id = str(rule[0]), str(rule[1])
+        rule_files.append((matched_files((pattern,), root), aspect_id))
     result: dict[str, str] = {}
     for relative in sorted(scope_files(catalog, root)):
         owner = default
-        for rule in rules:
-            if not isinstance(rule, list) or len(rule) != 2:
-                continue
-            pattern, aspect_id = str(rule[0]), str(rule[1])
-            if fnmatch.fnmatch(relative, pattern) or root.joinpath(relative).match(pattern):
+        for files, aspect_id in rule_files:
+            if relative in files:
                 owner = aspect_id
                 break
         result[relative] = owner

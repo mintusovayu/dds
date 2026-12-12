@@ -35,7 +35,7 @@ Python >= 3.12 (в текущем venv — 3.14). Flat-layout: пакеты ле
 Зависимости только вниз: `dds_web` → `application` → `domain`; `infrastructure` реализует
 доменные интерфейсы.
 
-**Нормативные правила:** [`docs/architecture-rules.md`](docs/architecture-rules.md).
+**Нормативные правила:** [`docs/architecture.md`](docs/architecture.md).
 Они обязательны для новых изменений; legacy-исключения перечислены там же.
 
 - `dds_core/domain/` — модели, Protocol-интерфейсы, события, `text_normalization`, `index_plan`
@@ -66,9 +66,7 @@ Python >= 3.12 (в текущем venv — 3.14). Flat-layout: пакеты ле
   события `Scan*` в статус-бар и SSE.
 
 ## ADR и архитектурные проверки
-- Журнал: `docs/architecture-decisions/`; индекс — `README.md`; шаблон — `ADR-000-template.md`.
-- Новый ADR: номер не переиспользуется, файл `ADR-NNN-kebab-name.md`, обязательные секции,
-  затем обновить индекс в `README.md`.
+- Журнал: `docs/decisions.md`; новый ADR — строка реестра, номер не переиспользуется.
 - `.importlinter` **автогенерируется** из `exceptions.yaml`:
   `python tools/generate_importlinter_config.py`. Руками не править.
 - Проверки: `lint-imports`, `tests/test_architecture_rules.py`,
@@ -192,7 +190,7 @@ code, API endpoint, `DDS_DWG_TEXT_INDEXING` and `dwg_text_*` tables
   `schema_version`, а не вручную.
 - Полное сканирование РД — тяжёлая операция (внешний NTFS); не запускать без явной просьбы.
 - Не трогать: `dds.log`, `__pycache__/`, `.venv/`, `config.json` (секреты в `auth`).
-- `docs/architecture-decisions/*.md` — журнал решений, а не заметки: правки осознанно.
+- `docs/decisions.md` — журнал решений, а не заметки: правки осознанно.
 
 ## Build/test toolchains are persistent
 
@@ -284,7 +282,7 @@ Requirements:
 
 Never delete `.rustup/`, `.cargo-home/`, `.cargo-target/`, `.toolchains/`,
 `.zig-cache/`, or `~/.cache/ms-playwright`. Changes to these parameters
-require updating this rule and `docs/dwg-sidecar-build.md` in the same
+require updating this rule and `docs/documents-and-dwg.md` in the same
 change.
 
 ## Versioning and release artifacts (normative)
@@ -348,4 +346,4 @@ inside the release. Do not reuse a previous archive name.
 - для maintenance/startup/scan locks используйте TLA+ или явную
   transition-модель, а не только текстовое описание.
 
-Подробно: `docs/aspect-agent-protocol.md`.
+Подробно: `docs/development.md`.

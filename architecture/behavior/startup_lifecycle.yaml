@@ -117,4 +117,4 @@ conditions:
     result: recovery-empty
   - db: future-or-too-old
     backup: any
-    result: recovery-empty
+    result: reject

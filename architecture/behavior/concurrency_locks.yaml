@@ -71,6 +71,11 @@ invariants:
   enforcement: lock_token
   tests:
   - tests/test_maintenance_lock_identity.py
+- id: windows-safe-liveness
+  statement: Windows liveness never calls os.kill(pid,0)
+  enforcement: _windows_pid_alive
+  tests:
+  - tests/test_maintenance_lock_windows.py
 locks:
 - id: maintenance
   scope: db_directory

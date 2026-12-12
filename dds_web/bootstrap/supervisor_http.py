@@ -351,6 +351,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "x-real-ip",
                 "x-forwarded-for",
                 "x-dds-client-ip",
+                "x-dds-client-ip-secret",
             }:
                 continue
             headers.append(f"{key}: {value}")
@@ -432,6 +433,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "x-forwarded-for",
                 "x-forwarded-host",
                 "x-dds-client-ip",
+                "x-dds-client-ip-secret",
             }
         }
         original_host = self.headers.get("Host", "")

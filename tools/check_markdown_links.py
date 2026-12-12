@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)]+)\)")
-_EXCEPTIONS_PATH = ROOT / "docs" / "markdown-link-exceptions.txt"
+_EXCEPTIONS_PATH = ROOT / "tools" / "markdown-link-exceptions.txt"
 
 
 def _load_exceptions() -> set[Path]:

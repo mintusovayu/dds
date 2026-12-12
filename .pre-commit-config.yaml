@@ -199,10 +199,10 @@ repos:
         name: Regenerate .importlinter from exceptions.yaml
         description: >
           Пересоздаёт .importlinter на основе
-          docs/architecture-decisions/exceptions.yaml.
+          architecture/exceptions.yaml.
         entry: python tools/generate_importlinter_config.py
         language: system
-        files: ^docs/architecture-decisions/exceptions\.yaml$
+        files: ^architecture/exceptions\.yaml$
         pass_filenames: false
 
       # 4.2. Запуск import-linter.
@@ -254,7 +254,7 @@ repos:
           целевой фазы устранения.
         entry: python tools/check_import_linter_exceptions.py
         language: system
-        files: ^(docs/architecture-decisions/exceptions\.yaml|\.importlinter)$
+        files: ^(architecture/exceptions\.yaml|\.importlinter)$
         pass_filenames: false
 
       # 4.5. Проверка совместимости внешних модулей.
@@ -270,7 +270,7 @@ repos:
           помеченных deprecated или removed.
         entry: python tools/check_module_compatibility.py
         language: system
-        files: ^(docs/DEPRECATIONS\.yaml|dds_modules/.*\.py)$
+        files: ^(architecture/DEPRECATIONS\.yaml|dds_modules/.*\.py)$
         pass_filenames: false
 
       # 4.6. Проверка lifecycle deprecations.
@@ -286,7 +286,7 @@ repos:
           актуальный remove_in_phase и не просрочены.
         entry: python tools/check_deprecations.py
         language: system
-        files: ^docs/DEPRECATIONS\.yaml$
+        files: ^architecture/DEPRECATIONS\.yaml$
         pass_filenames: false
 
       - id: verify-docs-consistency
