@@ -99,7 +99,7 @@ param(
     [int]$Port = 0,
     [string]$DocId = '',
     [string]$ExpectedSidecarSha256 = 'dedee6545c870cb946a5b2d1306fe13c2184ae1bc7b2213e93c8c5c93f594198',
-    [string]$ExpectedReleaseSha256 = '0439c1e4dfcc916991630854024bf81c37eead8b70ef018232bee6be54cdfb36',
+    [string]$ExpectedReleaseSha256 = '',
     [switch]$SkipDeploy,
     [int]$AuditTimeoutSeconds = 180,
     [switch]$OpenBrowser
@@ -653,6 +653,9 @@ try {
         $controlSha = Join-Path (Split-Path -Parent $ReleaseZip) 'RELEASE-SHA256.txt'
         if (-not $expected -and (Test-Path -LiteralPath $controlSha)) {
             $expected = ((Get-Content -LiteralPath $controlSha -TotalCount 1) -split '\s+')[0]
+        }
+        if (-not $expected) {
+            Fail 'ExpectedReleaseSha256 is empty and RELEASE-SHA256.txt was not found next to ReleaseZip.'
         }
         if ($zipSha -ne $expected.ToLowerInvariant()) {
             Fail ("release sha mismatch: expected {0}, got {1}" -f $expected, $zipSha)
