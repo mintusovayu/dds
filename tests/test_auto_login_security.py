@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 
+from dds_web.auth_models import UserRole
 from dds_web.auto_login import AutoLoginConfig, auto_login_middleware
 from dds_web.security import SecuritySettings
 from fastapi import FastAPI
@@ -20,7 +21,10 @@ class _Auth:
         return "auto-token"
 
     def user_exists(self, username: str) -> bool:
-        return username == "admin"
+        return username == "user"
+
+    def get_user_role(self, username: str):
+        return UserRole.USER
 
     def logout(self, token):
         return None
@@ -31,7 +35,7 @@ def _app() -> FastAPI:
     app.state.auto_login_config = AutoLoginConfig(
         enabled=True,
         allowed_networks=(ipaddress.ip_network("203.0.113.0/24"),),
-        ip_user_map={"203.0.113.9": "admin"},
+        ip_user_map={"203.0.113.9": "user"},
     )
     app.state.auth_service = _Auth()
     app.state.event_bus = type("Bus", (), {"publish": lambda _self, _event: None})()

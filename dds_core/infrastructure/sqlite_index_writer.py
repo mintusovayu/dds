@@ -90,14 +90,12 @@ from ..domain.text_normalization import normalize_text
 # ----------------------------------------------------------------------
 
 _SQL_DELETE_PAGE_FTS = (
-    "DELETE FROM text_index_fts WHERE rowid IN "
-    "(SELECT rowid FROM page_text WHERE doc_id = ?)"
+    "DELETE FROM text_index_fts WHERE rowid IN (SELECT rowid FROM page_text WHERE doc_id = ?)"
 )
 """Удаление страниц документа из contentless page FTS."""
 
 _SQL_DELETE_DOC_FTS = (
-    "DELETE FROM document_search_fts WHERE rowid IN "
-    "(SELECT rowid FROM documents WHERE doc_id = ?)"
+    "DELETE FROM document_search_fts WHERE rowid IN (SELECT rowid FROM documents WHERE doc_id = ?)"
 )
 """Удаление doc-level FTS-строки документа."""
 
@@ -113,10 +111,19 @@ _SQL_DELETE_DOCUMENT = "DELETE FROM documents WHERE doc_id = ?"
 """
 
 _SQL_INSERT_DOCUMENT = (
-    "INSERT OR REPLACE INTO documents "
+    "INSERT INTO documents "
     "(doc_id, file_path, file_hash, file_size, page_count, "
     " indexed_at, last_modified, cached_size, cached_mtime) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+    "ON CONFLICT(doc_id) DO UPDATE SET "
+    "file_path = excluded.file_path, "
+    "file_hash = excluded.file_hash, "
+    "file_size = excluded.file_size, "
+    "page_count = excluded.page_count, "
+    "indexed_at = excluded.indexed_at, "
+    "last_modified = excluded.last_modified, "
+    "cached_size = excluded.cached_size, "
+    "cached_mtime = excluded.cached_mtime"
 )
 """Вставка/обновление метаданных документа.
 
@@ -126,8 +133,7 @@ _SQL_INSERT_DOCUMENT = (
 """
 
 _SQL_INSERT_PAGE_TEXT = (
-    "INSERT OR REPLACE INTO page_text "
-    "(doc_id, page_number, text_content) VALUES (?, ?, ?)"
+    "INSERT OR REPLACE INTO page_text (doc_id, page_number, text_content) VALUES (?, ?, ?)"
 )
 """Вставка страницы в read-model ``page_text`` (ADR-010)."""
 
@@ -366,8 +372,14 @@ class SqliteIndexWriter:
         Returns:
             Список кортежей ``(SQL-запрос, параметры)``.
         """
+        existing_title = self._db.execute(
+            "SELECT COALESCE(doc_title, '') FROM documents WHERE doc_id = ?",
+            (plan.doc_id,),
+        )
+        doc_title = str(existing_title[0][0]) if existing_title else ""
         doc_body = " ".join(
             [
+                normalize_text(doc_title),
                 normalize_text(plan.file_path),
                 *(page.normalized_text for page in plan.pages),
             ]
@@ -380,7 +392,6 @@ class SqliteIndexWriter:
             ("DELETE FROM tag_evidence WHERE doc_id = ?", (plan.doc_id,)),
             ("DELETE FROM tag_relation WHERE doc_id = ?", (plan.doc_id,)),
             ("DELETE FROM tag_doc_state WHERE doc_id = ?", (plan.doc_id,)),
-            (_SQL_DELETE_DOCUMENT, (plan.doc_id,)),
             (
                 _SQL_INSERT_DOCUMENT,
                 (

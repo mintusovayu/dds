@@ -59,6 +59,10 @@ class ScanFinalizationService:
             return
         if self._indexer is None:
             return
+        if self._cancel_requested():
+            progress.status = ScanStatus.INTERRUPTED
+            progress.stage = "cancelled"
+            return
         try:
             removed, skipped = await run_blocking_in_executor(
                 self._scan_executor,

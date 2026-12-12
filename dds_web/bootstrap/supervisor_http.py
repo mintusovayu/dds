@@ -24,7 +24,11 @@ from dds_web.bootstrap.supervisor_maintenance import (
     _maintenance_html,
     maintenance_busy_payload,
 )
-from dds_web.bootstrap.supervisor_network import HOP_BY_HOP, _canonical_client_ip
+from dds_web.bootstrap.supervisor_network import (
+    HOP_BY_HOP,
+    _canonical_client_ip,
+    send_security_headers,
+)
 
 _MAX_PROXY_BODY_BYTES = 100 * 1024 * 1024
 _MAX_ADMIN_JSON_BYTES = 64 * 1024
@@ -74,6 +78,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        send_security_headers(self)
         self.send_header("Connection", "close")
         self.end_headers()
         if self.command != "HEAD":
@@ -91,6 +96,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        send_security_headers(self)
         self.send_header("Connection", "close")
         self.end_headers()
         if self.command != "HEAD":

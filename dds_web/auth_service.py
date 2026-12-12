@@ -44,9 +44,9 @@ class AuthServiceProtocol(Protocol):
 
     def user_exists(self, username: str) -> bool: ...
 
-    def revoke_sessions_for_user(
-        self, username: str, except_token: str | None = None
-    ) -> int: ...
+    def get_user_role(self, username: str) -> UserRole | None: ...
+
+    def revoke_sessions_for_user(self, username: str, except_token: str | None = None) -> int: ...
 
     def cleanup_expired_sessions(self) -> int: ...
 
@@ -399,6 +399,11 @@ class AuthService:
             salt=salt,
             role=role,
         )
+
+    def get_user_role(self, username: str) -> UserRole | None:
+        """Return the stored role, or ``None`` for an unknown user."""
+        user = self._users.get(username)
+        return user.role if user is not None else None
 
     def user_exists(self, username: str) -> bool:
         """Проверяет существование пользователя.

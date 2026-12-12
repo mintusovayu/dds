@@ -22,4 +22,8 @@ assert.equal(utils.formatDateOnly(""), "—");
 assert.equal(utils.getBaseName("a/b/file.pdf"), "file.pdf");
 assert.equal(utils.getBaseName("a\\b\\file.pdf", false), "file");
 assert.equal(utils.getBaseName(""), "");
+assert.equal(
+    utils.escapeHtml('x" onmouseover=alert(1) & <script>'),
+    "x&quot; onmouseover=alert(1) &amp; &lt;script&gt;"
+);
 console.log("document_utils: ok");

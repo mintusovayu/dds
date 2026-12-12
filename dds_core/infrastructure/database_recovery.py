@@ -249,6 +249,7 @@ def _restore_from_backup_locked(
         # Never move the live/corrupt file out of the way first: a crash
         # between two renames would leave no original DB. Copy it aside,
         # fsync the copy, then atomically replace the original.
+        preserved_sidecars: list[str] = []
         if original.exists():
             shutil.copy2(original, preserved)
             try:
@@ -256,6 +257,22 @@ def _restore_from_backup_locked(
                     os.fsync(stream.fileno())
             except OSError:
                 pass
+            # WAL frames are often the only intact data in a damaged
+            # main file.  Preserve them next to the corrupt copy, with
+            # sidecar names that match the preserved database, so a
+            # manual `sqlite3 .recover` can use the full artifact set.
+            for suffix in ("-wal", "-shm"):
+                source_sidecar = Path(str(original) + suffix)
+                if not source_sidecar.exists():
+                    continue
+                target_sidecar = Path(str(preserved) + suffix)
+                shutil.copy2(source_sidecar, target_sidecar)
+                try:
+                    with target_sidecar.open("rb") as stream:
+                        os.fsync(stream.fileno())
+                except OSError:
+                    pass
+                preserved_sidecars.append(str(target_sidecar))
         if progress is not None:
             progress("replace", 0, 1)
         os.replace(stage, original)
@@ -272,6 +289,7 @@ def _restore_from_backup_locked(
             "original": str(original),
             "backup": str(backup),
             "preserved_original": str(preserved) if preserved.exists() else "",
+            "preserved_sidecars": preserved_sidecars,
             "schema_version": int(check.get("schema_version", 0)),
             "documents": int(check.get("documents", 0)),
             "foreign_key_violations": int(check.get("foreign_key_violations", 0)),

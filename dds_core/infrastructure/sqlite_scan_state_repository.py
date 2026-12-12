@@ -142,13 +142,22 @@ class SqliteScanStateRepository:
         errors: int,
     ) -> None:
         current = self._db.execute("SELECT status FROM scan_state WHERE scan_id = ?", (scan_id,))
+        terminal = {"completed", "completed_with_errors", "interrupted", "error"}
         if current:
-            validate_scan_transition(str(current[0][0]), status)
+            current_status = str(current[0][0])
+            # A stale-recovery worker may have already marked the row
+            # terminal.  A late finalizer must not overwrite it; an
+            # idempotent terminal re-write is allowed, but a terminal
+            # row still cannot be restarted.
+            if current_status in terminal and status in terminal:
+                return
+            validate_scan_transition(current_status, status)
         self._db.execute_write(
             "UPDATE scan_state SET "
             "status = ?, completed_at = ?, total_files = ?, "
             "processed_files = ?, current_file = ?, errors = ?, "
-            "state_version = state_version + 1 WHERE scan_id = ?",
+            "state_version = state_version + 1 "
+            "WHERE scan_id = ? AND status = 'running'",
             (
                 status,
                 completed_at,

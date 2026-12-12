@@ -66,6 +66,11 @@ invariants:
   enforcement: lock_token
   tests:
   - tests/test_db_recovery.py
+- id: lock-owner-identity
+  statement: a live lock is not reclaimed and release only removes the owner token
+  enforcement: lock_token
+  tests:
+  - tests/test_maintenance_lock_identity.py
 locks:
 - id: maintenance
   scope: db_directory

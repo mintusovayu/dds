@@ -88,6 +88,11 @@ def test_preview_and_apply(tmp_path: Path) -> None:
     assert updated["d2"] == ("3100", "225", "PUMP HOUSE", "04a")
     assert updated["d3"] == ("3200", "250", "CRUSHER", "")
     assert updated["d4"] == ("0000", "265", "", "None")
+    title_hits = db.execute(
+        "SELECT COUNT(*) FROM document_search_fts WHERE document_search_fts MATCH ?",
+        ("PUMP",),
+    )
+    assert int(title_hits[0][0]) >= 1
 
     second = importer.apply(xlsx)
     assert second["updated_documents"] == 0
@@ -128,8 +133,7 @@ def test_apply_propagates_doc_card_to_family_revisions(tmp_path: Path) -> None:
         rows = {
             str(row[0]): (str(row[1]), str(row[2]))
             for row in db.execute(
-                "SELECT doc_id, COALESCE(object_code, ''), COALESCE(doc_title, '') "
-                "FROM documents"
+                "SELECT doc_id, COALESCE(object_code, ''), COALESCE(doc_title, '') FROM documents"
             )
         }
         assert rows["latest"] == ("3100", "PUMP HOUSE")

@@ -16,6 +16,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from ..domain.database import IDatabase
+from ..domain.text_normalization import normalize_text
 
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 RNS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -252,8 +253,7 @@ class RbDocCardImporter:
         ambiguous_families = 0
         for family_id, pairs in family_rows.items():
             variants = {
-                (row.wbs, row.discipline, row.title, row.object_code)
-                for row, _doc in pairs
+                (row.wbs, row.discipline, row.title, row.object_code) for row, _doc in pairs
             }
             if len(variants) != 1:
                 ambiguous_families += 1
@@ -270,9 +270,7 @@ class RbDocCardImporter:
                 if selected.code == row.code
             ]
             for family_id in chosen:
-                resolved.setdefault(row.code, []).extend(
-                    docs_by_family.get(family_id, [])
-                )
+                resolved.setdefault(row.code, []).extend(docs_by_family.get(family_id, []))
         # Deduplicate while preserving order.
         for code, docs in list(resolved.items()):
             unique = {doc.doc_id: doc for doc in docs}
@@ -335,6 +333,28 @@ class RbDocCardImporter:
             "changes_sample": details,
         }
 
+    def _refresh_document_fts(self, doc_id: str) -> None:
+        """Keep document-level FTS in sync after a title update."""
+        rows = self._db.execute(
+            "SELECT rowid, COALESCE(doc_title, ''), file_path FROM documents WHERE doc_id = ?",
+            (doc_id,),
+        )
+        if not rows:
+            return
+        rowid, title, file_path = rows[0]
+        page_rows = self._db.execute(
+            "SELECT COALESCE(text_content, '') FROM page_text WHERE doc_id = ? "
+            "ORDER BY page_number",
+            (doc_id,),
+        )
+        pages = " ".join(str(row[0]) for row in page_rows)
+        body = normalize_text(f"{title} {file_path} {pages}")
+        self._db.execute_write("DELETE FROM document_search_fts WHERE rowid = ?", (rowid,))
+        self._db.execute_write(
+            "INSERT INTO document_search_fts(rowid, normalized_text) VALUES (?, ?)",
+            (rowid, body),
+        )
+
     def apply(self, path: str | Path) -> dict[str, object]:
         rows = read_rb_doc_card(path)
         matched, missing, extra = self._match(rows)
@@ -360,6 +380,8 @@ class RbDocCardImporter:
                 )
         if updates:
             self._db.execute_write_many(updates)
+            for _query, params in updates:
+                self._refresh_document_fts(str(params[-1]))
         return {
             "rows": len(rows),
             "matched_rows": len(matched),

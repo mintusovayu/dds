@@ -266,6 +266,13 @@ class SecurityHeadersMiddleware:
                             f"max-age={settings.hsts_seconds}".encode("ascii"),
                         )
                     )
+                if not str(scope.get("path", "")).startswith("/static"):
+                    values.extend(
+                        [
+                            (b"cache-control", b"no-store"),
+                            (b"vary", b"Cookie"),
+                        ]
+                    )
                 existing = {key.lower() for key, _ in headers}
                 headers.extend((key, value) for key, value in values if key not in existing)
                 message = {**message, "headers": headers}

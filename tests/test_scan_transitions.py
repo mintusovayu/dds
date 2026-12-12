@@ -43,6 +43,25 @@ def test_repository_rejects_illegal_transition(tmp_path: Path) -> None:
         repo.complete_scan(scan_id, "completed", "2026-01-01T00:01:00+00:00", 1, 1, "", 0)
         with pytest.raises(InvalidScanTransitionError):
             repo.complete_scan(scan_id, "running", "2026-01-01T00:02:00+00:00", 1, 1, "", 0)
-        assert db.execute("SELECT status FROM scan_state WHERE scan_id=?", (scan_id,))[0][0] == "completed"
+        assert (
+            db.execute("SELECT status FROM scan_state WHERE scan_id=?", (scan_id,))[0][0]
+            == "completed"
+        )
+    finally:
+        db.close()
+
+
+def test_late_terminal_write_does_not_overwrite_stale_interruption(tmp_path: Path) -> None:
+    db = SQLiteAdapter(str(tmp_path / "scan.db"))
+    DatabaseManager(db).ensure_all()
+    try:
+        repo = SqliteScanStateRepository(db)
+        scan_id = repo.create_scan("primary", "2026-01-01T00:00:00+00:00")
+        repo.complete_scan(scan_id, "interrupted", "2026-01-01T00:01:00+00:00", 1, 1, "", 0)
+        repo.complete_scan(scan_id, "completed", "2026-01-01T00:02:00+00:00", 1, 1, "", 0)
+        assert (
+            db.execute("SELECT status FROM scan_state WHERE scan_id=?", (scan_id,))[0][0]
+            == "interrupted"
+        )
     finally:
         db.close()

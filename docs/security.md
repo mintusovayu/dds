@@ -40,6 +40,17 @@ Content-Security-Policy: default-src 'self'; ...
 Strict-Transport-Security: max-age=31536000
 ```
 
+## Auto-login by IP
+
+IP auto-login is intended for ordinary users on trusted, static
+DHCP-bound networks.  Admin accounts are never auto-authenticated:
+even when an admin is present in `ip_user_map`, the middleware skips
+the auto-login and redirects to the password form.  Admin actions
+require an explicit password/step-up session.
+
+This prevents a host that receives a former admin IP from inheriting
+destructive maintenance/database rights.
+
 ## Canonical client IP
 
 Приложение не доверяет клиентскому `X-Forwarded-For`.

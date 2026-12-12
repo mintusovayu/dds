@@ -135,6 +135,12 @@ invariants:
   enforcement: write_json_atomic
   tests:
   - tests/test_db_recovery.py
+- id: restore-sidecar-preservation
+  statement: WAL/SHM of the corrupt database are preserved before the original is
+    replaced
+  enforcement: preserve_sidecars
+  tests:
+  - tests/test_restore_preserves_wal.py
 locks:
 - id: maintenance
   scope: db_directory

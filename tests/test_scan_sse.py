@@ -234,3 +234,41 @@ def test_sse_replays_last_event_id_from_query() -> None:
             await bus.stop()
 
     _run(scenario())
+
+
+def test_sse_without_event_bus_returns_terminal_error() -> None:
+    async def scenario() -> None:
+        executor = ThreadPoolExecutor(max_workers=1)
+        deps = ScanDeps(
+            api_executor=executor,
+            scan_executor=None,
+            scan_orchestrator=SimpleNamespace(
+                get_scan_status=lambda: ScanProgress(status=ScanStatus.RUNNING)
+            ),
+            search_engine=SimpleNamespace(),
+            rd_directory="",
+            event_bus=None,
+            scan_error_repository=None,
+            scan_metrics_repository=None,
+            get_scan_task=lambda: None,
+            set_scan_task=lambda _task: None,
+            scan_lock=asyncio.Lock(),
+        )
+
+        class Request:
+            async def is_disconnected(self) -> bool:
+                return False
+
+        response = await scan_progress_sse(Request(), deps=deps)
+        iterator = response.body_iterator
+        try:
+            chunk = await anext(iterator)
+            assert '"event":"scan.error"' in chunk
+            assert '"status":"error"' in chunk
+            with __import__("pytest").raises(StopAsyncIteration):
+                await anext(iterator)
+        finally:
+            await iterator.aclose()
+            executor.shutdown(wait=True)
+
+    _run(scenario())

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -49,6 +50,8 @@ from ..schemas.scan import (
     ScanStartResponse,
     ScanStatusResponse,
 )
+
+_logger = logging.getLogger("dds.scan_api")
 
 router = APIRouter()
 
@@ -209,6 +212,19 @@ async def start_scan(
                     correlation_id=correlation_id,
                 )
             except asyncio.CancelledError:
+                return
+            except Exception:
+                _logger.exception("Primary scan task failed")
+                bus = deps.event_bus or deps.sse_event_bus
+                if bus is not None:
+                    bus.publish(
+                        ScanCompleted(
+                            scan_id=0,
+                            status="error",
+                            phase="primary",
+                            error_files=0,
+                        )
+                    )
                 return
 
             if progress.status in (
@@ -539,7 +555,10 @@ async def scan_progress_sse(
 
     async def event_generator() -> AsyncIterator[str]:
         if event_bus is None:
-            yield "data: {}\n\n"
+            yield (
+                'data: {"event":"scan.error","status":"error",'
+                '"message":"event bus unavailable"}\n\n'
+            )
             return
 
         # Подписка ДО initial snapshot: иначе события между снимком

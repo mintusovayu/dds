@@ -41,6 +41,19 @@ def canonical_client_ip(peer: str, headers: Any) -> str:
 _canonical_client_ip = canonical_client_ip
 
 
+def send_security_headers(handler: Any) -> None:
+    """Emit security headers for supervisor-rendered responses."""
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    handler.send_header("X-Frame-Options", "DENY")
+    handler.send_header("Referrer-Policy", "same-origin")
+    handler.send_header(
+        "Content-Security-Policy",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; "
+        "base-uri 'self'; form-action 'self'",
+    )
+
+
 HOP_BY_HOP = {
     "connection",
     "keep-alive",

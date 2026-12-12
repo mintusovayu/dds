@@ -537,3 +537,5 @@
 - Найдено 2 P0: admin auto-login по IP; restore теряет WAL повреждённой БД.
 - Зафиксированы P1/P2 по scan, FTS/DB, supervisor/network, security/UI, DWG.
 - Full pytest: **1842 passed, 4 skipped, 8 warnings**.
+
+- План устранения по аспектам: `reports/independent-audit-2026-12-11/REMEDIATION-PLAN-ASPECTS.md`.

@@ -371,6 +371,7 @@ fragment'а извлекается **только** ``<tr>`` через
     DDS работает на аварийной recovery-БД. Исходная база данных не изменяется.
     {% if database_warning %}<br>Причина: {{ database_warning }}{% endif %}
     <br><a href="/api/database/health">Диагностика БД</a>
+    {% if user_role == "admin" %}
     <div class="database-recovery" id="database-recovery">
         <button type="button" class="btn btn--sm" id="db-restore-open">
             Восстановить из backup
@@ -383,6 +384,9 @@ fragment'а извлекается **только** ``<tr>`` через
             </button>
         </div>
     </div>
+    {% else %}
+    <div class="database-recovery__status">Восстановление доступно администратору.</div>
+    {% endif %}
 </div>
 {% endif %}
 <!-- ================================================================

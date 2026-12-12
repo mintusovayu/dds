@@ -10,6 +10,17 @@
     var DocumentUtils = {
 
         /**
+         * Copies the input title to its wrapping checkbox label.
+         * A stateful checkbox owns `checked`; the label needs the same
+         * accessible/tooltip state and must not be updated ad hoc.
+         */
+        syncToggleTitle: function (input) {
+            var label = input && input.closest
+                ? input.closest(".doc-checkbox-label") : null;
+            if (label && input.title) label.title = input.title;
+        },
+
+        /**
          * Форматирует размер файла в человекочитаемый вид.
          *
          * Операции:
@@ -79,9 +90,12 @@
          * @returns {string} Экранированный текст.
          */
         escapeHtml: function (text) {
-            var div = document.createElement("div");
-            div.textContent = text;
-            return div.innerHTML;
+            return String(text)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
         },
 
         /**

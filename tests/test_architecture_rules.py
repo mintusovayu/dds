@@ -167,7 +167,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/routers/logs.py": 250,
         "dds_web/routers/imports.py": 350,
         "dds_web/bootstrap/supervisor.py": 500,
-        "dds_web/bootstrap/supervisor_http.py": 500,
+        "dds_web/bootstrap/supervisor_http.py": 502,  # security headers helper call
         "dds_web/bootstrap/supervisor_maintenance.py": 550,
         "dds_core/application/scan/scan_pipeline.py": 900,
         "dds_core/application/scan/scan_pipeline_phases.py": 300,
@@ -188,7 +188,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_core/domain/models.py": 1135,
         "dds_core/domain/events.py": 1001,
         "dds_core/domain/config.py": 939,
-        "dds_web/auth_service.py": 846,
+        "dds_web/auth_service.py": 851,  # get_user_role gate for auto-login
         "dds_web/routers/document_pages.py": 608,
         "dds_web/routers/document_preview.py": 539,
         "dds_web/pages.py": 805,

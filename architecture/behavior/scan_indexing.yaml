@@ -25,11 +25,10 @@ state_machines:
   states:
   - idle
   - running
-  - stopping
   - completed
-  - cancelled
-  - failed
+  - completed_with_errors
   - interrupted
+  - error
   transitions:
   - id: SC1
     from: idle
@@ -39,25 +38,25 @@ state_machines:
     - tests/test_scan_queue_api.py
   - id: SC2
     from: running
-    to: stopping
+    to: interrupted
     event: scan.cancel
     tests:
     - tests/test_scan_cancel_contract.py
   - id: SC3
-    from: stopping
-    to: cancelled
-    event: cancel.ack
-    tests:
-    - tests/test_scan_cancel_contract.py
-  - id: SC4
     from: running
     to: completed
     event: scan.finished
     tests:
     - tests/test_scan_state_v29.py
+  - id: SC4
+    from: running
+    to: completed_with_errors
+    event: scan.finished_with_errors
+    tests:
+    - tests/test_scan_state_v29.py
   - id: SC5
     from: running
-    to: failed
+    to: error
     event: scan.error
     tests:
     - tests/test_scan_state_v29.py
@@ -76,6 +75,16 @@ invariants:
 - id: terminal-idempotent
   statement: terminal scan states are idempotent
   enforcement: scan_state.transition
+  tests:
+  - tests/test_scan_state_v29.py
+- id: scan-terminal-idempotent
+  statement: a late terminal write does not overwrite stale-recovery interruption
+  enforcement: terminal_cas
+  tests:
+  - tests/test_scan_transitions.py
+- id: heartbeat-resilient
+  statement: a transient heartbeat DB error does not silently kill the scan lease
+  enforcement: heartbeat_retry
   tests:
   - tests/test_scan_state_v29.py
 locks:

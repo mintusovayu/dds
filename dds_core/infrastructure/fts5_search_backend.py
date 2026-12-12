@@ -127,7 +127,7 @@ SQLite.
 преобразуется в FTS5 MATCH-выражение функцией
 :func:`~dds_core.infrastructure.fts5.match_builder.normalize_search_query`,
 которая объединяет структурный разбор запроса
-(:func:`~dds_core.application.query_tokenizer.tokenize_search_query`)
+(:func:`~dds_core.domain.query_tokenizer.tokenize_search_query`)
 и FTS5-специфичную сборку
 (:func:`~dds_core.infrastructure.fts5.match_builder.build_match_expression`).
 Сниппеты формируются из ``normalized_text`` (индекс 3) и
@@ -138,7 +138,7 @@ SQLite.
 
 При формировании каждого :class:`PageHit` сервер извлекает
 уникальные термины подсветки из **денормализованного** сниппета
-через :func:`~dds_core.application.snippet_builder.extract_terms_from_snippet`
+через :func:`~dds_core.domain.snippet_builder.extract_terms_from_snippet`
 и сохраняет их в поле ``PageHit.terms``. Клиент получает готовый
 список терминов через API и не парсит сниппеты самостоятельно —
 это устраняет протечку FTS5-специфики (формат маркеров) в
@@ -323,7 +323,7 @@ class FTS5SearchBackend:
         filter_where_and = (" AND " + where_body) if where_body else ""
 
         count_sql = (
-            "SELECT COUNT(*) "
+            "SELECT COUNT(DISTINCT d.doc_id) "
             "FROM document_search_fts fts "
             "JOIN documents d ON d.rowid = fts.rowid"
             + filter_join_sql
@@ -340,7 +340,7 @@ class FTS5SearchBackend:
 
         sort_clause = self._document_sort_clause(filters)
         q1_inner = (
-            "SELECT d.doc_id AS doc_id, "
+            "SELECT DISTINCT d.doc_id AS doc_id, "
             "       bm25(document_search_fts) AS rank, "
             "       d.file_path AS file_path, "
             "       d.last_modified AS last_modified, "
@@ -361,9 +361,7 @@ class FTS5SearchBackend:
             # Keyset: the last (rank, doc_id) is strictly excluded.
             # OFFSET is ignored for cursor requests.
             q1_sql = (
-                "SELECT * FROM ("
-                + q1_inner
-                + ") WHERE (rank > ? OR (rank = ? AND doc_id > ?)) "
+                "SELECT * FROM (" + q1_inner + ") WHERE (rank > ? OR (rank = ? AND doc_id > ?)) "
                 "ORDER BY rank, doc_id LIMIT ?"
             )
             q1_params = [
@@ -375,12 +373,7 @@ class FTS5SearchBackend:
             ]
         else:
             q1_params = [*params, int(limit), int(offset)]
-            q1_sql = (
-                q1_inner
-                + " ORDER BY "
-                + sort_clause
-                + " LIMIT ? OFFSET ?"
-            )
+            q1_sql = q1_inner + " ORDER BY " + sort_clause + " LIMIT ? OFFSET ?"
         try:
             rank_rows = self._db.execute(q1_sql, tuple(q1_params))
         except sqlite3.OperationalError as e:
@@ -401,9 +394,7 @@ class FTS5SearchBackend:
         if not doc_ids:
             return [], total
         doc_ranks = {row[0]: row[1] for row in paginated}
-        doc_meta = {
-            row[0]: (row[2], row[3], row[4], row[5]) for row in paginated
-        }
+        doc_meta = {row[0]: (row[2], row[3], row[4], row[5]) for row in paginated}
 
         placeholders = ", ".join("?" for _ in doc_ids)
         q2_params: list[object] = [match_expression, *doc_ids]

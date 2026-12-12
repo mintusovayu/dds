@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,6 +27,7 @@ class MaintenanceLockInfo:
     pid: int
     started_at: float
     age_seconds: float
+    token: str = ""
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -47,21 +49,46 @@ def inspect_lock(directory: str | Path) -> MaintenanceLockInfo | None:
     command = "unknown"
     pid = 0
     started_at = stat.st_mtime
+    token = ""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(payload, dict):
             command = str(payload.get("command") or command)
             pid = int(payload.get("pid") or 0)
             started_at = float(payload.get("started_at") or started_at)
+            token = str(payload.get("token") or "")
     except (OSError, ValueError, TypeError):
         pass
     if age > STALE_SECONDS:
+        # A long backup/restore can legitimately exceed the stale
+        # threshold.  Never reclaim a lock while its owner is alive:
+        # doing so allowed a second maintenance command to overlap.
+        if _pid_alive(pid):
+            return MaintenanceLockInfo(path, command, pid, started_at, age, token)
         try:
             path.unlink()
         except OSError:
             pass
         return None
-    return MaintenanceLockInfo(path, command, pid, started_at, age)
+    return MaintenanceLockInfo(path, command, pid, started_at, age, token)
+
+
+def _pid_alive(pid: int) -> bool:
+    """Best-effort liveness check for a lock owner (POSIX/Windows)."""
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+_OWNED_LOCKS: dict[Path, str] = {}
 
 
 def acquire(directory: str | Path, command: str) -> Path:
@@ -75,19 +102,43 @@ def acquire(directory: str | Path, command: str) -> Path:
         state = inspect_lock(directory_path)
         if state is not None:
             raise MaintenanceBusyError(state.command, state.as_dict().__str__()) from None
-        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            # The lock may have been reclaimed between inspect_lock()
+            # and the retry.  Never leak a raw FileExistsError.
+            state = inspect_lock(directory_path)
+            if state is not None:
+                raise MaintenanceBusyError(state.command, state.as_dict().__str__()) from None
+            raise MaintenanceBusyError("unknown", "maintenance lock race") from None
+    token = uuid.uuid4().hex
     next_state = transition(MaintenanceState.IDLE, MaintenanceCommand(command))
     payload = {
         "command": next_state.value,
         "pid": os.getpid(),
         "started_at": time.time(),
+        "token": token,
     }
     with os.fdopen(fd, "w", encoding="utf-8") as stream:
         json.dump(payload, stream, ensure_ascii=False)
         stream.flush()
         os.fsync(stream.fileno())
+    _OWNED_LOCKS[path.resolve()] = token
     return path
 
 
 def release(path: Path) -> None:
+    """Release only a lock acquired by this process/owner token."""
+    resolved = path.resolve()
+    token = _OWNED_LOCKS.pop(resolved, None)
+    if token is None:
+        return
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return
+    if not isinstance(payload, dict):
+        return
+    if payload.get("token") != token or int(payload.get("pid") or 0) != os.getpid():
+        return
     path.unlink(missing_ok=True)

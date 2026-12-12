@@ -29,6 +29,8 @@ IP-адреса жёстко привязаны к MAC-адресам устро
     - При исключении в route handler сессия откатывается через
       ``auth.logout(token)`` — предотвращает накопление
       orphan-сессий.
+    - Admin-учётки никогда не авторизуются только по IP: они
+      требуют явного входа с паролем/step-up.
 
 Opt-out механизм:
     Пользователь может явно выйти через ``POST /logout``.
@@ -81,6 +83,7 @@ from .auth import (
     AuthService,
     extract_all_tokens,
 )
+from .auth_models import UserRole
 from .security import client_ip, should_use_secure_cookie
 
 # ----------------------------------------------------------------------
@@ -93,9 +96,9 @@ logger = logging.getLogger("dds.auto_login")
 приложения при настройке уровней логирования.
 """
 
-_SKIP_PATHS: frozenset[str] = frozenset({
-    "/login", "/logout", "/favicon.ico", "/api/healthz", "/api/readyz"
-})
+_SKIP_PATHS: frozenset[str] = frozenset(
+    {"/login", "/logout", "/favicon.ico", "/api/healthz", "/api/readyz"}
+)
 """Пути, для которых автологин не применяется.
 
 - ``/login`` — публичная страница входа; автологин там избыточен.
@@ -369,6 +372,13 @@ def resolve_auto_login_user(
     if not auth.user_exists(username):
         return None
 
+    # Admin accounts must never be authenticated by a network location
+    # alone.  IP/MAC binding is useful for ordinary users, but it is not
+    # a second factor for destructive maintenance or database access.
+    role = auth.get_user_role(username)
+    if role is None or role == UserRole.ADMIN:
+        return None
+
     return username
 
 
@@ -513,8 +523,7 @@ async def auto_login_middleware(
 
     # Шаг 5: существующая валидная сессия (cookie or Bearer).
     auth: AuthService = request.app.state.auth_service
-    if any(auth.validate_session(token) is not None
-           for token in extract_all_tokens(request)):
+    if any(auth.validate_session(token) is not None for token in extract_all_tokens(request)):
         return await call_next(request)
 
     # Шаг 6: canonical IP (X-DDS-Client-IP от supervisor/X-Real-IP от trusted proxy).

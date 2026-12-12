@@ -51,7 +51,7 @@ def test_fts_page_query_has_no_window_count(tmp_path: Path) -> None:
         assert results and total == 1
         doc_queries = [q for q in capture.queries if "document_search_fts" in q]
         assert doc_queries
-        assert any("COUNT(*)" in q for q in doc_queries)
+        assert any("COUNT(DISTINCT d.doc_id)" in q for q in doc_queries)
         assert all("GROUP BY doc_id" not in q for q in doc_queries)
         assert all("COUNT(*) OVER" not in q for q in capture.queries)
     finally:

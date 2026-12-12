@@ -40,7 +40,7 @@
             "_digits_only": "Пароль не должен состоять только из цифр."
         },
         "auto_login": {
-            "_comment": "Автологин по IP. Для production настройте CIDR и статические DHCP bindings.",
+            "_comment": "Автологин по IP только для ordinary users. Admin-учётки в ip_user_map игнорируются и требуют пароль. Для production настройте CIDR и статические DHCP bindings.",
             "enabled": false,
             "allowed_networks": [],
             "ip_user_map": {}

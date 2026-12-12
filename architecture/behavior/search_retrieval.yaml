@@ -79,6 +79,17 @@ invariants:
   enforcement: distinct_query
   tests:
   - tests/test_search*.py
+- id: fts-doc-title-parity
+  statement: reindex and RB_DocCard updates preserve searchable doc_title
+  enforcement: title_fts_refresh
+  tests:
+  - tests/test_sqlite_index_writer.py
+  - tests/test_rb_doc_card_importer.py
+- id: module-filter-dedup
+  statement: module filters do not duplicate documents or inflate totals
+  enforcement: distinct_doc_id
+  tests:
+  - tests/test_fts5_search_backend.py
 events:
 - id: search.completed
   producer: search_engine
