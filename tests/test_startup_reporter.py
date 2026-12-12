@@ -46,7 +46,30 @@ def test_migration_progress_callback(tmp_path: Path) -> None:
             "VALUES (15, datetime('now'), 'test')"
         )
         DatabaseManager(db).migrate(progress=lambda version, _detail: calls.append(version))
-        assert calls == [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 33, 34, 35, 36, 37]
+        assert calls == [
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+        ]
         assert DatabaseManager(db).get_schema_version() == CURRENT_SCHEMA_VERSION
     finally:
         db.close()
