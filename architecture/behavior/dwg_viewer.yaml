@@ -81,6 +81,11 @@ invariants:
   enforcement: truncated_flag
   tests:
   - tests/smoke/test_dwg_viewer.py
+- id: color-gray-aligned
+  statement: color_gray remains aligned with entities after filter/layout
+  enforcement: aligned_color_gray
+  tests:
+  - tests/test_dwg_scene.py
 locks:
 - id: scene_cache
   scope: scene-cache

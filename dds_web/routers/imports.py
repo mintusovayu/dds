@@ -142,9 +142,9 @@ async def preview_rb_doc_card(
     importer = deps.rb_doc_card_importer
     if importer is None:
         raise ApiError(status_code=503, detail="Импорт RB_DocCard недоступен.")
-    path = _save_rb_upload(file)
+    loop = asyncio.get_running_loop()
+    path = await loop.run_in_executor(deps.api_executor, _save_rb_upload, file)
     try:
-        loop = asyncio.get_running_loop()
         result = await loop.run_in_executor(deps.api_executor, importer.preview, path)
     finally:
         path.unlink(missing_ok=True)
@@ -166,9 +166,9 @@ async def apply_rb_doc_card(
     importer = deps.rb_doc_card_importer
     if importer is None:
         raise ApiError(status_code=503, detail="Импорт RB_DocCard недоступен.")
-    path = _save_rb_upload(file)
+    loop = asyncio.get_running_loop()
+    path = await loop.run_in_executor(deps.api_executor, _save_rb_upload, file)
     try:
-        loop = asyncio.get_running_loop()
         result = await loop.run_in_executor(deps.api_executor, importer.apply, path)
     finally:
         path.unlink(missing_ok=True)

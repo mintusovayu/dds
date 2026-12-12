@@ -405,7 +405,18 @@ def run_supervisor(config_path: str, host: str, port: int) -> None:
                         message=state.error,
                         error=state.error,
                     )
-                    return
+                    # Stay alive so an explicit retry can reset the
+                    # restart budget and start a fresh worker.
+                    while not state.should_stop():
+                        if state.consume_restart_request():
+                            state.restart_count = 0
+                            state.next_restart_at = None
+                            child = start_worker()
+                            break
+                        time.sleep(0.5)
+                    else:
+                        return
+                    continue
                 delay = _restart_delay(state.restart_count)
                 state.restart_count += 1
                 state.next_restart_at = time.monotonic() + delay

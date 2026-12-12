@@ -2136,9 +2136,26 @@
             (suffix || "");
     }
 
+    var DEFAULT_TIMEOUT_MS = 30000;
+
     function request(path, options) {
         var opts = Object.assign({}, options || {});
+        var timeoutMs = opts.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : Number(opts.timeoutMs);
+        delete opts.timeoutMs;
         var signal = opts.signal;
+        var timer = null;
+        if (timeoutMs > 0 && typeof AbortController !== "undefined") {
+            var controller = new AbortController();
+            if (signal) {
+                if (signal.aborted) controller.abort();
+                else signal.addEventListener("abort", function () { controller.abort(); });
+            }
+            opts.signal = controller.signal;
+            signal = controller.signal;
+            if (typeof setTimeout === "function") {
+                timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+            }
+        }
         var headers = Object.assign({}, opts.headers || {});
         if (opts.json !== undefined) {
             opts.body = JSON.stringify(opts.json);
@@ -2148,7 +2165,8 @@
         opts.headers = headers;
         opts.credentials = opts.credentials || "same-origin";
 
-        return fetch(path, opts).then(function (response) {
+        var promise = fetch(path, opts);
+        return promise.then(function (response) {
             var contentType = (response.headers &&
                 response.headers.get("content-type")) || "";
             var parsed = contentType.indexOf("application/json") !== -1
@@ -2170,6 +2188,8 @@
                 throw aborted;
             }
             throw error;
+        }).finally(function () {
+            if (timer !== null) clearTimeout(timer);
         });
     }
 

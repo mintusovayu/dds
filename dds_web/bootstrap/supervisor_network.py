@@ -54,6 +54,27 @@ def send_security_headers(handler: Any) -> None:
     )
 
 
+def proxy_timeout_for(path: str) -> int:
+    """Return a proxy timeout budget matching the worker operation."""
+    if "/api/index/status" in path and "refresh=true" in path:
+        return 620
+    if "/api/database/health" in path:
+        return 3000
+    if any(
+        marker in path
+        for marker in (
+            "/api/database/backup",
+            "/api/database/restore",
+            "/api/system/file-names-export",
+            "/api/system/rb-doc-card/",
+            "/api/system/tqr-registry/",
+            "/archive",
+        )
+    ):
+        return 620
+    return 60
+
+
 HOP_BY_HOP = {
     "connection",
     "keep-alive",

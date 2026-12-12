@@ -27,6 +27,7 @@ from dds_web.bootstrap.supervisor_maintenance import (
 from dds_web.bootstrap.supervisor_network import (
     HOP_BY_HOP,
     _canonical_client_ip,
+    proxy_timeout_for,
     send_security_headers,
 )
 
@@ -437,16 +438,9 @@ class _Handler(BaseHTTPRequestHandler):
         if original_host:
             headers["X-Forwarded-Host"] = original_host
         headers["X-DDS-Client-IP"] = canonical
-        # /api/index/status?refresh=true сканирует 150k+ файлов.
-        # Application-таймаут этой операции — 600 с, поэтому
-        # supervisor не должен обрывать её на 60-й секунде.
-        proxy_timeout = 60
-        if "/api/index/status" in self.path and "refresh=true" in self.path:
-            proxy_timeout = 620
-        elif "/api/database/health" in self.path:
-            # quick_check/integrity_check на 16 ГБ может идти десятки минут;
-            # это фоновая операция, supervisor не должен её обрывать.
-            proxy_timeout = 3000
+        # Long synchronous operations and diagnostics must not be cut
+        # off by the default 60-second proxy budget.
+        proxy_timeout = proxy_timeout_for(self.path)
         connection = http.client.HTTPConnection(
             "127.0.0.1",
             state.internal_port,

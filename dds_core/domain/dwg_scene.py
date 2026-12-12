@@ -255,6 +255,20 @@ def _text_layout_payload(layout: DwgSceneTextLayout) -> dict[str, Any]:
     }
 
 
+def _aligned_color_gray(
+    source_entities: tuple[Any, ...],
+    source_colors: tuple[str, ...],
+    target_entities: tuple[Any, ...],
+) -> tuple[str, ...]:
+    if not source_colors or len(source_colors) != len(source_entities):
+        return ()
+    by_handle = {
+        entity.handle: color for entity, color in zip(source_entities, source_colors, strict=True)
+    }
+    aligned = tuple(by_handle.get(entity.handle, "") for entity in target_entities)
+    return aligned if all(aligned) else ()
+
+
 @dataclass(frozen=True)
 class DwgSceneArtifact:
     scene_format_version: int
@@ -685,6 +699,7 @@ class DwgSceneArtifact:
                 layouts=self.layouts,
                 layers=self.layers,
                 entities=tuple[Any, ...](selected),
+                color_gray=_aligned_color_gray(self.entities, self.color_gray, tuple(selected)),
                 extents=self.extents,
                 stats=tuple[Any, ...](filtered_stats.items()),
                 paper_unit_mm=self.paper_unit_mm,
@@ -803,6 +818,7 @@ class DwgSceneArtifact:
             layouts=self.layouts,
             layers=layers,
             entities=entities,
+            color_gray=_aligned_color_gray(self.entities, self.color_gray, entities),
             extents=extents,
             stats=self.stats,
             paper_unit_mm=self.paper_unit_mm,

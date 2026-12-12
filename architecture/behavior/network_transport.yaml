@@ -78,6 +78,16 @@ invariants:
   enforcement: dds_api_timeout
   tests:
   - tests/smoke/**/*.py
+- id: proxy-timeout-budget
+  statement: long worker operations use an explicit proxy timeout budget
+  enforcement: proxy_timeout_for
+  tests:
+  - tests/test_supervisor.py
+- id: client-default-timeout
+  statement: DdsApi requests have a default timeout and preserve AbortSignal
+  enforcement: DdsApi request
+  tests:
+  - tests/js/check_dds_api.js
 events:
 - id: network.error
   producer: transport
