@@ -441,7 +441,7 @@ aspects:
   tests:
   - tests/test_search*.py
   - tests/test_fts*.py
-  - tests/test_snippet*.py
+  - tests/test_highlight*.py
   - tests/test_tag*.py
   invariants:
   - id: snippet-server
@@ -464,7 +464,6 @@ aspects:
   title: Documents and preview
   summary: Document card, metadata, relations, editable/native/office/PDF preview.
   entrypoints:
-  - dds_web/routers/documents.py
   - dds_web/routers/documents.py
   files:
   - dds_core/application/documents/**/*.py
@@ -575,7 +574,7 @@ aspects:
   - dds_web/templates/**/*.html
   tests:
   - tests/test_frontend_*.py
-  - tests/test_ui_*.py
+  - tests/smoke/test_ui_appearance.py
   - tests/smoke/**/*.py
   - tests/js/**/*.mjs
   invariants:
@@ -709,7 +708,9 @@ aspects:
   files:
   - dds_core/domain/**/*.py
   tests:
-  - tests/test_domain*.py
+  - tests/test_event_model.py
+  - tests/test_document_set_domain.py
+  - tests/test_text_normalization_domain.py
   - tests/test_event*.py
   - tests/test_config*.py
   invariants:
@@ -1005,7 +1006,7 @@ aspects:
   - tests/smoke/**/*.py
   - tests/js/**/*.mjs
   - tests/test_frontend_*.py
-  - tests/test_ui_*.py
+  - tests/smoke/test_ui_appearance.py
   invariants:
   - id: theme-tokens-only
     statement: themes change tokens without changing geometry
