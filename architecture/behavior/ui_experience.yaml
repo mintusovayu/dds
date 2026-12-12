@@ -67,6 +67,11 @@ invariants:
   enforcement: a11y_contract
   tests:
   - tests/smoke/**/*.py
+- id: login-pending-state
+  statement: login submit disables the button and exposes busy state
+  enforcement: login_form_js
+  tests:
+  - tests/smoke/test_p2_ux.py
 events:
 - id: ui.state.changed
   producer: ui

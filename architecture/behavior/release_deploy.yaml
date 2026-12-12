@@ -83,6 +83,11 @@ invariants:
   enforcement: secret_scan
   tests:
   - tests/test_release*.py
+- id: no-console-secret
+  statement: install scripts do not print the admin password
+  enforcement: install_messages
+  tests:
+  - tests/test_windows_scripts.py
 events:
 - id: release.verified
   producer: release_manager

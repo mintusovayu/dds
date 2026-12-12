@@ -865,7 +865,7 @@ try {
         }
         Write-Ok 'config valid'
         if ($configCreated -and $AdminPassword) {
-            Write-Warn ("initial admin password: {0}" -f $AdminPassword)
+            Write-Warn ("initial admin password: see {0}" -f $configPath)
         }
 
         Write-Phase 'Verify deployed runtime files'

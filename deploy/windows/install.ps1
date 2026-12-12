@@ -233,7 +233,7 @@ try {
     Write-Host ''
     Write-Host ("DDS {0} installed to {1}" -f $version, $root) -ForegroundColor Green
     Write-Host ("Admin user: admin") -ForegroundColor Yellow
-    Write-Host ("Admin password: {0}" -f $AdminPassword) -ForegroundColor Yellow
+    Write-Host ("Admin password: see {0} (restricted file)" -f $configPath) -ForegroundColor Yellow
     Write-Host ("Start: {0} {1} --config {2}" -f $venvPython, (Join-Path $root 'run.py'), $configPath)
 } finally {
     if (Test-Path -LiteralPath $stage) {

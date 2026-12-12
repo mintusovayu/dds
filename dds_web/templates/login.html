@@ -55,7 +55,7 @@ Split-макет: слева бренд и краткий контекст пр�
             </div>
             {% endif %}
 
-            <form action="/login" method="post" class="login-form">
+            <form action="/login" method="post" class="login-form" data-login-form>
                 <input type="hidden" name="next" value="{{ next }}">
 
                 <div class="form-group">
@@ -78,6 +78,20 @@ Split-макет: слева бренд и краткий контекст пр�
                     </button>
                 </div>
             </form>
+
+            <script>
+            (function () {
+                var form = document.querySelector("[data-login-form]");
+                if (!form) return;
+                form.addEventListener("submit", function () {
+                    var button = form.querySelector("button[type=submit]");
+                    if (!button || button.disabled) return;
+                    button.disabled = true;
+                    button.setAttribute("aria-busy", "true");
+                    button.textContent = "Вход…";
+                });
+            }());
+            </script>
 
             <div class="login-security">
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
