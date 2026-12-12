@@ -371,3 +371,11 @@
 - Web-слой использует `scan_admin(...)` с fallback на test doubles.
 - Full pytest: **1808 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.31% line / 68.77% branch**.
+
+## Typed document-card rows (round 36)
+
+- `IDocumentCardRepository` member/members/set/tqr rows переведены
+  на `NamedTuple`-записи в `document_card_records.py`.
+- Индексный доступ в `DocumentCardQuery` сохранён.
+- Full pytest: **1808 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.35% line / 68.75% branch**.

@@ -4,6 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..domain.document_card_records import (
+    BaseRelationRecord,
+    FamilyDocumentRecord,
+    FamilyMemberRecord,
+    SetAllMemberRecord,
+    SetGenIdentifierRecord,
+    SetMemberRecord,
+    TqrFamilyRecord,
+    TqrRelationRecord,
+)
 from ..domain.editable_files import NativeFileRecord
 from ..domain.interfaces import IDatabase
 
@@ -45,14 +55,14 @@ class SqliteDocumentCardRepository:
         rows = self._db.execute("SELECT status FROM scan_state ORDER BY scan_id DESC LIMIT 1")
         return bool(rows and str(rows[0][0]) == "running")
 
-    def member(self, doc_id: str) -> tuple | None:
+    def member(self, doc_id: str) -> FamilyMemberRecord | None:
         rows = self._db.execute(
             "SELECT family_id, role, official_revision, construction_kind, "
             "construction_number, construction_revision "
             "FROM document_family_members WHERE doc_id = ?",
             (doc_id,),
         )
-        return tuple(rows[0]) if rows else None
+        return FamilyMemberRecord(*rows[0]) if rows else None
 
     def family_key(self, family_id: str) -> str | None:
         rows = self._db.execute(
@@ -61,9 +71,9 @@ class SqliteDocumentCardRepository:
         )
         return str(rows[0][0]) if rows else None
 
-    def members(self, family_id: str) -> list[tuple]:
+    def members(self, family_id: str) -> list[FamilyDocumentRecord]:
         return [
-            tuple(row)
+            FamilyDocumentRecord(*row)
             for row in self._db.execute(
                 "SELECT m.doc_id, m.role, m.official_revision, d.file_path, "
                 "d.file_hash, d.file_size, d.page_count "
@@ -82,7 +92,7 @@ class SqliteDocumentCardRepository:
         )
         return [str(row[0]) for row in rows]
 
-    def set_members(self, set_prefix: str) -> list[tuple]:
+    def set_members(self, set_prefix: str) -> list[SetMemberRecord]:
         """Официальные документы комплекта по префиксу family_key."""
         rows = self._db.execute(
             "SELECT f.family_key, m.doc_id, m.official_revision, "
@@ -95,9 +105,9 @@ class SqliteDocumentCardRepository:
             "ORDER BY f.family_key, m.official_revision",
             _set_prefix_bounds(set_prefix),
         )
-        return [tuple(row) for row in rows]
+        return [SetMemberRecord(*row) for row in rows]
 
-    def set_all_members(self, set_prefix: str) -> list[tuple]:
+    def set_all_members(self, set_prefix: str) -> list[SetAllMemberRecord]:
         """Все роли документов комплекта для экспорта."""
         rows = self._db.execute(
             "SELECT f.family_key, m.doc_id, m.role, m.official_revision, "
@@ -110,9 +120,9 @@ class SqliteDocumentCardRepository:
             "ORDER BY f.family_key, m.role, m.official_revision",
             _set_prefix_bounds(set_prefix),
         )
-        return [tuple(row) for row in rows]
+        return [SetAllMemberRecord(*row) for row in rows]
 
-    def set_gen_identifiers(self, set_prefix: str) -> list[tuple]:
+    def set_gen_identifiers(self, set_prefix: str) -> list[SetGenIdentifierRecord]:
         """Идентификаторы из GEN-документов комплекта для перечня."""
         rows = self._db.execute(
             "SELECT f.family_key, d.doc_id, i.page_number, i.original "
@@ -126,11 +136,11 @@ class SqliteDocumentCardRepository:
             "ORDER BY f.family_key, i.page_number, i.start_offset",
             _set_prefix_bounds(set_prefix),
         )
-        return [tuple(row) for row in rows]
+        return [SetGenIdentifierRecord(*row) for row in rows]
 
-    def tqr_relations(self, doc_id: str) -> list[tuple]:
+    def tqr_relations(self, doc_id: str) -> list[TqrRelationRecord]:
         return [
-            tuple(row)
+            TqrRelationRecord(*row)
             for row in self._db.execute(
                 "SELECT r.target_doc_id, r.target_family_id, r.raw_target_code, "
                 "r.source, r.confidence, r.review_status, f.family_key, "
@@ -143,7 +153,7 @@ class SqliteDocumentCardRepository:
             )
         ]
 
-    def base_relation(self, doc_id: str) -> tuple | None:
+    def base_relation(self, doc_id: str) -> BaseRelationRecord | None:
         rows = self._db.execute(
             "SELECT r.target_family_id, r.target_doc_id, f.family_key, "
             "target.file_path "
@@ -154,7 +164,7 @@ class SqliteDocumentCardRepository:
             "AND r.relation_type IN ('as_base','fd_base') LIMIT 1",
             (doc_id,),
         )
-        return tuple(rows[0]) if rows else None
+        return BaseRelationRecord(*rows[0]) if rows else None
 
     def native_for_docs(self, doc_ids: list[str]) -> dict[str, NativeFileRecord]:
         if not doc_ids:
@@ -218,9 +228,9 @@ class SqliteDocumentCardRepository:
             for doc_id in unique_ids
         }
 
-    def tqr_for_family(self, family_id: str) -> list[tuple]:
+    def tqr_for_family(self, family_id: str) -> list[TqrFamilyRecord]:
         return [
-            tuple(row)
+            TqrFamilyRecord(*row)
             for row in self._db.execute(
                 "SELECT r.source_doc_id, MIN(r.raw_target_code), MIN(r.source), "
                 "MIN(r.confidence), MIN(r.review_status), d.file_path "
