@@ -418,3 +418,18 @@
 - Добавлен regression-тест точного состава архива.
 - Full pytest: **1809 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.37% line / 68.75% branch**.
+
+## Clean-install release archive policy
+
+- Release whitelist: `dds_core/`, `dds_web/`, `deploy/`, `run.py`,
+  `requirements.txt`, `config.json.example`, sidecar, backup job,
+  `docs/default_references.json`.
+- Added `deploy/windows/install.ps1` for clean installs on empty target.
+- `target_prepare_windows.ps1` now tolerates trimmed assets and copies
+  default references/backup job.
+- Fixed stale Windows backup/P4 scripts (root-relative paths, removed
+  public readyz fields, schema-32 hardcode).
+- Added `docs/release-archive-policy.md` and clean-install/static Windows
+  regression tests.
+- Full pytest: **1814 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.37% line / 68.74% branch**.

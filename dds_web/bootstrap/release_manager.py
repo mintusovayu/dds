@@ -63,7 +63,11 @@ _EXCLUDED_NAMES = {
 # source tree and is never shipped.
 _RELEASE_DIRS = {"dds_core", "dds_web", "deploy"}
 _RELEASE_ROOT_FILES = {"run.py", "requirements.txt", "config.json.example"}
-_RELEASE_EXACT_FILES = {"tools/dwg_extract/bin/dds-dwg-extract.exe"}
+_RELEASE_EXACT_FILES = {
+    "tools/dwg_extract/bin/dds-dwg-extract.exe",
+    "tools/dds_backup_job.py",
+    "docs/default_references.json",
+}
 
 
 class ReleaseError(ValueError):

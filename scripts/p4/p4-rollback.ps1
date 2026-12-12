@@ -43,7 +43,7 @@ for ($i = 0; $i -lt 90; $i++) {
     try {
         $ready = Invoke-RestMethod 'http://127.0.0.1:8000/api/readyz' -TimeoutSec 3
         if ($ready.status -eq 'ready') {
-            Write-Host "ROLLBACK OK: HTTP 8000 ready, schema=$($ready.schema_version), documents=$($ready.documents)" -ForegroundColor Green
+            Write-Host "ROLLBACK OK: HTTP 8000 ready" -ForegroundColor Green
             Write-Host "Restored: $($backup.FullName)"
             exit 0
         }

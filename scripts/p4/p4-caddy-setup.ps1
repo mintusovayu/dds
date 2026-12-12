@@ -67,14 +67,16 @@ $backupMeta = Get-ChildItem $backupDir -Filter 'dds_backup_*.db.xz.json' -ErrorA
 if (-not $backupMeta) { Fail 'no completed dds backup (missing .xz.json)' }
 $meta = Get-Content $backupMeta.FullName -Raw | ConvertFrom-Json
 if ($meta.quick_check -ne 'ok') { Fail "backup quick_check is not ok: $($meta.quick_check)" }
-if ([int]$meta.schema_version -ne 32) { Fail "backup schema is not 32: $($meta.schema_version)" }
+if ($null -eq $meta.PSObject.Properties['schema_version']) {
+    Fail 'backup metadata has no schema_version'
+}
+# Public readyz intentionally exposes only status; document/schema checks
+# belong to the authenticated database health endpoint.
 try {
-    $current = Invoke-RestMethod 'http://127.0.0.1:8000/api/readyz' -TimeoutSec 5
-    if ([int]$meta.documents -ne [int]$current.documents) {
-        Fail "backup documents=$($meta.documents) does not match current=$($current.documents); create a fresh backup"
-    }
+    $ready = Invoke-RestMethod 'http://127.0.0.1:8000/api/readyz' -TimeoutSec 5
+    if ($ready.status -ne 'ready') { Fail "DDS is not ready: $($ready.status)" }
 } catch {
-    Fail "cannot read current document count: $_"
+    Fail "DDS readiness failed: $_"
 }
 
 New-Item -ItemType Directory -Path $ProxyDir -Force | Out-Null

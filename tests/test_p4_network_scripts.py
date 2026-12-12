@@ -43,9 +43,11 @@ def test_p4_setup_hardens_loopback_and_token() -> None:
     assert "DDS_SUPERVISOR_ACTION_TOKEN=" not in setup
 
 
-def test_p4_preflight_requires_backup_documents_match() -> None:
+def test_p4_preflight_uses_public_ready_status_and_backup_schema() -> None:
     preflight = (P4 / "p4-preflight.ps1").read_text(encoding="utf-8")
-    assert "backup-documents-current" in preflight
+    assert "backup-has-schema" in preflight
+    assert "backup-documents-current" not in preflight
+    assert "ready.schema_version" not in preflight
     assert "quick_check" in preflight
     assert "127.0.0.1" in preflight
     assert "port-8000-listening" in preflight

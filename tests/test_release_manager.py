@@ -220,7 +220,10 @@ def test_release_contains_only_runtime_files(tmp_path: Path) -> None:
         "dds_core/app.py",
         "dds_web/static/app.js",
         "deploy/systemd/dds.service",
+        "deploy/windows/install.ps1",
         "tools/dwg_extract/bin/dds-dwg-extract.exe",
+        "tools/dds_backup_job.py",
+        "docs/default_references.json",
     ):
         target = source / path
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -250,6 +253,9 @@ def test_release_contains_only_runtime_files(tmp_path: Path) -> None:
         "dds_core/app.py",
         "dds_web/static/app.js",
         "deploy/systemd/dds.service",
+        "deploy/windows/install.ps1",
         "tools/dwg_extract/bin/dds-dwg-extract.exe",
+        "tools/dds_backup_job.py",
+        "docs/default_references.json",
         "release_manifest.json",
     }

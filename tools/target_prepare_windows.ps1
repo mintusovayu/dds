@@ -70,7 +70,7 @@
     powershell -ExecutionPolicy Bypass -File .\target_prepare_windows.ps1 `
       -DdsRoot C:\DDS\app `
       -CorpusRoot D:\РД `
-      -ReleaseZip C:\DDS\DDS_CUTOVER\dds-1.2.214.zip `
+      -ReleaseZip C:\DDS\DDS_CUTOVER\dds-<version>.zip `
       -Port 8000
 
 .EXAMPLE
@@ -717,7 +717,17 @@ try {
 
         Copy-ReleaseTree (Join-Path $stage 'dds_core') (Join-Path $DdsRoot 'dds_core') $robolog
         Copy-ReleaseTree (Join-Path $stage 'dds_web') (Join-Path $DdsRoot 'dds_web') $robolog
-        Copy-ReleaseTree (Join-Path $stage 'assets') $ddsAssets $robolog
+        if (Test-Path -LiteralPath (Join-Path $stage 'assets')) {
+            Copy-ReleaseTree (Join-Path $stage 'assets') $ddsAssets $robolog
+        } else {
+            New-Item -ItemType Directory -Force -Path $ddsAssets | Out-Null
+        }
+        $stageDocs = Join-Path $stage 'docs'
+        if (Test-Path -LiteralPath (Join-Path $stageDocs 'default_references.json')) {
+            $runtimeDocs = Join-Path $DdsRoot 'docs'
+            New-Item -ItemType Directory -Force -Path $runtimeDocs | Out-Null
+            Copy-Item -LiteralPath (Join-Path $stageDocs 'default_references.json') -Destination (Join-Path $runtimeDocs 'default_references.json') -Force
+        }
 
         if (Test-Path -LiteralPath (Join-Path $stage 'dds_docs')) {
             Copy-ReleaseTree (Join-Path $stage 'dds_docs') (Join-Path $DdsRoot 'dds_docs') $robolog
@@ -729,10 +739,15 @@ try {
         $ddsToolsBin = Join-Path $ddsTools 'dwg_extract\bin'
         New-Item -ItemType Directory -Force -Path $ddsToolsBin | Out-Null
         Copy-Item -LiteralPath $stageSidecar -Destination $sidecar -Force
+        $backupJobSource = Join-Path $stage 'tools\dds_backup_job.py'
+        $backupJob = Join-Path $ddsTools 'dds_backup_job.py'
+        if (Test-Path -LiteralPath $backupJobSource -PathType Leaf) {
+            Copy-Item -LiteralPath $backupJobSource -Destination $backupJob -Force
+        }
 
-        # The app needs only the sidecar under dds_tools.
+        # The app needs the sidecar and the scheduled-backup entrypoint.
         Get-ChildItem -LiteralPath $ddsTools -Recurse -File |
-            Where-Object { $_.FullName -ne $sidecar } |
+            Where-Object { $_.FullName -ne $sidecar -and $_.FullName -ne $backupJob } |
             Remove-Item -Force -ErrorAction SilentlyContinue
 
         Assert-File $sidecar 'deployed sidecar'

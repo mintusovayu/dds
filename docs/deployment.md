@@ -1,5 +1,14 @@
 # Развёртывание Deep Doc Search (DDS)
 
+## Release archive и clean install
+
+Правило формирования релизного архива:
+[release-archive-policy.md](release-archive-policy.md).
+
+Для чистой установки на Windows используйте
+`deploy/windows/install.ps1`; `tools/target_prepare_windows.ps1`
+предназначен для обновления уже установленного target.
+
 ## Требования к системе
 
 ### Минимальные требования

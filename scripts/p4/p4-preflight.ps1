@@ -20,7 +20,7 @@ $svc = Get-Service -Name $DdsServiceName -ErrorAction SilentlyContinue
 $results += Check 'dds-service' ($null -ne $svc) $(if ($svc) { $svc.Status.ToString() } else { 'not found' })
 try {
     $ready = Invoke-RestMethod 'http://127.0.0.1:8000/api/readyz' -TimeoutSec 5
-    $results += Check 'dds-ready' ($ready.status -eq 'ready') ("schema=$($ready.schema_version) documents=$($ready.documents)")
+    $results += Check 'dds-ready' ($ready.status -eq 'ready') "status=$($ready.status)"
 } catch {
     $results += Check 'dds-ready' $false $_.Exception.Message
 }
@@ -52,10 +52,7 @@ if ($backup) {
     try {
         $meta = Get-Content $backup.FullName -Raw | ConvertFrom-Json
         $results += Check 'backup-quick-check' ($meta.quick_check -eq 'ok') "quick_check=$($meta.quick_check) schema=$($meta.schema_version) documents=$($meta.documents)"
-        try {
-            $current = Invoke-RestMethod 'http://127.0.0.1:8000/api/readyz' -TimeoutSec 5
-            $results += Check 'backup-documents-current' ([int]$meta.documents -eq [int]$current.documents) "backup=$($meta.documents) current=$($current.documents)"
-        } catch { $results += Check 'backup-documents-current' $false $_.Exception.Message }
+        $results += Check 'backup-has-schema' ($null -ne $meta.PSObject.Properties['schema_version']) "schema=$($meta.schema_version)"
     } catch { $results += Check 'backup-quick-check' $false $_.Exception.Message }
 }
 $free = (Get-PSDrive -Name ((Get-Item $AppDir).PSDrive.Name)).Free
