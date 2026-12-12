@@ -407,3 +407,14 @@
   для этих read-моделей.
 - Full pytest: **1808 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.36% line / 68.74% branch**.
+
+## Runtime-only release archive (hotfix)
+
+- `collect_release_files` теперь использует whitelist:
+  `dds_core/`, `dds_web/`, `deploy/`, `run.py`, `requirements.txt`,
+  `config.json.example`, `tools/dwg_extract/bin/dds-dwg-extract.exe`.
+- Из релиза исключены `testdata/`, `tests/`, `docs/`, `reports/`,
+  dev-tools, `utils/`, `schemas/`, root-артефакты и кэши.
+- Добавлен regression-тест точного состава архива.
+- Full pytest: **1809 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.37% line / 68.75% branch**.

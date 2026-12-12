@@ -58,6 +58,13 @@ _EXCLUDED_NAMES = {
     "requirements-dev.txt",
 }
 
+# The release contains only application runtime files.  Everything else
+# (tests, data, reports, docs, research tooling, caches) stays in the
+# source tree and is never shipped.
+_RELEASE_DIRS = {"dds_core", "dds_web", "deploy"}
+_RELEASE_ROOT_FILES = {"run.py", "requirements.txt", "config.json.example"}
+_RELEASE_EXACT_FILES = {"tools/dwg_extract/bin/dds-dwg-extract.exe"}
+
 
 class ReleaseError(ValueError):
     """Ошибка релизного артефакта или переключения."""
@@ -98,6 +105,14 @@ def _is_release_file(path: Path, root: Path) -> bool:
         return False
     if path.name in _EXCLUDED_NAMES or path.name.startswith("."):
         return False
+    relative_posix = relative.as_posix()
+    allowed = (
+        relative_posix in _RELEASE_EXACT_FILES
+        or (len(relative.parts) == 1 and relative_posix in _RELEASE_ROOT_FILES)
+        or (bool(relative.parts) and relative.parts[0] in _RELEASE_DIRS)
+    )
+    if not allowed:
+        return False
     name = path.name.lower()
     if name.endswith(tuple(_EXCLUDED_SUFFIXES)):
         return False
@@ -128,11 +143,17 @@ def _git_metadata(root: Path) -> dict[str, object]:
     try:
         head = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "HEAD"],
-            capture_output=True, text=True, timeout=5, check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
         )
         status = subprocess.run(
             ["git", "-C", str(root), "status", "--porcelain"],
-            capture_output=True, text=True, timeout=5, check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
         )
         sha = head.stdout.strip() if head.returncode == 0 else ""
         dirty = bool(status.stdout.strip()) if status.returncode == 0 else True
@@ -158,9 +179,7 @@ def build_release(
     root = Path(source_root).resolve()
     metadata = _git_metadata(root)
     if require_clean and metadata.get("git_dirty"):
-        raise ReleaseError(
-            "git worktree dirty: commit/stash changes or pass --allow-dirty"
-        )
+        raise ReleaseError("git worktree dirty: commit/stash changes or pass --allow-dirty")
     output_path = Path(output).resolve()
     output_path.mkdir(parents=True, exist_ok=True)
     files = collect_release_files(root)

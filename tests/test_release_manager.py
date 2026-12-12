@@ -209,3 +209,47 @@ def test_build_requires_clean_worktree_when_requested(tmp_path: Path) -> None:
     source = _source(tmp_path)
     with pytest.raises(ReleaseError, match="worktree dirty"):
         build_release(source, tmp_path / "dist", "1.0.0", require_clean=True)
+
+
+def test_release_contains_only_runtime_files(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    for path in (
+        "run.py",
+        "requirements.txt",
+        "config.json.example",
+        "dds_core/app.py",
+        "dds_web/static/app.js",
+        "deploy/systemd/dds.service",
+        "tools/dwg_extract/bin/dds-dwg-extract.exe",
+    ):
+        target = source / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("runtime\n", encoding="utf-8")
+    for path in (
+        "testdata/corpus.pdf",
+        "tests/test_x.py",
+        "docs/guide.md",
+        "tools/dev_probe.py",
+        "utils/excel2json.py",
+        "schemas/dwg_scene.schema.json",
+        "reports/audit.md",
+        "README.md",
+    ):
+        target = source / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("not runtime\n", encoding="utf-8")
+
+    result = build_release(source, tmp_path / "dist", "1.0.0")
+    with zipfile.ZipFile(result["archive"]) as archive:
+        names = set(archive.namelist())
+
+    assert names == {
+        "run.py",
+        "requirements.txt",
+        "config.json.example",
+        "dds_core/app.py",
+        "dds_web/static/app.js",
+        "deploy/systemd/dds.service",
+        "tools/dwg_extract/bin/dds-dwg-extract.exe",
+        "release_manifest.json",
+    }
