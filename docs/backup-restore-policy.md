@@ -123,3 +123,20 @@ Rules:
 
 The lock is stored next to the database, not in the backup directory, so
 an external backup directory cannot bypass mutual exclusion.
+
+## Progress feedback
+
+Long DB operations return operation state through
+`GET /api/database/operations/{id}`:
+
+```json
+{"operation_id":"...","kind":"database-backup","status":"running",
+ "stage":"compression","progress":42.0,"bytes_done":42,"bytes_total":100}
+```
+
+`POST /api/database/backup?background=true`,
+`POST /api/database/restore?background=true` and
+`GET /api/database/health?background=true` return `202` with
+`operation_id`. The supervisor UI has its own live stage/action progress;
+the main UI uses `DDSOperations` polling and shows progress in the status
+bar and the operations panel.

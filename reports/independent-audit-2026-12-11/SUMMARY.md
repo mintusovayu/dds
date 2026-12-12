@@ -472,3 +472,16 @@
   stage/progress/bytes through `/api/database/operations/{id}`.
 - `DDSOperations` polls 202 operations and updates status bar/panel;
   settings backup and recovery restore use it.
+
+## Final verification
+
+- Full pytest: **1830 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.42% line / 68.75% branch** (gate 80/68).
+- ruff, mypy (393 files), lint-imports and quality gates pass.
+- Release: `dist/dds-1.4.13.zip`
+  (`bf8a57fc274884006c95d6b5cfb7749731bc098c54227ffed83219638a2bbd1e`);
+  target bundle verified by `unzip -t`.
+- Supervisor redesign screenshot:
+  `reports/independent-audit-2026-12-11/supervisor-redesign.png`.
+- External target `192.168.0.151` remains in `failed` state; its worker
+  logs are still required. This does not affect local release verification.
