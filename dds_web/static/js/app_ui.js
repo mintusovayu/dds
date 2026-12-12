@@ -51,11 +51,7 @@
         if (!open || !form || !select || !submit) return;
 
         open.addEventListener("click", function () {
-            fetch("/api/database/restore/candidates")
-                .then(function (response) {
-                    if (!response.ok) throw new Error("HTTP " + response.status);
-                    return response.json();
-                })
+            window.DdsApi.getJson("/api/database/restore/candidates")
                 .then(function (data) {
                     var items = data.candidates || [];
                     select.textContent = "";
@@ -86,17 +82,24 @@
             if (!window.confirm("Заменить исходную БД выбранным backup? " +
                     "Повреждённый файл будет сохранён рядом.")) return;
             submit.disabled = true;
-            fetch("/api/database/restore", {
-                method: "POST",
-                headers: {"Content-Type": "application/json"},
-                body: JSON.stringify({backup_path: path, confirm: true})
+            if (typeof DDSOperations !== "undefined") {
+                status.textContent = "Восстановление выполняется…";
+                DDSOperations.start(
+                    "database-restore",
+                    "Восстановление backup",
+                    "/api/database/restore?background=true",
+                    {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({backup_path: path, confirm: true}),
+                    }
+                );
+                return;
+            }
+            window.DdsApi.postJson("/api/database/restore", {
+                backup_path: path,
+                confirm: true,
             })
-                .then(function (response) {
-                    return response.json().then(function (data) {
-                        if (!response.ok) throw new Error(data.detail || "Ошибка");
-                        return data;
-                    });
-                })
                 .then(function () {
                     status.textContent =
                         "БД восстановлена. Перезапустите DDS.";
@@ -106,6 +109,20 @@
                     submit.disabled = false;
                 });
         });
+        if (!window.__ddsDatabaseRestoreListener) {
+            window.__ddsDatabaseRestoreListener = true;
+            window.addEventListener("dds:operation-complete", function (event) {
+                var detail = event.detail || {};
+                if (detail.type !== "database-restore") return;
+                var statusNode = document.getElementById("db-restore-status");
+                var submitNode = document.getElementById("db-restore-submit");
+                if (submitNode) submitNode.disabled = false;
+                if (!statusNode) return;
+                statusNode.textContent = detail.ok
+                    ? "БД восстановлена. Перезапустите DDS."
+                    : "Ошибка: " + (detail.error || "неизвестная ошибка");
+            });
+        }
     }
 
     /* ==============================================================
@@ -113,13 +130,7 @@
        ============================================================== */
 
     function initStatusBar() {
-        fetch("/api/scan/status")
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("Ошибка получения статуса сканирования");
-                }
-                return response.json();
-            })
+        window.DdsApi.getJson("/api/scan/status")
             .then(function (data) {
                 if (typeof UIStateManager !== "undefined") {
                     UIStateManager.update({ scan_status: data.status });

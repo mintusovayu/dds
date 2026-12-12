@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
@@ -30,8 +31,19 @@ class IDatabaseMaintenanceService(Protocol):
         self, active_path: str, original_path: str, deep: bool = False
     ) -> dict[str, Any]: ...
     def candidates(self, original_path: str) -> list[dict[str, Any]]: ...
-    def backup(self, active_path: str, original_path: str, keep: int = 0) -> dict[str, Any]: ...
-    def restore(self, original_path: str, backup_path: str) -> dict[str, Any]: ...
+    def backup(
+        self,
+        active_path: str,
+        original_path: str,
+        keep: int = 0,
+        progress: Callable[[str, int, int], None] | None = None,
+    ) -> dict[str, Any]: ...
+    def restore(
+        self,
+        original_path: str,
+        backup_path: str,
+        progress: Callable[[str, int, int], None] | None = None,
+    ) -> dict[str, Any]: ...
 
 
 @runtime_checkable
@@ -42,10 +54,19 @@ class IDatabaseMaintenance(Protocol):
     def recommendations(self, active: dict[str, Any], original: dict[str, Any]) -> list[str]: ...
     def list_backup_candidates(self, original_path: str) -> list[dict[str, Any]]: ...
     def create_compressed_backup(
-        self, db_path: str, backup_dir: str, keep: int = 0
+        self,
+        db_path: str,
+        backup_dir: str,
+        keep: int = 0,
+        progress: Callable[[str, int, int], None] | None = None,
     ) -> dict[str, Any]: ...
     def configure_recovery(self, original_path: str, reason: str) -> str: ...
-    def restore_from_backup(self, original_path: str, backup_path: str) -> dict[str, Any]: ...
+    def restore_from_backup(
+        self,
+        original_path: str,
+        backup_path: str,
+        progress: Callable[[str, int, int], None] | None = None,
+    ) -> dict[str, Any]: ...
 
 
 class MaintenanceState(StrEnum):

@@ -196,6 +196,10 @@ class _Handler(BaseHTTPRequestHandler):
             if not self._action_allowed():
                 self._send_json(403, {"detail": "Требуется action token supervisor."})
                 return
+            busy = inspect_lock(Path(state.db_path).resolve().parent)
+            if busy is not None:
+                self._send_json(409, maintenance_busy_payload(busy))
+                return
             state.request_restart()
             self._send_json(202, {"message": "Перезапуск application worker запрошен."})
             return
@@ -279,6 +283,10 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/bootstrap/migrate" and method == "POST":
             if not self._action_allowed():
                 self._send_json(403, {"detail": "Требуется action token."})
+                return
+            busy = inspect_lock(Path(state.db_path).resolve().parent)
+            if busy is not None:
+                self._send_json(409, maintenance_busy_payload(busy))
                 return
             state.request_restart()
             self._send_json(202, {"message": "Перезапуск/миграция запущены."})

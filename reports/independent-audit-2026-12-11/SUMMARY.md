@@ -447,3 +447,16 @@
   backup_keep, maintenance state in full snapshot.
 - Full pytest: **1827 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.46% line / 68.82% branch**.
+
+## Long DB operations feedback + supervisor redesign
+
+- Добавлен per-process `DatabaseOperationRegistry` и async-режим
+  `/api/database/{backup,restore,health}?background=true` с
+  `/api/database/operations/{id}`.
+- Backup/restore/health отдают stage/progress/bytes; UI `DDSOperations`
+  показывает прогресс и завершает операцию без блокировки.
+- Settings backup и recovery restore используют фоновый канал.
+- Supervisor UI переработан: единая типографика/карточки, компактный
+  sidebar, явные этапы, next-action, прогресс операции, диагностика,
+  единый status bar; мобильная компоновка.
+- Полный прогон: ожидается после коммита.

@@ -184,6 +184,7 @@ from .bootstrap.config_runtime import (
 )
 from .bootstrap.shutdown import shutdown_runtime
 from .bootstrap.startup import startup_runtime
+from .database_operations import DatabaseOperationRegistry
 from .http_observability import configure_http_app
 from .openapi_contract import install_openapi_contract
 from .pages import pages_router
@@ -323,5 +324,6 @@ def create_app_with_lifespan(config_path: str) -> FastAPI:
     configure_http_app(app, api_router, pages_router)
     install_openapi_contract(app)
     app.state.shutdown_event = asyncio.Event()
+    app.state.database_operations = DatabaseOperationRegistry()
 
     return app

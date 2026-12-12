@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from .database import (
@@ -200,7 +201,11 @@ def _restore_basic_checks(path: Path) -> dict:
     return checked
 
 
-def restore_from_backup(original_path: str, backup_path: str) -> dict:
+def restore_from_backup(
+    original_path: str,
+    backup_path: str,
+    progress: Callable[[str, int, int], None] | None = None,
+) -> dict:
     """Атомарно восстанавливает original из выбранного backup.
 
     Повреждённый original сохраняется рядом как ``*.corrupt.*``.
@@ -209,12 +214,16 @@ def restore_from_backup(original_path: str, backup_path: str) -> dict:
     parent = original.resolve().parent
     lock = acquire(parent, "restore")
     try:
-        return _restore_from_backup_locked(original_path, backup_path)
+        return _restore_from_backup_locked(original_path, backup_path, progress)
     finally:
         release(lock)
 
 
-def _restore_from_backup_locked(original_path: str, backup_path: str) -> dict:
+def _restore_from_backup_locked(
+    original_path: str,
+    backup_path: str,
+    progress: Callable[[str, int, int], None] | None = None,
+) -> dict:
     original = Path(original_path)
     backup = Path(backup_path)
     parent = original.resolve().parent
@@ -230,8 +239,12 @@ def _restore_from_backup_locked(original_path: str, backup_path: str) -> dict:
     meta_path = Path(str(backup) + ".json")
     if meta_path.is_file():
         verify_backup_file(backup)
+    if progress is not None:
+        progress("materialize", 0, 1)
     materialize_source(str(backup), str(stage))
     try:
+        if progress is not None:
+            progress("verify", 0, 1)
         check = _restore_basic_checks(stage)
         # Never move the live/corrupt file out of the way first: a crash
         # between two renames would leave no original DB. Copy it aside,
@@ -243,12 +256,16 @@ def _restore_from_backup_locked(original_path: str, backup_path: str) -> dict:
                     os.fsync(stream.fileno())
             except OSError:
                 pass
+        if progress is not None:
+            progress("replace", 0, 1)
         os.replace(stage, original)
         try:
             with original.open("rb") as stream:
                 os.fsync(stream.fileno())
         except OSError:
             pass
+        if progress is not None:
+            progress("sidecars", 0, 1)
         removed = _restore_sidecars(original)
         return {
             "restored": True,

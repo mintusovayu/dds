@@ -68,7 +68,10 @@ def _deps(tmp_path: Path, **overrides) -> SystemDeps:
 
 
 def _client(deps: SystemDeps) -> TestClient:
+    from dds_web.database_operations import DatabaseOperationRegistry
+
     app = FastAPI()
+    app.state.database_operations = DatabaseOperationRegistry()
     app.include_router(api_router)
     app.dependency_overrides[get_system_deps] = lambda: deps
     app.dependency_overrides[require_admin] = lambda: None
@@ -515,4 +518,79 @@ def test_restore_returns_409_when_maintenance_busy(tmp_path: Path) -> None:
             json={"backup_path": "/backup/a.db", "confirm": True},
         )
     assert response.status_code == 409
+    _close(deps)
+
+
+def test_background_backup_reports_progress(tmp_path: Path) -> None:
+    def backup(_active, _original, keep=0, progress=None):
+        if progress is not None:
+            progress("snapshot", 1, 2)
+            progress("verify", 2, 2)
+        return {"backup": "/tmp/b.db", "documents": 0, "quick_check": "ok"}
+
+    deps = _deps(tmp_path, database_maintenance_service=SimpleNamespace(backup=backup))
+    with _client(deps) as client:
+        response = client.post("/api/database/backup?background=true")
+        assert response.status_code == 202
+        operation_id = response.json()["operation_id"]
+        for _ in range(50):
+            state = client.get(f"/api/database/operations/{operation_id}").json()
+            if state["status"] in {"done", "failed"}:
+                break
+        assert state["status"] == "done", state
+        assert state["progress"] == 100.0
+    _close(deps)
+
+
+def test_background_restore_reports_progress(tmp_path: Path) -> None:
+    def restore(_original, _backup, progress=None):
+        if progress is not None:
+            progress("materialize", 1, 2)
+            progress("replace", 2, 2)
+        return {"restored": True}
+
+    service = SimpleNamespace(
+        candidates=lambda _p: [{"path": "/backup/a.db"}],
+        restore=restore,
+    )
+    deps = _deps(
+        tmp_path,
+        database_mode="recovery",
+        database_maintenance_service=service,
+    )
+    with _client(deps) as client:
+        response = client.post(
+            "/api/database/restore?background=true",
+            json={"backup_path": "/backup/a.db", "confirm": True},
+        )
+        assert response.status_code == 202
+        operation_id = response.json()["operation_id"]
+        for _ in range(50):
+            state = client.get(f"/api/database/operations/{operation_id}").json()
+            if state["status"] in {"done", "failed"}:
+                break
+        assert state["status"] == "done", state
+        assert state["progress"] == 100.0
+    _close(deps)
+
+
+def test_background_health_reports_completion(tmp_path: Path) -> None:
+    service = SimpleNamespace(
+        health=lambda _active, _original, _deep: {
+            "active": {"exists": True, "error": ""},
+            "original": {"exists": True, "error": ""},
+            "recommendations": [],
+        }
+    )
+    deps = _deps(tmp_path, database_maintenance_service=service)
+    with _client(deps) as client:
+        response = client.get("/api/database/health?background=true")
+        assert response.status_code == 202
+        operation_id = response.json()["operation_id"]
+        for _ in range(50):
+            state = client.get(f"/api/database/operations/{operation_id}").json()
+            if state["status"] in {"done", "failed"}:
+                break
+        assert state["status"] == "done", state
+        assert state["result"]["active"]["exists"] is True
     _close(deps)

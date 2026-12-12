@@ -409,6 +409,29 @@
     var _docBaseName = window.DocumentCard.baseName;
     var _downloadFile = window.DocumentCard.downloadFile;
 
+    function _syncReadingControl(docId) {
+        var rec = window.DDSApp && window.DDSApp.getDocumentRecord
+            ? window.DDSApp.getDocumentRecord(docId) : null;
+        var button = document.getElementById("doc-reading-mode-" + docId);
+        if (!button) return;
+        var active = !!(rec && rec.readingMode);
+        window.DdsControlState.setPressed(button, active, {
+            onTitle: "Режим чтения включён: колесо прокручивает, Ctrl+колесо зумит",
+            offTitle: "Режим чтения выключен: колесо зумит, перетаскивание панорамирует",
+            onLabel: "Режим чтения: включён",
+            offLabel: "Режим чтения: выключен",
+        });
+    }
+
+    function _toggleIcons(onPath, offPath) {
+        return '<span class="doc-toggle__icon doc-toggle__icon--on">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + onPath +
+            '"></path></svg></span>' +
+            '<span class="doc-toggle__icon doc-toggle__icon--off">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + offPath +
+            '"></path></svg></span>';
+    }
+
     var TabManager = {
         /**
          * Переключает активную вкладку и обновляет состояние
@@ -524,11 +547,19 @@
                     var label = navAllCheckbox.closest(".doc-checkbox-label");
                     if (!hasMatchesExisting) {
                         navAllCheckbox.disabled = true;
-                        navAllCheckbox.checked = true;
+                        window.DdsControlState.setChecked(
+                            navAllCheckbox, true, {
+                                onTitle: "Навигация по всем страницам: включена",
+                                offTitle: "Навигация по всем страницам: выключена",
+                            });
                         if (label) label.classList.add("is-disabled");
                     } else {
                         navAllCheckbox.disabled = false;
-                        navAllCheckbox.checked = rec.navAllPages === true;
+                        window.DdsControlState.setChecked(
+                            navAllCheckbox, rec.navAllPages === true, {
+                                onTitle: "Навигация по всем страницам: включена",
+                                offTitle: "Навигация по всем страницам: выключена",
+                            });
                         if (label) label.classList.remove("is-disabled");
                     }
                 }
@@ -637,16 +668,34 @@
                 '      <div class="doc-nav-controls">' +
                 '        <div id="doc-nav-' + docId + '" class="doc-nav"></div>' +
                 '        <div class="doc-nav-checks">' +
-                '          <label class="doc-checkbox-label" ' +
-                '                 id="doc-transform-label-' + docId + '">' +
-                '            <input type="checkbox" id="doc-transform-' + docId + '" disabled>' +
-                '            Ротация координат' +
+                '          <button type="button" class="doc-state-toggle doc-reading-toggle" ' +
+                '                  id="doc-reading-mode-' + docId + '" data-doc-reading="' + docId + '" aria-pressed="false" ' +
+                '                  aria-label="Режим чтения" title="Режим чтения: выключен">' +
+                _toggleIcons(
+                    "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+                    "M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"
+                ) +
+                '          </button>' +
+                '          <label class="doc-checkbox-label doc-state-toggle" ' +
+                '                 id="doc-transform-label-' + docId + '" ' +
+                '                 aria-label="Ротация координат" title="Ротация координат: выключена">' +
+                '            <input type="checkbox" id="doc-transform-' + docId + '" disabled ' +
+                '                   aria-label="Ротация координат">' +
+                _toggleIcons(
+                    "M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6",
+                    "M3 12a9 9 0 0 0 15.36 6.36M3 21v-6h6"
+                ) +
                 '          </label>' +
-                '          <label class="' + filterLabelClass + '">' +
+                '          <label class="' + filterLabelClass + ' doc-state-toggle" ' +
+                '                 aria-label="Навигация по всем страницам" ' +
+                '                 title="Навигация по всем страницам: выключена">' +
                 '            <input type="checkbox" id="doc-nav-all-' + docId + '"' +
                 '                   ' + navAllCheckedAttr +
-                navAllDisabledAttr + '>' +
-                '            Навигация по всем страницам' +
+                navAllDisabledAttr + ' aria-label="Навигация по всем страницам">' +
+                _toggleIcons(
+                    "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z",
+                    "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"
+                ) +
                 '          </label>' +
                 '        </div>' +
                 '      </div>' +
@@ -708,6 +757,7 @@
                 options: options || null,
                 renderer: renderer,
                 viewMode: viewMode,
+                readingMode: false,
                 _abortController: new AbortController(),
                 navAllPages: !hasMatches,
                 pageCount: undefined,
@@ -732,8 +782,17 @@
                     window.DDSApp.updateDocumentRecord(docId, {
                         navAllPages: this.checked,
                     });
+                    window.DdsControlState.setChecked(this, this.checked, {
+                        onTitle: "Навигация по всем страницам: включена",
+                        offTitle: "Навигация по всем страницам: выключена",
+                    });
                     DocumentLoader.refreshNavigation(docId);
                 });
+                window.DdsControlState.setChecked(
+                    navAllCheckbox, navAllCheckbox.checked, {
+                        onTitle: "Навигация по всем страницам: включена",
+                        offTitle: "Навигация по всем страницам: выключена",
+                    });
             }
 
             // Привязать обработчик изменения чекбокса
@@ -769,6 +828,23 @@
                     // запрещён — нарушает инкапсуляцию document.js.
                     recTransform.renderer.refreshHighlights(page, terms);
                 });
+            }
+
+            var readingButton = document.getElementById("doc-reading-mode-" + docId);
+            if (readingButton) {
+                var syncReadingButton = function () {
+                    _syncReadingControl(docId);
+                };
+                readingButton.addEventListener("click", function () {
+                    var rec = window.DDSApp.getDocumentRecord(docId);
+                    if (!rec) return;
+                    rec.readingMode = !rec.readingMode;
+                    if (rec.renderer && typeof rec.renderer.setReadingMode === "function") {
+                        rec.renderer.setReadingMode(rec.readingMode);
+                    }
+                    syncReadingButton();
+                });
+                syncReadingButton();
             }
 
             this._bindFullscreenControls(docId);
@@ -1222,6 +1298,10 @@
        ============================================================== */
 
     function AppInit() {
+        document.addEventListener("dds:reading-mode-change", function (event) {
+            var detail = event && event.detail;
+            if (detail && detail.docId) _syncReadingControl(detail.docId);
+        });
         // Шаг 1: Чтение начальных данных из DOM.
         var initData = document.getElementById("main-init-data");
         var scanStatus = initData ? initData.dataset.scanStatus : "idle";

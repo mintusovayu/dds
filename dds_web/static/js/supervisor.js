@@ -28,6 +28,7 @@ function phaseIndex(phase) {
     var i = phaseOrder.indexOf(phase);
     return i < 0 ? 0 : i;
 }
+var wasBusy = false;
 function render(state) {
     var phase = state.phase || "config";
     var ready = !!state.ready || phase === "ready";
@@ -46,7 +47,19 @@ function render(state) {
     document.getElementById("operation-shell").setAttribute("aria-valuenow", String(Math.round(barWidth)));
     document.getElementById("op-percent").textContent = isFinite(progressValue)
         ? Math.round(progressValue) + "%" : "—";
-    document.getElementById("op-title").textContent = state.action ? "Текущая операция: " + state.action : "Текущая операция";
+    document.getElementById("phase-percent").textContent = Math.round(barWidth) + "%";
+    var actionLabels = {
+        backup: "Создание backup", restore: "Восстановление backup",
+        retry: "Перезапуск worker", migrate: "Миграция схемы"
+    };
+    var operation = document.getElementById("operation-card");
+    if (state.action) {
+        operation.classList.remove("is-idle");
+        document.getElementById("op-title").textContent = actionLabels[state.action] || state.action;
+    } else {
+        operation.classList.add("is-idle");
+        document.getElementById("op-title").textContent = "Нет активной операции";
+    }
     document.getElementById("op-stage").textContent = state.stage || "нет активной стадии";
     var done = Number(state.bytes_done || 0);
     var total = Number(state.bytes_total || 0);
@@ -64,16 +77,52 @@ function render(state) {
     document.getElementById("status-phase").textContent = "DDS · " + label.toLowerCase();
     document.getElementById("status-worker").textContent = "worker: " + (state.worker_pid || "—");
     document.getElementById("side-state").textContent = label + (ready ? " · готово" : "");
+    var sideDetail = document.getElementById("side-detail");
+    if (sideDetail) {
+        sideDetail.textContent = state.action
+            ? "операция: " + (actionLabels[state.action] || state.action)
+            : (failed ? "требуется внимание" : (ready ? "приложение готово" : "supervisor удерживает порт"));
+    }
+    var statusAction = document.getElementById("status-action");
+    if (statusAction) {
+        statusAction.textContent = "операция: " +
+            (state.action ? (actionLabels[state.action] || state.action) : "—");
+    }
+    var nextAction = document.getElementById("next-action-text");
+    if (nextAction) {
+        if (failed) {
+            nextAction.textContent = "Откройте журнал ниже и исправьте причину. После исправления нажмите «Перезапустить».";
+        } else if (state.action) {
+            nextAction.textContent = "Дождитесь завершения операции — прогресс и стадия обновляются автоматически.";
+        } else if (ready) {
+            nextAction.textContent = "Приложение готово. Открываю основной интерфейс…";
+        } else if (phase === "database" || phase === "migration") {
+            nextAction.textContent = "Идёт работа с базой. Не запускайте backup/restore и не закрывайте вкладку.";
+        } else {
+            nextAction.textContent = "Дождитесь завершения подготовки — вкладка приложения откроется автоматически.";
+        }
+    }
     var busy = !!state.action;
-    ["retry", "migrate", "backup", "restore"].forEach(function (id) {
+    ["retry", "migrate", "backup"].forEach(function (id) {
         var button = document.getElementById(id);
         if (button) button.disabled = busy;
     });
+    var restoreButton = document.getElementById("restore");
+    var backupSelect = document.getElementById("backup-select");
+    if (restoreButton) {
+        restoreButton.disabled = busy || !backupSelect || !backupSelect.value;
+    }
+    if (!busy && wasBusy) loadBackups();
+    wasBusy = busy;
     document.getElementById("diag-rss").textContent = state.rss_mb ? state.rss_mb + " МБ" : "—";
     document.getElementById("diag-cache").textContent = state.cache_mb ? state.cache_mb + " МБ" : "—";
     document.getElementById("diag-files").textContent = state.open_files != null ? state.open_files : "—";
     document.getElementById("diag-disk").textContent = state.disk_free_mb ? state.disk_free_mb + " МБ" : "—";
     document.getElementById("side-dot").className = "boot-status-dot" + (failed ? " is-error" : (!ready ? " is-busy" : ""));
+    var live = document.getElementById("boot-live");
+    if (live) live.style.background = failed ? "var(--fg-error)" : (ready ? "var(--fg-success)" : "var(--fg-accent)");
+    var schema = document.getElementById("db-schema");
+    if (schema) schema.textContent = state.schema_version || "—";
     document.getElementById("phase-badge").querySelector(".boot-phase-badge__dot").style.background = "currentColor";
     var statusDot = document.getElementById("status-dot");
     statusDot.className = "status-bar__dot " + (failed ? "status-bar__dot--error" : (ready ? "status-bar__dot--ok" : "status-bar__dot--running"));
@@ -119,7 +168,12 @@ async function action(url, options) {
     try {
         var response = await fetch(url, Object.assign({}, options || {}, {headers: Object.assign({}, (options && options.headers) || {}, headers())}));
         var text = await response.text();
-        result.textContent = (response.ok ? "OK " : "Ошибка ") + response.status + ": " + text.slice(0, 240);
+        var message = text;
+        try {
+            var parsed = JSON.parse(text);
+            message = parsed.message || parsed.detail || text;
+        } catch (e) {}
+        result.textContent = (response.ok ? "" : "Ошибка: ") + message;
         return response;
     } catch (e) {
         result.textContent = "Нет связи с supervisor.";
@@ -153,6 +207,10 @@ document.getElementById("restore").addEventListener("click", function () {
     action("/api/bootstrap/restore", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({backup_path: select.value, confirm: true})});
 });
 document.getElementById("action-token").addEventListener("change", loadBackups);
+document.getElementById("backup-select").addEventListener("change", function () {
+    var restoreButton = document.getElementById("restore");
+    if (restoreButton) restoreButton.disabled = !this.value || !!initial.action;
+});
 render(initial);
 loadBackups();
 async function tick() {

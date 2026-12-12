@@ -176,6 +176,25 @@
                 this._operationsBound = true;
                 window.addEventListener("dds:operation-complete", function (event) {
                     var detail = event.detail || {};
+                    if (detail.type === "database-backup") {
+                        var backupMsg = document.getElementById("settings-db-message");
+                        var backupBtn = document.getElementById("settings-db-backup");
+                        if (backupBtn) backupBtn.disabled = false;
+                        if (!backupMsg) return;
+                        if (detail.ok) {
+                            var backupData = detail.data || {};
+                            backupMsg.className = "settings-message success";
+                            backupMsg.textContent = "Backup: " +
+                                (backupData.backup || "готов") +
+                                (backupData.documents != null
+                                    ? " · " + backupData.documents + " документов" : "");
+                        } else {
+                            backupMsg.className = "settings-message error";
+                            backupMsg.textContent = "Ошибка backup: " +
+                                (detail.error || "неизвестная ошибка");
+                        }
+                        return;
+                    }
                     if (!/^database-health/.test(detail.type || "")) return;
                     if (!detail.ok) {
                         if (self.isOpen && self.activeSection === "database") {
@@ -1048,7 +1067,7 @@
         startDatabaseCheck: function (deep) {
             var type = deep ? "database-health-deep" : "database-health";
             var label = deep ? "Полная проверка БД" : "Проверка БД";
-            var url = "/api/database/health" + (deep ? "?deep=true" : "");
+            var url = "/api/database/health?background=true" + (deep ? "&deep=true" : "");
             if (typeof DDSOperations === "undefined") {
                 this.showScanMessage("Модуль операций недоступен.", "error");
                 return;
@@ -1079,21 +1098,21 @@
                         message.className = "settings-message";
                         message.textContent = "Создание и проверка сжатого backup…";
                     }
-                    SettingsAPI.createDatabaseBackup()
-                        .then(function (data) {
-                            if (message) {
-                                message.className = "settings-message success";
-                                message.textContent = "Backup: " + data.backup +
-                                    " · " + data.documents + " документов";
-                            }
-                        })
-                        .catch(function (error) {
-                            if (message) {
-                                message.className = "settings-message error";
-                                message.textContent = "Ошибка backup: " + error.message;
-                            }
-                        })
-                        .finally(function () { backup.disabled = false; });
+                    if (typeof DDSOperations === "undefined") {
+                        message.textContent = "Модуль операций недоступен.";
+                        backup.disabled = false;
+                        return;
+                    }
+                    var started = DDSOperations.start(
+                        "database-backup",
+                        "Создание backup",
+                        "/api/database/backup?background=true",
+                        { method: "POST" }
+                    );
+                    if (!started) {
+                        message.textContent = "Backup уже выполняется.";
+                        backup.disabled = false;
+                    }
                 });
             }
         },

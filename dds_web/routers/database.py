@@ -6,7 +6,8 @@ import asyncio
 
 from dds_core.domain.events import DatabaseRecovered
 from dds_core.domain.maintenance import MaintenanceBusyError
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 
 from ..api_errors import ApiError
 from ..auth import AdminSessionDep
@@ -26,10 +27,12 @@ router = APIRouter()
 @router.get("/database/health", response_model=DatabaseHealthResponse)
 async def get_database_health(
     *,
+    request: Request,
     deps: SystemDepsDep,
     session: AdminSessionDep,
     deep: bool = Query(default=False, description="Полный integrity_check"),
-) -> DatabaseHealthResponse:
+    background: bool = Query(default=False, alias="background"),
+) -> DatabaseHealthResponse | JSONResponse:
     """Безопасная диагностика активной и исходной БД."""
     _ = session
     service = deps.database_maintenance_service
@@ -38,6 +41,26 @@ async def get_database_health(
     loop = asyncio.get_running_loop()
     active_path = deps.active_db_path or deps.original_db_path
     original_path = deps.original_db_path
+    if background:
+        registry = getattr(request.app.state, "database_operations", None)
+        if registry is None:
+            raise ApiError(status_code=503, detail="Трекер операций недоступен.")
+        kind = "database-health-deep" if deep else "database-health"
+        operation = registry.start(kind, "Проверка БД")
+        if operation is None:
+            raise ApiError(status_code=409, detail="Проверка БД уже выполняется.")
+
+        def _health_job() -> None:
+            try:
+                operation.run(lambda _op: service.health(active_path, original_path, deep))
+            finally:
+                registry.finish(operation)
+
+        loop.run_in_executor(deps.api_executor, _health_job)
+        return JSONResponse(
+            status_code=202,
+            content={"operation_id": operation.id, "status": "queued"},
+        )
     health = await loop.run_in_executor(
         deps.api_executor, service.health, active_path, original_path, deep
     )
@@ -71,13 +94,43 @@ async def get_database_restore_candidates(
     return DatabaseRestoreCandidatesResponse(candidates=candidates)
 
 
+@router.get("/database/operations/{operation_id}")
+async def get_database_operation(
+    operation_id: str,
+    *,
+    request: Request,
+    session: AdminSessionDep,
+) -> dict[str, object]:
+    """Progress snapshot for a background DB operation."""
+    _ = session
+    registry = getattr(request.app.state, "database_operations", None)
+    operation = registry.get(operation_id) if registry is not None else None
+    if operation is None:
+        raise ApiError(status_code=404, detail="Операция не найдена.")
+    return operation.snapshot()
+
+
+@router.get("/database/operations")
+async def list_database_operations(
+    *,
+    request: Request,
+    session: AdminSessionDep,
+) -> dict[str, object]:
+    """Currently running DB operations."""
+    _ = session
+    registry = getattr(request.app.state, "database_operations", None)
+    return {"operations": registry.active() if registry is not None else []}
+
+
 @router.post("/database/restore", response_model=DatabaseRestoreResponse)
 async def restore_database(
     request: DatabaseRestoreRequest,
     *,
+    http_request: Request,
     deps: SystemDepsDep,
     session: AdminSessionDep,
-) -> DatabaseRestoreResponse:
+    background: bool = Query(default=False, alias="background"),
+) -> DatabaseRestoreResponse | JSONResponse:
     """Восстанавливает original из backup и сохраняет повреждённый файл."""
     _ = session
     if deps.database_mode != "recovery":
@@ -103,6 +156,34 @@ async def restore_database(
         raise ApiError(
             status_code=400,
             detail="Backup не входит в список валидных кандидатов.",
+        )
+    if background:
+        registry = getattr(http_request.app.state, "database_operations", None)
+        if registry is None:
+            raise ApiError(status_code=503, detail="Трекер операций недоступен.")
+        operation = registry.start("database-restore", "Восстановление backup")
+        if operation is None:
+            raise ApiError(status_code=409, detail="Restore уже выполняется.")
+        loop = asyncio.get_running_loop()
+
+        def _restore_job() -> None:
+            try:
+                operation.run(
+                    lambda current: service.restore(
+                        deps.original_db_path,
+                        request.backup_path,
+                        progress=lambda stage, done, total: current.update(
+                            stage, done, total, f"{stage}: {done}/{total}"
+                        ),
+                    )
+                )
+            finally:
+                registry.finish(operation)
+
+        loop.run_in_executor(deps.scan_executor, _restore_job)
+        return JSONResponse(
+            status_code=202,
+            content={"operation_id": operation.id, "status": "queued"},
         )
     try:
         result = await asyncio.get_running_loop().run_in_executor(
@@ -134,9 +215,11 @@ async def restore_database(
 @router.post("/database/backup", response_model=DatabaseBackupResponse)
 async def create_database_backup(
     *,
+    request: Request,
     deps: SystemDepsDep,
     session: AdminSessionDep,
-) -> DatabaseBackupResponse:
+    background: bool = Query(default=False, alias="background"),
+) -> DatabaseBackupResponse | JSONResponse:
     """Создаёт сжатый backup активной БД и проверяет его."""
     _ = session
     service = deps.database_maintenance_service
@@ -145,8 +228,7 @@ async def create_database_backup(
     original = str(deps.original_db_path)
     active = deps.active_db_path or original
     try:
-        loop = asyncio.get_running_loop()
-        config = await loop.run_in_executor(
+        config = await asyncio.get_running_loop().run_in_executor(
             deps.api_executor,
             read_config_file,
             deps.config_path,
@@ -154,6 +236,35 @@ async def create_database_backup(
         keep = int(config.get("dds", {}).get("backup_keep") or 0)
     except Exception:
         keep = 0
+    if background:
+        registry = getattr(request.app.state, "database_operations", None)
+        if registry is None:
+            raise ApiError(status_code=503, detail="Трекер операций недоступен.")
+        operation = registry.start("database-backup", "Создание backup")
+        if operation is None:
+            raise ApiError(status_code=409, detail="Backup уже выполняется.")
+        loop = asyncio.get_running_loop()
+
+        def _backup_job() -> None:
+            try:
+                operation.run(
+                    lambda current: service.backup(
+                        active,
+                        original,
+                        keep,
+                        progress=lambda stage, done, total: current.update(
+                            stage, done, total, f"{stage}: {done}/{total}"
+                        ),
+                    )
+                )
+            finally:
+                registry.finish(operation)
+
+        loop.run_in_executor(deps.scan_executor, _backup_job)
+        return JSONResponse(
+            status_code=202,
+            content={"operation_id": operation.id, "status": "queued"},
+        )
     try:
         result = await asyncio.get_running_loop().run_in_executor(
             deps.scan_executor,

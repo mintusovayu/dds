@@ -141,8 +141,12 @@
             return;
         }
         el.hidden = false;
+        var first = active[names[0]];
+        var suffix = first.stage
+            ? " · " + first.stage + (first.progress != null ? " " + Math.round(first.progress) + "%" : "")
+            : "…";
         el.innerHTML = '<span class="status-bar__dot status-bar__dot--running"></span> ' +
-            "Операция: " + active[names[0]].label + "…";
+            "Операция: " + first.label + suffix;
         el.title = "Открыть панель операций";
     }
 
@@ -152,7 +156,9 @@
         var names = Object.keys(active);
         if (names.length) {
             el.textContent = names.map(function (name) {
-                return active[name].label + " — выполняется…";
+                var op = active[name];
+                return op.label + " — " + (op.message || "выполняется…") +
+                    (op.progress != null ? " (" + Math.round(op.progress) + "%)" : "");
             }).join("; ");
             return;
         }
@@ -179,7 +185,54 @@
         if (panel) panel.hidden = true;
     }
 
-    function start(type, label, url) {
+    function _finish(type, label, ok, data, error) {
+        last = ok
+            ? { type: type, label: label, ok: true, data: data }
+            : { type: type, label: label, ok: false, error: error };
+        window.dispatchEvent(new CustomEvent("dds:operation-complete", {
+            detail: ok
+                ? { type: type, label: label, ok: true, data: data }
+                : { type: type, label: label, ok: false, error: error }
+        }));
+        delete active[type];
+        _jobBar();
+        _renderPanel();
+        if (type === "index-refresh" && window.ScanMonitor) {
+            window.ScanMonitor.updateHint(false);
+        }
+    }
+
+    function _poll(type, label, operationId) {
+        var url = "/api/database/operations/" + encodeURIComponent(operationId);
+        fetch(url, { cache: "no-store" })
+            .then(function (response) {
+                if (!response.ok) throw new Error("Статус операции недоступен");
+                return response.json();
+            })
+            .then(function (state) {
+                var current = active[type];
+                if (!current) return;
+                current.stage = state.stage || "";
+                current.message = state.message || "";
+                current.progress = state.progress;
+                _jobBar();
+                _renderPanel();
+                if (state.status === "done") {
+                    _finish(type, label, true, state.result || {});
+                    return;
+                }
+                if (state.status === "failed") {
+                    _finish(type, label, false, null, state.error || "операция завершилась с ошибкой");
+                    return;
+                }
+                setTimeout(function () { _poll(type, label, operationId); }, 500);
+            })
+            .catch(function (error) {
+                _finish(type, label, false, null, error.message || "неизвестная ошибка");
+            });
+    }
+
+    function start(type, label, url, options) {
         if (active[type]) return false;
         var controller = typeof AbortController !== "undefined"
             ? new AbortController()
@@ -191,10 +244,20 @@
         _jobBar();
         _renderPanel();
 
-        var options = controller ? { signal: controller.signal } : {};
-        fetch(url, options)
+        var requestOptions = Object.assign({}, options || {});
+        if (controller) requestOptions.signal = controller.signal;
+        fetch(url, requestOptions)
             .then(function (response) {
                 return response.json().then(function (data) {
+                    if (response.status === 202 && data.operation_id) {
+                        var current = active[type];
+                        if (current) {
+                            current.stage = "queued";
+                            current.message = "в очереди";
+                        }
+                        _poll(type, label, data.operation_id);
+                        return null;
+                    }
                     if (!response.ok) {
                         throw new Error(data.detail || "Операция завершилась с ошибкой");
                     }
@@ -202,35 +265,13 @@
                 });
             })
             .then(function (data) {
-                last = { type: type, label: label, ok: true, data: data };
-                window.dispatchEvent(new CustomEvent("dds:operation-complete", {
-                    detail: { type: type, label: label, ok: true, data: data }
-                }));
+                if (data === null) return;
+                _finish(type, label, true, data);
             })
             .catch(function (error) {
                 if (error && error.name === "AbortError") return;
-                last = {
-                    type: type,
-                    label: label,
-                    ok: false,
-                    error: error.message || "неизвестная ошибка"
-                };
-                window.dispatchEvent(new CustomEvent("dds:operation-complete", {
-                    detail: {
-                        type: type,
-                        label: label,
-                        ok: false,
-                        error: last.error
-                    }
-                }));
-            })
-            .finally(function () {
-                delete active[type];
-                _jobBar();
-                _renderPanel();
-                if (type === "index-refresh" && window.ScanMonitor) {
-                    window.ScanMonitor.updateHint(false);
-                }
+                if (!active[type]) return;
+                _finish(type, label, false, null, error.message || "неизвестная ошибка");
             });
         return true;
     }
@@ -17655,6 +17696,20 @@ var API = "/api/documents/";
             if (!window.confirm("Заменить исходную БД выбранным backup? " +
                     "Повреждённый файл будет сохранён рядом.")) return;
             submit.disabled = true;
+            if (typeof DDSOperations !== "undefined") {
+                status.textContent = "Восстановление выполняется…";
+                DDSOperations.start(
+                    "database-restore",
+                    "Восстановление backup",
+                    "/api/database/restore?background=true",
+                    {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({backup_path: path, confirm: true}),
+                    }
+                );
+                return;
+            }
             window.DdsApi.postJson("/api/database/restore", {
                 backup_path: path,
                 confirm: true,
@@ -17668,6 +17723,20 @@ var API = "/api/documents/";
                     submit.disabled = false;
                 });
         });
+        if (!window.__ddsDatabaseRestoreListener) {
+            window.__ddsDatabaseRestoreListener = true;
+            window.addEventListener("dds:operation-complete", function (event) {
+                var detail = event.detail || {};
+                if (detail.type !== "database-restore") return;
+                var statusNode = document.getElementById("db-restore-status");
+                var submitNode = document.getElementById("db-restore-submit");
+                if (submitNode) submitNode.disabled = false;
+                if (!statusNode) return;
+                statusNode.textContent = detail.ok
+                    ? "БД восстановлена. Перезапустите DDS."
+                    : "Ошибка: " + (detail.error || "неизвестная ошибка");
+            });
+        }
     }
 
     /* ==============================================================

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from ..domain.maintenance import IDatabaseMaintenance
@@ -36,13 +37,25 @@ class DatabaseMaintenanceService:
     def candidates(self, original_path: str) -> list[dict]:
         return self._backend.list_backup_candidates(original_path)
 
-    def backup(self, active_path: str, original_path: str, keep: int = 0) -> dict:
+    def backup(
+        self,
+        active_path: str,
+        original_path: str,
+        keep: int = 0,
+        progress: Callable[[str, int, int], None] | None = None,
+    ) -> dict:
         backup_dir = Path(original_path).resolve().parent / "backups"
         return self._backend.create_compressed_backup(
             active_path,
             str(backup_dir),
             keep=keep,
+            progress=progress,
         )
 
-    def restore(self, original_path: str, backup_path: str) -> dict:
-        return self._backend.restore_from_backup(original_path, backup_path)
+    def restore(
+        self,
+        original_path: str,
+        backup_path: str,
+        progress: Callable[[str, int, int], None] | None = None,
+    ) -> dict:
+        return self._backend.restore_from_backup(original_path, backup_path, progress=progress)
