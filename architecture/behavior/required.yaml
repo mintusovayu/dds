@@ -1,0 +1,6 @@
+# Aspects that must have an executable behavior contract before release.
+required_aspects:
+  - backup_restore
+  - startup_lifecycle
+  - supervisor_control
+  - scan_indexing

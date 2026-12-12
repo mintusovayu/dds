@@ -1,10 +1,3 @@
-# DDS aspect catalog.
-#
-# An aspect is a vertical, reviewable slice of the system.  Every runtime
-# file has exactly one primary owner (ownership rules below); an aspect
-# must declare entrypoints, invariants, tests, dependencies and known
-# influences.  Patterns use fnmatch syntax relative to repo root.
-
 version: 1
 scope:
   include:
@@ -214,6 +207,7 @@ aspects:
   - platform_shared
   - supervisor_control
   - web_ui_shell
+  behavior: architecture/behavior/startup.yaml
 - id: supervisor_control
   title: Supervisor and maintenance UI
   summary: External supervisor process, admin actions and maintenance page.
@@ -264,6 +258,7 @@ aspects:
   - backup_restore
   - startup_lifecycle
   influences: []
+  behavior: architecture/behavior/supervisor_access.yaml
 - id: backup_restore
   title: Database backup and restore
   summary: Snapshot, compression, verification, retention, restore and command locking.
@@ -327,6 +322,7 @@ aspects:
   - release_deploy
   - startup_lifecycle
   - web_ui_shell
+  behavior: architecture/behavior/backup_restore.yaml
 - id: database_storage
   title: Database schema and repositories
   summary: SQLite adapter, schema, migrations, repositories and diagnostics.
@@ -421,6 +417,7 @@ aspects:
   - platform_shared
   - startup_lifecycle
   - web_ui_shell
+  behavior: architecture/behavior/scan.yaml
 - id: search_retrieval
   title: Search and retrieval
   summary: FTS5 backends, query planning, ranking, snippets, tags and suggestions.

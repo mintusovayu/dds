@@ -43,6 +43,7 @@ def _commands(*, full: bool, coverage: bool) -> list[tuple[str, list[str]]]:
         ),
         ("import-linter", _which("lint-imports", [python, "-m", "importlinter"])),
         ("aspects", [python, "tools/check_aspects.py", "--check"]),
+        ("behavior", [python, "tools/check_behavior.py", "--check"]),
     ]
     js_tests = sorted(glob.glob(str(ROOT / "tests" / "js" / "*.test.mjs")))
     if js_tests:

@@ -1,0 +1,57 @@
+aspect: scan_indexing
+version: 1
+
+commands:
+  - id: scan.start
+    entrypoint: POST /api/scan/start
+    preconditions: [scan.state=idle, rd.readable]
+    lock: scan_owner
+    effects: [scan.state=running]
+    tests: [tests/test_scan_queue_api.py]
+  - id: scan.cancel
+    entrypoint: POST /api/scan/cancel
+    preconditions: [scan.state=running]
+    effects: [scan.cancel_requested=true]
+    tests: [tests/test_scan_cancel_contract.py]
+
+state_machines:
+  - id: scan
+    initial: idle
+    states: [idle, running, stopping, completed, cancelled, failed, interrupted]
+    transitions:
+      - {id: SC1, from: idle, to: running, event: scan.start, tests: [tests/test_scan_queue_api.py]}
+      - {id: SC2, from: running, to: stopping, event: scan.cancel, tests: [tests/test_scan_cancel_contract.py]}
+      - {id: SC3, from: stopping, to: cancelled, event: cancel.ack, tests: [tests/test_scan_cancel_contract.py]}
+      - {id: SC4, from: running, to: completed, event: scan.finished, tests: [tests/test_scan_state_v29.py]}
+      - {id: SC5, from: running, to: failed, event: scan.error, tests: [tests/test_scan_state_v29.py]}
+      - {id: SC6, from: running, to: interrupted, event: stale.recovery, tests: [tests/test_scan_state_v29.py]}
+
+invariants:
+  - id: lease-prevents-stale-interrupt
+    statement: "stale recovery does not interrupt a live scan lease"
+    enforcement: scan_state.heartbeat
+    tests: [tests/test_scan_state_v29.py]
+  - id: terminal-idempotent
+    statement: "terminal scan states are idempotent"
+    enforcement: scan_state.transition
+    tests: [tests/test_scan_state_v29.py]
+
+locks:
+  - id: scan_owner
+    scope: scan_state
+    order: 20
+    stale_after: lease_ttl
+    release: finally
+    tests: [tests/test_scan_state_v29.py]
+
+events:
+  - id: scan.started
+    producer: scan_orchestrator
+    consumers: [sse, telemetry]
+    ordering: per-scan
+    tests: [tests/test_scan_sse.py]
+  - id: scan.completed
+    producer: scan_orchestrator
+    consumers: [sse, telemetry]
+    ordering: per-scan
+    tests: [tests/test_scan_sse.py]

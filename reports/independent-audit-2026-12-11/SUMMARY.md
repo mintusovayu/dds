@@ -510,3 +510,19 @@
 - Method/process: `docs/aspect-analysis-method.md`.
 - Full pytest: **1838 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.41% line / 68.74% branch**.
+
+## Workspace audit and Aspect Agent Protocol
+
+- Удалены согласованные generated/research artifacts: `.target-test`,
+  `.target-deploy`, debug target, тяжёлые research reports, caches,
+  coverage/logs. Каталог уменьшен с ~60 ГБ до ~16 ГБ.
+- Сохранены toolchains, testdata, `.dwg-samples`, release dist,
+  актуальные reports и runtime data.
+- Добавлены `architecture/behavior/*.yaml` для startup, maintenance,
+  supervisor access и scan; `tools/check_behavior.py` и
+  `tools/agent_context.py`; `docs/aspect-agent-protocol.md`;
+  `AGENTS.md` protocol section.
+- Aspect gate теперь enforced: ownership, entrypoints, invariants,
+  transitions, tests, dependencies, influences.
+- Full pytest: **1842 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.40% line / 68.73% branch**.

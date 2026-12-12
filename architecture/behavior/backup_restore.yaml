@@ -1,0 +1,117 @@
+aspect: backup_restore
+version: 1
+
+commands:
+  - id: backup.start
+    entrypoint: POST /api/database/backup
+    preconditions: [maintenance.idle, db.readable]
+    lock: maintenance
+    effects: [maintenance.state=backup, backup.running=true]
+    failure_modes:
+      - {code: 409, when: "maintenance.state != idle"}
+      - {code: 503, when: "maintenance service unavailable"}
+    tests: [tests/test_system_api.py]
+  - id: restore.start
+    entrypoint: POST /api/database/restore
+    preconditions: [maintenance.idle, database.mode=recovery, backup.selected]
+    lock: maintenance
+    effects: [maintenance.state=restore, restore.running=true]
+    failure_modes:
+      - {code: 409, when: "maintenance.state != idle"}
+      - {code: 400, when: "confirm missing or backup not in candidates"}
+    tests: [tests/test_system_api.py, tests/test_supervisor_restore_e2e.py]
+
+state_machines:
+  - id: maintenance
+    initial: idle
+    states: [idle, backup, restore]
+    transitions:
+      - id: T1
+        from: idle
+        to: backup
+        event: backup.start
+        guard: maintenance_lock.acquired
+        actions: [snapshot, verify_snapshot, compress, verify_compressed, write_metadata, prune]
+        effects: [maintenance.state=backup]
+        tests: [tests/test_db_recovery.py]
+      - id: T2
+        from: backup
+        to: idle
+        event: backup.complete
+        actions: [release_lock]
+        effects: [maintenance.state=idle]
+        tests: [tests/test_db_recovery.py]
+      - id: T3
+        from: backup
+        to: idle
+        event: backup.failed
+        actions: [cleanup_partial, release_lock]
+        effects: [maintenance.state=idle]
+        tests: [tests/test_db_recovery.py]
+      - id: T4
+        from: idle
+        to: restore
+        event: restore.start
+        guard: maintenance_lock.acquired
+        actions: [materialize, quick_check, foreign_key_check, copy_original_aside, atomic_replace, cleanup_sidecars]
+        effects: [maintenance.state=restore]
+        tests: [tests/test_db_recovery.py]
+      - id: T5
+        from: restore
+        to: idle
+        event: restore.complete
+        actions: [release_lock]
+        effects: [maintenance.state=idle]
+        tests: [tests/test_db_recovery.py]
+      - id: T6
+        from: restore
+        to: idle
+        event: restore.failed
+        actions: [preserve_original, release_lock]
+        effects: [maintenance.state=idle]
+        tests: [tests/test_db_recovery.py]
+
+invariants:
+  - id: no-overlap
+    statement: "backup and restore never hold the maintenance lock together"
+    expressievent: "not (maintenance.state == backup and maintenance.state == restore)"
+    enforcement: maintenance_lock
+    tests: [tests/test_db_recovery.py]
+  - id: no-lost-original
+    statement: "original is never removed before the validated stage is atomically installed"
+    expressievent: "restore.stage_valid before original.replace"
+    enforcement: copy_then_replace
+    tests: [tests/test_db_recovery.py]
+  - id: metadata-durable
+    statement: "metadata and compressed backup are fsynced and atomically published"
+    enforcement: write_json_atomic
+    tests: [tests/test_db_recovery.py]
+
+locks:
+  - id: maintenance
+    scope: db_directory
+    order: 10
+    stale_after: 6h
+    release: finally
+    tests: [tests/test_db_recovery.py]
+
+events:
+  - id: backup.started
+    producer: backup_service
+    consumers: [supervisor, telemetry]
+    ordering: per-db
+    tests: [tests/test_supervisor.py]
+  - id: backup.completed
+    producer: backup_service
+    consumers: [supervisor, telemetry]
+    ordering: per-db
+    tests: [tests/test_supervisor.py]
+
+conditions:
+  - id: supervisor.maintenance
+    table:
+      - {role: admin, token: valid, maintenance: idle, action: backup, result: allow}
+      - {role: admin, token: valid, maintenance: idle, action: restore, result: allow}
+      - {role: admin, token: valid, maintenance: backup, action: restore, result: deny-409}
+      - {role: admin, token: valid, maintenance: restore, action: backup, result: deny-409}
+      - {role: admin, token: missing, maintenance: idle, action: backup, result: deny-403}

@@ -324,3 +324,28 @@ or hand over a release archive whose version is unchanged.
 A version bump is required for changes to runtime code, API/schemas,
 frontend bundles, DWG sidecar, deploy scripts, or documentation shipped
 inside the release. Do not reuse a previous archive name.
+
+## Aspect Agent Protocol (normative)
+
+Перед изменением кода:
+
+1. выберите аспект из `architecture/aspects.yaml`;
+2. получите ограниченный контекст:
+   `python tools/agent_context.py --aspect <id>`;
+3. прочитайте `architecture/behavior/<id>.yaml`;
+4. проверьте границы:
+   `python tools/check_aspects.py --aspect <id>` и
+   `python tools/check_behavior.py --aspect <id>`.
+
+Правила:
+
+- один writer на аспект; параллельно — только чтение/ревью;
+- behavior contract обновляется в том же изменении, что и код;
+- нельзя выходить за файлы slice без обновления `depends_on`/`influences`;
+- завершение без фактического вывода `check_aspects --check`,
+  `check_behavior --check`, полного pytest и статических проверок
+  недопустимо;
+- для maintenance/startup/scan locks используйте TLA+ или явную
+  transition-модель, а не только текстовое описание.
+
+Подробно: `docs/aspect-agent-protocol.md`.

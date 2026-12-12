@@ -38,6 +38,7 @@ class Aspect:
     states: tuple[dict[str, Any], ...]
     depends_on: tuple[str, ...]
     influences: tuple[str, ...]
+    behavior: str
 
 
 def _strings(value: Any) -> tuple[str, ...]:
@@ -82,6 +83,7 @@ def parse_aspect(raw: dict[str, Any]) -> Aspect:
         states=tuple(raw.get("states") or ()),
         depends_on=_strings(raw.get("depends_on")),
         influences=_strings(raw.get("influences")),
+        behavior=str(raw.get("behavior") or ""),
     )
 
 
@@ -172,6 +174,8 @@ def validate(
             errors.append(f"{aspect.id}: tests are required")
         if not aspect.invariants:
             errors.append(f"{aspect.id}: at least one invariant is required")
+        if aspect.behavior and not (root / aspect.behavior).is_file():
+            errors.append(f"{aspect.id}: behavior contract missing: {aspect.behavior}")
         for entrypoint in aspect.entrypoints:
             if not (root / _entry_path(entrypoint)).exists():
                 errors.append(f"{aspect.id}: entrypoint missing: {entrypoint}")
@@ -298,6 +302,7 @@ def report(
         "title": aspect.title,
         "summary": aspect.summary,
         "entrypoints": list(aspect.entrypoints),
+        "behavior": aspect.behavior,
         "files": files,
         "tests": tests,
         "invariants": [dict(item) for item in aspect.invariants],
@@ -314,6 +319,8 @@ def render_text(data: dict[str, Any]) -> str:
     lines = [
         f"ASPECT {data['id']}: {data['title']}",
         data["summary"],
+        "",
+        f"Behavior contract: {data.get('behavior') or '-'}",
         "",
         f"Entrypoints ({len(data['entrypoints'])}):",
         *[f"  - {item}" for item in data["entrypoints"]],
