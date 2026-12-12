@@ -12,6 +12,8 @@ from ..domain.document_card_records import (
 )
 from ..domain.interfaces import IDatabase
 
+_BATCH_FLUSH_SIZE = 500
+
 
 class SqliteDocumentRelationRepository:
     def __init__(self, db: IDatabase) -> None:
@@ -38,6 +40,9 @@ class SqliteDocumentRelationRepository:
     def _write(self, query: str, params: tuple) -> None:
         if self._batch is not None:
             self._batch.append((query, params))
+            if len(self._batch) >= _BATCH_FLUSH_SIZE:
+                self._db.execute_write_many(self._batch)
+                self._batch.clear()
         else:
             self._db.execute_write(query, params)
 

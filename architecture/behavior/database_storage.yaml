@@ -74,6 +74,12 @@ invariants:
   tests:
   - tests/test_sqlite*.py
   - tests/test_instance_lock.py
+- id: bounded-relation-batch
+  statement: relation rebuild flushes bounded chunks instead of buffering the whole
+    corpus
+  enforcement: _BATCH_FLUSH_SIZE
+  tests:
+  - tests/test_document_relation_batch.py
 locks:
 - id: db_write
   scope: sqlite

@@ -72,6 +72,11 @@ invariants:
   enforcement: close_checkpoint
   tests:
   - tests/test_wal_checkpoint_on_close.py
+- id: bounded-mmap
+  statement: SQLite mmap budget stays at 64 MiB or below
+  enforcement: config.DB_MMAP_SIZE
+  tests:
+  - tests/test_query_plans.py
 events:
 - id: query.slow
   producer: db_query

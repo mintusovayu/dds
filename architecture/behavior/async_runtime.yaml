@@ -75,6 +75,11 @@ invariants:
   enforcement: shutdown_runtime
   tests:
   - tests/test_bootstrap_lifecycle.py
+- id: timeout-cancels-awaitable
+  statement: timeout cancels the awaited coroutine
+  enforcement: asyncio.wait_for
+  tests:
+  - tests/test_timeout_cancels_awaitable.py
 events:
 - id: task.state.changed
   producer: async_runtime

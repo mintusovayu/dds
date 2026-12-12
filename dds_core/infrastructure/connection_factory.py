@@ -57,7 +57,7 @@ def create_sqlite_connection(db_path: str) -> sqlite3.Connection:
     | 4 | ``PRAGMA cache_size=-65536`` — установить кэш       |
     |   | страниц 64 МБ.                                      |
     +---+-----------------------------------------------------+
-    | 5 | ``PRAGMA mmap_size=268435456`` — установить размер  |
+    | 5 | ``PRAGMA mmap_size=67108864`` — установить размер  |
     |   | memory-mapped I/O 256 МБ.                           |
     +---+-----------------------------------------------------+
     | 6 | ``PRAGMA wal_autocheckpoint=10000`` — установить    |
