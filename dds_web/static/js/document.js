@@ -172,27 +172,27 @@
  * Масштабирование:
  *
  * - При первом рендере страницы zoom автоматически устанавливается
- *   так, чтобы изображение полностью помещалось по ширине контейнера
- *   (fit-width). Значение ограничено диапазоном ``[0.25, 1.0]``:
- *   страница не увеличивается выше натурального размера.
- * - ``Ctrl + колесо`` — изменение zoom в диапазоне ``[0.25, 4.0]``.
- *   После первого ручного изменения автоматический fit-width больше
- *   не применяется для текущей вкладки.
+ *   так, чтобы изображение полностью помещалось в контейнер по ширине
+ *   и высоте (fit-page) и было центрировано.
+ * - ``колесо мыши`` — изменение zoom в диапазоне ``[0.05, 4.0]``;
+ *   точка под курсором остаётся на месте.
+ * - Кнопки ``+``/``−`` — zoom вокруг центра контейнера.
  * - ``Ctrl + 0`` — сброс zoom: если пользователь ещё не менял zoom,
- *   применяется fit-width; иначе — ``1.0``.
+ *   применяется fit-page; иначе — ``1.0``.
  *
- * Реализация fit-width:
+ * Реализация fit-page:
  * Размеры изображения задаются через явные ``style.width`` и
  * ``style.height`` на ``<img>`` (не через ``transform: scale``).
  * Это синхронизирует layout контейнера с визуальным отображением
  * и обеспечивает корректную работу скроллбара и панорамирования.
- * До применения fit-width (до события ``load``) на ``<img>``
+ * До применения fit-page (до события ``load``) на ``<img>``
  * временно устанавливается ``style.maxWidth = "100%"`` — защита
  * от flash гигантского изображения при первой отрисовке.
  *
  * Навигация по рендеру:
  *
- * - Скроллбар и колесо — нативная вертикальная прокрутка.
+ * - Колесо мыши — zoom вокруг точки под курсором.
+ * - Панорамирование — перетаскивание левой или правой кнопкой.
  * - Перетаскивание правой кнопкой мыши (drag) — панорамирование
  *   контейнера. Системное контекстное меню на рендере подавляется.
  *   Курсор: ``grab`` → ``grabbing`` при перетаскивании.
@@ -610,13 +610,13 @@
      *
      * Объект инкапсулирует per-tab состояние:
      * - ``_blobUrl`` — текущий blob URL отрисованного PNG-рендера.
-     * - ``_zoom`` — текущий zoom (``0.25..4.0``). Всегда число;
+     * - ``_zoom`` — текущий zoom (``0.05..4.0``). Всегда число;
      *   инициализируется ``1.0``.
-     * - ``_fitWidthPending`` — флаг «нужно применить fit-width
+     * - ``_fitPagePending`` — флаг «нужно применить fit-page
      *   после загрузки изображения». Устанавливается в ``renderPage``
      *   при ``!self._userZoomed``.
      * - ``_userZoomed`` — ``true`` после первого ручного изменения
-     *   zoom (через ``setZoom`` или ``Ctrl+колесо``).
+     *   zoom (через ``setZoom`` или колесо мыши).
      * - ``_container`` — внешний DOM-контейнер вкладки
      *   (``doc-text-{docId}``).
      * - ``_wrapper`` — обёртка ``.page-render-wrapper`` для ``<img>``
@@ -624,7 +624,7 @@
      * - ``_overlay`` — слой подсветки.
      * - ``_img`` — ссылка на текущий ``<img>``.
      * - ``_scroll`` — ссылка на ``.page-render-container`` (для
-     *   пересчёта fit-width в ``resetZoom``).
+     *   пересчёта fit-page в ``resetZoom``).
      * - ``_panMoveHandler``, ``_panUpHandler`` — сохранённые ссылки
      *   на обработчики панорамирования для снятия в ``cleanup``.
      * - ``_transformByPage`` — карта «номер страницы → флаг
@@ -667,8 +667,9 @@
             _docId: docId,
             _blobUrl: null,
             _zoom: 1.0,
-            _fitWidthPending: false,
+            _fitPagePending: false,
             _userZoomed: false,
+            _readingMode: false,
             _container: null,
             _wrapper: null,
             _overlay: null,
@@ -676,6 +677,8 @@
             _scroll: null,
             _panMoveHandler: null,
             _panUpHandler: null,
+            _panX: 0,
+            _panY: 0,
             _transformByPage: {},
             _onZoomChange: null,
         };
@@ -708,33 +711,26 @@
             if (!self._img || !self._scroll) return;
             var next = self._computeFitWidthZoom(self._scroll, self._img);
             self._userZoomed = true;
-            self._fitWidthPending = false;
+            self._fitPagePending = false;
             self._zoom = next;
+            // Fit-width overrides any previous pan/scroll state: the page
+            // must start at the left content edge and end at the right one.
+            self._panX = 0;
+            self._panY = 0;
+            self._applyPanOffset();
+            self._scroll.scrollLeft = 0;
+            self._scroll.scrollTop = 0;
             self._applyZoom();
         };
 
         self.fitPage = function () {
             if (!self._img || !self._scroll) return;
-            var img = self._img;
-            var scroll = self._scroll;
-            if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
-            var cs = window.getComputedStyle(scroll);
-            var padX = (parseFloat(cs.paddingLeft) || 0) +
-                (parseFloat(cs.paddingRight) || 0);
-            var padY = (parseFloat(cs.paddingTop) || 0) +
-                (parseFloat(cs.paddingBottom) || 0);
-            var availableW = Math.max(1, scroll.clientWidth - padX);
-            var availableH = Math.max(
-                200,
-                (scroll.closest(".doc-page-area") || scroll).clientHeight - padY
-            );
-            var fit = Math.min(
-                availableW / img.naturalWidth,
-                availableH / img.naturalHeight
-            );
             self._userZoomed = true;
-            self._fitWidthPending = false;
-            self._zoom = Math.max(0.25, Math.min(4.0, fit));
+            self._fitPagePending = false;
+            self._zoom = self._computeFitPageZoom(self._scroll, self._img);
+            self._panX = 0;
+            self._panY = 0;
+            self._applyPanOffset();
             self._applyZoom();
         };
 
@@ -814,33 +810,40 @@
         };
 
         /**
-         * Вычисляет значение zoom для fit-width: изображение
-         * полностью помещается по ширине видимой области
-         * скролл-контейнера.
-         *
-         * Операции:
-         * +---+-----------------------------------------------------+
-         * | № | Описание                                            |
-         * +===+=====================================================+
-         * | 1 | Если ``naturalW <= 0`` — возврат ``1.0``.           |
-         * +---+-----------------------------------------------------+
-         * | 2 | Получение padding контейнера.                       |
-         * +---+-----------------------------------------------------+
-         * | 3 | ``availableW = clientWidth - padding``.             |
-         * +---+-----------------------------------------------------+
-         * | 4 | Если ``availableW <= 0`` — возврат ``1.0``.         |
-         * +---+-----------------------------------------------------+
-         * | 5 | ``fit = availableW / naturalW``.                    |
-         * +---+-----------------------------------------------------+
-         * | 6 | Ограничение сверху ``1.0`` — не увеличивать выше    |
-         * |   | натурального размера.                               |
-         * +---+-----------------------------------------------------+
-         * | 7 | Ограничение диапазоном ``[0.25, 4.0]``.             |
-         * +---+-----------------------------------------------------+
+         * Вычисляет zoom для fit-page: страница целиком помещается
+         * в видимую область скролл-контейнера по ширине и высоте.
          *
          * @param {HTMLElement} scroll — ``.page-render-container``.
          * @param {HTMLImageElement} img — элемент изображения.
-         * @returns {number} Значение zoom в диапазоне ``[0.25, 1.0]``.
+         * @returns {number} Значение zoom в диапазоне ``[0.05, 4.0]``.
+         * @private
+         */
+        self._computeFitPageZoom = function (scroll, img) {
+            var naturalW = img.naturalWidth;
+            var naturalH = img.naturalHeight;
+            if (naturalW <= 0 || naturalH <= 0) return 1.0;
+            var cs = window.getComputedStyle(scroll);
+            var padX = (parseFloat(cs.paddingLeft) || 0) +
+                (parseFloat(cs.paddingRight) || 0);
+            var padY = (parseFloat(cs.paddingTop) || 0) +
+                (parseFloat(cs.paddingBottom) || 0);
+            var availableW = scroll.clientWidth - padX;
+            var availableH = scroll.clientHeight - padY;
+            if (availableW <= 0 || availableH <= 0) return 1.0;
+            var fit = Math.min(
+                availableW / naturalW,
+                availableH / naturalH
+            ) * 0.9;
+            return Math.max(0.05, Math.min(4.0, fit));
+        };
+
+        /**
+         * Вычисляет zoom для fit-width: страница помещается по ширине
+         * видимой области, но может не помещаться по высоте.
+         *
+         * @param {HTMLElement} scroll — ``.page-render-container``.
+         * @param {HTMLImageElement} img — элемент изображения.
+         * @returns {number} Значение zoom в диапазоне ``[0.25, 4.0]``.
          * @private
          */
         self._computeFitWidthZoom = function (scroll, img) {
@@ -853,19 +856,20 @@
             var availableW = scroll.clientWidth - padLeft - padRight;
             if (availableW <= 0) return 1.0;
 
+            // Exact edge-to-edge fit: do not cap at 100%, otherwise a
+            // small page leaves unexplained margins on the right.
             var fit = availableW / naturalW;
-            if (fit > 1.0) fit = 1.0;
-            return Math.max(0.25, Math.min(4.0, fit));
+            return Math.max(0.05, fit);
         };
 
         /**
          * Отрисовывает страницу в режиме рендера.
          *
          * Последовательность:
-         * 1. Сброс ``_zoom`` в ``1.0`` и установка ``_fitWidthPending``,
+         * 1. Сброс ``_zoom`` в ``1.0`` и установка ``_fitPagePending``,
          *    если пользователь ещё не менял zoom вручную. Это
          *    гарантирует, что при переключении страницы без ручного
-         *    zoom fit-width применяется заново, а при ручном zoom
+         *    zoom fit-page применяется заново, а при ручном zoom
          *    сохраняется пользовательское значение.
          * 2. Освобождение предыдущего blob URL.
          * 3. Показ скелетона в контейнере.
@@ -876,8 +880,8 @@
          *    scroll-container.
          * 7. Установка ``img.style.maxWidth = "100%"`` и
          *    ``img.style.height = "auto"`` — защита от flash
-         *    гигантского изображения до применения fit-width.
-         * 8. Планирование fit-width (при ``img.complete`` — сразу;
+         *    гигантского изображения до применения fit-page.
+         * 8. Планирование fit-page (при ``img.complete`` — сразу;
          *    иначе — по событию ``load``).
          * 9. Навешивание обработчиков zoom и panning.
          * 10. Опциональный fetch подсветки.
@@ -894,11 +898,16 @@
          *   вкладки. Может быть ``undefined`` (fallback без отмены).
          */
         self.renderPage = function (pageNumber, options, signal) {
+            var record = window.DDSApp && window.DDSApp.getDocumentRecord
+                ? window.DDSApp.getDocumentRecord(docId) : null;
+            self._readingMode = !!(record && record.readingMode);
+            self._panX = 0;
+            self._panY = 0;
             // При смене страницы без ручного zoom — сбросить zoom
-            // и запланировать пересчёт fit-width для новой страницы.
+            // и запланировать пересчёт fit-page для новой страницы.
             if (!self._userZoomed) {
                 self._zoom = 1.0;
-                self._fitWidthPending = true;
+                self._fitPagePending = true;
             }
 
             self._releaseBlob();
@@ -914,7 +923,8 @@
             _updateTransformCheckboxState(docId, pageNumber, options);
 
             var url = "/api/documents/" + encodeURIComponent(docId) +
-                "/pages/" + pageNumber + "/render?dpi=" + DEFAULT_RENDER_DPI;
+                "/pages/" + pageNumber + "/render?dpi=" + DEFAULT_RENDER_DPI +
+                "&render_rev=2";
 
             fetch(url, { signal: signal })
                 .then(function (response) {
@@ -947,8 +957,9 @@
                     // Асинхронное декодирование: большие PNG (A0 @ 300 dpi)
                     // не блокируют главный поток браузера при декодировании.
                     img.decoding = "async";
+                    img.draggable = false;
                     // Защита от flash гигантского изображения до применения
-                    // fit-width. Снимается в _applyZoom.
+                    // fit-page. Снимается в _applyZoom.
                     img.style.maxWidth = "100%";
                     img.style.height = "auto";
 
@@ -970,14 +981,15 @@
                     self._wrapper = wrapper;
                     self._overlay = overlay;
                     self._scroll = scroll;
+                    scroll.classList.toggle("is-reading", !!self._readingMode);
 
-                    // Планирование fit-width.
+                    // Планирование fit-page.
                     var applyInitialZoomOnce = function () {
                         if (self._userZoomed) return;
-                        if (!self._fitWidthPending) return;
+                        if (!self._fitPagePending) return;
                         if (img.naturalWidth <= 0) return;
-                        self._zoom = self._computeFitWidthZoom(scroll, img);
-                        self._fitWidthPending = false;
+                        self._zoom = self._computeFitPageZoom(scroll, img);
+                        self._fitPagePending = false;
                         self._applyZoom();
                     };
 
@@ -993,6 +1005,7 @@
 
                     self._installWheelHandler(scroll);
                     self._installPanHandler(scroll);
+                    self._installResizeObserver(scroll);
 
                     var terms = (options && options.termsByPage &&
                         options.termsByPage[pageNumber]) || [];
@@ -1143,7 +1156,7 @@
 
         /**
          * Устанавливает обработчик ``wheel`` для zoom через
-         * ``Ctrl + колесо``.
+         * ``колесо мыши``.
          *
          * Опция ``{passive: false}`` обязательна: без неё
          * ``e.preventDefault()`` не остановит нативный browser zoom.
@@ -1153,10 +1166,10 @@
          */
         self._installWheelHandler = function (scroll) {
             scroll.addEventListener("wheel", function (e) {
-                if (!e.ctrlKey) return;
+                if (self._readingMode && !e.ctrlKey) return;
                 e.preventDefault();
-                var delta = e.deltaY > 0 ? -0.1 : 0.1;
-                self.setZoom(self._zoom + delta);
+                var factor = e.deltaY > 0 ? 0.9 : 1.1;
+                self.setZoomAt(self._zoom * factor, e.clientX, e.clientY);
             }, { passive: false });
         };
 
@@ -1199,32 +1212,14 @@
             var startY = 0;
             var scrollTargets = [];
 
-            function findScrollableTargets(start) {
-                var targets = [];
-                var node = start;
-                while (node && node !== document.body) {
-                    var style = window.getComputedStyle(node);
-                    var canX = node.scrollWidth > node.clientWidth + 1 &&
-                        /(auto|scroll)/.test(style.overflowX);
-                    var canY = node.scrollHeight > node.clientHeight + 1 &&
-                        /(auto|scroll)/.test(style.overflowY);
-                    if (canX || canY) {
-                        targets.push({
-                            element: node,
-                            left: node.scrollLeft,
-                            top: node.scrollTop
-                        });
-                    }
-                    node = node.parentElement;
-                }
-                if (!targets.length) {
-                    targets.push({
-                        element: scroll,
-                        left: scroll.scrollLeft,
-                        top: scroll.scrollTop
-                    });
-                }
-                return targets;
+            function findScrollableTargets() {
+                // PDF has a fixed opaque viewport; no scrollbar is visible.
+                // Panning must always move this viewport, not an ancestor.
+                return [{
+                    element: scroll,
+                    left: scroll.scrollLeft,
+                    top: scroll.scrollTop
+                }];
             }
 
             var onMouseMove = function (e) {
@@ -1233,19 +1228,35 @@
                 var dy = e.clientY - startY;
                 for (var i = 0; i < scrollTargets.length; i++) {
                     var target = scrollTargets[i];
-                    target.element.scrollLeft = target.left - dx;
-                    target.element.scrollTop = target.top - dy;
+                    if (self._readingMode) {
+                        target.element.scrollLeft = target.left - dx;
+                        target.element.scrollTop = target.top - dy;
+                        continue;
+                    }
+                    // Canvas mode always uses the same transform-based free
+                    // pan as DWG, including when the page is larger than the
+                    // viewport. Native scroll clamps at an edge and makes the
+                    // opposite side stick to the canvas border.
+                    self._panX = self._panStartX + dx;
+                    self._panY = self._panStartY + dy;
                 }
+                if (!self._readingMode) self._applyPanOffset();
             };
 
             var onMouseUp = function (e) {
-                if (e.button !== 0 && e.button !== 2) return;
+                if (e.type !== "pointercancel" && e.button !== 0 && e.button !== 2) return;
                 if (!isPanning) return;
                 isPanning = false;
                 scrollTargets = [];
                 scroll.classList.remove("is-panning");
-                document.removeEventListener("mousemove", onMouseMove);
-                document.removeEventListener("mouseup", onMouseUp);
+                if (scroll.hasPointerCapture && scroll.hasPointerCapture(
+                    self._panPointerId)) {
+                    scroll.releasePointerCapture(self._panPointerId);
+                }
+                self._panPointerId = null;
+                window.removeEventListener("pointermove", onMouseMove, true);
+                window.removeEventListener("pointerup", onMouseUp, true);
+                window.removeEventListener("pointercancel", onMouseUp, true);
                 // Снимаем выделение, которое могло начаться до drag.
                 window.getSelection && window.getSelection().removeAllRanges();
             };
@@ -1255,19 +1266,24 @@
                 e.preventDefault();
             });
 
-            // Левая и правая кнопка — свободное панорамирование по X/Y.
-            scroll.addEventListener("mousedown", function (e) {
+            // Pointer capture keeps the drag alive even when the page is
+            // moved under the cursor or the cursor leaves the viewport.
+            scroll.addEventListener("pointerdown", function (e) {
                 if (e.button !== 0 && e.button !== 2) return;
                 if (e.target && e.target.closest("button, a, input, select")) return;
                 e.preventDefault();
                 isPanning = true;
                 startX = e.clientX;
                 startY = e.clientY;
+                self._panStartX = self._panX;
+                self._panStartY = self._panY;
+                self._panPointerId = e.pointerId;
                 scrollTargets = findScrollableTargets(scroll);
                 scroll.classList.add("is-panning");
                 if (window.getSelection) window.getSelection().removeAllRanges();
-                document.addEventListener("mousemove", onMouseMove);
-                document.addEventListener("mouseup", onMouseUp);
+                window.addEventListener("pointermove", onMouseMove, true);
+                window.addEventListener("pointerup", onMouseUp, true);
+                window.addEventListener("pointercancel", onMouseUp, true);
             });
 
             // Запрет drag-and-drop изображения, который мешает pan.
@@ -1281,27 +1297,228 @@
         };
 
         /**
-         * Устанавливает zoom в допустимом диапазоне ``[0.25, 4.0]``
-         * и применяет размеры к изображению.
+         * Applies the canvas free-pan offset for both axes.
+         * Canvas mode never falls back to native scroll: scrolling clamps at
+         * an edge and makes the opposite side of the page stick to the border.
          *
-         * Флаг ``_userZoomed`` выставляется в ``true`` — после
-         * первого ручного изменения автоматический fit-width
-         * больше не применяется для текущей вкладки.
+         * @private
+         */
+        self._applyPanOffset = function () {
+            if (!self._wrapper) return;
+            self._wrapper.style.transform =
+                "translate(" + self._panX + "px, " + self._panY + "px)";
+            self._wrapper.dataset.pdfPanX = String(self._panX);
+            self._wrapper.dataset.pdfPanY = String(self._panY);
+        };
+
+        /**
+         * Returns a stable, testable snapshot of the PDF viewport.
          *
-         * @param {number} value — новое значение zoom.
+         * The values describe state after CSS layout, not intermediate
+         * drag/zoom values. Tests use this instead of inferring the view
+         * from scroll offsets, which are not used in canvas mode.
+         */
+        self.getViewState = function () {
+            if (!self._img || !self._scroll) return null;
+            var ir = self._img.getBoundingClientRect();
+            var sr = self._scroll.getBoundingClientRect();
+            return {
+                zoom: self._zoom,
+                panX: self._panX,
+                panY: self._panY,
+                imageWidth: self._img.offsetWidth,
+                imageHeight: self._img.offsetHeight,
+                viewportWidth: self._scroll.clientWidth,
+                viewportHeight: self._scroll.clientHeight,
+                imageLeft: ir.left,
+                imageTop: ir.top,
+                viewportLeft: sr.left,
+                viewportTop: sr.top,
+            };
+        };
+
+        /**
+         * Captures the document point currently at the viewport centre.
+         * Coordinates are natural image pixels, independent of pan/scroll.
+         *
+         * @returns {{x: number, y: number}|null}
+         * @private
+         */
+        self._viewportCenterPoint = function () {
+            if (!self._img || !self._scroll) return null;
+            var ir = self._img.getBoundingClientRect();
+            var sr = self._scroll.getBoundingClientRect();
+            if (!isFinite(self._zoom) || self._zoom <= 0) return null;
+            return {
+                x: (sr.left + sr.width / 2 - ir.left) / self._zoom,
+                y: (sr.top + sr.height / 2 - ir.top) / self._zoom,
+            };
+        };
+
+        /**
+         * Places a natural image point at the viewport centre in the current
+         * mode (transform in canvas mode, native scroll in reading mode).
+         *
+         * @param {{x: number, y: number}|null} point
+         * @private
+         */
+        self._placeViewportCenterPoint = function (point) {
+            if (!point || !self._img || !self._scroll) return;
+            var ir = self._img.getBoundingClientRect();
+            var sr = self._scroll.getBoundingClientRect();
+            var px = ir.left + point.x * self._zoom;
+            var py = ir.top + point.y * self._zoom;
+            if (self._readingMode) {
+                var scroll = self._scroll;
+                scroll.scrollLeft += px - (sr.left + sr.width / 2);
+                scroll.scrollTop += py - (sr.top + sr.height / 2);
+                return;
+            }
+            self._panX += (sr.left + sr.width / 2) - px;
+            self._panY += (sr.top + sr.height / 2) - py;
+            self._applyPanOffset();
+        };
+
+        /**
+         * Switches the PDF viewport between canvas and reading control.
+         *
+         * The zoom and the document point at the viewport centre are preserved.
+         * Reading mode exposes native vertical scrolling and moves wheel zoom
+         * behind Ctrl; canvas mode uses the free-pan transform.
+         *
+         * @param {boolean} enabled — reading mode state.
+         */
+        self.setReadingMode = function (enabled) {
+            if (self._readingMode === !!enabled) return;
+            var point = self._viewportCenterPoint();
+            self._readingMode = !!enabled;
+            var rec = window.DDSApp && window.DDSApp.getDocumentRecord
+                ? window.DDSApp.getDocumentRecord(docId) : null;
+            if (rec) rec.readingMode = self._readingMode;
+            if (!self._scroll) return;
+            var scroll = self._scroll;
+            scroll.classList.toggle("is-reading", self._readingMode);
+            // Reset the old coordinate system explicitly; leaving a canvas
+            // transform in place made reading mode appear pinned to zero.
+            self._panX = 0;
+            self._panY = 0;
+            self._applyPanOffset();
+            scroll.scrollLeft = 0;
+            scroll.scrollTop = 0;
+            self._placeViewportCenterPoint(point);
+            document.dispatchEvent(new CustomEvent("dds:reading-mode-change", {
+                detail: { docId: docId, enabled: self._readingMode },
+            }));
+        };
+
+        /**
+         * Applies a zoom value without changing the viewport anchor.
+         *
+         * @param {number} value — target zoom.
+         * @private
+         */
+        self._applyZoomValue = function (value) {
+            self._userZoomed = true;
+            self._fitPagePending = false;
+            self._zoom = Math.max(0.05, Math.min(4.0, value));
+            self._applyZoom();
+        };
+
+        /**
+         * Zooms around the center of the PDF viewport.
+         *
+         * The +/- controls and programmatic zoom use the viewport center,
+         * matching the DWG viewer. Cursor-anchored wheel zoom uses
+         * {@link setZoomAt} instead.
+         *
+         * @param {number} value — target zoom.
          */
         self.setZoom = function (value) {
-            self._userZoomed = true;
-            self._fitWidthPending = false;
-            self._zoom = Math.max(0.25, Math.min(4.0, value));
-            self._applyZoom();
+            if (!self._img || !self._scroll) {
+                self._applyZoomValue(value);
+                return;
+            }
+            var rect = self._scroll.getBoundingClientRect();
+            self.setZoomAt(
+                value,
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2
+            );
+            self._centerScroll();
+        };
+
+        /**
+         * Centers the image in the PDF viewport.
+         *
+         * Canvas mode uses the free-pan transform for both axes, so a page
+         * larger than the viewport can still be centered and overscrolled.
+         * Reading mode uses native scroll offsets.
+         *
+         * @private
+         */
+        self._centerScroll = function () {
+            if (!self._img || !self._scroll) return;
+            var scroll = self._scroll;
+            var sr = scroll.getBoundingClientRect();
+            var ir = self._img.getBoundingClientRect();
+            if (self._readingMode) {
+                var imageTop = ir.top - sr.top + scroll.scrollTop;
+                var imageLeft = ir.left - sr.left + scroll.scrollLeft;
+                scroll.scrollTop = imageTop + ir.height / 2 - scroll.clientHeight / 2;
+                scroll.scrollLeft = imageLeft + ir.width / 2 - scroll.clientWidth / 2;
+                return;
+            }
+            self._panX += (sr.left + sr.width / 2) - (ir.left + ir.width / 2);
+            self._panY += (sr.top + sr.height / 2) - (ir.top + ir.height / 2);
+            self._applyPanOffset();
+        };
+
+        /**
+         * Zooms while keeping the document point under the cursor fixed.
+         *
+         * The image is sized explicitly (not transformed), so after the
+         * resize the scroll offset must be corrected by the difference
+         * between the requested and actual image origin.
+         *
+         * @param {number} value — target zoom.
+         * @param {number} clientX — cursor viewport X.
+         * @param {number} clientY — cursor viewport Y.
+         */
+        self.setZoomAt = function (value, clientX, clientY) {
+            if (!self._img || !self._scroll) {
+                self._applyZoomValue(value);
+                return;
+            }
+            var oldZoom = self._zoom;
+            if (!isFinite(oldZoom) || oldZoom <= 0) {
+                self._applyZoomValue(value);
+                return;
+            }
+            var oldRect = self._img.getBoundingClientRect();
+            var anchorX = (clientX - oldRect.left) / oldZoom;
+            var anchorY = (clientY - oldRect.top) / oldZoom;
+            self._applyZoomValue(value);
+            var newRect = self._img.getBoundingClientRect();
+            var wantedLeft = clientX - anchorX * self._zoom;
+            var wantedTop = clientY - anchorY * self._zoom;
+            if (self._readingMode) {
+                self._scroll.scrollLeft += newRect.left - wantedLeft;
+                self._scroll.scrollTop += newRect.top - wantedTop;
+                return;
+            }
+            // Transform moves the image with pan in the same direction:
+            // positive pan shifts the image right/down. Move it by the
+            // delta needed to put the anchor back under the cursor.
+            self._panX += wantedLeft - newRect.left;
+            self._panY += wantedTop - newRect.top;
+            self._applyPanOffset();
         };
 
         /**
          * Сбрасывает zoom.
          *
          * Если пользователь ещё не менял zoom вручную
-         * (``_userZoomed === false``), применяется fit-width:
+         * (``_userZoomed === false``), применяется fit-page:
          * zoom пересчитывается для текущего изображения и
          * скролл-контейнера. Иначе — сброс к ``1.0`` через
          * ``setZoom``.
@@ -1318,10 +1535,10 @@
         self.resetZoom = function () {
             if (!self._userZoomed) {
                 if (!self._img || !self._scroll) return;
-                self._zoom = self._computeFitWidthZoom(
+                self._zoom = self._computeFitPageZoom(
                     self._scroll, self._img
                 );
-                self._fitWidthPending = false;
+                self._fitPagePending = false;
                 self._applyZoom();
                 return;
             }
@@ -1371,6 +1588,7 @@
             self._img.style.maxWidth = "none";
             self._img.style.width = (naturalW * self._zoom) + "px";
             self._img.style.height = (naturalH * self._zoom) + "px";
+            self._wrapper.dataset.pdfZoom = String(self._zoom);
             self._notifyZoom();
         };
 
@@ -1470,6 +1688,26 @@
         };
 
         /**
+         * Re-fits the page when the PDF viewport changes size.
+         *
+         * The DWG viewer observes its canvas and refits on resize. The PDF
+         * viewport follows the same rule until the user changes zoom.
+         *
+         * @param {HTMLElement} scroll — ``.page-render-container``.
+         * @private
+         */
+        self._installResizeObserver = function (scroll) {
+            if (typeof ResizeObserver !== "function") return;
+            if (self._resizeObserver) self._resizeObserver.disconnect();
+            self._resizeObserver = new ResizeObserver(function () {
+                if (!self._img || !self._scroll || self._userZoomed) return;
+                self._zoom = self._computeFitPageZoom(self._scroll, self._img);
+                self._applyZoom();
+            });
+            self._resizeObserver.observe(scroll);
+        };
+
+        /**
          * Освобождает все ресурсы renderer. Вызывается при
          * закрытии вкладки (``app.js::closeDocumentTab``).
          *
@@ -1489,7 +1727,7 @@
          * +---+-----------------------------------------------------+
          *
          * Примечание:
-         * Сброс числовых полей (``_zoom``, ``_fitWidthPending``,
+         * Сброс числовых полей (``_zoom``, ``_fitPagePending``,
          * ``_userZoomed``) не производится: renderer удаляется из
          * ``AppState`` сразу после ``cleanup``, и объект становится
          * недостижимым. Обнуление ``_transformByPage`` — симметричная
@@ -1498,12 +1736,22 @@
          */
         self.cleanup = function () {
             self._releaseBlob();
+            if (self._resizeObserver) {
+                self._resizeObserver.disconnect();
+                self._resizeObserver = null;
+            }
 
             if (self._panMoveHandler) {
+                window.removeEventListener(
+                    "pointermove", self._panMoveHandler, true);
                 document.removeEventListener("mousemove", self._panMoveHandler);
                 self._panMoveHandler = null;
             }
             if (self._panUpHandler) {
+                window.removeEventListener(
+                    "pointerup", self._panUpHandler, true);
+                window.removeEventListener(
+                    "pointercancel", self._panUpHandler, true);
                 document.removeEventListener("mouseup", self._panUpHandler);
                 self._panUpHandler = null;
             }
@@ -1579,9 +1827,10 @@
         var terms = (options && options.termsByPage &&
             options.termsByPage[pageNumber]) || [];
         if (terms.length === 0) {
-            cb.disabled = true;
-            cb.checked = false;
-            cb.title = "Подсветка не запрашивалась для этой страницы — нет совпадений.";
+            window.DdsControlState.setChecked(cb, false, {
+                disabled: true,
+                title: "Подсветка не запрашивалась для этой страницы — нет совпадений.",
+            });
             return;
         }
 
@@ -1590,13 +1839,15 @@
             rec.renderer.getTransformForPage(pageNumber);
 
         if (typeof saved === "boolean") {
-            cb.checked = saved;
-            cb.disabled = false;
-            cb.title = "Ручное управление коррекцией координат.";
+            window.DdsControlState.setChecked(cb, saved, {
+                disabled: false,
+                title: "Ручное управление коррекцией координат.",
+            });
         } else {
-            cb.checked = false;
-            cb.disabled = true;
-            cb.title = "Определяется…";
+            window.DdsControlState.setChecked(cb, false, {
+                disabled: true,
+                title: "Определяется…",
+            });
         }
     }
 
@@ -1650,23 +1901,25 @@
         var cb = document.getElementById("doc-transform-" + docId);
         if (!cb) return;
 
-        cb.disabled = false;
-        cb.checked = !!applied;
-
+        var title;
         if (confidence === "high") {
-            cb.title = "Аномалия системы координат (высокая уверенность). " +
+            title = "Аномалия системы координат (высокая уверенность). " +
                 "Коррекция включена автоматически.";
         } else if (confidence === "medium") {
-            cb.title = "Возможна аномалия системы координат (средняя уверенность). " +
+            title = "Возможна аномалия системы координат (средняя уверенность). " +
                 "Автокоррекция не применена; включите вручную при необходимости.";
         } else if (confidence === "manual") {
-            cb.title = "Ручное управление коррекцией координат.";
+            title = "Ручное управление коррекцией координат.";
         } else if (confidence === "rotation") {
-            cb.title = "Страница повёрнута (90/180/270°); " +
+            title = "Страница повёрнута (90/180/270°); " +
                 "координаты подсветки пересчитаны автоматически.";
         } else {
-            cb.title = "Аномалия системы координат не обнаружена.";
+            title = "Аномалия системы координат не обнаружена.";
         }
+        window.DdsControlState.setChecked(cb, !!applied, {
+            disabled: false,
+            title: title,
+        });
     }
 
     /* ==============================================================
@@ -1779,8 +2032,6 @@
 
     if (typeof window !== "undefined") {
         window.DocumentRenderer = DocumentRenderer;
-        window.DocumentUtils = DocumentUtils;
         window.createPageRenderer = createPageRenderer;
-        window.ViewModeManager = ViewModeManager;
     }
 })();

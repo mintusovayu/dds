@@ -10,7 +10,7 @@ from dds_core.application.document_relation_service import DocumentRelationServi
 from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
 from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.domain import config as core_config
-from dds_core.domain.maintenance import INativeFileService
+from dds_core.domain.maintenance import IEditableFileService
 from dds_core.domain.scan_event_store import IScanEventStore
 from dds_web.auth import AuthService
 
@@ -18,7 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def native_refresh_task(
-    native_service: INativeFileService,
+    native_service: IEditableFileService,
     executor: Executor,
 ) -> None:
     """Пересобирает native-связи при старте."""

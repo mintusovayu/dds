@@ -39,11 +39,7 @@
         }
     }
 
-    function escapeHtml(value) {
-        return String(value === null || value === undefined ? "" : value)
-            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    }
+    var escapeHtml = window.DocumentUtils.escapeHtml;
 
     function icon(name) {
         var paths = {
@@ -53,7 +49,6 @@
             fullExit: '<path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"/>',
             gray: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
             overlay: '<rect x="3" y="4" width="11" height="14"/><rect x="9" y="2" width="11" height="14" opacity=".65"/>',
-            crop: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/>',
         };
         return '<svg viewBox="0 0 24 24" class="icon" aria-hidden="true">' +
             (paths[name] || "") + "</svg>";
@@ -85,7 +80,16 @@
         this.userAdjusted = false;
         this.gray = false;
         this.overlay = false;
-        this.crop = false;
+        this.overlayCompatible = null;
+        this.overlayCrop = null;
+        this.overlayPage = null;
+        this.overlayResult = (this.opts && this.opts.overlayResult) || null;
+        if (this.overlayResult && this.overlayResult.compatible) {
+            this.overlayCompatible = true;
+            this.overlayCrop = this.overlayResult.crop || null;
+            this.overlayPage = this.overlayResult.page_rect || null;
+        }
+        this.overlayCheckPromise = null;
         this.overlayRatio = 0.5;
         this.pdfImage = null;
         this.destroyed = false;
@@ -103,8 +107,7 @@
             '<button type="button" data-tool="zoomout" title="Отдалить" aria-label="Отдалить">' + icon("minus") + "</button>" +
             '<button type="button" data-tool="full" title="Полный экран" aria-label="Полный экран" aria-pressed="false">' + icon("full") + "</button>" +
             '<button type="button" data-tool="gray" title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">' + icon("gray") + "</button>" +
-            (this.opts.pdfUrl ? '<button type="button" data-tool="overlay" title="Наложение DWG/PDF" aria-label="Наложение DWG/PDF" aria-pressed="false">' + icon("overlay") + "</button>" : "") +
-            (this.opts.pdfUrl ? '<button type="button" data-tool="crop" title="Обрезка по PDF" aria-label="Обрезка по PDF" aria-pressed="false">' + icon("crop") + "</button>" : "") +
+            '<button type="button" data-tool="overlay" title="Проверка совмещения DWG/PDF" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>' + icon("overlay") + "</button>" +
             "</div>" +
             '<div class="dwg-embed__canvas-wrap"><canvas class="dwg-embed__canvas" tabindex="0" ' +
             'role="img" aria-label="Просмотр DWG. Стрелки — панорама, плюс и минус — масштаб."></canvas>' +
@@ -119,9 +122,9 @@
         var grayButton = this.root.querySelector('[data-tool="gray"]');
         grayButton.addEventListener("click", function () { self.setGray(!self.gray); });
         var overlayButton = this.root.querySelector('[data-tool="overlay"]');
-        if (overlayButton) overlayButton.addEventListener("click", function () { self.setOverlay(!self.overlay); });
-        var cropButton = this.root.querySelector('[data-tool="crop"]');
-        if (cropButton) cropButton.addEventListener("click", function () { self.setCrop(!self.crop); });
+        if (overlayButton) overlayButton.addEventListener("click", function () {
+            if (self.overlayCompatible) self.setOverlay(!self.overlay);
+        });
         var slider = document.createElement("input");
         slider.type = "range"; slider.min = "0"; slider.max = "100"; slider.value = "50";
         slider.className = "dwg-embed__overlay-slider"; slider.hidden = true;
@@ -191,7 +194,10 @@
         var self = this;
         if (!this.opts.pdfUrl || this.pdfImage) return;
         var image = new Image();
-        image.onload = function () { self.pdfImage = image; self.draw(); };
+        image.onload = function () {
+            self.pdfImage = image;
+            self.draw();
+        };
         image.src = this.opts.pdfUrl;
     };
 
@@ -207,15 +213,75 @@
         this.draw();
     };
 
-    Preview.prototype.setCrop = function (value) {
-        this.crop = !!value;
-        var button = this.root.querySelector('[data-tool="crop"]');
-        if (button) {
-            button.classList.toggle("is-active", this.crop);
-            button.setAttribute("aria-pressed", this.crop ? "true" : "false");
+    Preview.prototype._checkOverlay = function () {
+        var self = this;
+        var button = this.root.querySelector('[data-tool="overlay"]');
+        var precomputed = this.overlayResult;
+        this.overlayCompatible = null;
+        this.overlayCrop = null;
+        this.overlayPage = null;
+        this.overlayResult = null;
+        if (!this.opts.pdfUrl) {
+            if (button) {
+                button.disabled = true;
+                button.title = "PDF недоступен";
+            }
+            return;
         }
-        if (this.crop && this.opts.pdfUrl) this._pdf();
-        this.draw();
+        if (precomputed && (!precomputed.layout || precomputed.layout === this.layout)) {
+            this.overlayCompatible = !!precomputed.compatible;
+            this.overlayCrop = this.overlayCompatible && precomputed.crop ? precomputed.crop : null;
+            this.overlayPage = this.overlayCompatible && precomputed.page_rect ? precomputed.page_rect : null;
+            if (button) {
+                button.disabled = !this.overlayCompatible;
+                button.title = this.overlayCompatible
+                    ? "Наложение DWG/PDF"
+                    : "Совмещение недоступно: " + (precomputed.reason || "нет границы");
+            }
+            if (this.overlayCompatible) self.fit(); else self.draw();
+            return;
+        }
+        if (button) {
+            button.disabled = true;
+            button.title = "Проверка совмещения…";
+        }
+        if (!this.opts.overlayCheck) {
+            if (button) {
+                button.disabled = true;
+                button.title = "Совмещение недоступно";
+            }
+            return;
+        }
+        this.overlayCheckPromise = this.opts.overlayCheck(this.layout).then(function (result) {
+            if (self.destroyed) return;
+            self.overlayCompatible = !!(result && result.compatible);
+            self.overlayCrop = self.overlayCompatible && result.crop ? result.crop : null;
+            self.overlayPage = self.overlayCompatible && result.page_rect ? result.page_rect : null;
+            if (self.overlayCompatible && result.layout && result.layout !== self.layout &&
+                    (self.meta && (self.meta.layouts || []).some(function (item) {
+                        return item.name === result.layout;
+                    }))) {
+                self.setLayout(result.layout);
+                return;
+            }
+            if (button) {
+                button.disabled = !self.overlayCompatible;
+                button.title = self.overlayCompatible
+                    ? "Наложение DWG/PDF"
+                    : "Совмещение недоступно: " + ((result && result.reason) || "нет границы");
+            }
+            if (self.overlayCompatible) self.fit(); else self.draw();
+        }).catch(function () {
+            if (self.destroyed) return;
+            self.overlayCompatible = false;
+            self.overlayCrop = null;
+            self.overlayPage = null;
+            if (button) {
+                button.disabled = true;
+                button.title = "Совмещение недоступно";
+            }
+            self.draw();
+        });
     };
 
     Preview.prototype._restoreGray = function () {
@@ -228,9 +294,10 @@
         var button = this.root && this.root.querySelector('[data-tool="gray"]');
         if (!button) return;
         button.classList.toggle("is-active", this.gray);
-        button.setAttribute("aria-pressed", this.gray ? "true" : "false");
-        button.title = this.gray ? "Цветное изображение" : "Серое изображение";
-        button.setAttribute("aria-label", button.title);
+        window.DdsControlState.setPressed(button, this.gray, {
+            onTitle: "Цветное изображение",
+            offTitle: "Серое изображение",
+        });
     };
 
     Preview.prototype.setGray = function (value) {
@@ -245,9 +312,10 @@
         if (!button) return;
         var full = document.body.classList.contains("doc-fullscreen-active");
         button.innerHTML = icon(full ? "fullExit" : "full");
-        button.title = full ? "Выйти из полного экрана" : "Полный экран";
-        button.setAttribute("aria-label", button.title);
-        button.setAttribute("aria-pressed", full ? "true" : "false");
+        window.DdsControlState.setPressed(button, full, {
+            onTitle: "Выйти из полного экрана",
+            offTitle: "Полный экран",
+        });
     };
 
     Preview.prototype.ensure = function () {
@@ -269,6 +337,7 @@
                 self._prepareColors();
                 self.fit();
                 self.setStatus("");
+                self._checkOverlay();
                 self.opts.onScene && self.opts.onScene(payload);
                 return payload;
             });
@@ -392,6 +461,7 @@
             self._prepareColors();
             self.fit();
             self.setStatus("");
+            self._checkOverlay();
             self.publishLayers();
         }).catch(function (error) {
             if (self.destroyed || self._layoutRequest !== request) return;
@@ -424,8 +494,11 @@
 
     Preview.prototype.fit = function () {
         if (!this.scene || !this.canvas) return;
-        var ext = this.scene.extents;
-        if (this.meta && this.meta.layout_extents && this.meta.layout_extents[this.layout]) {
+        var ext = this.overlayCrop
+            ? [this.overlayCrop[0], this.overlayCrop[1], 0,
+               this.overlayCrop[2], this.overlayCrop[3], 0]
+            : this.scene.extents;
+        if (!this.overlayCrop && this.meta && this.meta.layout_extents && this.meta.layout_extents[this.layout]) {
             ext = this.meta.layout_extents[this.layout];
         }
         var width = this.canvas.clientWidth || 1;
@@ -468,44 +541,18 @@
 
     Preview.prototype.paperBounds = function () {
         if (!this.scene) return null;
+        if (this.overlayCrop) {
+            return [this.overlayCrop[0], this.overlayCrop[1], 0,
+                this.overlayCrop[2], this.overlayCrop[3], 0];
+        }
         var ext = this.scene.extents;
         if (this.meta && this.meta.layout_extents &&
                 this.meta.layout_extents[this.layout]) {
             ext = this.meta.layout_extents[this.layout];
         }
-        var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        var found = false;
-        (this.scene.entities || []).forEach(function (entity) {
-            if (entity.space !== "paper" || entity.kind === "VIEWPORT" ||
-                    entity.viewport_id !== undefined && entity.viewport_id !== null) {
-                return;
-            }
-            var bbox = entity.bbox;
-            if (!bbox || bbox.length !== 6 ||
-                    !isFinite(bbox[0]) || !isFinite(bbox[1]) ||
-                    !isFinite(bbox[3]) || !isFinite(bbox[4])) {
-                return;
-            }
-            minX = Math.min(minX, bbox[0]);
-            minY = Math.min(minY, bbox[1]);
-            maxX = Math.max(maxX, bbox[3]);
-            maxY = Math.max(maxY, bbox[4]);
-            found = true;
-        });
-        if (!found) return ext && ext.length === 6 ? ext : null;
-        // Only trust the paper-entity union when it covers a meaningful
-        // part of the layout; otherwise fall back to the layout extents.
-        if (ext && ext.length === 6) {
-            var spanX = Math.max(1e-9, ext[3] - ext[0]);
-            var spanY = Math.max(1e-9, ext[4] - ext[1]);
-            if (maxX - minX < spanX * 0.5 || maxY - minY < spanY * 0.5) {
-                return ext;
-            }
-        }
-        var spanX = Math.max(1e-9, maxX - minX);
-        var spanY = Math.max(1e-9, maxY - minY);
-        var pad = Math.max(1.0, Math.max(spanX, spanY) * 0.01);
-        return [minX - pad, minY - pad, 0, maxX + pad, maxY + pad, 0];
+        return ext && ext.length === 6
+            ? [ext[0], ext[1], 0, ext[3], ext[4], 0]
+            : null;
     };
 
     Preview.prototype._prepareColors = function () {
@@ -580,10 +627,6 @@
         var plot = function (value) { return value; };
         var clip = function () { return null; };
         var hatch = window.DDSDwgHatch && window.DDSDwgHatch.draw;
-        if (this.crop) {
-            ctx.fillStyle = "#1b2433";
-            ctx.fillRect(0, 0, width, height);
-        }
         if (paperMode) {
             ctx.save();
             if (paperBounds) {
@@ -601,17 +644,6 @@
             } else {
                 ctx.fillStyle = "#ffffff";
                 ctx.fillRect(0, 0, width, height);
-            }
-        }
-        if (this.overlay && this.pdfImage) {
-            var bounds = paperMode ? this.paperBounds() : this.scene.extents;
-            if (bounds) {
-                var q0 = this._screen([bounds[0], bounds[1]]);
-                var q1 = this._screen([bounds[3], bounds[4]]);
-                ctx.save();
-                ctx.globalAlpha = 1 - this.overlayRatio;
-                ctx.drawImage(this.pdfImage, Math.min(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.abs(q1[0] - q0[0]), Math.abs(q1[1] - q0[1]));
-                ctx.restore();
             }
         }
         var entities = (this.scene.entities || []).slice();
@@ -643,6 +675,19 @@
                 entityColor, aci, plot, clip, hatch
             );
         });
+        if (this.overlay && this.pdfImage) {
+            var bounds = this.overlayPage || (paperMode ? this.paperBounds() : this.scene.extents);
+            if (bounds) {
+                var q0 = this._screen([bounds[0], bounds[1]]);
+                var q1 = bounds.length === 4
+                    ? this._screen([bounds[2], bounds[3]])
+                    : this._screen([bounds[3], bounds[4]]);
+                ctx.save();
+                ctx.globalAlpha = 1 - this.overlayRatio;
+                ctx.drawImage(this.pdfImage, Math.min(q0[0], q1[0]), Math.min(q0[1], q1[1]), Math.abs(q1[0] - q0[0]), Math.abs(q1[1] - q0[1]));
+                ctx.restore();
+            }
+        }
         if (paperMode) ctx.restore();
     };
 

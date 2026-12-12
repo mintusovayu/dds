@@ -108,10 +108,10 @@ picklable-результат.
 Ссылки
 ------
 
-- ``docs/architecture-decisions/ADR-004-process-task-runner.md`` —
+- ``docs/decisions.md`` —
   обоснование выбора forkserver + process-per-task, альтернативы,
   контракты.
-- ``docs/architecture-decisions/exceptions.yaml`` — контракты
+- ``architecture/exceptions.yaml`` — контракты
   ``subprocess-tasks-isolation`` и ``subprocess-tasks-shallow``.
 - ``dds_core/infrastructure/process_task_runner.py`` — основной
   компонент, вызывающий worker-функции.

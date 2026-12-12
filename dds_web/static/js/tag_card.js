@@ -240,12 +240,8 @@
         lastTag = tag;
         if (controller) { controller.abort(); }
         controller = new AbortController();
-        fetch("/api/tags/" + encodeURIComponent(tag), {
+        window.DdsApi.getJson("/api/tags/" + encodeURIComponent(tag), {
             signal: controller.signal,
-            headers: { "Accept": "application/json" }
-        }).then(function (response) {
-            if (!response.ok) { throw new Error("not found"); }
-            return response.json();
         }).then(function (data) {
             if (canonical(value) === lastTag) { render(data); }
         }).catch(function (error) {
@@ -360,12 +356,8 @@
         content.replaceChildren();
         content.className = "";
         modal.classList.remove("hidden");
-        fetch("/api/tags/" + encodeURIComponent(value), {
+        window.DdsApi.getJson("/api/tags/" + encodeURIComponent(value), {
             signal: modalController.signal,
-            headers: { "Accept": "application/json" }
-        }).then(function (response) {
-            if (!response.ok) { throw new Error("not found"); }
-            return response.json();
         }).then(function (data) {
             render(data, "tag-card-modal-content");
             var closeButton = modal.querySelector(".tag-card-modal__close");

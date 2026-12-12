@@ -879,3 +879,64 @@ body.doc-fullscreen-active .settings-fab {
     bottom: calc(var(--statusbar-height) + var(--space-3));
     z-index: 2100;
 }
+
+/* R-UI-06: fullscreen frame ends one gutter above the status bar. */
+.tab-panel.is-fullscreen {
+    inset: var(--space-3) var(--space-3)
+        calc(var(--statusbar-height) + var(--space-3)) var(--space-3);
+    padding: var(--space-3);
+}
+
+/* R-UI-06: regular document panel also ends one gutter above status. */
+body:not(.search-panel-active) .tab-panel[data-panel-id^="doc-"]:not(.is-fullscreen) {
+    height: calc(100vh - var(--tabbar-height) - var(--statusbar-height) - (2 * var(--space-3)));
+    overflow: hidden;
+}
+
+/* R-UI-06: settings button follows the panel boundary, not the viewport. */
+body:not(.search-panel-active):not(.doc-fullscreen-active) .settings-fab {
+    left: calc(var(--space-3) * 2);
+    bottom: calc(var(--statusbar-height) + var(--space-3) * 2);
+}
+body.doc-fullscreen-active .settings-fab {
+    left: calc(var(--space-3) * 2);
+    bottom: calc(var(--statusbar-height) + var(--space-3) * 2);
+}
+
+
+/* PW-2: PDF viewer uses the DWG viewport model: fill the panel, no
+   outer scrollbar, drag/wheel control the page. */
+body:not(.search-panel-active)
+.tab-panel[data-panel-id^="doc-"]:not(.is-fullscreen) > .card {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+body:not(.search-panel-active)
+.tab-panel[data-panel-id^="doc-"]:not(.is-fullscreen) .doc-body {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 0;
+    align-items: stretch;
+}
+body:not(.search-panel-active)
+.tab-panel[data-panel-id^="doc-"]:not(.is-fullscreen) .doc-main {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+body:not(.search-panel-active)
+.tab-panel[data-panel-id^="doc-"]:not(.is-fullscreen) .doc-page-area {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+body:not(.search-panel-active)
+.tab-panel[data-panel-id^="doc-"]:not(.is-fullscreen) .page-text {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+}

@@ -1285,7 +1285,7 @@ textarea.input {
     padding: 14px;
     border-radius: var(--radius);
     border: 1px solid var(--border-color);
-    max-height: 70vh;
+    max-height: none;
     overflow-y: auto;
     color: var(--fg-primary);
 }
@@ -2016,8 +2016,11 @@ textarea.input {
    визуальная подсказка о возможности панорамирования
    правой кнопкой мыши. */
 .page-render-container {
-    overflow: auto;
+    overflow: hidden;
     position: relative;
+    display: flex;
+    height: 100%;
+    max-height: none;
     background-color: var(--bg-editor);
     padding: 8px;
     cursor: grab;
@@ -2043,6 +2046,7 @@ textarea.input {
 .page-render-wrapper {
     position: relative;
     display: inline-block;
+    margin: auto;
 }
 
 /* Растровый рендер страницы.
@@ -4993,3 +4997,60 @@ body.search-panel-active #saved-searches-inline {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* Reading mode: native vertical scroll instead of canvas drag. */
+.page-render-container.is-reading {
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* R-UI-16/17: dual-state icon controls. */
+.doc-state-toggle {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg-secondary);
+    cursor: pointer;
+}
+.doc-state-toggle:hover { background: var(--bg-hover); color: var(--fg-primary); }
+.doc-state-toggle:has(input:checked),
+.doc-state-toggle[aria-pressed="true"] {
+    border-color: var(--border-color);
+    color: var(--fg-accent);
+}
+.doc-state-toggle:focus-within,
+.doc-state-toggle:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 1px;
+}
+.doc-state-toggle .doc-toggle__icon {
+    display: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.doc-state-toggle input[type="checkbox"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+.doc-state-toggle input:checked ~ .doc-toggle__icon--on { display: inline-flex; }
+.doc-state-toggle input:not(:checked) ~ .doc-toggle__icon--off { display: inline-flex; }
+.doc-state-toggle[aria-pressed="true"] .doc-toggle__icon--on { display: inline-flex; }
+.doc-state-toggle[aria-pressed="false"] .doc-toggle__icon--off { display: inline-flex; }
+.doc-state-toggle.is-disabled { opacity: 0.5; cursor: not-allowed; }
+.doc-toggle__icon svg { width: 100%; height: 100%; }
+.doc-state-toggle:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }

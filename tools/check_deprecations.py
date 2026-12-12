@@ -3,7 +3,7 @@
 
 Назначение
 ----------
-``docs/DEPRECATIONS.yaml`` — учёт символов, которые:
+``architecture/DEPRECATIONS.yaml`` — учёт символов, которые:
 
 - либо удалены напрямую (``type: direct_removal``), потому что
   внешние модули их не использовали;
@@ -16,7 +16,7 @@
 
 Источник данных
 ---------------
-``docs/DEPRECATIONS.yaml``. Структура:
+``architecture/DEPRECATIONS.yaml``. Структура:
 
 .. code-block:: yaml
 
@@ -46,7 +46,7 @@
 Текущая фаза проекта
 --------------------
 Номер текущей фазы читается из
-``docs/architecture-decisions/current_phase.txt``
+``architecture/current_phase.txt``
 (общий файл с ``check_import_linter_exceptions.py``).
 
 Правила проверки
@@ -92,8 +92,8 @@ CLI
 
     # Явные пути
     python tools/check_deprecations.py \
-        --deprecations docs/DEPRECATIONS.yaml \
-        --current-phase docs/architecture-decisions/current_phase.txt
+        --deprecations architecture/DEPRECATIONS.yaml \
+        --current-phase architecture/current_phase.txt
 
 Принципы:
     - Модуль не изменяет файловую систему.
@@ -126,10 +126,10 @@ except ImportError as _yaml_import_error:  # pragma: no cover - инфрастр
 # Константы
 # =====================================================================
 
-_DEFAULT_DEPRECATIONS_PATH = Path("docs/DEPRECATIONS.yaml")
+_DEFAULT_DEPRECATIONS_PATH = Path("architecture/DEPRECATIONS.yaml")
 """Путь к ``DEPRECATIONS.yaml`` по умолчанию."""
 
-_DEFAULT_CURRENT_PHASE_PATH = Path("docs/architecture-decisions/current_phase.txt")
+_DEFAULT_CURRENT_PHASE_PATH = Path("architecture/current_phase.txt")
 """Путь к файлу с номером текущей фазы по умолчанию."""
 
 _TYPE_DIRECT_REMOVAL = "direct_removal"
@@ -695,7 +695,7 @@ def main(argv: list[str] | None = None) -> int:
         Код возврата: 0 — успех, 1 — ошибки или структурные проблемы.
     """
     parser = argparse.ArgumentParser(
-        description=("Проверка жизненного цикла устаревших символов в docs/DEPRECATIONS.yaml."),
+        description=("Проверка жизненного цикла устаревших символов в architecture/DEPRECATIONS.yaml."),
     )
     parser.add_argument(
         "--deprecations",

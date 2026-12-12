@@ -253,14 +253,9 @@
         params.set("q", query);
         params.set("limit", String(perPage));
         params.set("offset", String((state.page - 1) * perPage));
-        fetch("/api/tags/search?" + params.toString(), {
+        window.DdsApi.getJson("/api/tags/search?" + params.toString(), {
             signal: requestController.signal,
-            headers: { "Accept": "application/json" }
         })
-            .then(function (response) {
-                if (!response.ok) { throw new Error("Ошибка поиска тегов"); }
-                return response.json();
-            })
             .then(function (data) {
                 if (controller !== requestController) { return; }
                 state.total = Number(data.total || 0);

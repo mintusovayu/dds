@@ -4,8 +4,8 @@
 
 Модуль принимает структурированное представление запроса —
 последовательность
-:class:`~dds_core.application.query_tokenizer.QueryToken`
-от :func:`~dds_core.application.query_tokenizer.tokenize_search_query`
+:class:`~dds_core.domain.query_tokenizer.QueryToken`
+от :func:`~dds_core.domain.query_tokenizer.tokenize_search_query`
 — и формирует строку, пригодную для использования в конструкции
 ``MATCH`` FTS5.
 
@@ -113,12 +113,12 @@ unicode61-токенизации ``EC-423-*`` не имеет однозначн
 Модуль — **инфраструктурный**. Он знает о FTS5-специфике
 (префикс колонки, синтаксис ``MATCH``, экранирование), но не
 о структуре запроса. Структуру запроса разбирает
-:func:`~dds_core.application.query_tokenizer.tokenize_search_query`
+:func:`~dds_core.domain.query_tokenizer.tokenize_search_query`
 — application-модуль, не зависящий от конкретного поискового
 движка. Такое разделение позволяет заменить FTS5 на другой
 бэкенд, не затрагивая application-код: новый бэкенд получит
 собственный сборщик, работающий с тем же набором токенов
-:data:`~dds_core.application.query_tokenizer.QueryToken`.
+:data:`~dds_core.domain.query_tokenizer.QueryToken`.
 
 Типизация параметра ``tokens``
 ------------------------------
@@ -351,7 +351,7 @@ def build_match_expression(tokens: Sequence[QueryToken]) -> str:
     Args:
         tokens: Последовательность токенов поискового запроса,
             полученная от
-            :func:`~dds_core.application.query_tokenizer.tokenize_search_query`.
+            :func:`~dds_core.domain.query_tokenizer.tokenize_search_query`.
             Может быть пустой.
 
     Returns:
@@ -395,7 +395,7 @@ def normalize_search_query(query: str) -> str:
     """Преобразует поисковый запрос в FTS5 MATCH-выражение.
 
     Удобная обёртка над
-    :func:`~dds_core.application.query_tokenizer.tokenize_search_query`
+    :func:`~dds_core.domain.query_tokenizer.tokenize_search_query`
     и :func:`build_match_expression`, сохраняющая привычный API
     для потребителя (``dds_core/infrastructure/fts5_search_backend.py``).
 

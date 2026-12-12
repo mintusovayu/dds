@@ -1,4 +1,4 @@
-# Known-inactive DWG text subsystem; ask before deletion (see docs/dead-code-known-inactive.md).
+# Known-inactive DWG text subsystem; ask before deletion (see docs/development.md).
 """Run the acadrust DWG probe over a corpus and write a metrics report.
 
 Usage:

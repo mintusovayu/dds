@@ -6,8 +6,9 @@
  *   - successful-query history (localStorage);
  *   - object/discipline/document-type reference values.
  *
- * There is no network request in this stage. The dropdown only fills
- * the query or applies a filter; it never submits the search form.
+ * Local sources are used first; a debounced remote suggest request may
+ * enrich the dropdown. The dropdown only fills the query or applies a
+ * filter; it never submits the search form.
  */
 (function () {
     "use strict";
@@ -323,13 +324,10 @@
             );
             var controller = new AbortController();
             remoteController = controller;
-            fetch("/api/search/suggest?" + params.toString(), {
-                signal: controller.signal
-            })
-                .then(function (response) {
-                    if (!response.ok) throw new Error("suggest failed");
-                    return response.json();
-                })
+            window.DdsApi.getJson(
+                "/api/search/suggest?" + params.toString(),
+                { signal: controller.signal }
+            )
                 .then(function (data) {
                     if (pendingRemoteKey !== key) return;
                     if (queryKey(input.value.trim()) !== key) return;

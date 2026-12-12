@@ -5,11 +5,7 @@
 (function () {
     "use strict";
 
-    function escapeHtml(value) {
-        return String(value === null || value === undefined ? "" : value)
-            .replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    }
+    var escapeHtml = window.DocumentUtils.escapeHtml;
 
     function icon(name, extraClass) {
         var paths = {
@@ -169,7 +165,7 @@
                 var section = head.closest("[data-rail-section]");
                 var open = !section.classList.contains("is-open");
                 section.classList.toggle("is-open", open);
-                head.setAttribute("aria-expanded", open ? "true" : "false");
+                window.DdsControlState.setExpanded(head, open);
                 remember(docId, section.dataset.railSection, open);
             });
         });

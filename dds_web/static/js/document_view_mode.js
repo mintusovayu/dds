@@ -83,7 +83,7 @@
             var switchEl = document.createElement("div");
             switchEl.className = "page-view-switch";
             switchEl.innerHTML =
-                '<button type="button" data-view-mode="render" aria-pressed="true">pdf</button>' +
+                '<button type="button" data-view-mode="render" aria-pressed="true">PDF</button>' +
                 '<button type="button" data-view-mode="text" aria-pressed="false">Текст</button>' +
                 '<button type="button" data-view-mode="native" aria-pressed="false" hidden title="Показать редактируемый документ">Native</button>';
             panelElement.insertBefore(switchEl, panelElement.firstChild);

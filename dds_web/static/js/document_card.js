@@ -876,7 +876,12 @@
             data.native_file_name || "").toLowerCase();
         if (descriptor && descriptor.available === false) return;
         if (!/\.dwg$/.test(native)) return;
-        if (window.DdsWorkspace) window.DdsWorkspace.ensurePrefetch(docId, { scene: false });
+        if (window.DdsWorkspace) {
+            window.DdsWorkspace.ensurePrefetch(docId, { scene: true });
+            if (window.DdsWorkspace.ensureCompatibility) {
+                window.DdsWorkspace.ensureCompatibility(docId, {});
+            }
+        }
     }
 
     if (typeof window !== "undefined") {
@@ -890,13 +895,8 @@
     function loadDocumentCard(docId) {
         // Отдельный запрос карточки не должен прерываться сменой
         // страницы/режима предпросмотра (у него свой AbortController).
-        fetch("/api/documents/" + encodeURIComponent(docId) + "/card")
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("Ошибка загрузки карточки: " + response.status);
-                }
-                return response.json();
-            })
+        window.DdsApi.getJson(
+            window.DdsApi.documentUrl(docId, "/card"))
             .then(function (data) {
                 renderDocumentCard(docId, data);
             })

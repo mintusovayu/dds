@@ -105,8 +105,7 @@
             "SSE-поток прерван; выполняется резервная проверка /api/scan/status."
         );
         setTimeout(function () {
-            fetch("/api/scan/status")
-                .then(function (r) { return r.json(); })
+            window.DdsApi.getJson("/api/scan/status")
                 .then(function (data) {
                     if (data.status === "running") {
                         _scanMonitoringStarted = false;
@@ -151,8 +150,7 @@
                 return;
             }
             window._ddsScanWatchAttempts += 1;
-            fetch("/api/scan/status")
-                .then(function (r) { return r.json(); })
+            window.DdsApi.getJson("/api/scan/status")
                 .then(function (data) {
                     if (data.status === "running") {
                         _scanMonitoringStarted = false;
@@ -190,13 +188,7 @@
         if (forceRefresh) {
             url += "?refresh=true";
         }
-        fetch(url)
-            .then(function (response) {
-                if (!response.ok) {
-                    throw new Error("Ошибка получения состояния");
-                }
-                return response.json();
-            })
+        window.DdsApi.getJson(url)
             .then(function (data) {
                 var state = data.state;
                 var message = data.message || "";

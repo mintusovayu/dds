@@ -135,8 +135,8 @@ from .dwg import IDwgArtifactCache, IDwgExtractor  # noqa: F401
 from .editable_files import (  # noqa: F401
     IDwgPdfLinkRepository,
     IEditableFileRepository,
+    IEditableFileService,
     INativeFileRepository,
-    INativeFileService,
 )
 from .event_bus import IEventBus  # noqa: F401
 from .maintenance import (  # noqa: F401

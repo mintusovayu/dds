@@ -839,3 +839,19 @@ Mobile layout (<=768px)
         font-size: var(--font-size-2xs);
     }
 }
+
+/* R-UI-15: at the one-column breakpoint the set rail must not collapse
+   the PDF/DWG viewport to zero height. Give the rail a bounded row. */
+@media (max-width: 1100px) and (min-width: 769px) {
+    body:not(.search-panel-active)
+    .tab-panel[data-panel-id^="doc-"]:not(.is-fullscreen) .doc-body:not(.no-set) {
+        grid-template-rows: minmax(0, 1fr) minmax(0, 30vh);
+    }
+    body:not(.search-panel-active)
+    .tab-panel[data-panel-id^="doc-"]:not(.is-fullscreen) .doc-set-panel {
+        height: 100%;
+        max-height: 30vh;
+        min-height: 0;
+        overflow: auto;
+    }
+}

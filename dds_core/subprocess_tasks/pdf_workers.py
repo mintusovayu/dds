@@ -17,7 +17,7 @@ event loop) не сериализуются через ``pickle``.
 импортировать и ``application`` (для вызова бизнес-логики), и
 ``infrastructure`` (для создания экстрактора PyMuPDF). Это зафиксировано
 контрактами ``subprocess-tasks-isolation`` и ``subprocess-tasks-shallow``
-в ``docs/architecture-decisions/exceptions.yaml`` и обосновано в ADR-004.
+в ``architecture/exceptions.yaml`` и обосновано в ADR-004.
 
 Ключевое ограничение: импортировать ``dds_core.subprocess_tasks`` можно
 **только** из ``dds_web.lifespan`` (главный composition root).
@@ -68,11 +68,11 @@ SQL-запросов (``list[tuple[str, tuple]]``), сформированных
 Ссылки
 ------
 
-- ``docs/architecture-decisions/ADR-004-process-task-runner.md`` —
+- ``docs/decisions.md`` —
   обоснование process-per-task и forkserver-контекста.
-- ``docs/architecture-decisions/ADR-005-document-index-plan.md`` —
+- ``docs/decisions.md`` —
   обоснование перехода к доменной модели плана индексации.
-- ``docs/architecture-decisions/exceptions.yaml`` — контракты
+- ``architecture/exceptions.yaml`` — контракты
   ``subprocess-tasks-isolation`` и ``subprocess-tasks-shallow``.
 - ``dds_core/infrastructure/process_task_runner.py`` — вызывающий
   компонент.

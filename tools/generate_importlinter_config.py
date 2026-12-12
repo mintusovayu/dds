@@ -4,7 +4,7 @@
 Назначение
 ----------
 ``.importlinter`` — производный файл: его содержимое полностью
-определяется ``docs/architecture-decisions/exceptions.yaml``.
+определяется ``architecture/exceptions.yaml``.
 Ручные правки ``.importlinter`` теряются при следующей регенерации;
 источник истины — YAML-файл.
 
@@ -70,7 +70,7 @@ CLI
 
     # Указание путей (по умолчанию — стандартные для DDS)
     python tools/generate_importlinter_config.py \
-        --exceptions docs/architecture-decisions/exceptions.yaml \
+        --exceptions architecture/exceptions.yaml \
         --output .importlinter
 
 Принципы:
@@ -109,7 +109,7 @@ except ImportError as _yaml_import_error:  # pragma: no cover - инфрастр
 # Константы
 # =====================================================================
 
-_DEFAULT_EXCEPTIONS_PATH = Path("docs/architecture-decisions/exceptions.yaml")
+_DEFAULT_EXCEPTIONS_PATH = Path("architecture/exceptions.yaml")
 """Путь к источнику истины по умолчанию."""
 
 _DEFAULT_OUTPUT_PATH = Path(".importlinter")
@@ -127,7 +127,7 @@ _HEADER = """\
 #
 # ⚠  АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ. РУЧНЫЕ ПРАВКИ БУДУТ ПОТЕРЯНЫ. ⚠
 #
-# Источник истины: docs/architecture-decisions/exceptions.yaml
+# Источник истины: architecture/exceptions.yaml
 # Генератор:       tools/generate_importlinter_config.py
 #
 # Регенерация после правки exceptions.yaml:

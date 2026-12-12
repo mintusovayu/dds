@@ -542,7 +542,7 @@ class TextIndexer:
             ``db: IDatabase`` конструктора заменён на
             ``document_repository: IDocumentRepository``.
             Сигнатура самого метода не изменилась. Соответствующая
-            запись добавлена в ``docs/DEPRECATIONS.yaml``.
+            запись добавлена в ``architecture/DEPRECATIONS.yaml``.
             См. ADR-008.
         """
         metadata = self._document_repository.get_metadata(file_path)

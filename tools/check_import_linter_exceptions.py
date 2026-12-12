@@ -17,7 +17,7 @@
 
 Источник данных
 ---------------
-``docs/architecture-decisions/exceptions.yaml`` — единый источник
+``architecture/exceptions.yaml`` — единый источник
 истины. Структура:
 
 .. code-block:: yaml
@@ -49,7 +49,7 @@
 
 Текущая фаза проекта
 --------------------
-Текущая фаза читается из ``docs/architecture-decisions/current_phase.txt``
+Текущая фаза читается из ``architecture/current_phase.txt``
 (содержит одно целое число, например ``4``). Этот файл увеличивается
 разработчиком при переходе между фазами плана рефакторинга.
 
@@ -86,8 +86,8 @@ CLI
 
     # Явные пути
     python tools/check_import_linter_exceptions.py \
-        --exceptions docs/architecture-decisions/exceptions.yaml \
-        --current-phase docs/architecture-decisions/current_phase.txt
+        --exceptions architecture/exceptions.yaml \
+        --current-phase architecture/current_phase.txt
 
 Принципы:
     - Модуль не изменяет файловую систему.
@@ -120,10 +120,10 @@ except ImportError as _yaml_import_error:  # pragma: no cover - инфрастр
 # Константы
 # =====================================================================
 
-_DEFAULT_EXCEPTIONS_PATH = Path("docs/architecture-decisions/exceptions.yaml")
+_DEFAULT_EXCEPTIONS_PATH = Path("architecture/exceptions.yaml")
 """Путь к ``exceptions.yaml`` по умолчанию."""
 
-_DEFAULT_CURRENT_PHASE_PATH = Path("docs/architecture-decisions/current_phase.txt")
+_DEFAULT_CURRENT_PHASE_PATH = Path("architecture/current_phase.txt")
 """Путь к файлу с номером текущей фазы по умолчанию."""
 
 _IGNORE_IMPORT_ARROW = "->"
@@ -611,7 +611,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Проверка жизненного цикла исключений import-linter "
-            "в docs/architecture-decisions/exceptions.yaml."
+            "в architecture/exceptions.yaml."
         ),
     )
     parser.add_argument(

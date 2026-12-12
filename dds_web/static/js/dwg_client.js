@@ -2,7 +2,10 @@
     "use strict";
 var API = "/api/documents/";
     var metaCache = new Map();
-    var sceneCache = new Map();
+    var sceneCache = new window.DdsByteLru(
+        16, 96 * 1024 * 1024, estimateScene);
+    var overlayCache = new window.DdsByteLru(
+        64, 8 * 1024 * 1024, estimateJson);
     var inflight = new Map();
     var prefetchState = Object.create(null);
     var previews = Object.create(null);
@@ -14,6 +17,22 @@ var API = "/api/documents/";
     function sourceKey(docId) {
         return window.DdsEditableFormat && window.DdsEditableFormat.getSourceQuery
             ? window.DdsEditableFormat.getSourceQuery(docId) : "";
+    }
+
+    function estimateJson(value) {
+        try {
+            return Math.max(64, JSON.stringify(value).length * 2);
+        } catch (error) {
+            return 1024;
+        }
+    }
+
+    function estimateScene(scenePayload) {
+        // 4 KiB/entity is the same conservative estimate used by the
+        // backend DWG viewport cache. Avoid stringifying large scenes.
+        var count = scenePayload && scenePayload.entities
+            ? scenePayload.entities.length : 0;
+        return 1024 + count * 4096;
     }
 
     function url(docId, suffix) {
@@ -73,7 +92,6 @@ var API = "/api/documents/";
         var request = jsonFetch(target, opts.signal)
             .then(function (payload) {
                 sceneCache.set(key, payload);
-                if (sceneCache.size > 16) sceneCache.delete(sceneCache.keys().next().value);
                 return payload;
             })
             .finally(function () { inflight.delete(key); });
@@ -85,6 +103,18 @@ var API = "/api/documents/";
         var layouts = (payload && payload.layouts) || [];
         var paper = layouts.filter(function (layout) { return layout.kind === "paper"; })[0];
         return (paper || layouts[0] || { name: "Model" }).name;
+    }
+
+    function overlayCheck(docId, layout, page) {
+        var key = docId + ":" + sourceKey(docId) + ":" + layout + ":" + page;
+        if (overlayCache.has(key)) return Promise.resolve(overlayCache.get(key));
+        var target = url(docId, "overlay-check?layout=" + encodeURIComponent(layout) +
+            "&page=" + encodeURIComponent(page));
+        var request = jsonFetch(target).then(function (payload) {
+            overlayCache.set(key, payload);
+            return payload;
+        });
+        return request;
     }
 
     function prefetch(docId, opts) {
@@ -170,6 +200,7 @@ var API = "/api/documents/";
     window.DdsDwgClient = {
         meta: meta,
         scene: scene,
+        overlayCheck: overlayCheck,
         prefetch: prefetch,
         cancel: cancel,
         status: status,
@@ -183,6 +214,13 @@ var API = "/api/documents/";
             return sceneCache.get("scene:" + docId + ":" + source + ":" + layout + ":" +
                 (meta.extractor_version || "")) || null;
         },
-        clear: function () { metaCache.clear(); sceneCache.clear(); },
+        getCacheStats: function () {
+            return {scene: sceneCache.stats(), overlay: overlayCache.stats()};
+        },
+        clear: function () {
+            metaCache.clear();
+            sceneCache.clear();
+            overlayCache.clear();
+        },
     };
 }());

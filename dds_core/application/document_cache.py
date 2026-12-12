@@ -143,7 +143,7 @@ class DocumentCache:
             ``IDatabase``. Замена на ``IDocumentRepository``
             устраняет SQL-строки из application-слоя
             (ADR-008). Соответствующая запись добавлена в
-            ``docs/DEPRECATIONS.yaml``.
+            ``architecture/DEPRECATIONS.yaml``.
 
         Args:
             document_repository: Реализация ``IDocumentRepository``

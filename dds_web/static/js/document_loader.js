@@ -82,14 +82,12 @@
             var cachedDoc = DocumentLoader._metadataCache.get(docId);
             var metadataRequest = cachedDoc
                 ? Promise.resolve(cachedDoc)
-                : fetch(
-                    "/api/documents/" + encodeURIComponent(docId),
+                : window.DdsApi.getJson(
+                    window.DdsApi.documentUrl(docId),
                     { signal: signal }
-                ).then(function (r) {
-                    // Прерывание через AbortController — тихий выход.
-                    if (signal && signal.aborted) return null;
-                    if (!r.ok) throw new Error("Документ не найден");
-                    return r.json();
+                ).catch(function (error) {
+                    if (error && error.name === "AbortError") throw error;
+                    throw new Error("Документ не найден");
                 });
 
             metadataRequest
@@ -221,17 +219,10 @@
             if (!textContainer) return;
             textContainer.innerHTML = '<div class="page-render-skeleton"></div>';
 
-            fetch(
-                "/api/documents/" + encodeURIComponent(docId) +
-                "/pages/" + pageNumber,
+            window.DdsApi.getJson(
+                window.DdsApi.documentUrl(docId, "/pages/" + pageNumber),
                 { signal: signal }
             )
-                .then(function (r) {
-                    // Прерывание через AbortController — тихий выход.
-                    if (signal && signal.aborted) return null;
-                    if (!r.ok) throw new Error("Страница не найдена");
-                    return r.json();
-                })
                 .then(function (pageData) {
                     if (pageData === null) return;
                     if (signal && signal.aborted) return;
@@ -245,7 +236,9 @@
                     if (signal && signal.aborted) return;
                     textContainer.innerHTML =
                         '<div class="alert alert--error">' +
-                        DocumentUtils.escapeHtml(err.message) +
+                        DocumentUtils.escapeHtml(
+                            err.status === 404 ? "Страница не найдена"
+                                : err.message) +
                         "</div>";
                 });
         },

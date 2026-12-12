@@ -6,7 +6,7 @@
 Внешние модули-расширения (``dds_modules/*``) используют публичный
 API ядра DDS. При рефакторинге некоторые символы ядра удаляются
 напрямую (``type: direct_removal``) или помечаются как deprecation-
-обёртки (``type: deprecation``) в ``docs/DEPRECATIONS.yaml``.
+обёртки (``type: deprecation``) в ``architecture/DEPRECATIONS.yaml``.
 
 Этот модуль автоматически проверяет, что внешние модули не используют
 устаревшие символы. Все ``.py`` файлы под ``dds_modules/`` разбираются
@@ -76,8 +76,8 @@ CLI
     # Явные пути
     python tools/check_module_compatibility.py \\
         --modules dds_modules \\
-        --deprecations docs/DEPRECATIONS.yaml \\
-        --current-phase docs/architecture-decisions/current_phase.txt
+        --deprecations architecture/DEPRECATIONS.yaml \\
+        --current-phase architecture/current_phase.txt
 
 Принципы:
     - Модуль не изменяет файловую систему.
@@ -118,10 +118,10 @@ except ImportError as _yaml_import_error:  # pragma: no cover - инфрастр
 _DEFAULT_MODULES_DIR = Path("dds_modules")
 """Путь к каталогу внешних модулей по умолчанию."""
 
-_DEFAULT_DEPRECATIONS_PATH = Path("docs/DEPRECATIONS.yaml")
+_DEFAULT_DEPRECATIONS_PATH = Path("architecture/DEPRECATIONS.yaml")
 """Путь к ``DEPRECATIONS.yaml`` по умолчанию."""
 
-_DEFAULT_CURRENT_PHASE_PATH = Path("docs/architecture-decisions/current_phase.txt")
+_DEFAULT_CURRENT_PHASE_PATH = Path("architecture/current_phase.txt")
 """Путь к файлу с номером текущей фазы по умолчанию."""
 
 _TYPE_DIRECT_REMOVAL = "direct_removal"

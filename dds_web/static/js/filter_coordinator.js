@@ -104,12 +104,11 @@
          *   }
          */
         fetchReferences: function () {
-            return fetch(API_ENDPOINT)
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки справочников фильтров");
-                    }
-                    return response.json();
+            return window.DdsApi.getJson(API_ENDPOINT)
+                .catch(function (error) {
+                    throw new Error(error && error.status
+                        ? "Ошибка загрузки справочников фильтров"
+                        : (error.message || "Ошибка загрузки справочников фильтров"));
                 });
         }
     };

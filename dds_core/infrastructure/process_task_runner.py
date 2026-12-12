@@ -160,7 +160,7 @@ ProcessTaskRunner — исполнитель subprocess-задач для DDS.
 Ссылки
 ------
 
-- ``docs/architecture-decisions/ADR-004-process-task-runner.md`` —
+- ``docs/decisions.md`` —
   обоснование процесса-per-task и forkserver, альтернативы
   (``ProcessPoolExecutor``, ``multiprocessing.Pool``, ``fork``).
 - ``dds_core/subprocess_tasks/pdf_workers.py`` — пример worker'а.

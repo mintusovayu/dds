@@ -1,171 +1,92 @@
 /**
  * REST-клиент настроек, сканирования и модулей DDS.
- * Выделен из settings.js как отдельный frontend-модуль.
+ * Все запросы идут через DdsApi; здесь остаются только предметные
+ * сообщения об ошибках и download-ссылки.
  */
 (function () {
     "use strict";
 
+    function api(path, options, fallback) {
+        return window.DdsApi.request(path, options).catch(function (error) {
+            if (error && error.name === "AbortError") throw error;
+            var payload = error && error.payload;
+            var detail = payload && (payload.detail || payload.message);
+            throw new Error(detail || fallback);
+        });
+    }
+
     var SettingsAPI = {
         getScanStatus: function () {
-            return fetch("/api/scan/status")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки статуса сканирования");
-                    }
-                    return response.json();
-                });
+            return api("/api/scan/status", { method: "GET" },
+                "Ошибка загрузки статуса сканирования");
         },
 
         startScan: function () {
-            return fetch("/api/scan/start", { method: "POST" })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка запуска сканирования");
-                        });
-                    }
-                    return response.json();
-                });
+            return api("/api/scan/start", { method: "POST" },
+                "Ошибка запуска сканирования");
         },
 
         cancelScan: function () {
-            return fetch("/api/scan/cancel", { method: "POST" })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка отмены сканирования");
-                        });
-                    }
-                    return response.json();
-                });
+            return api("/api/scan/cancel", { method: "POST" },
+                "Ошибка отмены сканирования");
         },
 
         getScanErrorStats: function () {
-            return fetch("/api/scan/errors/stats")
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка загрузки отчёта об ошибках");
-                        });
-                    }
-                    return response.json();
-                });
+            return api("/api/scan/errors/stats", { method: "GET" },
+                "Ошибка загрузки отчёта об ошибках");
         },
 
         getScanErrors: function (scanId, limit, offset) {
             var url = "/api/scan/" + encodeURIComponent(scanId) +
                 "/errors?limit=" + encodeURIComponent(limit) +
                 "&offset=" + encodeURIComponent(offset);
-            return fetch(url)
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка загрузки ошибок сканирования");
-                        });
-                    }
-                    return response.json();
-                });
+            return api(url, { method: "GET" },
+                "Ошибка загрузки ошибок сканирования");
         },
 
         deleteScanErrors: function (scanId) {
             var url = "/api/scan/" + encodeURIComponent(scanId) + "/errors";
-            return fetch(url, { method: "DELETE" })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка удаления ошибок сканирования");
-                        });
-                    }
-                    return response.json();
-                });
+            return api(url, { method: "DELETE" },
+                "Ошибка удаления ошибок сканирования");
         },
 
         getModules: function () {
-            return fetch("/api/modules")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки списка модулей");
-                    }
-                    return response.json();
-                });
+            return api("/api/modules", { method: "GET" },
+                "Ошибка загрузки списка модулей");
         },
 
         getSettings: function () {
-            return fetch("/api/settings")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки настроек");
-                    }
-                    return response.json();
-                });
+            return api("/api/settings", { method: "GET" },
+                "Ошибка загрузки настроек");
         },
 
         getFileNamesExportInfo: function () {
-            return fetch("/api/system/file-names-export")
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка получения пути выгрузки");
-                        });
-                    }
-                    return response.json();
-                });
+            return api("/api/system/file-names-export", { method: "GET" },
+                "Ошибка получения пути выгрузки");
         },
 
         exportFileNames: function () {
-            return fetch("/api/system/file-names-export", { method: "POST" })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка выгрузки имён");
-                        });
-                    }
-                    return response.json();
-                });
+            return api("/api/system/file-names-export", { method: "POST" },
+                "Ошибка выгрузки имён");
         },
 
         previewRbDocCard: function (file) {
             var form = new FormData();
             form.append("file", file);
-            return fetch("/api/system/rb-doc-card/preview", {
-                method: "POST",
-                body: form
-            }).then(function (response) {
-                return response.json().then(function (data) {
-                    if (!response.ok) {
-                        throw new Error(data.detail || "Ошибка проверки RB_DocCard");
-                    }
-                    return data;
-                });
-            });
+            return api("/api/system/rb-doc-card/preview",
+                { method: "POST", body: form }, "Ошибка проверки RB_DocCard");
         },
 
         applyRbDocCard: function (file) {
             var form = new FormData();
             form.append("file", file);
-            return fetch("/api/system/rb-doc-card/apply", {
-                method: "POST",
-                body: form
-            }).then(function (response) {
-                return response.json().then(function (data) {
-                    if (!response.ok) {
-                        throw new Error(data.detail || "Ошибка применения RB_DocCard");
-                    }
-                    return data;
-                });
-            });
+            return api("/api/system/rb-doc-card/apply",
+                { method: "POST", body: form }, "Ошибка применения RB_DocCard");
         },
 
         getLogs: function () {
-            return fetch("/api/system/logs")
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (data) {
-                            throw new Error(data.detail || "Ошибка получения логов");
-                        });
-                    }
-                    return response.json();
-                });
+            return api("/api/system/logs", { method: "GET" },
+                "Ошибка получения логов");
         },
 
         downloadLog: function (name) {
@@ -201,35 +122,17 @@
         uploadTqrRegistry: function (file) {
             var form = new FormData();
             form.append("file", file);
-            return fetch("/api/system/tqr-registry/upload", {
-                method: "POST",
-                body: form,
-            }).then(function (response) {
-                if (!response.ok) {
-                    return response.json().then(function (data) {
-                        throw new Error(data.detail || "Ошибка загрузки реестра");
-                    });
-                }
-                return response.json();
-            });
+            return api("/api/system/tqr-registry/upload",
+                { method: "POST", body: form }, "Ошибка загрузки реестра");
         },
 
         updateSettings: function (data) {
-            return fetch("/api/settings", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(data),
-            })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (d) {
-                            throw new Error(d.detail || "Ошибка обновления настроек");
-                        });
-                    }
-                    return response.json();
-                });
+            return window.DdsApi.postJson("/api/settings", data).catch(function (error) {
+                if (error && error.name === "AbortError") throw error;
+                var payload = error && error.payload;
+                var detail = payload && (payload.detail || payload.message);
+                throw new Error(detail || "Ошибка обновления настроек");
+            });
         },
 
         getDatabaseHealth: function (deep) {
@@ -240,19 +143,14 @@
             var timer = controller
                 ? setTimeout(function () { controller.abort(); }, 30000)
                 : null;
-            var options = controller ? { signal: controller.signal } : {};
-            return fetch("/api/database/health" + suffix, options)
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (d) {
-                            throw new Error(d.detail || "Ошибка диагностики БД");
-                        });
-                    }
-                    return response.json();
-                })
+            var options = controller ? { method: "GET", signal: controller.signal }
+                : { method: "GET" };
+            return api("/api/database/health" + suffix, options,
+                "Ошибка диагностики БД")
                 .catch(function (error) {
-                    if (error && error.name === "AbortError") {
-                        throw new Error("Проверка БД не завершилась за 30 секунд.");
+                    if (controller && controller.signal.aborted) {
+                        throw new Error(
+                            "Проверка БД не завершилась за 30 секунд.");
                     }
                     throw error;
                 })
@@ -262,60 +160,33 @@
         },
 
         createDatabaseBackup: function () {
-            return fetch("/api/database/backup", { method: "POST" })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (d) {
-                            throw new Error(d.detail || "Ошибка backup");
-                        });
-                    }
-                    return response.json();
-                });
+            return api("/api/database/backup", { method: "POST" },
+                "Ошибка backup");
         },
 
         getRestoreCandidates: function () {
-            return fetch("/api/database/restore/candidates")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка списка backup");
-                    }
-                    return response.json();
-                });
+            return api("/api/database/restore/candidates", { method: "GET" },
+                "Ошибка списка backup");
         },
 
         getDiagnostics: function () {
-            return fetch("/api/diagnostics")
-                .then(function (response) {
-                    if (!response.ok) {
-                        throw new Error("Ошибка загрузки диагностики");
-                    }
-                    return response.json();
-                });
+            return api("/api/diagnostics", { method: "GET" },
+                "Ошибка загрузки диагностики");
         },
 
         changePassword: function (username, oldPassword, newPassword) {
-            return fetch("/api/auth/change-password", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    username: username,
-                    old_password: oldPassword,
-                    new_password: newPassword,
-                }),
-            })
-                .then(function (response) {
-                    if (!response.ok) {
-                        return response.json().then(function (d) {
-                            throw new Error(d.detail || "Ошибка смены пароля");
-                        });
-                    }
-                    return response.json();
-                });
+            return window.DdsApi.postJson("/api/auth/change-password", {
+                username: username,
+                old_password: oldPassword,
+                new_password: newPassword,
+            }).catch(function (error) {
+                if (error && error.name === "AbortError") throw error;
+                var payload = error && error.payload;
+                var detail = payload && (payload.detail || payload.message);
+                throw new Error(detail || "Ошибка смены пароля");
+            });
         }
     };
-
 
     window.SettingsAPI = SettingsAPI;
 })();
