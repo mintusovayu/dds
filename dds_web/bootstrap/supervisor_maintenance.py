@@ -54,3 +54,12 @@ _TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "supervisor
 def _maintenance_html(snapshot: dict[str, Any]) -> str:
     payload = json.dumps(snapshot, ensure_ascii=False).replace("</", "<\\/")
     return _TEMPLATE_PATH.read_text(encoding="utf-8").replace("__STATE__", payload)
+
+
+def maintenance_busy_payload(busy: Any) -> dict[str, Any]:
+    """Stable 409 payload for an already-running maintenance command."""
+    return {
+        "detail": f"Maintenance command already running: {busy.command}.",
+        "command": busy.command,
+        "age_seconds": round(float(busy.age_seconds), 1),
+    }

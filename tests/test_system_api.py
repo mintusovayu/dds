@@ -377,9 +377,7 @@ def test_logs_list_download_and_traversal_are_safe(tmp_path: Path) -> None:
     (log_dir / "dds.log").write_text("hello log\n", encoding="utf-8")
     (log_dir / "dds.log.1").write_text("old log\n", encoding="utf-8")
     config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({"dds": {"log_directory": str(log_dir)}}), encoding="utf-8"
-    )
+    config_path.write_text(json.dumps({"dds": {"log_directory": str(log_dir)}}), encoding="utf-8")
     deps = _deps(tmp_path, config_path=str(config_path))
     try:
         with _client(deps) as client:
@@ -390,18 +388,12 @@ def test_logs_list_download_and_traversal_are_safe(tmp_path: Path) -> None:
                 "dds.log",
                 "dds.log.1",
             }
-            downloaded = client.get(
-                "/api/system/logs/download", params={"name": "dds.log"}
-            )
+            downloaded = client.get("/api/system/logs/download", params={"name": "dds.log"})
             assert downloaded.status_code == 200
             assert downloaded.text == "hello log\n"
-            traversal = client.get(
-                "/api/system/logs/download", params={"name": "../config.json"}
-            )
+            traversal = client.get("/api/system/logs/download", params={"name": "../config.json"})
             assert traversal.status_code == 400
-            backslash = client.get(
-                "/api/system/logs/download", params={"name": "..\\config.json"}
-            )
+            backslash = client.get("/api/system/logs/download", params={"name": "..\\config.json"})
             assert backslash.status_code == 400
             archive = client.get("/api/system/logs/archive")
             assert archive.status_code == 200
@@ -417,15 +409,14 @@ def test_logs_download_does_not_accept_symlink(tmp_path: Path) -> None:
     outside.write_text("secret", encoding="utf-8")
     (log_dir / "link.log").symlink_to(outside)
     config_path = tmp_path / "config.json"
-    config_path.write_text(
-        json.dumps({"dds": {"log_directory": str(log_dir)}}), encoding="utf-8"
-    )
+    config_path.write_text(json.dumps({"dds": {"log_directory": str(log_dir)}}), encoding="utf-8")
     deps = _deps(tmp_path, config_path=str(config_path))
     try:
         with _client(deps) as client:
-            assert client.get(
-                "/api/system/logs/download", params={"name": "link.log"}
-            ).status_code == 404
+            assert (
+                client.get("/api/system/logs/download", params={"name": "link.log"}).status_code
+                == 404
+            )
     finally:
         _close(deps)
 
@@ -460,13 +451,25 @@ def test_rb_doc_card_preview_and_apply(tmp_path: Path) -> None:
         with _client(deps) as client:
             preview = client.post(
                 "/api/system/rb-doc-card/preview",
-                files={"file": ("rb.xlsx", xlsx.read_bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                files={
+                    "file": (
+                        "rb.xlsx",
+                        xlsx.read_bytes(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                },
             )
             assert preview.status_code == 200
             assert preview.json()["matched_documents"] == 1
             apply = client.post(
                 "/api/system/rb-doc-card/apply",
-                files={"file": ("rb.xlsx", xlsx.read_bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                files={
+                    "file": (
+                        "rb.xlsx",
+                        xlsx.read_bytes(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                },
             )
             assert apply.status_code == 200
             assert apply.json()["updated_documents"] == 1
@@ -477,3 +480,39 @@ def test_rb_doc_card_preview_and_apply(tmp_path: Path) -> None:
     finally:
         _close(deps)
         db.close()
+
+
+def test_backup_returns_409_when_maintenance_busy(tmp_path: Path) -> None:
+    from dds_core.domain.maintenance import MaintenanceBusyError
+
+    def busy(*_args):
+        raise MaintenanceBusyError("restore")
+
+    deps = _deps(tmp_path, database_maintenance_service=SimpleNamespace(backup=busy))
+    with _client(deps) as client:
+        assert client.post("/api/database/backup").status_code == 409
+    _close(deps)
+
+
+def test_restore_returns_409_when_maintenance_busy(tmp_path: Path) -> None:
+    from dds_core.domain.maintenance import MaintenanceBusyError
+
+    def busy(*_args):
+        raise MaintenanceBusyError("backup")
+
+    service = SimpleNamespace(
+        candidates=lambda _p: [{"path": "/backup/a.db"}],
+        restore=busy,
+    )
+    deps = _deps(
+        tmp_path,
+        database_mode="recovery",
+        database_maintenance_service=service,
+    )
+    with _client(deps) as client:
+        response = client.post(
+            "/api/database/restore",
+            json={"backup_path": "/backup/a.db", "confirm": True},
+        )
+    assert response.status_code == 409
+    _close(deps)

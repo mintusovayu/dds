@@ -126,13 +126,15 @@ Secure — при HTTPS/доверенном X-Forwarded-Proto
 DDS_SUPERVISOR_ACTION_TOKEN=...
 ```
 
-Токен обязателен для всех изменяющих `/api/bootstrap/*` и для
-полного `/api/bootstrap/status` (log_tail, пути, backups).
-Публичный status отдаёт только `ready/phase/worker_alive`.
+Токен обязателен для всех изменяющих `/api/bootstrap/*`, для
+`/api/bootstrap/telemetry` и для полного `/api/bootstrap/status`
+(log_tail, пути, backups). Публичный status отдаёт только
+`ready/phase/worker_alive`.
 Без токена supervisor работает, но admin-действия отвечают 403
 (fail closed). Localhost не считается аутентификацией, потому что
 nginx проксирует внешние запросы с `127.0.0.1`. В maintenance UI
-токен вводится в поле «action token».
+токен вводится в поле «action token». Файл токена должен быть
+доступен только сервисной учётке (`0600`/ограниченный ACL).
 
 ## Firewall
 

@@ -23,6 +23,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from dds_core.infrastructure.maintenance_lock import inspect_lock
 from dds_web.bootstrap.startup_status import read_startup_status, write_startup_status
 from dds_web.bootstrap.supervisor_http import _Handler, _SupervisorHTTPServer
 
@@ -37,8 +38,6 @@ def _free_port() -> int:
 def _restart_delay(restart_count: int) -> int:
     """Экспоненциальная задержка перезапуска worker, максимум 30 секунд."""
     return min(30, 2 ** max(0, restart_count))
-
-
 
 
 class SupervisorState:
@@ -73,6 +72,7 @@ class SupervisorState:
         with self.lock:
             status = read_startup_status(self.status_path) or {}
             child_alive = bool(self.child is not None and self.child.poll() is None)
+            maintenance = inspect_lock(Path(self.db_path).parent) if self.db_path else None
             return {
                 **status,
                 "ready": self.ready,
@@ -96,6 +96,7 @@ class SupervisorState:
                 "log_tail": list(self.tail),
                 "rss_mb": _rss_mb(),
                 "disk_free_mb": _disk_free_mb(self.db_path),
+                "maintenance": maintenance.as_dict() if maintenance else None,
                 "open_files": _open_files(),
                 "cache_mb": _cache_mb(),
             }
@@ -141,9 +142,7 @@ class SupervisorState:
         return True
 
     def _event(self, event_type: str, message: str) -> None:
-        self.events.append(
-            {"event_type": event_type, "message": message, "timestamp": time.time()}
-        )
+        self.events.append({"event_type": event_type, "message": message, "timestamp": time.time()})
 
     def request_restart(self) -> None:
         with self.lock:
@@ -247,7 +246,9 @@ def _cache_mb() -> float | None:
     now = time.monotonic()
     if _cache_sample is not None and now - _cache_sample[0] < 30:
         return _cache_sample[1]
-    root = Path(os.environ.get("DDS_DWG_ASSET_CACHE", str(Path(tempfile.gettempdir()) / "dds-dwg-assets")))
+    root = Path(
+        os.environ.get("DDS_DWG_ASSET_CACHE", str(Path(tempfile.gettempdir()) / "dds-dwg-assets"))
+    )
     total = 0
     try:
         for path in root.rglob("*"):
@@ -287,6 +288,10 @@ def run_supervisor(config_path: str, host: str, port: int) -> None:
         state.db_path = str(
             resolved_payload.get("dds", {}).get("db_path", "dds_base/dds_database.db")
         )
+        try:
+            state.backup_keep = int(resolved_payload.get("dds", {}).get("backup_keep") or 0)
+        except (TypeError, ValueError):
+            state.backup_keep = 0
         log_directory = str(resolved_payload.get("dds", {}).get("log_directory") or "dds_logs")
     except (OSError, ValueError, TypeError):
         state.db_path = "dds_base/dds_database.db"

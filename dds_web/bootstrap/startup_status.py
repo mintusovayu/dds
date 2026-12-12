@@ -21,6 +21,8 @@ def write_startup_status(
     progress: float | None = None,
     bytes_done: int = 0,
     bytes_total: int = 0,
+    db_path: str = "",
+    database_mode: str = "",
 ) -> dict[str, Any]:
     """Записывает статус через временный файл и ``os.replace``.
 
@@ -53,6 +55,8 @@ def write_startup_status(
         "progress": progress,
         "bytes_done": int(bytes_done),
         "bytes_total": int(bytes_total),
+        "db_path": db_path,
+        "database_mode": database_mode,
     }
     if path is None:
         return payload

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import sqlite3
 import tempfile
 import time
@@ -15,6 +16,7 @@ from .database import (
     MIN_SUPPORTED_SCHEMA_VERSION,
 )
 from .database_diagnostics import inspect_sqlite
+from .maintenance_lock import acquire, release
 
 _BACKUP_DIR_NAME = "backups"
 _LOGGER = logging.getLogger(__name__)
@@ -140,8 +142,12 @@ def configure_recovery(original_path: str, reason: str) -> str:
     os.environ["DDS_DB_DEGRADED_REASON"] = reason
     if source:
         os.environ["DDS_RECOVERY_SOURCE"] = source
+        os.environ["DDS_RECOVERY_EMPTY"] = "0"
     else:
         os.environ.pop("DDS_RECOVERY_SOURCE", None)
+        # No valid backup is not a startup blocker. The worker creates a
+        # fresh schema in this recovery DB and starts in degraded mode.
+        os.environ["DDS_RECOVERY_EMPTY"] = "1"
     return recovery_path
 
 
@@ -200,12 +206,23 @@ def restore_from_backup(original_path: str, backup_path: str) -> dict:
     Повреждённый original сохраняется рядом как ``*.corrupt.*``.
     """
     original = Path(original_path)
+    parent = original.resolve().parent
+    lock = acquire(parent, "restore")
+    try:
+        return _restore_from_backup_locked(original_path, backup_path)
+    finally:
+        release(lock)
+
+
+def _restore_from_backup_locked(original_path: str, backup_path: str) -> dict:
+    original = Path(original_path)
     backup = Path(backup_path)
     parent = original.resolve().parent
     parent.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    stage = parent / f".restore.{stamp}.{uuid.uuid4().hex[:8]}.db"
-    preserved = parent / f"{original.name}.corrupt.{stamp}.db"
+    unique = uuid.uuid4().hex[:8]
+    stage = parent / f".restore.{stamp}.{unique}.db"
+    preserved = parent / f"{original.name}.corrupt.{stamp}.{unique}.db"
     from .database_backup import materialize_source, verify_backup_file
 
     # Для новых backup проверяем SHA-256. Старые backup без sha256
@@ -216,9 +233,22 @@ def restore_from_backup(original_path: str, backup_path: str) -> dict:
     materialize_source(str(backup), str(stage))
     try:
         check = _restore_basic_checks(stage)
+        # Never move the live/corrupt file out of the way first: a crash
+        # between two renames would leave no original DB. Copy it aside,
+        # fsync the copy, then atomically replace the original.
         if original.exists():
-            os.replace(original, preserved)
+            shutil.copy2(original, preserved)
+            try:
+                with preserved.open("rb") as stream:
+                    os.fsync(stream.fileno())
+            except OSError:
+                pass
         os.replace(stage, original)
+        try:
+            with original.open("rb") as stream:
+                os.fsync(stream.fileno())
+        except OSError:
+            pass
         removed = _restore_sidecars(original)
         return {
             "restored": True,
@@ -231,8 +261,7 @@ def restore_from_backup(original_path: str, backup_path: str) -> dict:
             "removed_sidecars": removed,
         }
     except Exception:
-        # Если original уже перемещён, возвращаем его на место.
-        if preserved.exists() and not original.exists():
-            os.replace(preserved, original)
+        # Original is untouched until the atomic replace; remove only the
+        # staged file and leave any preserved copy for manual inspection.
         stage.unlink(missing_ok=True)
         raise

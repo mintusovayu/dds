@@ -36,9 +36,13 @@ class DatabaseMaintenanceService:
     def candidates(self, original_path: str) -> list[dict]:
         return self._backend.list_backup_candidates(original_path)
 
-    def backup(self, active_path: str, original_path: str) -> dict:
+    def backup(self, active_path: str, original_path: str, keep: int = 0) -> dict:
         backup_dir = Path(original_path).resolve().parent / "backups"
-        return self._backend.create_compressed_backup(active_path, str(backup_dir))
+        return self._backend.create_compressed_backup(
+            active_path,
+            str(backup_dir),
+            keep=keep,
+        )
 
     def restore(self, original_path: str, backup_path: str) -> dict:
         return self._backend.restore_from_backup(original_path, backup_path)

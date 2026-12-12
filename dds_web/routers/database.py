@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 
 from dds_core.domain.events import DatabaseRecovered
+from dds_core.domain.maintenance import MaintenanceBusyError
 from fastapi import APIRouter, Query
 
 from ..api_errors import ApiError
 from ..auth import AdminSessionDep
+from ..config_io import read_config_file
 from ..context import SystemDepsDep
 from ..schemas.system import (
     DatabaseBackupResponse,
@@ -109,6 +111,8 @@ async def restore_database(
             deps.original_db_path,
             request.backup_path,
         )
+    except MaintenanceBusyError as exc:
+        raise ApiError(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise ApiError(
             status_code=500,
@@ -141,12 +145,25 @@ async def create_database_backup(
     original = str(deps.original_db_path)
     active = deps.active_db_path or original
     try:
+        loop = asyncio.get_running_loop()
+        config = await loop.run_in_executor(
+            deps.api_executor,
+            read_config_file,
+            deps.config_path,
+        )
+        keep = int(config.get("dds", {}).get("backup_keep") or 0)
+    except Exception:
+        keep = 0
+    try:
         result = await asyncio.get_running_loop().run_in_executor(
             deps.scan_executor,
             service.backup,
             active,
             original,
+            keep,
         )
+    except MaintenanceBusyError as exc:
+        raise ApiError(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise ApiError(
             status_code=500,

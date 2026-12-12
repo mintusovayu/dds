@@ -1,4 +1,5 @@
 """HTTP handler and server for the DDS supervisor."""
+
 from __future__ import annotations
 
 import hmac
@@ -6,6 +7,7 @@ import http.client
 import json
 import os
 import socket
+import stat
 import threading
 import urllib.error
 import urllib.parse
@@ -16,47 +18,13 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from dds_web.bootstrap.supervisor import SupervisorState
+from dds_core.infrastructure.maintenance_lock import inspect_lock
 from dds_web.bootstrap.supervisor_maintenance import (
     _fast_backup_candidates,
     _maintenance_html,
+    maintenance_busy_payload,
 )
-
-
-def _trusted_proxy_networks() -> list:
-    import ipaddress
-
-    raw = os.environ.get("DDS_TRUSTED_PROXY_CIDRS", "127.0.0.1/32,::1/128")
-    networks = []
-    for item in raw.split(","):
-        value = item.strip()
-        if not value:
-            continue
-        try:
-            networks.append(ipaddress.ip_network(value, strict=False))
-        except ValueError:
-            continue
-    return networks
-
-def _canonical_client_ip(peer: str, headers: Any) -> str:
-    """Computes the client IP at the trust boundary.
-
-    The supervisor is the first external hop. It trusts X-Real-IP only
-    from configured proxy CIDRs; otherwise it uses the TCP peer.
-    """
-    import ipaddress
-
-    try:
-        peer_ip = ipaddress.ip_address(peer)
-    except ValueError:
-        return peer
-    trusted = any(peer_ip in network for network in _trusted_proxy_networks())
-    if trusted:
-        candidate = str(headers.get("X-Real-IP", "") or "").strip()
-        try:
-            return str(ipaddress.ip_address(candidate))
-        except ValueError:
-            pass
-    return str(peer_ip)
+from dds_web.bootstrap.supervisor_network import _canonical_client_ip
 
 _MAX_PROXY_BODY_BYTES = 100 * 1024 * 1024
 _MAX_ADMIN_JSON_BYTES = 64 * 1024
@@ -72,6 +40,7 @@ _HOP_BY_HOP = {
     "upgrade",
 }
 
+
 class _SupervisorHTTPServer(ThreadingHTTPServer):
     """Threading HTTP server with a burst-sized accept backlog."""
 
@@ -79,6 +48,7 @@ class _SupervisorHTTPServer(ThreadingHTTPServer):
     # socketserver default is 5; monitoring/health bursts and browser
     # preconnects can overflow it and add ~1s TCP retry latency.
     request_queue_size = 128
+
 
 class _Handler(BaseHTTPRequestHandler):
     """HTTP handler: maintenance, health, proxy."""
@@ -162,7 +132,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"detail": "asset not found"})
             return
         self.send_response(200)
-        self.send_header("Content-Type", ("application/javascript" if name.endswith(".js") else "text/css") + "; charset=utf-8")
+        self.send_header(
+            "Content-Type",
+            ("application/javascript" if name.endswith(".js") else "text/css") + "; charset=utf-8",
+        )
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Connection", "close")
@@ -206,10 +179,15 @@ class _Handler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/bootstrap/telemetry" and method == "GET":
+            if not self._action_allowed():
+                self._send_json(403, {"detail": "Требуется action token supervisor."})
+                return
             self._send_json(200, {"events": list(state.events)})
             return
         if path == "/api/bootstrap/status":
-            self._send_json(200, state.snapshot() if self._action_allowed() else state.public_snapshot())
+            self._send_json(
+                200, state.snapshot() if self._action_allowed() else state.public_snapshot()
+            )
             return
         if path.startswith(("/static/css/", "/static/js/")) and method == "GET":
             self._serve_css(path)
@@ -235,20 +213,31 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_json(403, {"detail": "Требуется action token."})
                 return
             from dds_core.infrastructure.database_backup import create_compressed_backup
-            backup_dir = str(Path(state.db_path).resolve().parent / "backups")
+            from dds_web.bootstrap.startup_status import read_startup_status
+
+            status = read_startup_status(state.status_path) or {}
+            active_db = str(status.get("db_path") or state.db_path)
+            busy = inspect_lock(Path(active_db).resolve().parent)
+            if busy is not None:
+                self._send_json(409, maintenance_busy_payload(busy))
+                return
+            backup_dir = str(Path(active_db).resolve().parent / "backups")
             started = state.start_action(
                 "backup",
                 lambda: create_compressed_backup(
-                    state.db_path,
+                    active_db,
                     backup_dir,
                     keep=int(getattr(state, "backup_keep", 0) or 0),
                     progress=lambda stage, done, total: setattr(
-                        state, "action_message", f"{stage}: {int(done * 100 / total)}%" if total else stage
+                        state,
+                        "action_message",
+                        f"{stage}: {int(done * 100 / total)}%" if total else stage,
                     ),
                 ),
             )
             self._send_json(
-                202 if started else 409, {"message": "Backup запущен." if started else "Действие уже выполняется."}
+                202 if started else 409,
+                {"message": "Backup запущен." if started else "Действие уже выполняется."},
             )
             return
         if path == "/api/bootstrap/restore" and method == "POST":
@@ -259,6 +248,10 @@ class _Handler(BaseHTTPRequestHandler):
             backup_path = str(payload.get("backup_path", ""))
             if not payload.get("confirm") or not backup_path:
                 self._send_json(400, {"detail": "Нужны backup_path и confirm=true."})
+                return
+            busy = inspect_lock(Path(state.db_path).resolve().parent)
+            if busy is not None:
+                self._send_json(409, maintenance_busy_payload(busy))
                 return
 
             def _restore() -> dict[str, Any]:
@@ -315,7 +308,12 @@ class _Handler(BaseHTTPRequestHandler):
         token_file = os.environ.get("DDS_SUPERVISOR_ACTION_TOKEN_FILE", "")
         if token_file:
             try:
-                token = Path(token_file).read_text(encoding="utf-8").strip()
+                token_path = Path(token_file)
+                if os.name != "nt":
+                    mode = stat.S_IMODE(token_path.stat().st_mode)
+                    if mode & 0o077:
+                        return False
+                token = token_path.read_text(encoding="utf-8").strip()
             except OSError:
                 return False
         if not token:
@@ -371,6 +369,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             return
         client = self.connection
+
         def pump(source: socket.socket, target: socket.socket) -> None:
             try:
                 while True:
@@ -385,6 +384,7 @@ class _Handler(BaseHTTPRequestHandler):
                     target.shutdown(socket.SHUT_WR)
                 except OSError:
                     pass
+
         first = threading.Thread(target=pump, args=(client, upstream), daemon=True)
         second = threading.Thread(target=pump, args=(upstream, client), daemon=True)
         first.start()
@@ -393,6 +393,7 @@ class _Handler(BaseHTTPRequestHandler):
         second.join()
         upstream.close()
         self.close_connection = True
+
     def _proxy(self, method: str) -> None:
         state = self.supervisor
         body_length = 0

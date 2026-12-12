@@ -484,7 +484,9 @@ def test_run_supervisor_binds_loopback_and_stops(tmp_path, monkeypatch) -> None:
             return None
 
     monkeypatch.setattr(sup, "_SupervisorHTTPServer", _Server)
-    monkeypatch.setattr(sup.subprocess, "Popen", lambda *_args, **_kwargs: children.append(_Child()) or children[-1])
+    monkeypatch.setattr(
+        sup.subprocess, "Popen", lambda *_args, **_kwargs: children.append(_Child()) or children[-1]
+    )
 
     config = tmp_path / "config.json"
     config.write_text(
@@ -511,6 +513,7 @@ def test_action_token_file_rotates_without_restart(tmp_path, monkeypatch) -> Non
 
     token_file = tmp_path / "supervisor-token.txt"
     token_file.write_text("first\n", encoding="utf-8")
+    token_file.chmod(0o600)
     monkeypatch.delenv("DDS_SUPERVISOR_ACTION_TOKEN", raising=False)
     monkeypatch.setenv("DDS_SUPERVISOR_ACTION_TOKEN_FILE", str(token_file))
 
@@ -555,7 +558,8 @@ def test_maintenance_redesign_contains_all_operational_elements() -> None:
     assert "backup: сжатие 42%" in html
 
 
-def test_all_theme_stylesheets_are_served(tmp_path: Path) -> None:
+def test_all_theme_stylesheets_are_served(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DDS_SUPERVISOR_ACTION_TOKEN", "secret")
     child, child_port = _start_child()
     state = SupervisorState(tmp_path / "status.json", child_port)
     supervisor, port = _start_supervisor(state)
@@ -570,7 +574,13 @@ def test_all_theme_stylesheets_are_served(tmp_path: Path) -> None:
         status, body = _get(f"http://127.0.0.1:{port}/static/js/supervisor.js")
         assert status == 200
         assert b"__SUPERVISOR_STATE__" in body
-        status, body = _get(f"http://127.0.0.1:{port}/api/bootstrap/telemetry")
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/bootstrap/telemetry",
+            headers={"X-DDS-Supervisor-Token": "secret"},
+        )
+        with urllib.request.urlopen(request, timeout=2) as response:
+            status = response.status
+            body = response.read()
         assert status == 200
         assert "events" in body.decode()
     finally:
@@ -587,3 +597,127 @@ def test_supervisor_snapshot_has_diagnostics(tmp_path: Path) -> None:
     assert "disk_free_mb" in snapshot
     assert "open_files" in snapshot
     assert "cache_mb" in snapshot
+
+
+def test_telemetry_requires_action_token(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DDS_SUPERVISOR_ACTION_TOKEN", "secret")
+    child, child_port = _start_child()
+    state = SupervisorState(tmp_path / "status.json", child_port)
+    supervisor, port = _start_supervisor(state)
+    try:
+        status, _ = _get(f"http://127.0.0.1:{port}/api/bootstrap/telemetry")
+        assert status == 403
+    finally:
+        supervisor.shutdown()
+        supervisor.server_close()
+        child.shutdown()
+        child.server_close()
+
+
+def test_backup_uses_active_db_from_startup_status(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("DDS_SUPERVISOR_ACTION_TOKEN", "secret")
+    from dds_core.infrastructure.database import DatabaseManager
+    from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
+    from dds_web.bootstrap.startup_status import write_startup_status
+
+    active = tmp_path / "active.db"
+    adapter = SQLiteAdapter(str(active))
+    try:
+        DatabaseManager(adapter).ensure_all()
+    finally:
+        adapter.close()
+    status = tmp_path / "status.json"
+    write_startup_status(
+        status,
+        phase="database",
+        message="recovery",
+        db_path=str(active),
+        database_mode="recovery",
+    )
+    child, child_port = _start_child()
+    state = SupervisorState(status, child_port)
+    state.db_path = str(tmp_path / "missing-original.db")
+    supervisor, port = _start_supervisor(state)
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/bootstrap/backup",
+            data=b"",
+            method="POST",
+            headers={"X-DDS-Supervisor-Token": "secret"},
+        )
+        with urllib.request.urlopen(request, timeout=2) as response:
+            assert response.status == 202
+        for _ in range(100):
+            if not state.action:
+                break
+            threading.Event().wait(0.05)
+        assert state.action_result is not None
+        assert state.action_result["source"] == str(active)
+    finally:
+        supervisor.shutdown()
+        supervisor.server_close()
+        child.shutdown()
+        child.server_close()
+
+
+def test_supervisor_backup_rejected_while_maintenance_busy(tmp_path: Path, monkeypatch) -> None:
+    from dds_core.infrastructure.maintenance_lock import acquire, release
+
+    monkeypatch.setenv("DDS_SUPERVISOR_ACTION_TOKEN", "secret")
+    child, child_port = _start_child()
+    state = SupervisorState(tmp_path / "status.json", child_port)
+    state.db_path = str(tmp_path / "dds.db")
+    supervisor, port = _start_supervisor(state)
+    lock = acquire(tmp_path, "restore")
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/bootstrap/backup",
+            data=b"",
+            method="POST",
+            headers={"X-DDS-Supervisor-Token": "secret"},
+        )
+        try:
+            urllib.request.urlopen(request, timeout=2)
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 409
+        else:
+            raise AssertionError("backup must be rejected while restore is active")
+    finally:
+        release(lock)
+        supervisor.shutdown()
+        supervisor.server_close()
+        child.shutdown()
+        child.server_close()
+
+
+def test_supervisor_restore_rejected_while_backup_busy(tmp_path: Path, monkeypatch) -> None:
+    from dds_core.infrastructure.maintenance_lock import acquire, release
+
+    monkeypatch.setenv("DDS_SUPERVISOR_ACTION_TOKEN", "secret")
+    child, child_port = _start_child()
+    state = SupervisorState(tmp_path / "status.json", child_port)
+    state.db_path = str(tmp_path / "dds.db")
+    supervisor, port = _start_supervisor(state)
+    lock = acquire(tmp_path, "backup")
+    try:
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/bootstrap/restore",
+            data=json.dumps({"backup_path": "x.db", "confirm": True}).encode(),
+            method="POST",
+            headers={
+                "X-DDS-Supervisor-Token": "secret",
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            urllib.request.urlopen(request, timeout=2)
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 409
+        else:
+            raise AssertionError("restore must be rejected while backup is active")
+    finally:
+        release(lock)
+        supervisor.shutdown()
+        supervisor.server_close()
+        child.shutdown()
+        child.server_close()

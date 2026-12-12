@@ -29,12 +29,37 @@ def test_configure_recovery_sets_env(tmp_path: Path, monkeypatch) -> None:
         "DDS_ORIGINAL_DB_PATH",
         "DDS_DB_DEGRADED_REASON",
         "DDS_RECOVERY_SOURCE",
+        "DDS_RECOVERY_EMPTY",
     ):
         monkeypatch.setenv(key, "")
     path = configure_recovery(str(tmp_path / "bad.db"), "test")
     assert os.environ["DDS_DB_PATH_OVERRIDE"] == path
     assert os.environ["DDS_ORIGINAL_DB_PATH"].endswith("bad.db")
     assert os.environ["DDS_DB_DEGRADED_REASON"] == "test"
+    assert os.environ["DDS_RECOVERY_EMPTY"] == "1"
+
+
+def test_configure_recovery_without_backup_allows_empty_start(tmp_path: Path, monkeypatch) -> None:
+    keys = (
+        "DDS_DB_PATH_OVERRIDE",
+        "DDS_ORIGINAL_DB_PATH",
+        "DDS_DB_DEGRADED_REASON",
+        "DDS_RECOVERY_SOURCE",
+        "DDS_RECOVERY_EMPTY",
+    )
+    previous = {key: os.environ.get(key) for key in keys}
+    try:
+        recovery = configure_recovery(str(tmp_path / "missing.db"), "corrupt")
+        assert Path(recovery).parent == tmp_path
+        assert Path(recovery).exists() is False
+        assert os.environ["DDS_RECOVERY_EMPTY"] == "1"
+        assert "DDS_RECOVERY_SOURCE" not in os.environ
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def test_inspect_corrupt_database(tmp_path: Path) -> None:
@@ -81,7 +106,13 @@ def test_configure_recovery_uses_latest_backup(tmp_path: Path, monkeypatch) -> N
         DatabaseManager(adapter).ensure_all()
     finally:
         adapter.close()
-    for key in ("DDS_DB_PATH_OVERRIDE", "DDS_ORIGINAL_DB_PATH", "DDS_RECOVERY_SOURCE"):
+    for key in (
+        "DDS_DB_PATH_OVERRIDE",
+        "DDS_ORIGINAL_DB_PATH",
+        "DDS_DB_DEGRADED_REASON",
+        "DDS_RECOVERY_SOURCE",
+        "DDS_RECOVERY_EMPTY",
+    ):
         monkeypatch.setenv(key, "")
     recovery = configure_recovery(str(original), "test")
     try:
@@ -323,3 +354,83 @@ def test_candidates_ignore_unrelated_db_in_root(tmp_path: Path) -> None:
         adapter.close()
 
     assert list_backup_candidates(str(original)) == []
+
+
+def test_backup_lock_blocks_concurrent_writer(tmp_path: Path) -> None:
+    from dds_core.infrastructure.database_backup import create_compressed_backup
+
+    source = tmp_path / "source.db"
+    adapter = SQLiteAdapter(str(source))
+    try:
+        DatabaseManager(adapter).ensure_all()
+    finally:
+        adapter.close()
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    lock = tmp_path / ".dds_maintenance.lock"
+    lock.write_text("other-process", encoding="ascii")
+
+    import pytest
+
+    with pytest.raises(RuntimeError, match="maintenance command already running"):
+        create_compressed_backup(str(source), str(backups))
+    lock.unlink()
+    meta = create_compressed_backup(str(source), str(backups))
+    assert Path(meta["backup"]).is_file()
+    assert not lock.exists()
+
+
+def test_preflight_missing_db_does_not_require_backup(tmp_path: Path) -> None:
+    result = _preflight_database({"db_path": str(tmp_path / "dds.db")})
+    assert result["ok"] is True
+
+
+def test_restore_is_blocked_while_backup_runs(tmp_path: Path) -> None:
+    from dds_core.domain.maintenance import MaintenanceBusyError
+    from dds_core.infrastructure.database_backup import create_compressed_backup
+    from dds_core.infrastructure.database_recovery import restore_from_backup
+    from dds_core.infrastructure.maintenance_lock import acquire, release
+
+    source = tmp_path / "source.db"
+    adapter = SQLiteAdapter(str(source))
+    try:
+        DatabaseManager(adapter).ensure_all()
+    finally:
+        adapter.close()
+    backup = create_compressed_backup(str(source), str(tmp_path / "backups"))
+    lock = acquire(tmp_path, "backup")
+    try:
+        import pytest
+
+        with pytest.raises(MaintenanceBusyError, match="backup"):
+            restore_from_backup(str(source), str(backup["backup"]))
+    finally:
+        release(lock)
+
+
+def test_backup_is_blocked_while_restore_runs(tmp_path: Path) -> None:
+    from dds_core.domain.maintenance import MaintenanceBusyError
+    from dds_core.infrastructure.database_backup import create_compressed_backup
+    from dds_core.infrastructure.maintenance_lock import acquire, release
+
+    source = tmp_path / "source.db"
+    adapter = SQLiteAdapter(str(source))
+    try:
+        DatabaseManager(adapter).ensure_all()
+    finally:
+        adapter.close()
+    lock = acquire(tmp_path, "restore")
+    try:
+        import pytest
+
+        with pytest.raises(MaintenanceBusyError, match="restore"):
+            create_compressed_backup(str(source), str(tmp_path / "backups"))
+    finally:
+        release(lock)
+
+
+def test_recovery_env_not_leaked() -> None:
+    import os
+
+    assert "DDS_DB_PATH_OVERRIDE" not in os.environ
+    assert "DDS_DB_DEGRADED_REASON" not in os.environ

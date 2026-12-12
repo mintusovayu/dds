@@ -23,8 +23,8 @@ class SqliteDatabaseMaintenance:
     def list_backup_candidates(self, original_path: str) -> list[dict]:
         return list_backup_candidates(original_path)
 
-    def create_compressed_backup(self, db_path: str, backup_dir: str) -> dict:
-        return create_compressed_backup(db_path, backup_dir)
+    def create_compressed_backup(self, db_path: str, backup_dir: str, keep: int = 0) -> dict:
+        return create_compressed_backup(db_path, backup_dir, keep=keep)
 
     def configure_recovery(self, original_path: str, reason: str) -> str:
         return configure_recovery(original_path, reason)

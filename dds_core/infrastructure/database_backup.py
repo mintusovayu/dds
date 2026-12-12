@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import json
 import lzma
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -14,13 +15,53 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .database_diagnostics import inspect_sqlite
+from .maintenance_lock import acquire, release
 
 _ZSTD = shutil.which("zstd")
+
+
+def _fsync_file(path: Path) -> None:
+    """Best-effort durable fsync of a file."""
+    try:
+        with path.open("rb") as stream:
+            os.fsync(stream.fileno())
+    except OSError:
+        pass
+
+
+def _fsync_dir(path: Path) -> None:
+    """Best-effort fsync of a directory entry (POSIX)."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    """Writes metadata via fsync + replace, never exposing partial JSON."""
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with temporary.open("w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        _fsync_dir(path.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _gzip_compress(source: Path, target: Path) -> None:
     with source.open("rb") as src, gzip.open(target, "wb", compresslevel=9) as dst:
         shutil.copyfileobj(src, dst, length=1024 * 1024)
+        dst.flush()
+        os.fsync(dst.fileno())
 
 
 def compress_database(
@@ -56,6 +97,7 @@ def compress_database(
             if out:
                 dst.write(out)
                 dst.flush()
+                os.fsync(dst.fileno())
             if timeout_seconds is not None and time.monotonic() - started > timeout_seconds:
                 raise TimeoutError("backup compression timed out")
         if progress is not None:
@@ -75,6 +117,8 @@ def decompress_database(source: str, target: str) -> None:
     if suffix == ".xz":
         with lzma.open(source_path, "rb") as src, target_path.open("wb") as dst:
             shutil.copyfileobj(src, dst, length=1024 * 1024)
+            dst.flush()
+            os.fsync(dst.fileno())
         return
     if suffix in {".zst", ".zstd"}:
         if not _ZSTD:
@@ -88,6 +132,8 @@ def decompress_database(source: str, target: str) -> None:
         return
     with gzip.open(source_path, "rb") as src, target_path.open("wb") as dst:
         shutil.copyfileobj(src, dst, length=1024 * 1024)
+        dst.flush()
+        os.fsync(dst.fileno())
 
 
 def is_compressed(path: str) -> bool:
@@ -122,6 +168,7 @@ def copy_database(
     finally:
         destination.close()
         source.close()
+        _fsync_file(target)
 
 
 def materialize_source(source: str, target: str) -> None:
@@ -213,7 +260,7 @@ def create_compressed_backup(
     snapshot_timeout_seconds: float | None = 1800.0,
     compress_timeout_seconds: float | None = 7200.0,
     verify_timeout_seconds: float | None = 900.0,
-    verify_compressed: bool = False,
+    verify_compressed: bool = True,
 ) -> dict:
     """Создаёт сжатый backup работающей БД и проверяет его."""
     source_path = Path(db_path)
@@ -221,10 +268,40 @@ def create_compressed_backup(
         raise FileNotFoundError(f"База данных не найдена: {db_path}")
     directory = Path(backup_dir)
     directory.mkdir(parents=True, exist_ok=True)
+    # The lock belongs to the database, not to the backup directory:
+    # restore and backup must share one state even for an external backup dir.
+    lock_path = acquire(source_path.parent, "backup")
+    try:
+        return _create_compressed_backup_locked(
+            source_path,
+            directory,
+            keep=keep,
+            progress=progress,
+            snapshot_timeout_seconds=snapshot_timeout_seconds,
+            compress_timeout_seconds=compress_timeout_seconds,
+            verify_timeout_seconds=verify_timeout_seconds,
+            verify_compressed=verify_compressed,
+        )
+    finally:
+        release(lock_path)
+
+
+def _create_compressed_backup_locked(
+    source_path: Path,
+    directory: Path,
+    *,
+    keep: int,
+    progress: Callable[[str, int, int], None] | None,
+    snapshot_timeout_seconds: float | None,
+    compress_timeout_seconds: float | None,
+    verify_timeout_seconds: float | None,
+    verify_compressed: bool,
+) -> dict:
     source_size = source_path.stat().st_size
     free = shutil.disk_usage(directory).free
-    # plain snapshot + проверочная копия + сжатый файл
-    required = source_size * 2 + 128 * 1024 * 1024
+    # plain snapshot + сжатый файл + (при проверке) распакованная копия
+    copies = 3 if verify_compressed else 2
+    required = source_size * copies + 128 * 1024 * 1024
     if free < required:
         raise OSError(
             f"Недостаточно места для backup: нужно ~{required // (1024 * 1024)} МБ, "
@@ -274,16 +351,18 @@ def create_compressed_backup(
             if progress is not None:
                 progress("verify", 0, 1)
             check_path = directory / f".dds_backup_{stamp}.check.db"
-            materialize_source(result_path, str(check_path))
-            checked = inspect_sqlite(str(check_path))
-            check_path.unlink(missing_ok=True)
-            if checked.get("quick_check") != "ok":
-                Path(result_path).unlink(missing_ok=True)
-                raise RuntimeError("Проверка сжатого backup не прошла quick_check")
+            try:
+                materialize_source(result_path, str(check_path))
+                checked = inspect_sqlite(str(check_path))
+                if checked.get("quick_check") != "ok":
+                    Path(result_path).unlink(missing_ok=True)
+                    raise RuntimeError("Проверка сжатого backup не прошла quick_check")
+            finally:
+                check_path.unlink(missing_ok=True)
         compressed_path = Path(result_path)
         compressed_size = compressed_path.stat().st_size
         meta = {
-            "source": str(db_path),
+            "source": str(source_path),
             "backup": str(result_path),
             "created_at": stamp,
             "schema_version": checked.get("schema_version"),
@@ -301,15 +380,11 @@ def create_compressed_backup(
                 else ("zstd" if compressed_path.suffix == ".zst" else "gzip")
             ),
         }
-        _metadata_path(result_path).write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        _write_json_atomic(_metadata_path(result_path), meta)
         removed = prune_backups(directory, keep)
         if removed:
             meta["pruned_backups"] = removed
-            _metadata_path(result_path).write_text(
-                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+            _write_json_atomic(_metadata_path(result_path), meta)
         return meta
     finally:
         plain.unlink(missing_ok=True)

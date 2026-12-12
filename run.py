@@ -53,6 +53,8 @@ class StartupReporter:
         self._progress: float | None = None
         self._bytes_done = 0
         self._bytes_total = 0
+        self._db_path = ""
+        self._database_mode = ""
         self._status_path = status_path
         self._ready = False
         self._error = ""
@@ -79,6 +81,8 @@ class StartupReporter:
                 message=detail,
                 ready=self._ready,
                 error=self._error,
+                db_path=self._db_path,
+                database_mode=self._database_mode,
             )
 
     def progress(
@@ -109,6 +113,8 @@ class StartupReporter:
                 progress=self._progress,
                 bytes_done=self._bytes_done,
                 bytes_total=self._bytes_total,
+                db_path=self._db_path,
+                database_mode=self._database_mode,
             )
 
     def start_heartbeat(self, interval: float = 5.0) -> None:
@@ -141,10 +147,19 @@ class StartupReporter:
                     progress=progress,
                     bytes_done=bytes_done,
                     bytes_total=bytes_total,
+                    db_path=self._db_path,
+                    database_mode=self._database_mode,
                 )
 
         self._heartbeat = threading.Thread(target=run, daemon=True)
         self._heartbeat.start()
+
+    def set_database(self, db_path: str, mode: str) -> None:
+        """Publish the active DB path/mode without exposing it publicly."""
+        with self._lock:
+            self._db_path = db_path
+            self._database_mode = mode
+        self.stage(self._stage, self._detail)
 
     def mark_ready(self) -> None:
         self._ready = True
@@ -241,7 +256,7 @@ def _preflight_database(
             try:
                 from dds_core.infrastructure.database_backup import create_compressed_backup
 
-                size_gb = Path(db_path).stat().st_size / (1024 ** 3)
+                size_gb = Path(db_path).stat().st_size / (1024**3)
                 report.stage(
                     "database",
                     f"backup: снимок базы {size_gb:.1f} ГБ и сжатие xz (может занять 20–40 минут)",
@@ -255,7 +270,7 @@ def _preflight_database(
                         key = f"compression:{pct}"
                         message = (
                             f"backup: сжатие базы xz — {pct}% "
-                            f"({done / (1024 ** 3):.1f} из {total / (1024 ** 3):.1f} ГБ)"
+                            f"({done / (1024**3):.1f} из {total / (1024**3):.1f} ГБ)"
                         )
                     elif stage == "verify":
                         key = "verify"
@@ -443,9 +458,8 @@ def main() -> None:
         print(f"Ошибка: {exc}")
         sys.exit(1)
     runtime_config = config_check.resolved.get("runtime", {})
-    strict_layout = (
-        os.environ.get("DDS_STRICT_LAYOUT") == "1"
-        or bool(isinstance(runtime_config, dict) and runtime_config.get("strict_layout"))
+    strict_layout = os.environ.get("DDS_STRICT_LAYOUT") == "1" or bool(
+        isinstance(runtime_config, dict) and runtime_config.get("strict_layout")
     )
     layout_root = Path(args.config).resolve().parent
     if args.migrate_layout and not strict_layout:
@@ -541,11 +555,19 @@ def main() -> None:
 
         reason = str(preflight.get("error", "неизвестная ошибка БД"))
         recovery_path = configure_recovery(original_db_path, reason)
+        reporter.set_database(recovery_path, "recovery")
         print(
             "WARNING:  DDS запускается в recovery-режиме. "
             f"Исходная БД не изменяется: {original_db_path}"
         )
         print(f"          Активная recovery-БД: {recovery_path}")
+        if os.environ.get("DDS_RECOVERY_EMPTY") == "1":
+            print(
+                "          Валидный backup не найден: DDS стартует с пустой "
+                "recovery-БД. Backup не является условием запуска."
+            )
+    else:
+        reporter.set_database(original_db_path, "normal")
     # Импорт фабрики приложения.
     from dds_web.lifespan import create_app_with_lifespan
 

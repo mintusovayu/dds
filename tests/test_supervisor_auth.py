@@ -46,3 +46,20 @@ def test_supervisor_canonical_client_ip_ignores_forwarded_chain(monkeypatch) -> 
         )
         == "203.0.113.9"
     )
+
+
+def test_token_file_with_group_access_is_denied(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    token_file = tmp_path / "supervisor-token.txt"
+    token_file.write_text("correct-token", encoding="utf-8")
+    token_file.chmod(0o644)
+    monkeypatch.delenv("DDS_SUPERVISOR_ACTION_TOKEN", raising=False)
+    monkeypatch.setenv("DDS_SUPERVISOR_ACTION_TOKEN_FILE", str(token_file))
+    handler = SimpleNamespace(
+        headers={"X-DDS-Supervisor-Token": "correct-token"},
+        client_address=("127.0.0.1", 12345),
+    )
+    assert _Handler._action_allowed(handler) is False
+    token_file.chmod(0o600)
+    assert _Handler._action_allowed(handler) is True

@@ -433,3 +433,17 @@
   regression tests.
 - Full pytest: **1814 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.37% line / 68.74% branch**.
+
+## Backup/restore audit and maintenance command state machine
+
+- Backup writes: lock, consistent snapshot, plain/compressed quick_check,
+  fsync, atomic metadata, prune under lock.
+- Restore: copy original aside + atomic replace, schema/FK checks,
+  sidecar cleanup.
+- Added `.dds_maintenance.lock` with idle/backup/restore transitions;
+  restore during backup and backup during restore are rejected with 409.
+- Startup without backup is supported (`DDS_RECOVERY_EMPTY=1`).
+- Supervisor: telemetry token, token-file mode check, active DB path,
+  backup_keep, maintenance state in full snapshot.
+- Full pytest: **1827 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.46% line / 68.82% branch**.

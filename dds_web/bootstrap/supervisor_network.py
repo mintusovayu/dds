@@ -1,0 +1,41 @@
+"""Client-IP canonicalization at the supervisor trust boundary."""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+from typing import Any
+
+
+def _trusted_proxy_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    raw = os.environ.get("DDS_TRUSTED_PROXY_CIDRS", "127.0.0.1/32,::1/128")
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for item in raw.split(","):
+        value = item.strip()
+        if not value:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(value, strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def canonical_client_ip(peer: str, headers: Any) -> str:
+    """Compute the client IP, trusting X-Real-IP only from known proxies."""
+    try:
+        peer_ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+    trusted = any(peer_ip in network for network in _trusted_proxy_networks())
+    if trusted:
+        candidate = str(headers.get("X-Real-IP", "") or "").strip()
+        try:
+            return str(ipaddress.ip_address(candidate))
+        except ValueError:
+            pass
+    return str(peer_ip)
+
+
+# Backward-compatible private alias used by existing callers/tests.
+_canonical_client_ip = canonical_client_ip
