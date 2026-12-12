@@ -723,3 +723,385 @@ aspects:
   - observability
   influences:
   - search_retrieval
+- id: network_transport
+  title: Client/server network transport
+  summary: HTTP fetch/SSE/WebSocket clients, supervisor proxy, timeouts, cancellation
+    and error propagation.
+  entrypoints:
+  - dds_web/static/js/dds_api.js
+  - dds_web/bootstrap/supervisor_http.py::_Handler
+  - dds_web/static/js/sse.js
+  files:
+  - dds_web/static/js/dds_api.js
+  - dds_web/static/js/sse.js
+  - dds_web/static/js/app_ui.js
+  - dds_web/static/js/settings_api.js
+  - dds_web/bootstrap/supervisor_http.py
+  - dds_web/supervisor_client.py
+  - dds_web/routers/system.py
+  tests:
+  - tests/test_supervisor.py
+  - tests/test_supervisor_client.py
+  - tests/test_scan_sse.py
+  - tests/test_telemetry_sse_load.py
+  - tests/test_api_error_codes.py
+  invariants:
+  - id: no-silent-network-failure
+    statement: network failures surface an explicit error state, not a false success
+    checks:
+    - tests/test_api_error_codes.py
+    - tests/test_supervisor_client.py
+  - id: proxy-preserves-client-ip
+    statement: supervisor trusts X-Real-IP only from configured proxies
+    checks:
+    - tests/test_supervisor_auth.py
+  depends_on:
+  - observability
+  - supervisor_control
+  influences:
+  - auth_access
+  - backup_restore
+  - platform_shared
+  - startup_lifecycle
+  - web_ui_shell
+- id: async_runtime
+  title: Synchronous/asynchronous runtime
+  summary: Event loop, executor boundaries, process/thread pools, timeouts, cancellation
+    and shutdown.
+  entrypoints:
+  - dds_web/lifespan.py::create_app_with_lifespan
+  - dds_core/application/async_utils.py
+  files:
+  - dds_web/lifespan.py
+  - dds_web/bootstrap/background.py
+  - dds_core/application/async_utils.py
+  - dds_core/application/timeout_guard.py
+  - dds_core/application/progress_tracker.py
+  - dds_core/infrastructure/process_task_runner.py
+  - run.py
+  tests:
+  - tests/test_process_runner_timeout.py
+  - tests/test_preview_concurrency.py
+  - tests/test_scan_status_concurrency.py
+  - tests/test_instance_lock.py
+  - tests/test_bootstrap_lifecycle.py
+  invariants:
+  - id: no-blocking-event-loop
+    statement: blocking DB/render work runs outside the event loop
+    checks:
+    - tests/test_preview_concurrency.py
+    - tests/test_scan_status_concurrency.py
+  - id: timeout-cancels-work
+    statement: timeouts terminate or cancel work and release resources
+    checks:
+    - tests/test_process_runner_timeout.py
+  depends_on:
+  - startup_lifecycle
+  - concurrency_locks
+  influences:
+  - auth_access
+  - backup_restore
+  - database_storage
+  - platform_shared
+  - supervisor_control
+- id: feedback_observability
+  title: Feedback across all operating states
+  summary: Progress, status, errors, empty/loading states, SSE, operation registry
+    and supervisor feedback.
+  entrypoints:
+  - dds_web/static/js/operations.js
+  - dds_web/templates/supervisor_maintenance.html
+  - dds_web/runtime_snapshot.py
+  files:
+  - dds_web/database_operations.py
+  - dds_web/runtime_snapshot.py
+  - dds_web/observability.py
+  - dds_web/bootstrap/startup_status.py
+  - dds_web/bootstrap/startup_telemetry.py
+  - dds_web/static/js/operations.js
+  - dds_web/static/js/supervisor.js
+  - dds_web/templates/supervisor_maintenance.html
+  tests:
+  - tests/test_observability.py
+  - tests/test_startup_reporter.py
+  - tests/test_system_api.py
+  - tests/test_supervisor.py
+  - tests/test_telemetry_sse_load.py
+  invariants:
+  - id: every-long-op-visible
+    statement: every long DB operation exposes stage/progress/error
+    checks:
+    - tests/test_system_api.py
+    - tests/test_supervisor.py
+  - id: public-status-no-leak
+    statement: public status exposes no paths/schema/counts
+    checks:
+    - tests/test_system_api.py
+  depends_on:
+  - observability
+  - network_transport
+  - async_runtime
+- id: concurrency_locks
+  title: Mutual exclusion and locks
+  summary: Maintenance lock, scan ownership/lease, leader election, cache concurrency
+    and lock ordering.
+  entrypoints:
+  - dds_core/infrastructure/maintenance_lock.py
+  - dds_web/bootstrap/leader_lease.py
+  files:
+  - dds_core/infrastructure/maintenance_lock.py
+  - dds_web/bootstrap/leader_lease.py
+  - dds_core/infrastructure/event_bus.py
+  - dds_core/application/scan/scan_state.py
+  - dds_core/application/render_cache.py
+  - dds_core/application/word_index_cache.py
+  tests:
+  - tests/test_db_recovery.py
+  - tests/test_instance_lock.py
+  - tests/test_scan_state_v29.py
+  - tests/test_search_cache_concurrency.py
+  - tests/test_index_status_concurrency.py
+  invariants:
+  - id: maintenance-mutual-exclusion
+    statement: backup and restore never overlap
+    checks:
+    - tests/test_db_recovery.py
+  - id: lease-not-stolen
+    statement: live scan/cache ownership is not stolen by stale recovery
+    checks:
+    - tests/test_scan_state_v29.py
+    - tests/test_search_cache_concurrency.py
+  depends_on:
+  - backup_restore
+  - scan_indexing
+  influences:
+  - platform_shared
+- id: database_queries
+  title: Database schema, tables and queries
+  summary: Schema/migrations, indexes, query plans, FTS parity, transaction boundaries
+    and write batching.
+  entrypoints:
+  - dds_core/infrastructure/database.py::DatabaseManager
+  - dds_core/infrastructure/fts5_search_backend.py
+  files:
+  - dds_core/infrastructure/database.py
+  - dds_core/infrastructure/database_diagnostics.py
+  - dds_core/infrastructure/sqlite_*.py
+  - dds_core/infrastructure/fts5/**/*.py
+  - dds_core/infrastructure/fts5_search_backend.py
+  - dds_core/domain/repositories.py
+  tests:
+  - tests/test_query_plans.py
+  - tests/test_sqlite_*.py
+  - tests/test_fts*.py
+  - tests/test_index_plan_builder.py
+  - tests/test_database*.py
+  invariants:
+  - id: query-plan-indexed
+    statement: hot search/scan queries use declared indexes
+    checks:
+    - tests/test_query_plans.py
+  - id: fts-parity
+    statement: page_text and FTS counts stay in parity
+    checks:
+    - tests/test_fts*.py
+    - tests/test_system_api.py
+  depends_on:
+  - database_storage
+  influences:
+  - platform_shared
+- id: security_surface
+  title: Security surface
+  summary: Authentication, sessions, CSRF, headers, input validation, supervisor token,
+    secrets and path safety.
+  entrypoints:
+  - dds_web/security.py
+  - dds_web/auth.py
+  files:
+  - dds_web/auth.py
+  - dds_web/auth_service.py
+  - dds_web/security.py
+  - dds_web/auto_login.py
+  - dds_web/routers/auth.py
+  - dds_web/bootstrap/supervisor_http.py
+  - dds_web/bootstrap/config_contract.py
+  tests:
+  - tests/test_auth*.py
+  - tests/test_api_auth.py
+  - tests/test_security*.py
+  - tests/test_supervisor_auth.py
+  - tests/test_api_error_codes.py
+  invariants:
+  - id: admin-fail-closed
+    statement: admin routes and supervisor mutations fail closed without authorization
+    checks:
+    - tests/test_api_auth.py
+    - tests/test_supervisor_auth.py
+  - id: no-secret-in-public-error
+    statement: errors/status do not expose secrets or paths to unauthenticated users
+    checks:
+    - tests/test_api_error_codes.py
+    - tests/test_system_api.py
+  depends_on:
+  - auth_access
+  - network_transport
+  influences:
+  - backup_restore
+  - observability
+  - platform_shared
+  - startup_lifecycle
+  - supervisor_control
+  - web_ui_shell
+- id: ui_experience
+  title: UI consistency and user experience
+  summary: Visual tokens, layout consistency, loading/empty/error feedback, keyboard/accessibility
+    and mobile states.
+  entrypoints:
+  - dds_web/templates/main.html
+  - dds_web/static/css/base.css
+  files:
+  - dds_web/static/css/**/*.css
+  - dds_web/static/js/**/*.js
+  - dds_web/templates/**/*.html
+  tests:
+  - tests/smoke/**/*.py
+  - tests/js/**/*.mjs
+  - tests/test_frontend_*.py
+  - tests/test_ui_*.py
+  invariants:
+  - id: theme-tokens-only
+    statement: themes change tokens without changing geometry
+    checks:
+    - tests/smoke/test_ui_appearance.py
+  - id: stateful-icon-contract
+    statement: stateful icon controls expose both glyph and aria state
+    checks:
+    - tests/smoke/test_smoke_playwright.py
+  depends_on:
+  - web_ui_shell
+  - feedback_observability
+- id: dwg_quality
+  title: DWG reader completeness and quality
+  summary: DWG sidecar/scene coverage, geometry correctness, cache, underlay and visual
+    regression.
+  entrypoints:
+  - dds_core/domain/dwg_scene.py
+  - dds_web/routers/dwg.py
+  files:
+  - dds_core/domain/dwg_scene.py
+  - dds_core/application/dwg/**/*.py
+  - dds_core/infrastructure/dwg*.py
+  - dds_core/infrastructure/file_dwg_scene_cache.py
+  - dds_web/routers/dwg*.py
+  - dds_web/static/js/dwg*.js
+  - tools/dwg_extract/**/*.rs
+  tests:
+  - tests/dwg/**/*.py
+  - tests/test_dwg*.py
+  - tests/smoke/test_dwg_viewer.py
+  invariants:
+  - id: scene-contract-complete
+    statement: every supported entity/table/underlay validates against the scene contract
+    checks:
+    - tests/dwg/test_sidecar_contract.py
+    - tests/dwg/test_scene_sidecar.py
+  - id: no-silent-geometry-loss
+    statement: unsupported DWG constructs fail visibly or are represented explicitly
+    checks:
+    - tests/test_dwg_scene.py
+    - tests/dwg/test_sidecar_effective.py
+  depends_on:
+  - dwg_viewer
+  - documents_preview
+  influences:
+  - platform_shared
+  - web_ui_shell
+- id: usage_scenarios
+  title: Admin and user use scenarios
+  summary: Login, search, document viewing, settings, scanning, maintenance, recovery
+    and error journeys.
+  entrypoints:
+  - dds_web/pages.py
+  - dds_web/static/js/app.js
+  files:
+  - dds_web/pages.py
+  - dds_web/templates/main.html
+  - dds_web/templates/login.html
+  - dds_web/static/js/app.js
+  - dds_web/static/js/app_ui.js
+  - dds_web/routers/system.py
+  - dds_web/routers/scan.py
+  tests:
+  - tests/smoke/test_smoke_playwright.py
+  - tests/smoke/test_p2_ux.py
+  - tests/test_system_api.py
+  - tests/test_documents_api_contracts.py
+  invariants:
+  - id: admin-only-actions
+    statement: admin-only controls are hidden/denied for regular users
+    checks:
+    - tests/smoke/test_smoke_playwright.py
+    - tests/test_api_auth.py
+  - id: empty-error-loading
+    statement: each main scenario has explicit loading, empty and error feedback
+    checks:
+    - tests/smoke/test_smoke_playwright.py
+  depends_on:
+  - ui_experience
+  - security_surface
+  - feedback_observability
+  influences:
+  - auth_access
+  - observability
+  - platform_shared
+  - startup_lifecycle
+  - supervisor_control
+  - web_ui_shell
+- id: architecture_unification
+  title: Architecture, interfaces and models
+  summary: Layer direction, interface/model symmetry, composition root, unification
+    and duplicate contracts.
+  entrypoints:
+  - dds_core/domain/repositories.py
+  - dds_web/context.py::APIContext
+  - dds_web/bootstrap/components.py::create_components
+  files:
+  - dds_core/domain/**/*.py
+  - dds_core/application/models.py
+  - dds_web/context.py
+  - dds_web/bootstrap/components.py
+  - dds_web/api.py
+  - dds_web/api_errors.py
+  - dds_core/infrastructure/sqlite_*.py
+  tests:
+  - tests/test_architecture_rules.py
+  - tests/test_api_context_dependency.py
+  - tests/test_openapi_contract.py
+  - tests/test_module_lifecycle.py
+  - tests/test_architecture_rules.py
+  invariants:
+  - id: layer-direction
+    statement: dependencies point inward only
+    checks:
+    - tests/test_architecture_rules.py
+  - id: contract-symmetry
+    statement: read-side and write-side document contracts stay symmetric
+    checks:
+    - tests/test_architecture_rules.py
+  - id: no-service-locator
+    statement: dependencies are explicit through context/DI
+    checks:
+    - tests/test_api_context_dependency.py
+  depends_on:
+  - domain_contracts
+  - database_storage
+  influences:
+  - auth_access
+  - backup_restore
+  - documents_preview
+  - dwg_viewer
+  - observability
+  - platform_shared
+  - scan_indexing
+  - search_retrieval
+  - web_ui_shell
