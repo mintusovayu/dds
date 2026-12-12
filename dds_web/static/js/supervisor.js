@@ -215,7 +215,10 @@ render(initial);
 loadBackups();
 async function tick() {
     try {
-        var response = await fetch("/api/bootstrap/status", {cache: "no-store"});
+        var response = await fetch("/api/bootstrap/status", {
+            cache: "no-store",
+            headers: headers()
+        });
         if (response.ok) render(await response.json());
     } catch (e) {}
 }

@@ -24,21 +24,10 @@ from dds_web.bootstrap.supervisor_maintenance import (
     _maintenance_html,
     maintenance_busy_payload,
 )
-from dds_web.bootstrap.supervisor_network import _canonical_client_ip
+from dds_web.bootstrap.supervisor_network import HOP_BY_HOP, _canonical_client_ip
 
 _MAX_PROXY_BODY_BYTES = 100 * 1024 * 1024
 _MAX_ADMIN_JSON_BYTES = 64 * 1024
-
-_HOP_BY_HOP = {
-    "connection",
-    "keep-alive",
-    "proxy-authenticate",
-    "proxy-authorization",
-    "te",
-    "trailers",
-    "transfer-encoding",
-    "upgrade",
-}
 
 
 class _SupervisorHTTPServer(ThreadingHTTPServer):
@@ -427,7 +416,7 @@ class _Handler(BaseHTTPRequestHandler):
         headers = {
             key: value
             for key, value in self.headers.items()
-            if key.lower() not in _HOP_BY_HOP
+            if key.lower() not in HOP_BY_HOP
             and key.lower() != "host"
             and key.lower()
             not in {
@@ -485,7 +474,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self.send_response(response.status, response.reason)
         for key, value in response.getheaders():
-            if key.lower() not in _HOP_BY_HOP and key.lower() != "content-length":
+            if key.lower() not in HOP_BY_HOP and key.lower() != "content-length":
                 self.send_header(key, value)
         if "Content-Length" in response.headers:
             self.send_header("Content-Length", response.headers["Content-Length"])

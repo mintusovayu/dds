@@ -130,10 +130,12 @@ class _FakeBackend:
     def list_backup_candidates(self, original_path: str) -> list[dict]:
         return [{"path": "backup.db"}]
 
-    def create_compressed_backup(self, db_path: str, backup_dir: str, keep: int = 0) -> dict:
+    def create_compressed_backup(
+        self, db_path: str, backup_dir: str, keep: int = 0, progress=None
+    ) -> dict:
         return {"backup": backup_dir, "source": db_path, "keep": keep}
 
-    def restore_from_backup(self, original_path: str, backup_path: str) -> dict:
+    def restore_from_backup(self, original_path: str, backup_path: str, progress=None) -> dict:
         return {"restored": True, "path": original_path, "from": backup_path}
 
 

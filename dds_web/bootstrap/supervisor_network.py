@@ -39,3 +39,15 @@ def canonical_client_ip(peer: str, headers: Any) -> str:
 
 # Backward-compatible private alias used by existing callers/tests.
 _canonical_client_ip = canonical_client_ip
+
+
+HOP_BY_HOP = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+}

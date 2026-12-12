@@ -460,3 +460,15 @@
   sidebar, явные этапы, next-action, прогресс операции, диагностика,
   единый status bar; мобильная компоновка.
 - Полный прогон: ожидается после коммита.
+
+### Supervisor UX and DB progress feedback
+
+- Supervisor page: compact sidebar, stage rail, next-action callout,
+  live stage/operation progress, grouped controls, runtime diagnostics,
+  unified status bar, responsive layout.
+- Action token now also authorizes status polling, so progress/logs are
+  visible after token entry.
+- DB backup/restore/deep-health can run in background and report
+  stage/progress/bytes through `/api/database/operations/{id}`.
+- `DDSOperations` polls 202 operations and updates status bar/panel;
+  settings backup and recovery restore use it.
