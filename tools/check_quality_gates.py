@@ -53,6 +53,17 @@ def _commands(*, full: bool, coverage: bool) -> list[tuple[str, list[str]]]:
                 [_which("node", [shutil.which("node") or "node"])[0], "--test", *js_tests],
             )
         )
+    js_checks = sorted(glob.glob(str(ROOT / "tests" / "js" / "check_*.js")))
+    if js_checks:
+        commands.append(
+            (
+                "javascript-checks",
+                [
+                    _which("node", [shutil.which("node") or "node"])[0],
+                    *js_checks,
+                ],
+            )
+        )
     if full:
         commands.append(("pytest", [python, "-m", "pytest", "tests", "-v"]))
     if coverage:
