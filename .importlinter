@@ -3,7 +3,7 @@
 #
 # ⚠  АВТОГЕНЕРИРУЕМЫЙ ФАЙЛ. РУЧНЫЕ ПРАВКИ БУДУТ ПОТЕРЯНЫ. ⚠
 #
-# Источник истины: docs/architecture-decisions/exceptions.yaml
+# Источник истины: architecture/exceptions.yaml
 # Генератор:       tools/generate_importlinter_config.py
 #
 # Регенерация после правки exceptions.yaml:
