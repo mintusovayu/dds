@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import importlib
 import os
-import resource
 import time
 from pathlib import Path
 from typing import Any
 
 from dds_core.application.memory_guard import rss_mb
+
+resource: Any
+try:
+    resource = importlib.import_module("resource")
+except ImportError:  # Windows
+    resource = None
 
 
 def _proc_status() -> dict[str, int]:
@@ -47,7 +53,7 @@ def _open_files() -> int | None:
 
 def collect_process_metrics() -> dict[str, Any]:
     """Best-effort process/hardware snapshot."""
-    usage = resource.getrusage(resource.RUSAGE_SELF)
+    usage = resource.getrusage(resource.RUSAGE_SELF) if resource is not None else None
     status = _proc_status()
     io = _proc_io()
     result: dict[str, Any] = {
@@ -56,8 +62,8 @@ def collect_process_metrics() -> dict[str, Any]:
         "rss_peak_mb": round(status["VmHWM"] / 1024, 1) if "VmHWM" in status else None,
         "threads": status.get("Threads"),
         "open_files": _open_files(),
-        "cpu_user_seconds": round(usage.ru_utime, 3),
-        "cpu_system_seconds": round(usage.ru_stime, 3),
+        "cpu_user_seconds": round(usage.ru_utime, 3) if usage is not None else None,
+        "cpu_system_seconds": round(usage.ru_stime, 3) if usage is not None else None,
         "read_bytes": io.get("read_bytes"),
         "write_bytes": io.get("write_bytes"),
         "load_1m": None,

@@ -245,3 +245,16 @@ def test_runtime_auto_validation(tmp_path: Path) -> None:
         check_paths=False,
     )
     assert check.ok
+
+
+def test_runtime_strict_layout_is_known_boolean(tmp_path: Path) -> None:
+    config = {
+        "dds": {"rd_directory": str(tmp_path)},
+        "runtime": {"strict_layout": True},
+    }
+    check = validate_config(config, "config.json", check_paths=False)
+    assert check.ok, check.errors
+    assert not any("strict_layout" in warning for warning in check.warnings)
+    bad = {**config, "runtime": {"strict_layout": "yes"}}
+    invalid = validate_config(bad, "config.json", check_paths=False)
+    assert not invalid.ok

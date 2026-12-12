@@ -749,9 +749,11 @@ try {
         }
         $stageDocs = Join-Path $stage 'docs'
         if (Test-Path -LiteralPath (Join-Path $stageDocs 'default_references.json')) {
-            $runtimeDocs = Join-Path $DdsRoot 'docs'
-            New-Item -ItemType Directory -Force -Path $runtimeDocs | Out-Null
-            Copy-Item -LiteralPath (Join-Path $stageDocs 'default_references.json') -Destination (Join-Path $runtimeDocs 'default_references.json') -Force
+            foreach ($docsDirName in @('docs', 'dds_docs')) {
+                $runtimeDocs = Join-Path $DdsRoot $docsDirName
+                New-Item -ItemType Directory -Force -Path $runtimeDocs | Out-Null
+                Copy-Item -LiteralPath (Join-Path $stageDocs 'default_references.json') -Destination (Join-Path $runtimeDocs 'default_references.json') -Force
+            }
         }
 
         if (Test-Path -LiteralPath (Join-Path $stage 'dds_docs')) {

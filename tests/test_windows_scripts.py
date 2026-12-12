@@ -47,6 +47,7 @@ def test_target_prepare_handles_trimmed_assets_and_docs() -> None:
     text = _read("tools/target_prepare_windows.ps1")
     assert "if (Test-Path -LiteralPath (Join-Path $stage 'assets'))" in text
     assert "default_references.json" in text
+    assert "@('docs', 'dds_docs')" in text
     assert "dds-<version>.zip" in text
     assert "previous DDS runtime not found" in text
     assert "initial admin password" in text

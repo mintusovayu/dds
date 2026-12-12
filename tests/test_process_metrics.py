@@ -17,3 +17,13 @@ def test_process_metrics_have_core_fields() -> None:
     ):
         assert key in metrics
     assert metrics["pid"] > 0
+
+
+def test_process_metrics_without_resource(monkeypatch) -> None:
+    import dds_web.process_metrics as metrics
+
+    monkeypatch.setattr(metrics, "resource", None)
+    data = metrics.collect_process_metrics()
+    assert data["pid"] > 0
+    assert data["cpu_user_seconds"] is None
+    assert data["cpu_system_seconds"] is None

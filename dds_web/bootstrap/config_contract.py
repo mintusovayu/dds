@@ -33,6 +33,7 @@ _AUTO_WORKER_KEYS = {
     "scan_executor_max_workers",
     "api_executor_max_workers",
 }
+_RUNTIME_BOOL_KEYS = {"strict_layout"}
 _RUNTIME_INT_KEYS = {
     "scan_extract_workers": "SCAN_EXTRACT_WORKERS",
     "scan_hash_workers": "SCAN_HASH_WORKERS",
@@ -256,6 +257,10 @@ def validate_config(
             errors.append("runtime должен быть объектом.")
         else:
             for key, value in runtime.items():
+                if key in _RUNTIME_BOOL_KEYS:
+                    if not isinstance(value, bool):
+                        errors.append(f"runtime.{key} должен быть boolean.")
+                    continue
                 if key not in _RUNTIME_INT_KEYS:
                     warnings.append(f"Неизвестный runtime-параметр: {key}")
                     continue
@@ -302,6 +307,10 @@ def apply_runtime_overrides(config: dict[str, Any]) -> list[str]:
     if not isinstance(runtime, dict):
         raise ConfigError("runtime должен быть объектом.")
     for key, value in runtime.items():
+        if str(key) in _RUNTIME_BOOL_KEYS:
+            if not isinstance(value, bool):
+                raise ConfigError(f"runtime.{key} должен быть boolean.")
+            continue
         attr = _RUNTIME_INT_KEYS.get(str(key))
         if attr is None:
             warnings.append(f"Неизвестный runtime-параметр: {key}")

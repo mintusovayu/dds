@@ -485,3 +485,13 @@
   `reports/independent-audit-2026-12-11/supervisor-redesign.png`.
 - External target `192.168.0.151` remains in `failed` state; its worker
   logs are still required. This does not affect local release verification.
+
+## Windows startup hotfix
+
+- `dds_web/process_metrics.py` no longer imports `resource` unconditionally;
+  Windows collects metrics with `None` CPU fields.
+- `runtime.strict_layout` is a known boolean config key (no warning).
+- target deploy copies `default_references.json` to both `docs/` and
+  `dds_docs/`, matching existing target configs.
+- Full pytest: **1832 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.41% line / 68.74% branch**.
