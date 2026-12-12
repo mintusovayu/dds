@@ -49,8 +49,11 @@ are deployment inputs. It is not imported by the Python application.
 6. A clean install is: empty target directory + archive + Python 3.12+.
    `deploy/windows/install.ps1` creates `.venv`, runtime directories,
    `config.json` and installs `requirements.txt`.
-7. `target_prepare_windows.ps1` is an **update/prepare** tool for an
-   already installed target; it is not the clean installer.
+7. `target_prepare_windows.ps1` supports both update and clean target
+   bootstrapping: if `run.py`/`config.json` are absent it deploys the
+   release, creates runtime directories, `.venv`, config and an initial
+   admin password. `deploy/windows/install.ps1` remains the minimal
+   clean installer.
 
 ## Verification
 
