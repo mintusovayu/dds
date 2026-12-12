@@ -28,7 +28,7 @@ Evidence: `pytest-wave6-final.log`.
 
 ## Still open
 
-- SHX cache enrichment;
+- SHX cache enrichment is now applied on disk-cache hits; cache key still open;
 - bootstrap payload cache;
 - layout/client cache hardening;
 - async timeout cancellation;

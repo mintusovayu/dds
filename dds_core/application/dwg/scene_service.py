@@ -126,11 +126,18 @@ class DwgSceneService:
             if callable(get_layout):
                 disk_cached = get_layout(digest, layout)
                 if disk_cached is not None:
+                    enriched = self._enrich(disk_cached)
+                    put_layout = getattr(self._cache, "put_layout", None)
+                    if enriched is not disk_cached and callable(put_layout):
+                        try:
+                            put_layout(enriched, layout)
+                        except OSError:
+                            pass
                     with self._guard:
-                        self._layout_scenes[key] = disk_cached
-                        self._layout_weights[key] = self._artifact_weight(disk_cached)
+                        self._layout_scenes[key] = enriched
+                        self._layout_weights[key] = self._artifact_weight(enriched)
                         self._layout_bytes += self._layout_weights[key]
-                    return disk_cached
+                    return enriched
             extractor_layout = None if layout in {"", "auto"} else layout
             try:
                 artifact = self._extractor.extract(
@@ -158,13 +165,9 @@ class DwgSceneService:
                 self._layout_weights[key] = weight
                 self._layout_bytes += weight
                 self._layout_scenes.move_to_end(key)
-                while (
-                    len(self._layout_scenes) > 8
-                    or (
-                        self._artifact_bytes + self._layout_bytes
-                        > self._MAX_ARTIFACT_BYTES
-                        and len(self._layout_scenes) > 1
-                    )
+                while len(self._layout_scenes) > 8 or (
+                    self._artifact_bytes + self._layout_bytes > self._MAX_ARTIFACT_BYTES
+                    and len(self._layout_scenes) > 1
                 ):
                     removed, _ = self._layout_scenes.popitem(last=False)
                     self._layout_bytes -= self._layout_weights.pop(removed, 0)
@@ -224,13 +227,11 @@ class DwgSceneService:
         layout_artifact = self.layout_artifact(artifact, layout)
         candidates = None
         if bbox is not None:
-            candidates = self._index_for(
-                artifact, layout, layout_artifact
-            ).query(bbox, layout=layout)
+            candidates = self._index_for(artifact, layout, layout_artifact).query(
+                bbox, layout=layout
+            )
             self.metrics.incr("spatial_candidates", len(candidates))
-        filtered = layout_artifact.filter_bbox(
-            bbox, limit, min_span, candidates=candidates
-        )
+        filtered = layout_artifact.filter_bbox(bbox, limit, min_span, candidates=candidates)
         self.metrics.incr("entities_returned", len(filtered[0].entities))
         if self._viewport_cache is not None:
             self._viewport_cache.put(key, filtered)
@@ -344,22 +345,17 @@ class DwgSceneService:
             self.metrics.incr("artifact_memory_rejected")
             with self._guard:
                 self._artifacts.pop(artifact.file_sha256, None)
-                self._artifact_bytes -= self._artifact_weights.pop(
-                    artifact.file_sha256, 0
-                )
+                self._artifact_bytes -= self._artifact_weights.pop(artifact.file_sha256, 0)
             return
         with self._guard:
             old = self._artifacts.pop(artifact.file_sha256, None)
             if old is not None:
-                self._artifact_bytes -= self._artifact_weights.pop(
-                    artifact.file_sha256, 0
-                )
+                self._artifact_bytes -= self._artifact_weights.pop(artifact.file_sha256, 0)
             self._artifacts[artifact.file_sha256] = artifact
             self._artifact_weights[artifact.file_sha256] = weight
             self._artifact_bytes += weight
-            while (
-                len(self._artifacts) > self._MAX_ARTIFACTS
-                or (self._artifact_bytes > self._MAX_ARTIFACT_BYTES and len(self._artifacts) > 1)
+            while len(self._artifacts) > self._MAX_ARTIFACTS or (
+                self._artifact_bytes > self._MAX_ARTIFACT_BYTES and len(self._artifacts) > 1
             ):
                 removed, _ = self._artifacts.popitem(last=False)
                 for key in [key for key in self._layouts if key[0] == removed]:
