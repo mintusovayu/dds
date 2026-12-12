@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from ..api_errors import ApiError
 from ..context import IndexDepsDep, require_event_bus
+from ..scan_admin import scan_admin
 from ..schemas.index import IndexStatusResponse
 
 router = APIRouter()
@@ -40,7 +41,7 @@ async def get_index_status(
                 index_status = await run_with_timeout(
                     loop.run_in_executor(
                         deps.scan_executor,
-                        deps.scan_orchestrator.refresh_index_status,
+                        scan_admin(deps.scan_orchestrator).refresh_index_status,
                         deps.rd_directory,
                     ),
                     operation="index.refresh",
@@ -54,7 +55,9 @@ async def get_index_status(
                     detail="Пересчёт не завершился. Попробуйте позже.",
                 ) from None
         else:
-            index_status = deps.scan_orchestrator.get_cached_index_status(deps.rd_directory)
+            index_status = scan_admin(deps.scan_orchestrator).get_cached_index_status(
+                deps.rd_directory
+            )
     except HTTPException:
         raise
     except Exception as exc:
@@ -64,7 +67,9 @@ async def get_index_status(
         ) from exc
     return IndexStatusResponse(
         state=index_status.state.value,
-        refreshing=bool(getattr(deps.scan_orchestrator, "is_index_refreshing", lambda: False)()),
+        refreshing=bool(
+            getattr(scan_admin(deps.scan_orchestrator), "is_index_refreshing", lambda: False)()
+        ),
         total_files_in_directory=index_status.total_files_in_directory,
         indexed_files=index_status.indexed_files,
         duplicate_files_on_disk=index_status.duplicate_files_on_disk,

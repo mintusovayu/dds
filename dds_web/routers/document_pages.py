@@ -25,6 +25,7 @@ from ..pdf_page_pipeline import (
     PdfPageQueueFullError,
     render_pdf_page_png,
 )
+from ..scan_admin import scan_admin
 from ..schemas.documents import (
     DeleteDocumentResponse,
     HighlightBox,
@@ -545,7 +546,7 @@ async def delete_document(
         await run_with_timeout(
             loop.run_in_executor(
                 deps.scan_executor,
-                deps.scan_orchestrator.remove_document,
+                scan_admin(deps.scan_orchestrator).remove_document,
                 doc_id,
             ),
             operation="document.delete",

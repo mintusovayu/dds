@@ -67,10 +67,10 @@ def test_reset_stale_and_index_cache_delegate() -> None:
         get_cached_index_status=lambda rd: calls.append(rd) or "cached",
         refresh_index_status=lambda rd, force=False: (rd, force),
     )
-    obj = _obj(_scan_status_service=service, _index_status_service=service)
-    obj.reset_stale_running_scans()
-    assert obj.get_cached_index_status("/rd") == "cached"
-    assert obj.refresh_index_status("/rd", force=True) == ("/rd", True)
+    obj = _obj(_admin=service)
+    obj.admin.reset_stale()
+    assert obj.admin.get_cached_index_status("/rd") == "cached"
+    assert obj.admin.refresh_index_status("/rd", force=True) == ("/rd", True)
     assert calls == ["reset", "/rd"]
 
 
@@ -106,9 +106,9 @@ def test_secondary_recovery_and_run_delegate() -> None:
 def test_remove_document_delegates() -> None:
     calls = []
     obj = _obj(
-        _indexer=SimpleNamespace(remove_document=lambda doc_id: calls.append(doc_id)),
+        _admin=SimpleNamespace(remove_document=lambda doc_id: calls.append(doc_id)),
     )
-    obj.remove_document("d1")
+    obj.admin.remove_document("d1")
     assert calls == ["d1"]
 
 

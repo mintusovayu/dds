@@ -362,3 +362,12 @@
   не раздувать `models.py`; module budget PASS.
 - Full pytest: **1808 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.30% line / 68.75% branch**.
+
+## Scan admin/status facade (round 35)
+
+- Status/index/remove-документа операции вынесены в `ScanAdminService`
+  (`dds_core/application/scan/scan_admin.py`).
+- `ScanOrchestrator` уменьшился с 1036 до 988 LOC, методов — 28 → 22.
+- Web-слой использует `scan_admin(...)` с fallback на test doubles.
+- Full pytest: **1808 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.31% line / 68.77% branch**.

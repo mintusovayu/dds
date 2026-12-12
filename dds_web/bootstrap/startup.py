@@ -53,6 +53,7 @@ from dds_web.bootstrap.resource_stack import ResourceStack
 from dds_web.bootstrap.runtime import create_runtime
 from dds_web.bootstrap.scan_worker_supervisor import ScanWorkerSupervisor
 from dds_web.observability import RequestLatencyStats
+from dds_web.scan_admin import scan_admin
 from dds_web.security import LoginRateLimiter, parse_security_settings
 from dds_web.workers import ensure_single_worker
 
@@ -222,7 +223,7 @@ async def _startup_runtime_impl(
     )
     components = setup.components
     if scan_event_store is not None:
-        setter = getattr(components.scan_orchestrator, "set_scan_event_store", None)
+        setter = getattr(scan_admin(components.scan_orchestrator), "set_scan_event_store", None)
         if callable(setter):
             setter(scan_event_store)
     _add_resource("components_db", components.db, "close")
@@ -254,7 +255,11 @@ async def _startup_runtime_impl(
         await scan_event_relay.start()
         startup_stack.add("scan_event_relay_recovery", scan_event_relay.stop)
         app.state.scan_event_store = scan_event_store
-    if scan_queue_enabled and scan_command_store is not None and db_path_for_events != effective_db_path:
+    if (
+        scan_queue_enabled
+        and scan_command_store is not None
+        and db_path_for_events != effective_db_path
+    ):
         scan_command_store.close()
         scan_commands_path = f"{effective_db_path}.scan_commands.sqlite"
         scan_command_store = SqliteScanCommandStore(scan_commands_path)
@@ -320,7 +325,7 @@ async def _startup_runtime_impl(
         print(f"INFO:     Фоновые задачи: follower ({leader_path})")
 
     try:
-        components.scan_orchestrator.reset_stale_running_scans()
+        scan_admin(components.scan_orchestrator).reset_stale_running_scans()
         print("INFO:     Зависшие записи сканирования сброшены")
     except Exception as e:
         print(f"  ✗ Ошибка сброса зависших записей: {e}")
@@ -377,7 +382,7 @@ async def _startup_runtime_impl(
             session_cleanup_loop(
                 auth_service,
                 core_config.SESSION_CLEANUP_INTERVAL_SECONDS,
-            )
+            ),
         )
         telemetry_collector = getattr(runtime_context, "telemetry_collector", None)
         if telemetry_collector is not None:
@@ -393,28 +398,28 @@ async def _startup_runtime_impl(
                     scan_event_store,
                     core_config.SCAN_EVENT_CLEANUP_INTERVAL_SECONDS,
                     core_config.SCAN_EVENT_RETENTION_SECONDS,
-                )
+                ),
             )
         app.state.secondary_recovery_task = app.state.background_tasks.start(
             "secondary_recovery",
             secondary_recovery_job(
                 components.scan_orchestrator,
                 runtime.scan_executor,
-            )
+            ),
         )
         app.state.native_refresh_task = app.state.background_tasks.start(
             "native_refresh",
             native_refresh_job(
                 components.native_file_service,
                 runtime.scan_executor,
-            )
+            ),
         )
         app.state.relation_refresh_task = app.state.background_tasks.start(
             "relation_refresh",
             relation_refresh_loop(
                 runtime_context.document_relation_service,
                 runtime.scan_executor,
-            )
+            ),
         )
         tag_service = getattr(components, "tag_lookup_service", None)
         if tag_service is not None:
@@ -423,7 +428,7 @@ async def _startup_runtime_impl(
                 tag_index_refresh_task(
                     tag_service,
                     runtime.scan_executor,
-                )
+                ),
             )
 
     def activate_lease() -> None:

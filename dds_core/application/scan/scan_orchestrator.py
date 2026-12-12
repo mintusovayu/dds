@@ -142,7 +142,6 @@ from ...domain.events import (
 )
 from ...domain.maintenance import IEditableFileService
 from ...domain.models import (
-    IndexStatus,
     ScanPhase,
     ScanProgress,
     ScanStatus,
@@ -155,7 +154,6 @@ from ...domain.repositories import (
     IScanMetricsRepository,
     IScanStateRepository,
 )
-from ...domain.scan_event_store import IScanEventStore
 from ...domain.scanning import (
     IDocumentCache,
     IHasher,
@@ -165,6 +163,7 @@ from ...domain.scanning import (
 from ..async_utils import run_blocking_in_executor
 from ..document_metadata_service import DocumentMetadataService
 from ..index_status_service import IndexStatusService
+from .scan_admin import ScanAdminService
 from .scan_finalization import ScanFinalizationService
 from .scan_pipeline import ScanPipeline
 from .scan_records import ScanRecordService
@@ -499,6 +498,17 @@ class ScanOrchestrator:
             scan_state_repository=scan_state_repository,
             scan_error_repository=scan_error_repository,
         )
+        self._admin = ScanAdminService(
+            scan_status_service=self._scan_status_service,
+            index_status_service=self._index_status_service,
+            scan_state_repository=scan_state_repository,
+            indexer=indexer,
+        )
+
+    @property
+    def admin(self) -> ScanAdminService:
+        """Administrative status/index operations facade."""
+        return self._admin
 
     # ------------------------------------------------------------------
     # Первичное сканирование
@@ -945,19 +955,11 @@ class ScanOrchestrator:
             # queue start. It must not be silently reset at run start.
             self._cancel_pending = True
 
-    def set_scan_event_store(self, store: IScanEventStore | None) -> None:
-        """Подключает общий журнал scan-событий для queue-статуса."""
-        self._scan_status_service.set_event_store(store)
-
     def get_scan_status(self) -> ScanProgress:
         """Делегирует разрешение статуса в ScanStatusService."""
         return self._scan_status_service.get_status(
             self._current_pipeline, self._last_scan_progress
         )
-
-    def reset_stale_running_scans(self) -> None:
-        """Делегирует сброс зависших записей в ScanStatusService."""
-        self._scan_status_service.reset_stale()
 
     async def drain_writers(self, timeout: float = 30.0) -> None:
         """Waits for in-flight index writes before DB close/new scan."""
@@ -968,30 +970,6 @@ class ScanOrchestrator:
             return
         await pipeline.drain_writers(timeout=timeout)
         self._drain_pipeline = None
-
-    def get_document_count(self) -> int:
-        """Возвращает число документов в БД для статус-бара."""
-        return self._scan_state_repository.document_count()
-
-    def is_index_refreshing(self) -> bool:
-        """Идёт ли пересчёт состояния индекса."""
-        return self._index_status_service.is_refreshing()
-
-    # ------------------------------------------------------------------
-    # Кэшированное состояние индексации
-    # ------------------------------------------------------------------
-
-    def get_cached_index_status(self, rd_directory: str) -> IndexStatus:
-        """Делегирует кэшированное состояние в IndexStatusService."""
-        return self._index_status_service.get_cached_index_status(rd_directory)
-
-    def refresh_index_status(
-        self,
-        rd_directory: str,
-        force: bool = False,
-    ) -> IndexStatus:
-        """Делегирует пересчёт состояния в IndexStatusService."""
-        return self._index_status_service.refresh_index_status(rd_directory, force=force)
 
     def _create_scan_record(self, phase: ScanPhase) -> int:
         """Делегирует создание записи в ScanRecordService."""
@@ -1008,14 +986,3 @@ class ScanOrchestrator:
     # ------------------------------------------------------------------
     # Методы-делегаты для диагностического API
     # ------------------------------------------------------------------
-
-    def remove_document(self, doc_id: str) -> None:
-        """
-        Удаляет документ из индекса.
-
-        Делегирует вызов методу ``remove_document`` объекта ``_indexer``.
-
-        Args:
-            doc_id: Идентификатор документа для удаления.
-        """
-        self._indexer.remove_document(doc_id)

@@ -35,6 +35,7 @@ from fastapi.responses import StreamingResponse
 from ..api_errors import ApiError
 from ..auth import AdminSessionDep
 from ..context import ScanDeps, ScanDepsDep
+from ..scan_admin import scan_admin
 from ..schemas.scan import (
     ScanDeleteErrorsResponse,
     ScanErrorCount,
@@ -104,9 +105,11 @@ async def get_scan_status(
         return await loop.run_in_executor(deps.api_executor, fn)
 
     progress = await _call(deps.scan_orchestrator.get_scan_status)
-    documents = await _call(getattr(deps.scan_orchestrator, "get_document_count", lambda: 0))
+    documents = await _call(
+        lambda: getattr(scan_admin(deps.scan_orchestrator), "get_document_count", lambda: 0)()
+    )
     index_refresh_running = bool(
-        getattr(deps.scan_orchestrator, "is_index_refreshing", lambda: False)()
+        getattr(scan_admin(deps.scan_orchestrator), "is_index_refreshing", lambda: False)()
     )
     try:
         secondary_pending = bool(
@@ -154,7 +157,7 @@ async def start_scan(
         raise ApiError(status_code=409, detail="Сканирование уже выполняется.")
     orchestrator = deps.scan_orchestrator
     if orchestrator is not None and bool(
-        getattr(orchestrator, "is_index_refreshing", lambda: False)()
+        getattr(scan_admin(orchestrator), "is_index_refreshing", lambda: False)()
     ):
         raise ApiError(
             status_code=409,
