@@ -196,7 +196,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/bootstrap/components.py": 531,
         "dds_core/infrastructure/fts5_search_backend.py": 804,
         "dds_core/infrastructure/process_task_runner.py": 825,
-        "dds_core/infrastructure/sqlite_adapter.py": 817,
+        "dds_core/infrastructure/sqlite_adapter.py": 819,  # WAL checkpoint on close
         "dds_core/domain/dwg_scene.py": 915,  # color_gray alignment helper
     }
     violations = []
