@@ -68,14 +68,14 @@ class SqliteScanStateRepository:
         """Interrupts only scans whose owner heartbeat is older than cutoff."""
         before = self._db.execute(
             "SELECT count(*) FROM scan_state WHERE status = 'running' "
-            "AND COALESCE(NULLIF(heartbeat_at, ''), started_at) < ?",
+            "AND heartbeat_at != '' AND heartbeat_at < ?",
             (stale_before,),
         )
         count = int(before[0][0]) if before else 0
         self._db.execute_write(
             "UPDATE scan_state SET status = 'interrupted', completed_at = ? "
             "WHERE status = 'running' "
-            "AND COALESCE(NULLIF(heartbeat_at, ''), started_at) < ?",
+            "AND heartbeat_at != '' AND heartbeat_at < ?",
             (completed_at, stale_before),
         )
         return count

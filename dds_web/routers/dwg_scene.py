@@ -112,8 +112,8 @@ async def dwg_bootstrap(
             if paper
             else max(counts, key=lambda name: counts[name])
         )
-    filtered, truncated = service.query(scene, effective_layout, None, limit)
-    payload = filtered.to_payload() or {}
+    payload, truncated = _query_scene(service, scene, effective_layout, None, limit, 0.0)
+    payload = dict(payload)
     payload["doc_id"] = doc_id
     raw_stats = payload.get("stats")
     stats: dict[str, Any] = raw_stats if isinstance(raw_stats, dict) else {}
@@ -121,7 +121,7 @@ async def dwg_bootstrap(
         truncated
         or stats.get("truncated_entities")
         or stats.get("viewport_truncated")
-        or len(filtered.entities) < len(scene.entities)
+        or len(payload.get("entities") or []) < len(scene.entities)
     )
     return payload
 
