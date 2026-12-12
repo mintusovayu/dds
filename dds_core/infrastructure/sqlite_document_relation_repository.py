@@ -5,6 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from ..domain.document_card_records import (
+    DocumentPathRecord,
+    DocumentRelationRecord,
+    OfficialFamilyDocRecord,
+)
 from ..domain.interfaces import IDatabase
 
 
@@ -36,9 +41,9 @@ class SqliteDocumentRelationRepository:
         else:
             self._db.execute_write(query, params)
 
-    def all_documents(self) -> list[tuple]:
+    def all_documents(self) -> list[DocumentRelationRecord]:
         return [
-            tuple(row)
+            DocumentRelationRecord(*row)
             for row in self._db.execute("SELECT doc_id, file_path, file_hash FROM documents")
         ]
 
@@ -148,9 +153,9 @@ class SqliteDocumentRelationRepository:
             for row in self._db.execute("SELECT family_key, family_id FROM document_families")
         }
 
-    def official_family_docs(self) -> list[tuple]:
+    def official_family_docs(self) -> list[OfficialFamilyDocRecord]:
         return [
-            tuple(row)
+            OfficialFamilyDocRecord(*row)
             for row in self._db.execute(
                 "SELECT f.family_key, m.official_revision, m.doc_id "
                 "FROM document_family_members m JOIN document_families f "
@@ -158,12 +163,15 @@ class SqliteDocumentRelationRepository:
             )
         ]
 
-    def all_doc_paths(self) -> list[tuple]:
-        return [tuple(row) for row in self._db.execute("SELECT doc_id, file_path FROM documents")]
-
-    def pending_documents(self) -> list[tuple]:
+    def all_doc_paths(self) -> list[DocumentPathRecord]:
         return [
-            tuple(row)
+            DocumentPathRecord(*row)
+            for row in self._db.execute("SELECT doc_id, file_path FROM documents")
+        ]
+
+    def pending_documents(self) -> list[DocumentRelationRecord]:
+        return [
+            DocumentRelationRecord(*row)
             for row in self._db.execute(
                 "SELECT d.doc_id, d.file_path, d.file_hash FROM documents d "
                 "LEFT JOIN document_family_members m ON m.doc_id = d.doc_id "
@@ -178,9 +186,9 @@ class SqliteDocumentRelationRepository:
         )
         return str(rows[0][0]) if rows else None
 
-    def tqr_members(self) -> list[tuple]:
+    def tqr_members(self) -> list[OfficialFamilyDocRecord]:
         return [
-            tuple(row)
+            OfficialFamilyDocRecord(*row)
             for row in self._db.execute(
                 "SELECT m.doc_id, f.family_key, m.official_revision "
                 "FROM document_family_members m "

@@ -397,3 +397,13 @@
 - Полный `mypy tests` остаётся 427 структурных ошибок; они вынесены
   в явную политику профиля, а не скрыты случайно.
 - Full pytest: **1808 passed, 4 skipped, 8 warnings**.
+
+## Typed relation/scan read rows (round 39)
+
+- `indexed_hash_rows`, `all_documents`, `official_family_docs`,
+  `all_doc_paths`, `pending_documents`, `tqr_members` переведены на
+  `NamedTuple`-записи.
+- `repositories.py` больше не использует `list[tuple[Any, ...]]`
+  для этих read-моделей.
+- Full pytest: **1808 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.36% line / 68.74% branch**.

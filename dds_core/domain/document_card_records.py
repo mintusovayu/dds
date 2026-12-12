@@ -78,3 +78,27 @@ class TqrFamilyRecord(NamedTuple):
     confidence: float
     review_status: str
     file_path: str
+
+
+class IndexedHashRecord(NamedTuple):
+    file_path: str
+    file_hash: str
+    cached_size: int
+    cached_mtime: str
+
+
+class DocumentPathRecord(NamedTuple):
+    doc_id: str
+    file_path: str
+
+
+class DocumentRelationRecord(NamedTuple):
+    doc_id: str
+    file_path: str
+    file_hash: str
+
+
+class OfficialFamilyDocRecord(NamedTuple):
+    family_key: str
+    official_revision: str
+    doc_id: str

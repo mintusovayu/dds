@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..domain.document_card_records import IndexedHashRecord
 from ..domain.interfaces import IDatabase
 from ..domain.models import DocumentInfo
 from ..domain.scan_state_machine import validate_scan_transition
@@ -106,9 +107,9 @@ class SqliteScanStateRepository:
             (scan_id,),
         )
 
-    def indexed_hash_rows(self) -> list[tuple]:
+    def indexed_hash_rows(self) -> list[IndexedHashRecord]:
         return [
-            tuple(row)
+            IndexedHashRecord(*row)
             for row in self._db.execute(
                 "SELECT file_path, file_hash, cached_size, cached_mtime FROM documents"
             )
