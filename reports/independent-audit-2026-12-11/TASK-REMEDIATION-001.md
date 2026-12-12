@@ -207,8 +207,8 @@ Acceptance:
 - [x] FTS title preservation, module dedup;
 - [x] lock identity and backup WAL preservation; relation batch + backup artifact still open;
 - [ ] XSS, brute-force, client IP, supervisor headers/no-store;
-- [ ] proxy timeout, retry, DdsApi timeout, async cancellation;
-- [ ] DWG color/limits/truncation/cache/sidecar.
+- [x] proxy timeout, retry, DdsApi timeout; async cancellation still open;
+- [x] DWG color_gray; limits/truncation/cache/sidecar still open.
 
 ### Качество
 
