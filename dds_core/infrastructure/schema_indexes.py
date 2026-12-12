@@ -4,11 +4,6 @@ from __future__ import annotations
 
 from ..domain.database import IDatabase
 
-_SCHEMA_DOCUMENTS_INDEX = """
-CREATE INDEX IF NOT EXISTS idx_documents_file_hash
-ON documents (file_hash)
-"""
-
 _SCHEMA_DOCUMENTS_PATH_INDEX = """
 CREATE INDEX IF NOT EXISTS idx_documents_file_path
 ON documents (file_path)
@@ -51,7 +46,6 @@ def ensure_document_indexes(db: IDatabase, basename_index_sql: str) -> None:
         [
             (sql, ())
             for sql in (
-                _SCHEMA_DOCUMENTS_INDEX,
                 _SCHEMA_DOCUMENTS_PATH_INDEX,
                 _SCHEMA_DOCUMENTS_PATH_NOCASE_INDEX,
                 _SCHEMA_DOCUMENTS_OBJECT_CODE_INDEX,

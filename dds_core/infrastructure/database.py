@@ -1027,7 +1027,7 @@ CREATE TABLE IF NOT EXISTS document_type_reference_alias (
 #        doc-level document_search_fts.
 #   31 — trigram tag_search_fts для substring-поиска тегов.
 #   32 — DWG effective text units, correlation metrics и FTS.
-CURRENT_SCHEMA_VERSION: int = 37
+CURRENT_SCHEMA_VERSION: int = 38
 MIN_SUPPORTED_SCHEMA_VERSION: int = 1
 
 
@@ -2002,6 +2002,11 @@ class DatabaseManager:
             (
                 37,
                 [_SCHEMA_DOCUMENTS_LAST_MODIFIED_INDEX.strip()],
+            ),
+            # Версия 38: UNIQUE(file_hash) already provides this index.
+            (
+                38,
+                ["DROP INDEX IF EXISTS idx_documents_file_hash"],
             ),
         ]
 
