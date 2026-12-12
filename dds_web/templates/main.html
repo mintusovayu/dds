@@ -356,7 +356,7 @@ fragment'а извлекается **только** ``<tr>`` через
 ================================================================== #}
 {% block tabs %}
 <!-- Постоянная вкладка «Поиск» -->
-<div class="tab active" id="tab-search" data-tab-id="search">
+<div class="tab active" id="tab-search" data-tab-id="search" role="tab" tabindex="0" aria-selected="true" aria-controls="panel-search">
     <span class="tab__label">Поиск</span>
 </div>
 <!-- Динамические вкладки документов добавляются через JavaScript -->

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -21,16 +22,27 @@ from tools.check_aspects import load_catalog, owner_map, report, validate  # noq
 from tools.check_behavior import load_all  # noqa: E402
 
 
-def build(aspect_id: str) -> dict[str, Any]:
+@lru_cache(maxsize=1)
+def _catalog_state() -> tuple[dict[str, Any], dict[str, Any], dict[str, str]]:
     catalog = load_catalog(ROOT / "architecture" / "aspects.yaml")
     errors, aspects = validate(catalog, ROOT)
     if errors:
         raise ValueError("aspect catalog invalid: " + "; ".join(errors))
+    return catalog, aspects, owner_map(catalog, ROOT)
+
+
+@lru_cache(maxsize=1)
+def _contract_state() -> tuple[dict[str, Any], list[str]]:
+    return load_all(ROOT)
+
+
+def build(aspect_id: str) -> dict[str, Any]:
+    _catalog, aspects, owners = _catalog_state()
     aspect = aspects.get(aspect_id)
     if aspect is None:
         raise ValueError(f"unknown aspect: {aspect_id}")
-    data = report(aspect, aspects, ROOT, owner_map(catalog, ROOT))
-    contracts, contract_errors = load_all(ROOT)
+    data = report(aspect, aspects, ROOT, owners)
+    contracts, contract_errors = _contract_state()
     contract = contracts.get(aspect_id)
     if contract_errors and contract is None:
         raise ValueError("behavior catalog invalid: " + "; ".join(contract_errors))
@@ -129,13 +141,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--aspect", required=True)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--budget", type=int, default=20_000)
     args = parser.parse_args(argv)
     try:
         data = build(args.aspect)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(data, ensure_ascii=False, indent=2) if args.json else render(data))
+    text = json.dumps(data, ensure_ascii=False, indent=2) if args.json else render(data)
+    if len(text) > args.budget:
+        print(f"ERROR: context pack exceeds budget: {len(text)} > {args.budget}", file=sys.stderr)
+        return 2
+    print(text)
     return 0
 
 

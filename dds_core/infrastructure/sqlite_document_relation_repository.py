@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import pickle
+import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import BinaryIO
 
 from ..domain.document_card_records import (
     DocumentPathRecord,
@@ -16,28 +19,37 @@ from ..domain.interfaces import IDatabase
 class SqliteDocumentRelationRepository:
     def __init__(self, db: IDatabase) -> None:
         self._db = db
-        self._batch: list[tuple[str, tuple]] | None = None
+        self._batch: BinaryIO | None = None
 
     @contextmanager
     def write_batch(self) -> Iterator[None]:
-        """Собирает все relation-записи в одну транзакцию."""
+        """Spools relation writes to disk and applies them atomically."""
         if self._batch is not None:
             yield
             return
-        pending: list[tuple[str, tuple]] = []
-        self._batch = pending
-        try:
-            yield
-        except BaseException:
+        with tempfile.TemporaryFile() as spool:
+            self._batch = spool
+            try:
+                yield
+            except BaseException:
+                self._batch = None
+                raise
             self._batch = None
-            raise
-        self._batch = None
-        if pending:
-            self._db.execute_write_many(pending)
+            spool.flush()
+            spool.seek(0)
+
+            def queries() -> Iterator[tuple[str, tuple]]:
+                while True:
+                    try:
+                        yield pickle.load(spool)
+                    except EOFError:
+                        return
+
+            self._db.execute_write_many(queries())
 
     def _write(self, query: str, params: tuple) -> None:
         if self._batch is not None:
-            self._batch.append((query, params))
+            pickle.dump((query, params), self._batch)
         else:
             self._db.execute_write(query, params)
 

@@ -1,0 +1,71 @@
+aspect: rust_code_quality
+version: 1
+commands:
+- id: rust.build
+  entrypoint: tools/dwg_extract/build-windows.sh
+  preconditions:
+  - toolchain.ready
+  - source.locked
+  effects:
+  - sidecar.built
+  tests:
+  - tests/test_sidecar_hash_consistency.py
+- id: rust.check
+  entrypoint: tools/dwg_extract/Cargo.toml
+  preconditions:
+  - cargo.ready
+  effects:
+  - clippy.clean
+  tests:
+  - tests/test_dwg_contract.py
+state_machines:
+- id: rust_build
+  initial: source
+  states:
+  - source
+  - checking
+  - built
+  - failed
+  transitions:
+  - id: RB1
+    from: source
+    to: checking
+    event: cargo.check
+    tests:
+    - tests/test_sidecar_hash_consistency.py
+  - id: RB2
+    from: checking
+    to: built
+    event: cargo.build
+    tests:
+    - tests/test_sidecar_hash_consistency.py
+  - id: RB3
+    from: checking
+    to: failed
+    event: cargo.error
+    tests:
+    - tests/test_dwg_contract.py
+invariants:
+- id: rust-clippy-clean
+  statement: clippy has no warnings
+  enforcement: cargo clippy -D warnings
+  tests:
+  - tests/test_dwg_contract.py
+- id: rust-error-contract
+  statement: errors are classified and do not abort the process
+  enforcement: panic=unwind + typed errors
+  tests:
+  - tests/test_dwg_contract.py
+- id: rust-release-profile
+  statement: documented release profile is used
+  enforcement: Cargo.toml
+  tests:
+  - tests/test_sidecar_hash_consistency.py
+events:
+- id: rust.built
+  producer: cargo
+  consumers:
+  - target_platform
+  ordering: per-build
+  tests:
+  - tests/test_sidecar_hash_consistency.py

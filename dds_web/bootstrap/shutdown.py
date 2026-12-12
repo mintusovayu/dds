@@ -43,10 +43,9 @@ async def shutdown_runtime(app: Any) -> None:
             await background_registry.stop(timeout=SHUTDOWN_SCAN_TIMEOUT_SECONDS)
             print("INFO:     Фоновые задачи остановлены registry")
         except TimeoutError as e:
-            # Fail closed: do not close the DB while a background task
-            # may still be using it. Process shutdown will reap the task.
+            # Continue cleanup: process is terminating and leaked pools/DB
+            # handles are worse than a task observing a closed DB.
             print(f"  ✗ КРИТИЧНО: background tasks не остановились: {e}")
-            return
         except Exception as e:
             print(f"  ✗ Ошибка остановки background registry: {e}")
 
@@ -112,9 +111,7 @@ async def shutdown_runtime(app: Any) -> None:
             print(f"  ✗ Ошибка при ожидании задачи: {e}")
 
     try:
-        await components.scan_orchestrator.drain_writers(
-            timeout=SHUTDOWN_SCAN_TIMEOUT_SECONDS
-        )
+        await components.scan_orchestrator.drain_writers(timeout=SHUTDOWN_SCAN_TIMEOUT_SECONDS)
         print("INFO:     Writer-drain завершён")
     except TimeoutError:
         print("  ! Writer-drain не завершился за отведённое время")

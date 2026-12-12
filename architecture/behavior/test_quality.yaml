@@ -1,0 +1,70 @@
+aspect: test_quality
+version: 1
+commands:
+- id: test.unit
+  entrypoint: tests/conftest.py
+  preconditions:
+  - env.ready
+  effects:
+  - unit.passed
+  tests:
+  - tests/test_behavior_catalog.py
+- id: test.coverage
+  entrypoint: tools/check_coverage_gate.py
+  preconditions:
+  - tests.run
+  effects:
+  - coverage.reported
+  tests:
+  - tests/test_behavior_catalog.py
+state_machines:
+- id: test_run
+  initial: collected
+  states:
+  - collected
+  - running
+  - passed
+  - failed
+  transitions:
+  - id: TQ1
+    from: collected
+    to: running
+    event: pytest.start
+    tests:
+    - tests/test_behavior_catalog.py
+  - id: TQ2
+    from: running
+    to: passed
+    event: pytest.pass
+    tests:
+    - tests/test_behavior_catalog.py
+  - id: TQ3
+    from: running
+    to: failed
+    event: pytest.fail
+    tests:
+    - tests/test_behavior_catalog.py
+invariants:
+- id: coverage-gate
+  statement: coverage gates enforced
+  enforcement: check_coverage_gate
+  tests:
+  - tests/test_behavior_catalog.py
+- id: test-traceability
+  statement: every test file is owned by an aspect
+  enforcement: aspect catalog
+  tests:
+  - tests/test_aspect_ownership_semantics.py
+- id: test-tiers
+  statement: fast/full/smoke/JS/Rust tiers are explicit
+  enforcement: docs/development.md
+  tests:
+  - tests/test_behavior_catalog.py
+events:
+- id: test.completed
+  producer: pytest
+  consumers:
+  - quality_gate
+  ordering: per-run
+  tests:
+  - tests/test_behavior_catalog.py

@@ -152,7 +152,11 @@ pub(super) fn collect_table(
                 if cell.cell_type == acadrust::entities::CellType::Block {
                     for content in &cell.contents {
                         if let Some(handle) = content.block_handle {
-                            let Some(record) = doc.block_records.iter().find(|record| record.handle == handle) else {
+                            let Some(record) = doc
+                                .block_records
+                                .iter()
+                                .find(|record| record.handle == handle)
+                            else {
                                 continue;
                             };
                             let block_entities: Vec<acadrust::EntityType> =
@@ -168,7 +172,8 @@ pub(super) fn collect_table(
                                     origin.z,
                                 ),
                             );
-                            let scale = if content.scale.is_finite() && content.scale.abs() > 1e-12 {
+                            let scale = if content.scale.is_finite() && content.scale.abs() > 1e-12
+                            {
                                 content.scale.abs()
                             } else {
                                 1.0
@@ -254,12 +259,7 @@ pub(super) fn collect_table(
                                 }
                             }
                             let cell_clip = SceneClip {
-                                points: vec![
-                                    [x0, y0],
-                                    [x1, y0],
-                                    [x1, y1],
-                                    [x0, y1],
-                                ],
+                                points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
                             };
                             for item in &mut block_out {
                                 item.color = "#1f2937".to_string();
@@ -412,10 +412,8 @@ mod block_cell_tests {
         block.block_end_handle = doc.allocate_handle();
         let block_handle = block.handle;
         doc.block_records.add(block).unwrap();
-        let mut line = Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(10.0, 10.0, 0.0),
-        );
+        let mut line =
+            Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 10.0, 0.0));
         line.common.owner_handle = block_handle;
         doc.add_entity(EntityType::Line(line)).unwrap();
 
@@ -460,17 +458,11 @@ mod block_cell_tests {
         block.block_end_handle = doc.allocate_handle();
         let block_handle = block.handle;
         doc.block_records.add(block).unwrap();
-        let mut pic = Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(10.0, 10.0, 0.0),
-        );
+        let mut pic = Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(10.0, 10.0, 0.0));
         pic.common.owner_handle = block_handle;
         pic.common.layer = "PIC".to_string();
         doc.add_entity(EntityType::Line(pic)).unwrap();
-        let mut dim = Line::from_points(
-            Vector3::new(0.0, 0.0, 0.0),
-            Vector3::new(20.0, 20.0, 0.0),
-        );
+        let mut dim = Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(20.0, 20.0, 0.0));
         dim.common.owner_handle = block_handle;
         dim.common.layer = "_0.13_РАЗМЕРЫ".to_string();
         doc.add_entity(EntityType::Line(dim)).unwrap();

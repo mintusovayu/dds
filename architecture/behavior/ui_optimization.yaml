@@ -1,0 +1,70 @@
+aspect: ui_optimization
+version: 1
+commands:
+- id: ui.open
+  entrypoint: dds_web/templates/main.html
+  preconditions:
+  - session.ready
+  effects:
+  - view.ready
+  tests:
+  - tests/smoke/test_ui_appearance.py
+- id: ui.action
+  entrypoint: dds_web/static/js/app_ui.js
+  preconditions:
+  - control.available
+  effects:
+  - action.dispatched
+  tests:
+  - tests/js/**/*.mjs
+state_machines:
+- id: ui_access
+  initial: closed
+  states:
+  - closed
+  - open
+  - busy
+  - error
+  transitions:
+  - id: UI1
+    from: closed
+    to: open
+    event: ui.open
+    tests:
+    - tests/smoke/test_ui_appearance.py
+  - id: UI2
+    from: open
+    to: busy
+    event: ui.submit
+    tests:
+    - tests/smoke/test_p2_ux.py
+  - id: UI3
+    from: busy
+    to: open
+    event: ui.error
+    tests:
+    - tests/smoke/test_p2_ux.py
+invariants:
+- id: single-entry-nav
+  statement: one primary path per capability
+  enforcement: navigation audit
+  tests:
+  - tests/smoke/test_ui_appearance.py
+- id: control-label-state
+  statement: controls have label/aria state
+  enforcement: JS contract
+  tests:
+  - tests/js/**/*.mjs
+- id: keyboard-access
+  statement: primary flows keyboard reachable
+  enforcement: smoke
+  tests:
+  - tests/smoke/test_p2_ux.py
+events:
+- id: ui.action
+  producer: ui
+  consumers:
+  - feedback_observability
+  ordering: in-process
+  tests:
+  - tests/js/**/*.mjs

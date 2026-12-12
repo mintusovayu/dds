@@ -24,3 +24,10 @@ required_aspects:
 - dwg_quality
 - usage_scenarios
 - architecture_unification
+- rust_code_quality
+- zig_code_quality
+- target_platform
+- test_quality
+- ui_optimization
+- aspect_interaction
+- context_strategy

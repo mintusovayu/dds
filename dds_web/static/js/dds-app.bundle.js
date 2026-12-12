@@ -451,6 +451,14 @@
             var targetTab = this.getTabElement(tabId);
             if (targetTab) {
                 targetTab.classList.add("active");
+                targetTab.setAttribute("aria-selected", "true");
+                targetTab.setAttribute("tabindex", "0");
+            }
+            for (var k = 0; k < tabs.length; k++) {
+                if (tabs[k] !== targetTab) {
+                    tabs[k].setAttribute("aria-selected", "false");
+                    tabs[k].setAttribute("tabindex", "-1");
+                }
             }
             var targetPanel = this.getPanelElement(tabId);
             if (targetPanel) {
@@ -591,6 +599,9 @@
             var tab = document.createElement("div");
             tab.className = "tab";
             tab.dataset.tabId = tabId;
+            tab.setAttribute("role", "tab");
+            tab.setAttribute("tabindex", "0");
+            tab.setAttribute("aria-selected", "false");
             // Плоская SVG-иконка документа (стиль Feather/VSCode).
             // SVG помечен aria-hidden="true" — вкладка озвучивается по тексту.
             tab.innerHTML =
@@ -604,7 +615,8 @@
                 '  </svg>' +
                 '</span>' +
                 '<span class="tab__label">' + escapeHtml(fileName) + "</span>" +
-                '<span class="tab__close" data-close-tab="' + tabId + '">✕</span>';
+                '<span class="tab__close" role="button" tabindex="0" ' +
+                'aria-label="Закрыть вкладку" data-close-tab="' + tabId + '">✕</span>';
 
             var tabBar = document.querySelector(".tab-bar");
             if (tabBar) {
@@ -1359,6 +1371,27 @@
                 }
                 var tab = e.target.closest(".tab");
                 if (tab && tab.dataset.tabId) {
+                    TabManager.switchTab(tab.dataset.tabId);
+                }
+            });
+            tabBar.addEventListener("keydown", function (e) {
+                var closeBtn = e.target.closest("[data-close-tab]");
+                if (closeBtn && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    TabManager.closeDocumentTab(closeBtn.dataset.closeTab);
+                    return;
+                }
+                if (e.key !== "Enter" && e.key !== " " && e.key !== "Delete") return;
+                var tab = e.target.closest(".tab");
+                if (!tab || !tab.dataset.tabId) return;
+                if (e.key === "Delete" && tab.dataset.tabId !== "search") {
+                    e.preventDefault();
+                    TabManager.closeDocumentTab(tab.dataset.tabId);
+                    return;
+                }
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
                     TabManager.switchTab(tab.dataset.tabId);
                 }
             });

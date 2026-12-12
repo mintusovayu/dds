@@ -47,7 +47,7 @@ invariants:
   statement: Domain events are immutable and typed
   enforcement: frozen_event
   tests:
-  - tests/test_event*.py
+  - tests/test_domain_event_immutability.py
 events:
 - id: domain.event
   producer: domain

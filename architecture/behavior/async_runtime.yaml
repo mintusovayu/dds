@@ -71,7 +71,7 @@ invariants:
   tests:
   - tests/test_process_runner_timeout.py
 - id: shutdown-closes-resources
-  statement: shutdown closes pools, DB and background tasks in finally
+  statement: shutdown continues cleanup after registry timeout and closes pools/DB/events
   enforcement: shutdown_runtime
   tests:
   - tests/test_bootstrap_lifecycle.py

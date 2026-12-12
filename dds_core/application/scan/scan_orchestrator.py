@@ -790,12 +790,21 @@ class ScanOrchestrator:
         interval = max(5, int(config.SCAN_HEARTBEAT_INTERVAL_SECONDS))
         while True:
             await asyncio.sleep(interval)
+            await self._heartbeat_touch(scan_id)
+
+    async def _heartbeat_touch(self, scan_id: int) -> None:
+        """One resilient heartbeat; a transient DB error must not kill scan."""
+        try:
             await run_blocking_in_executor(
                 self._scan_executor,
                 self._scan_state_repository.touch_scan,
                 scan_id,
                 datetime.now(UTC).isoformat(),
             )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            _logger.warning("scan heartbeat failed; will retry", exc_info=True)
 
     def _finalization(self) -> ScanFinalizationService:
         service = self.__dict__.get("_finalization_service_value")

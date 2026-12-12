@@ -1,0 +1,51 @@
+aspect: zig_code_quality
+version: 1
+commands:
+- id: zig.build
+  entrypoint: tools/dwg_extract/build-windows.sh
+  preconditions:
+  - zig.pinned
+  - mingw.ready
+  effects:
+  - sidecar.built
+  tests:
+  - tests/test_sidecar_hash_consistency.py
+state_machines:
+- id: zig_toolchain
+  initial: unchecked
+  states:
+  - unchecked
+  - verified
+  - failed
+  transitions:
+  - id: ZB1
+    from: unchecked
+    to: verified
+    event: zig.version
+    tests:
+    - tests/test_sidecar_hash_consistency.py
+  - id: ZB2
+    from: unchecked
+    to: failed
+    event: zig.missing
+    tests:
+    - tests/test_windows_scripts.py
+invariants:
+- id: zig-pinned
+  statement: Zig version/path are pinned
+  enforcement: build-windows.sh
+  tests:
+  - tests/test_sidecar_hash_consistency.py
+- id: build-fail-closed
+  statement: missing toolchain fails before cargo build
+  enforcement: set -eu + test -x
+  tests:
+  - tests/test_windows_scripts.py
+events:
+- id: zig.verified
+  producer: build-windows.sh
+  consumers:
+  - rust_code_quality
+  ordering: per-build
+  tests:
+  - tests/test_sidecar_hash_consistency.py

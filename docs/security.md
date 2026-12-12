@@ -18,7 +18,8 @@
 - admin требует пароль/step-up;
 - `X-DDS-Client-IP` принимается только от supervisor с
   `X-DDS-Client-IP-Secret`; secret генерируется supervisor на процесс;
-- `X-Real-IP` — только от `security.trusted_proxies`;
+- `X-Real-IP` — только от `security.trusted_proxies`; для nginx/supervisor
+  на loopback шаблон содержит `127.0.0.1/32`, иначе `Secure` cookie не ставится;
 - `X-Forwarded-For` не используется для IP.
 
 ## Rate limiting

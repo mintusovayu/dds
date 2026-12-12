@@ -75,3 +75,12 @@ Full pytest после изменений кода/шаблонов/CSS/JS/сх�
 - ветка `agent/<task>`;
 - commit только по разрешению;
 - release: version bump + full tests + archive + target.
+
+
+## Handoff и контекст
+
+Handoff после волны: что сделано, какие файлы/контракты изменены,
+какие проверки прошли, что осталось, какие команды повторить.
+Для агента читать `agent_context --aspect <id>` и wave card, не весь
+audit/report. Бюджет одного pack — не более 20 000 символов
+(`agent_context --budget`).

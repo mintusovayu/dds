@@ -220,23 +220,23 @@ async def telemetry_stream(
     *,
     request: Request,
     deps: SystemDepsDep,
-    session: AdminSessionDep,
+    _session: AdminSessionDep,
     last_event_id: int = Query(0, alias="lastEventId", ge=0),
 ) -> StreamingResponse:
     """SSE stream of telemetry envelopes with gap markers."""
-    _ = session
     ring = deps.telemetry_ring
     if ring is None:
         raise ApiError(status_code=503, detail="Telemetry недоступна.")
 
     async def _events() -> AsyncIterator[str]:
-        last = last_event_id
         header = request.headers.get("Last-Event-ID", "")
-        if header.isdigit():
-            last = max(last, int(header))
+        last = max(last_event_id, int(header)) if header.isdigit() else last_event_id
         idle = 0.0
+        shutdown_event = request.app.state.__dict__.get("shutdown_event")
         while True:
-            if await request.is_disconnected():
+            if (
+                shutdown_event is not None and shutdown_event.is_set()
+            ) or await request.is_disconnected():
                 return
             events, gap = ring.events_after(last)
             if gap:

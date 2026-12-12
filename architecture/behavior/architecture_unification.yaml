@@ -43,11 +43,6 @@ invariants:
   enforcement: lint_imports
   tests:
   - tests/test_architecture_rules.py
-- id: contract-symmetry
-  statement: read-side and write-side document contracts stay symmetric
-  enforcement: interface_audit
-  tests:
-  - tests/test_architecture_rules.py
 - id: no-service-locator
   statement: dependencies are explicit through context/DI
   enforcement: di_contract

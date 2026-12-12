@@ -3,8 +3,8 @@
 # The Rust std target, Zig linker/dlltool and mingw import libraries live
 # under .toolchains/. They are local toolchains: do not delete them.
 set -eu
-HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-ROOT=$(CDPATH= cd -- "$HERE/../.." && pwd)
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+ROOT=$(CDPATH='' cd -- "$HERE/../.." && pwd)
 ZIG="$ROOT/.toolchains/zig-x86_64-linux-0.15.2/zig"
 export RUSTUP_HOME="$ROOT/.rustup"
 export CARGO_HOME="$ROOT/.cargo-home"

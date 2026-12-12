@@ -1,0 +1,68 @@
+aspect: aspect_interaction
+version: 1
+commands:
+- id: interaction.check
+  entrypoint: tools/check_aspects.py
+  preconditions:
+  - catalog.loaded
+  effects:
+  - edges.valid
+  tests:
+  - tests/test_aspect_interaction.py
+- id: interaction.correlate
+  entrypoint: tools/agent_context.py
+  preconditions:
+  - edges.valid
+  effects:
+  - correlation.reported
+  tests:
+  - tests/test_aspect_interaction.py
+state_machines:
+- id: interaction
+  initial: unchecked
+  states:
+  - unchecked
+  - valid
+  - violation
+  transitions:
+  - id: I1
+    from: unchecked
+    to: valid
+    event: graph.valid
+    tests:
+    - tests/test_aspect_interaction.py
+  - id: I2
+    from: unchecked
+    to: violation
+    event: graph.cycle
+    tests:
+    - tests/test_aspect_interaction.py
+invariants:
+- id: explicit-influence
+  statement: all cross-aspect imports are declared
+  enforcement: check_aspects
+  tests:
+  - tests/test_aspect_interaction.py
+- id: dependency-acyclic
+  statement: depends_on has no cycle
+  enforcement: graph test
+  tests:
+  - tests/test_aspect_interaction.py
+- id: overlap-bounded
+  statement: file overlap is deliberate and documented
+  enforcement: overlap test
+  tests:
+  - tests/test_aspect_interaction.py
+- id: hidden-coupling-visible
+  statement: events/global state/env/DB couplings are named
+  enforcement: catalog review
+  tests:
+  - tests/test_aspect_interaction.py
+events:
+- id: aspect.graph.checked
+  producer: check_aspects
+  consumers:
+  - audit
+  ordering: per-run
+  tests:
+  - tests/test_aspect_interaction.py

@@ -9,6 +9,18 @@ scope:
   - dds_web/templates/**/*.html
   - tools/**/*.py
   - deploy/**/*
+  - tools/dwg_extract/**/*.rs
+  - tools/dwg_extract/Cargo.toml
+  - tools/dwg_extract/Cargo.lock
+  - tools/dwg_extract/build-windows.sh
+  - tools/dwg_extract/build-windows.ps1
+  - tests/**/*.py
+  - tests/js/**/*.mjs
+  - pyproject.toml
+  - architecture/**/*.yaml
+  - AGENTS.md
+  - docs/development.md
+  - tools/target_prepare_windows.ps1
   exclude:
   - '**/__pycache__/**'
   - '**/*.bundle.js'
@@ -130,14 +142,34 @@ ownership:
     - web_ui_shell
   - - tools/dds_release.py
     - release_deploy
-  - - tools/target_prepare_windows.ps1
-    - release_deploy
   - - tools/dds_backup_job.py
     - backup_restore
   - - tools/**/*.py
     - platform_tooling
+  - - tools/dwg_extract/**/*.rs
+    - rust_code_quality
+  - - tools/dwg_extract/Cargo.toml
+    - rust_code_quality
+  - - tools/dwg_extract/Cargo.lock
+    - rust_code_quality
+  - - tools/dwg_extract/build-windows.sh
+    - zig_code_quality
+  - - tools/dwg_extract/build-windows.ps1
+    - zig_code_quality
+  - - tools/target_prepare_windows.ps1
+    - target_platform
   - - deploy/**/*
-    - release_deploy
+    - target_platform
+  - - tests/**/*.py
+    - test_quality
+  - - tests/js/**/*.mjs
+    - test_quality
+  - - architecture/**/*.yaml
+    - aspect_interaction
+  - - AGENTS.md
+    - context_strategy
+  - - docs/development.md
+    - context_strategy
 aspects:
 - id: startup_lifecycle
   title: Startup, recovery and shutdown
@@ -200,7 +232,6 @@ aspects:
     - tests/test_bootstrap_lifecycle.py
   depends_on:
   - database_storage
-  - observability
   influences:
   - auth_access
   - backup_restore
@@ -209,6 +240,11 @@ aspects:
   - scan_indexing
   - supervisor_control
   - web_ui_shell
+  - observability
+  - async_runtime
+  - feedback_observability
+  - security_surface
+  - concurrency_locks
   behavior: architecture/behavior/startup_lifecycle.yaml
 - id: supervisor_control
   title: Supervisor and maintenance UI
@@ -259,7 +295,13 @@ aspects:
   depends_on:
   - backup_restore
   - startup_lifecycle
-  influences: []
+  influences:
+  - web_ui_shell
+  - network_transport
+  - security_surface
+  - feedback_observability
+  - ui_experience
+  - ui_optimization
   behavior: architecture/behavior/supervisor_control.yaml
 - id: backup_restore
   title: Database backup and restore
@@ -317,7 +359,6 @@ aspects:
     - tests/test_db_recovery.py
   depends_on:
   - database_storage
-  - supervisor_control
   influences:
   - auth_access
   - domain_contracts
@@ -325,6 +366,12 @@ aspects:
   - release_deploy
   - startup_lifecycle
   - web_ui_shell
+  - supervisor_control
+  - database_storage
+  - concurrency_locks
+  - architecture_unification
+  - feedback_observability
+  - platform_tooling
   behavior: architecture/behavior/backup_restore.yaml
 - id: database_storage
   title: Database schema and repositories
@@ -358,6 +405,12 @@ aspects:
   influences:
   - backup_restore
   - platform_shared
+  - database_queries
+  - architecture_unification
+  - database_storage
+  - scan_indexing
+  - domain_contracts
+  - documents_preview
   behavior: architecture/behavior/database_storage.yaml
 - id: scan_indexing
   title: Scan and index pipeline
@@ -422,6 +475,12 @@ aspects:
   - platform_shared
   - startup_lifecycle
   - web_ui_shell
+  - database_storage
+  - database_queries
+  - architecture_unification
+  - scan_indexing
+  - usage_scenarios
+  - search_retrieval
   behavior: architecture/behavior/scan_indexing.yaml
 - id: search_retrieval
   title: Search and retrieval
@@ -459,6 +518,12 @@ aspects:
   influences:
   - platform_shared
   - web_ui_shell
+  - scan_indexing
+  - domain_contracts
+  - architecture_unification
+  - database_queries
+  - ui_experience
+  - ui_optimization
   behavior: architecture/behavior/search_retrieval.yaml
 - id: documents_preview
   title: Documents and preview
@@ -497,6 +562,10 @@ aspects:
   - domain_contracts
   - platform_shared
   - web_ui_shell
+  - database_storage
+  - architecture_unification
+  - ui_experience
+  - ui_optimization
   behavior: architecture/behavior/documents_preview.yaml
 - id: dwg_viewer
   title: DWG sidecar and viewer
@@ -532,6 +601,10 @@ aspects:
   - domain_contracts
   - platform_shared
   - web_ui_shell
+  - dwg_quality
+  - architecture_unification
+  - ui_experience
+  - ui_optimization
   behavior: architecture/behavior/dwg_viewer.yaml
 - id: auth_access
   title: Authentication and authorization
@@ -555,11 +628,12 @@ aspects:
     checks:
     - tests/test_auth*.py
     - tests/test_api_auth.py
-  depends_on:
-  - web_ui_shell
+  depends_on: []
   influences:
   - domain_contracts
   - platform_shared
+  - web_ui_shell
+  - security_surface
   behavior: architecture/behavior/auth_access.yaml
 - id: web_ui_shell
   title: Web shell and UI
@@ -597,6 +671,21 @@ aspects:
   - platform_shared
   - scan_indexing
   - search_retrieval
+  - startup_lifecycle
+  - async_runtime
+  - observability
+  - feedback_observability
+  - security_surface
+  - concurrency_locks
+  - supervisor_control
+  - network_transport
+  - ui_experience
+  - ui_optimization
+  - usage_scenarios
+  - dwg_quality
+  - auth_access
+  - architecture_unification
+  - release_deploy
   behavior: architecture/behavior/web_ui_shell.yaml
 - id: observability
   title: Observability and runtime health
@@ -635,6 +724,10 @@ aspects:
   - platform_shared
   - supervisor_control
   - web_ui_shell
+  - startup_lifecycle
+  - feedback_observability
+  - network_transport
+  - usage_scenarios
   behavior: architecture/behavior/observability.yaml
 - id: release_deploy
   title: Release and deployment
@@ -669,6 +762,9 @@ aspects:
   - backup_restore
   - domain_contracts
   - platform_shared
+  - platform_tooling
+  - web_ui_shell
+  - target_platform
   behavior: architecture/behavior/release_deploy.yaml
 - id: platform_tooling
   title: Platform tooling and governance
@@ -698,6 +794,8 @@ aspects:
   - search_retrieval
   - startup_lifecycle
   - web_ui_shell
+  - aspect_interaction
+  - test_quality
   behavior: architecture/behavior/platform_tooling.yaml
 - id: domain_contracts
   title: Domain contracts
@@ -719,7 +817,16 @@ aspects:
     checks:
     - tests/test_architecture_rules.py
   depends_on: []
-  influences: []
+  influences:
+  - backup_restore
+  - architecture_unification
+  - database_storage
+  - database_queries
+  - scan_indexing
+  - documents_preview
+  - search_retrieval
+  - dwg_viewer
+  - dwg_quality
   behavior: architecture/behavior/domain_contracts.yaml
 - id: platform_shared
   title: Shared application and infrastructure utilities
@@ -749,6 +856,16 @@ aspects:
   influences:
   - scan_indexing
   - search_retrieval
+  - backup_restore
+  - database_storage
+  - concurrency_locks
+  - database_queries
+  - architecture_unification
+  - documents_preview
+  - dwg_viewer
+  - dwg_quality
+  - observability
+  - async_runtime
   behavior: architecture/behavior/platform_shared.yaml
 - id: network_transport
   title: Client/server network transport
@@ -791,6 +908,12 @@ aspects:
   - platform_shared
   - startup_lifecycle
   - web_ui_shell
+  - supervisor_control
+  - security_surface
+  - observability
+  - usage_scenarios
+  - ui_experience
+  - ui_optimization
   behavior: architecture/behavior/network_transport.yaml
 - id: async_runtime
   title: Synchronous/asynchronous runtime
@@ -835,6 +958,7 @@ aspects:
   - scan_indexing
   - supervisor_control
   - web_ui_shell
+  - startup_lifecycle
   behavior: architecture/behavior/async_runtime.yaml
 - id: feedback_observability
   title: Feedback across all operating states
@@ -874,6 +998,14 @@ aspects:
   - network_transport
   - async_runtime
   behavior: architecture/behavior/feedback_observability.yaml
+  influences:
+  - startup_lifecycle
+  - web_ui_shell
+  - observability
+  - supervisor_control
+  - ui_experience
+  - ui_optimization
+  - backup_restore
 - id: concurrency_locks
   title: Mutual exclusion and locks
   summary: Maintenance lock, scan ownership/lease, leader election, cache concurrency
@@ -910,6 +1042,9 @@ aspects:
   influences:
   - domain_contracts
   - platform_shared
+  - startup_lifecycle
+  - web_ui_shell
+  - backup_restore
   behavior: architecture/behavior/concurrency_locks.yaml
 - id: database_queries
   title: Database schema, tables and queries
@@ -946,6 +1081,10 @@ aspects:
   influences:
   - domain_contracts
   - platform_shared
+  - database_storage
+  - architecture_unification
+  - scan_indexing
+  - search_retrieval
   behavior: architecture/behavior/database_queries.yaml
 - id: security_surface
   title: Security surface
@@ -990,6 +1129,8 @@ aspects:
   - startup_lifecycle
   - supervisor_control
   - web_ui_shell
+  - network_transport
+  - auth_access
   behavior: architecture/behavior/security_surface.yaml
 - id: ui_experience
   title: UI consistency and user experience
@@ -1020,6 +1161,17 @@ aspects:
   - web_ui_shell
   - feedback_observability
   behavior: architecture/behavior/ui_experience.yaml
+  influences:
+  - supervisor_control
+  - web_ui_shell
+  - feedback_observability
+  - ui_optimization
+  - search_retrieval
+  - documents_preview
+  - dwg_viewer
+  - dwg_quality
+  - usage_scenarios
+  - network_transport
 - id: dwg_quality
   title: DWG reader completeness and quality
   summary: DWG sidecar/scene coverage, geometry correctness, cache, underlay and visual
@@ -1057,6 +1209,11 @@ aspects:
   - domain_contracts
   - platform_shared
   - web_ui_shell
+  - dwg_viewer
+  - architecture_unification
+  - ui_experience
+  - ui_optimization
+  - rust_code_quality
   behavior: architecture/behavior/dwg_quality.yaml
 - id: usage_scenarios
   title: Admin and user use scenarios
@@ -1100,6 +1257,10 @@ aspects:
   - startup_lifecycle
   - supervisor_control
   - web_ui_shell
+  - scan_indexing
+  - network_transport
+  - ui_experience
+  - ui_optimization
   behavior: architecture/behavior/usage_scenarios.yaml
 - id: architecture_unification
   title: Architecture, interfaces and models
@@ -1149,4 +1310,327 @@ aspects:
   - scan_indexing
   - search_retrieval
   - web_ui_shell
+  - domain_contracts
+  - database_storage
+  - database_queries
+  - dwg_quality
   behavior: architecture/behavior/architecture_unification.yaml
+- id: rust_code_quality
+  title: Rust sidecar quality
+  summary: Rust DWG sidecar source, Cargo profiles, unsafe/error handling, clippy
+    and cross-build reproducibility.
+  entrypoints:
+  - tools/dwg_extract/src/main.rs
+  files:
+  - tools/dwg_extract/src/**/*.rs
+  - tools/dwg_extract/Cargo.toml
+  - tools/dwg_extract/Cargo.lock
+  tests:
+  - tests/test_sidecar_hash_consistency.py
+  - tests/test_dwg_contract.py
+  invariants:
+  - id: rust-clippy-clean
+    statement: Rust sidecar passes clippy with warnings denied
+    checks:
+    - tools/dwg_extract/Cargo.toml
+  - id: rust-error-contract
+    statement: Rust sidecar errors are classified and never abort the process
+    checks:
+    - tests/test_dwg_contract.py
+  - id: rust-release-profile
+    statement: release profile matches documented LTO/strip/panic settings
+    checks:
+    - tools/dwg_extract/Cargo.toml
+  depends_on:
+  - dwg_viewer
+  - dwg_quality
+  behavior: architecture/behavior/rust_code_quality.yaml
+  influences:
+  - dwg_quality
+- id: zig_code_quality
+  title: Zig toolchain and linker quality
+  summary: Zig-based Windows linker/toolchain reproducibility and build-script hygiene.
+    Zed editor configuration is absent; this aspect covers the actual Zig toolchain.
+  entrypoints:
+  - tools/dwg_extract/build-windows.sh
+  files:
+  - tools/dwg_extract/build-windows.sh
+  - tools/dwg_extract/build-windows.ps1
+  tests:
+  - tests/test_sidecar_hash_consistency.py
+  - tests/test_windows_scripts.py
+  invariants:
+  - id: zig-pinned
+    statement: Zig version and paths are pinned by the build script
+    checks:
+    - tools/dwg_extract/build-windows.sh
+  - id: build-fail-closed
+    statement: missing Zig/toolchain fails before cargo build
+    checks:
+    - tests/test_sidecar_hash_consistency.py
+  depends_on:
+  - rust_code_quality
+  behavior: architecture/behavior/zig_code_quality.yaml
+- id: target_platform
+  title: Target platform specifics
+  summary: Windows/Linux deployment, path/ACL/PE, service, proxy and target bundle
+    compatibility.
+  entrypoints:
+  - tools/target_prepare_windows.ps1
+  - deploy/windows/install.ps1
+  files:
+  - deploy/**/*
+  - tools/target_prepare_windows.ps1
+  tests:
+  - tests/test_windows_scripts.py
+  - tests/test_phaseF_reproducibility.py
+  - tests/test_release_clean_install.py
+  invariants:
+  - id: windows-portable
+    statement: Windows scripts avoid POSIX-only assumptions and verify PE/ACL
+    checks:
+    - tests/test_windows_scripts.py
+  - id: target-hash-current
+    statement: target release and sidecar hashes match artifacts
+    checks:
+    - tests/test_sidecar_hash_consistency.py
+  - id: target-bundle
+    statement: release has a verified target bundle
+    checks:
+    - tests/test_release_clean_install.py
+  depends_on:
+  - release_deploy
+  - rust_code_quality
+  - zig_code_quality
+  behavior: architecture/behavior/target_platform.yaml
+  influences:
+  - release_deploy
+- id: test_quality
+  title: Test completeness, coverage and strategy
+  summary: Test strategy, coverage gates, duplication/optimization, test traceability
+    and fast/full split.
+  entrypoints:
+  - tests/conftest.py
+  - pyproject.toml
+  files:
+  - tests/**/*.py
+  - tests/js/**/*.mjs
+  - pyproject.toml
+  - tools/check_coverage_gate.py
+  tests:
+  - tests/test_behavior_catalog.py
+  - tests/test_aspect_ownership_semantics.py
+  - tests/test_architecture_rules.py
+  invariants:
+  - id: coverage-gate
+    statement: line/branch coverage gates are enforced and above threshold
+    checks:
+    - tools/check_coverage_gate.py
+  - id: test-traceability
+    statement: every test file is owned by an aspect
+    checks:
+    - tests/test_aspect_ownership_semantics.py
+  - id: test-strategy
+    statement: unit, integration, JS, smoke and Rust tests have explicit tiers
+    checks:
+    - pyproject.toml
+  depends_on:
+  - platform_tooling
+  - release_deploy
+  behavior: architecture/behavior/test_quality.yaml
+  influences:
+  - auth_access
+  - backup_restore
+  - database_storage
+  - documents_preview
+  - domain_contracts
+  - dwg_viewer
+  - observability
+  - platform_shared
+  - scan_indexing
+  - search_retrieval
+  - startup_lifecycle
+  - supervisor_control
+  - web_ui_shell
+  - platform_tooling
+- id: ui_optimization
+  title: Interface optimization and access unification
+  summary: Unified navigation, discoverability, minimal steps, reusable controls,
+    keyboard/accessibility and functional density.
+  entrypoints:
+  - dds_web/templates/main.html
+  - dds_web/static/js/app_ui.js
+  files:
+  - dds_web/templates/**/*.html
+  - dds_web/static/js/**/*.js
+  - dds_web/static/css/**/*.css
+  tests:
+  - tests/smoke/**/*.py
+  - tests/js/**/*.mjs
+  - tests/test_frontend_*.py
+  invariants:
+  - id: single-entry-nav
+    statement: each capability has one primary navigation path
+    checks:
+    - tests/smoke/test_ui_appearance.py
+  - id: control-label-state
+    statement: controls have accessible labels and stateful aria state
+    checks:
+    - tests/js/**/*.mjs
+  - id: keyboard-access
+    statement: primary workflows are keyboard reachable
+    checks:
+    - tests/smoke/test_p2_ux.py
+  depends_on:
+  - ui_experience
+  - web_ui_shell
+  - usage_scenarios
+  behavior: architecture/behavior/ui_optimization.yaml
+  influences:
+  - supervisor_control
+  - web_ui_shell
+  - feedback_observability
+  - ui_experience
+  - search_retrieval
+  - documents_preview
+  - dwg_viewer
+  - dwg_quality
+  - usage_scenarios
+  - network_transport
+- id: aspect_interaction
+  title: Aspect interaction and correlation
+  summary: Explicit and hidden aspect influence, dependency direction, overlap/correlation,
+    cycles and event/global-state coupling.
+  entrypoints:
+  - tools/check_aspects.py
+  - architecture/aspects.yaml
+  files:
+  - architecture/**/*.yaml
+  - tools/check_aspects.py
+  - tools/check_behavior.py
+  - tools/agent_context.py
+  tests:
+  - tests/test_aspect_interaction.py
+  - tests/test_aspect_catalog.py
+  - tests/test_behavior_catalog.py
+  - tests/test_aspect_ownership_semantics.py
+  invariants:
+  - id: explicit-influence
+    statement: every cross-aspect import is declared in depends_on/influences
+    checks:
+    - tests/test_aspect_interaction.py
+  - id: dependency-acyclic
+    statement: depends_on graph has no cycles
+    checks:
+    - tests/test_aspect_interaction.py
+  - id: no-hidden-global-coupling
+    statement: dynamic/global/event couplings are explicitly documented or forbidden
+    checks:
+    - architecture/aspects.yaml
+  - id: overlap-bounded
+    statement: file overlap between aspects is intentional and small
+    checks:
+    - tests/test_aspect_catalog.py
+  depends_on:
+  - architecture_unification
+  - platform_tooling
+  influences:
+  - architecture_unification
+  - async_runtime
+  - auth_access
+  - backup_restore
+  - concurrency_locks
+  - database_queries
+  - database_storage
+  - documents_preview
+  - domain_contracts
+  - dwg_quality
+  - dwg_viewer
+  - feedback_observability
+  - network_transport
+  - observability
+  - platform_shared
+  - platform_tooling
+  - release_deploy
+  - rust_code_quality
+  - scan_indexing
+  - search_retrieval
+  - security_surface
+  - startup_lifecycle
+  - supervisor_control
+  - target_platform
+  - test_quality
+  - ui_experience
+  - ui_optimization
+  - usage_scenarios
+  - web_ui_shell
+  - zig_code_quality
+  behavior: architecture/behavior/aspect_interaction.yaml
+- id: context_strategy
+  title: Context strategy and token economy
+  summary: 'Bounded context packs, progressive disclosure, handoff/compaction and
+    token-budget rules for agent work. Meta-aspect: does not affect the target program.'
+  meta: true
+  entrypoints:
+  - tools/agent_context.py
+  - AGENTS.md
+  files:
+  - tools/agent_context.py
+  - AGENTS.md
+  - docs/development.md
+  tests:
+  - tests/test_agent_context_budget.py
+  - tests/test_behavior_catalog.py
+  invariants:
+  - id: context-bounded
+    statement: one aspect pack stays below the token/char budget
+    checks:
+    - tests/test_agent_context_budget.py
+  - id: progressive-disclosure
+    statement: pack references files instead of dumping their contents
+    checks:
+    - tests/test_agent_context_budget.py
+  - id: meta-no-runtime-coupling
+    statement: context strategy does not import runtime layers
+    checks:
+    - tests/test_agent_context_budget.py
+  - id: handoff-compaction
+    statement: long work has an explicit checkpoint/handoff format
+    checks:
+    - docs/development.md
+  depends_on:
+  - aspect_interaction
+  - platform_tooling
+  influences:
+  - architecture_unification
+  - aspect_interaction
+  - async_runtime
+  - auth_access
+  - backup_restore
+  - concurrency_locks
+  - database_queries
+  - database_storage
+  - documents_preview
+  - domain_contracts
+  - dwg_quality
+  - dwg_viewer
+  - feedback_observability
+  - network_transport
+  - observability
+  - platform_shared
+  - platform_tooling
+  - release_deploy
+  - rust_code_quality
+  - scan_indexing
+  - search_retrieval
+  - security_surface
+  - startup_lifecycle
+  - supervisor_control
+  - target_platform
+  - test_quality
+  - ui_experience
+  - ui_optimization
+  - usage_scenarios
+  - web_ui_shell
+  - zig_code_quality
+  behavior: architecture/behavior/context_strategy.yaml

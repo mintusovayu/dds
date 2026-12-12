@@ -12,10 +12,16 @@ from tools.check_behavior import load_all, main
 def test_behavior_contracts_are_valid_and_required() -> None:
     contracts, errors = load_all()
     assert not errors, errors
-    assert len(contracts) == 25
-    assert {"backup_restore", "startup_lifecycle", "supervisor_control", "scan_indexing"} <= set(
-        contracts
-    )
+    assert len(contracts) == 32
+    assert {
+        "backup_restore",
+        "startup_lifecycle",
+        "supervisor_control",
+        "scan_indexing",
+        "rust_code_quality",
+        "zig_code_quality",
+        "target_platform",
+    } <= set(contracts)
     for contract in contracts.values():
         assert contract["invariants"]
         assert any(contract.get(key) for key in ("commands", "state_machines", "conditions"))

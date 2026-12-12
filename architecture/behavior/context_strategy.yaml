@@ -1,0 +1,63 @@
+aspect: context_strategy
+version: 1
+commands:
+- id: context.build
+  entrypoint: tools/agent_context.py
+  preconditions:
+  - aspect.valid
+  effects:
+  - context.pack
+  tests:
+  - tests/test_agent_context_budget.py
+- id: context.compact
+  entrypoint: AGENTS.md
+  preconditions:
+  - work.long
+  effects:
+  - context.reset
+  tests:
+  - tests/test_agent_context_budget.py
+state_machines:
+- id: context
+  initial: fresh
+  states:
+  - fresh
+  - packed
+  - compacted
+  transitions:
+  - id: C1
+    from: fresh
+    to: packed
+    event: context.build
+    tests:
+    - tests/test_agent_context_budget.py
+  - id: C2
+    from: packed
+    to: compacted
+    event: context.compact
+    tests:
+    - tests/test_agent_context_budget.py
+invariants:
+- id: context-bounded
+  statement: pack <= 20k chars
+  enforcement: budget test
+  tests:
+  - tests/test_agent_context_budget.py
+- id: meta-no-runtime-coupling
+  statement: agent_context imports no runtime layer
+  enforcement: AST test
+  tests:
+  - tests/test_agent_context_budget.py
+- id: progressive-disclosure
+  statement: pack lists files, not source text
+  enforcement: test
+  tests:
+  - tests/test_agent_context_budget.py
+events:
+- id: context.built
+  producer: agent_context
+  consumers:
+  - agent
+  ordering: per-task
+  tests:
+  - tests/test_agent_context_budget.py

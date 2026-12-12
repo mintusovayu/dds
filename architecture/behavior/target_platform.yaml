@@ -1,0 +1,87 @@
+aspect: target_platform
+version: 1
+commands:
+- id: target.deploy
+  entrypoint: tools/target_prepare_windows.ps1
+  preconditions:
+  - release.verified
+  - sidecar.verified
+  - target.reachable
+  effects:
+  - runtime.deployed
+  tests:
+  - tests/test_windows_scripts.py
+- id: target.install
+  entrypoint: deploy/windows/install.ps1
+  preconditions:
+  - release.verified
+  effects:
+  - runtime.installed
+  tests:
+  - tests/test_release_clean_install.py
+state_machines:
+- id: target
+  initial: unprepared
+  states:
+  - unprepared
+  - prepared
+  - running
+  - failed
+  transitions:
+  - id: TP1
+    from: unprepared
+    to: prepared
+    event: target.prepare
+    tests:
+    - tests/test_windows_scripts.py
+  - id: TP2
+    from: prepared
+    to: running
+    event: target.start
+    tests:
+    - tests/test_phaseF_reproducibility.py
+  - id: TP3
+    from: prepared
+    to: failed
+    event: target.error
+    tests:
+    - tests/test_windows_scripts.py
+invariants:
+- id: windows-portable
+  statement: Windows scripts and paths are portable
+  enforcement: PS strict mode + tests
+  tests:
+  - tests/test_windows_scripts.py
+- id: target-hash-current
+  statement: target release and sidecar hashes match artifacts
+  enforcement: Expected*Sha256
+  tests:
+  - tests/test_sidecar_hash_consistency.py
+- id: target-bundle
+  statement: release has a verified target bundle
+  enforcement: unzip -t
+  tests:
+  - tests/test_target_bundle.py
+conditions:
+- id: target.mode
+  table:
+  - os: windows
+    mode: service
+    result: allow
+  - os: windows
+    mode: task
+    result: allow
+  - os: linux
+    mode: systemd
+    result: allow
+  - os: linux
+    mode: windows-service
+    result: deny
+events:
+- id: target.deployed
+  producer: target_prepare
+  consumers:
+  - release_deploy
+  ordering: per-release
+  tests:
+  - tests/test_windows_scripts.py
