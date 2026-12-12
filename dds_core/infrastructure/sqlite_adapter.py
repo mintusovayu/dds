@@ -303,9 +303,7 @@ class SQLiteAdapter:
         finally:
             self._read_pool.release_read(conn)
 
-    def iter_rows(
-        self, query: str, params: tuple = (), batch_size: int = 1000
-    ) -> Iterator[tuple]:
+    def iter_rows(self, query: str, params: tuple = (), batch_size: int = 1000) -> Iterator[tuple]:
         """Потоково читает строки запроса без ``fetchall()``.
 
         Соединение удерживается до исчерпания генератора, затем
@@ -666,6 +664,10 @@ class SQLiteAdapter:
         Метод идемпотентен.
         """
         if self._write_connection is not None:
+            try:
+                self._write_connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.Error:
+                pass
             try:
                 self._write_connection.close()
             except sqlite3.Error:

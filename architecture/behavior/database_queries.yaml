@@ -67,6 +67,11 @@ invariants:
   enforcement: schema_indexes
   tests:
   - tests/test_database_redundant_index.py
+- id: wal-checkpoint-on-close
+  statement: closing an adapter truncates a checkpointed WAL
+  enforcement: close_checkpoint
+  tests:
+  - tests/test_wal_checkpoint_on_close.py
 events:
 - id: query.slow
   producer: db_query
