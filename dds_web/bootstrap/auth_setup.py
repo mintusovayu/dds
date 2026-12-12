@@ -70,7 +70,9 @@ def create_auth_service(
     2. ``DDS_USER_<NAME>_PASSWORD_HASH`` +
        ``DDS_USER_<NAME>_PASSWORD_SALT`` — готовый хеш и соль
        (PBKDF2-HMAC-SHA256, 64 hex-символа).
-    3. Поле ``password`` в ``config.json`` — только для локальной
+    3. Поля ``password_hash`` + ``salt`` в ``config.json`` — для
+       установщиков, которые не должны хранить открытый пароль.
+    4. Поле ``password`` в ``config.json`` — только для локальной
        разработки.
 
     Перед загрузкой пользователей проверяется коллизия env-имён:
@@ -166,6 +168,12 @@ def create_auth_service(
                     f"из env {_env_var_name(username, 'PASSWORD_HASH')}."
                 )
             else:
+                config_hash = str(user_data.get("password_hash") or "")
+                config_salt = str(user_data.get("salt") or "")
+                if config_hash and config_salt:
+                    auth_service.add_user_with_hash(username, config_hash, config_salt, role)
+                    print(f"INFO:     Хеш пароля пользователя '{username}' получен из config.json.")
+                    continue
                 password = user_data.get("password", "")
                 if not password:
                     print(

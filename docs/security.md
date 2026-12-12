@@ -130,6 +130,8 @@ Secure — при HTTPS/доверенном X-Forwarded-Proto
 ## Секреты
 
 - `config.json` не включать в release;
+- установщики записывают `password_hash` + `salt`, а не открытый
+  `password`; ручной `password` допустим только для локальной разработки;
 - пароли — через env `DDS_USER_<NAME>_PASSWORD` или
   `_PASSWORD_HASH`/`_PASSWORD_SALT`;
 - `config.json` и `dds_base` — права только сервисной учётки;

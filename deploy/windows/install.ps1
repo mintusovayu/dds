@@ -57,6 +57,21 @@ param(
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
+
+function Get-PasswordHash {
+    param([string]$Password)
+    $saltBytes = New-Object byte[] 16
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($saltBytes) } finally { $rng.Dispose() }
+    $salt = (($saltBytes | ForEach-Object { $_.ToString('x2') }) -join '')
+    $derive = [Security.Cryptography.Rfc2898DeriveBytes]::new(
+        $Password, $saltBytes, 100000,
+        [Security.Cryptography.HashAlgorithmName]::SHA256)
+    try { $hashBytes = $derive.GetBytes(32) } finally { $derive.Dispose() }
+    $hash = (($hashBytes | ForEach-Object { $_.ToString('x2') }) -join '')
+    return [pscustomobject]@{ Hash = $hash; Salt = $salt }
+}
+
 function Fail {
     param([string]$Text)
     throw $Text
@@ -193,7 +208,11 @@ try {
         $AdminPassword = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N').Substring(0, 8)
     }
     if ($null -ne $config.PSObject.Properties['auth'] -and $null -ne $config.auth.users -and @($config.auth.users).Count -gt 0) {
-        $config.auth.users[0].password = $AdminPassword
+        $hashed = Get-PasswordHash $AdminPassword
+        $user = $config.auth.users[0]
+        $user | Add-Member -NotePropertyName password_hash -NotePropertyValue $hashed.Hash -Force
+        $user | Add-Member -NotePropertyName salt -NotePropertyValue $hashed.Salt -Force
+        if ($null -ne $user.PSObject.Properties['password']) { $user.PSObject.Properties.Remove('password') }
     } else {
         Fail 'config.json.example has no auth.users[0] entry'
     }

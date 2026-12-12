@@ -88,6 +88,12 @@ invariants:
   enforcement: install_messages
   tests:
   - tests/test_windows_scripts.py
+- id: no-plaintext-config-secret
+  statement: installers persist PBKDF2 hash/salt instead of a plaintext password
+  enforcement: config_hash_flow
+  tests:
+  - tests/test_auth_config_hash.py
+  - tests/test_windows_scripts.py
 events:
 - id: release.verified
   producer: release_manager
