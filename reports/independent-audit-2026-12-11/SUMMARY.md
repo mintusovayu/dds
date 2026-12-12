@@ -379,3 +379,10 @@
 - Индексный доступ в `DocumentCardQuery` сохранён.
 - Full pytest: **1808 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.35% line / 68.75% branch**.
+
+## Batched remaining schema indexes (round 37)
+
+- Все core DDL-индексы (включая tag/family/editable/suggestion)
+  собираются в один `execute_write_many` вместо отдельных транзакций.
+- Full pytest: **1808 passed, 4 skipped, 8 warnings**.
+- Coverage: **80.35% line / 68.74% branch**.

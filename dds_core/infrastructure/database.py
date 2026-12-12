@@ -1241,15 +1241,16 @@ class DatabaseManager:
         """
         self._db.ensure_table("schema_version", _SCHEMA_VERSION_TABLE)
         self._db.ensure_table("documents", _SCHEMA_DOCUMENTS)
+        index_sqls: list[str] = []
         ensure_document_indexes(self._db, _SCHEMA_DOCUMENTS_BASENAME_NOCASE_INDEX)
         document_columns = {str(row[1]) for row in self._db.execute("PRAGMA table_info(documents)")}
         if "building_object_code" in document_columns:
-            self._db.execute_write(_SCHEMA_DOCUMENTS_BUILDING_OBJECT_CODE_INDEX)
+            index_sqls.append(_SCHEMA_DOCUMENTS_BUILDING_OBJECT_CODE_INDEX)
         self._db.ensure_table("module_registry", _SCHEMA_MODULE_REGISTRY)
         self._db.ensure_table("scan_state", _SCHEMA_SCAN_STATE)
         scan_columns = {str(row[1]) for row in self._db.execute("PRAGMA table_info(scan_state)")}
         if "heartbeat_at" in scan_columns:
-            self._db.execute_write(_SCHEMA_SCAN_STATE_HEARTBEAT_INDEX)
+            index_sqls.append(_SCHEMA_SCAN_STATE_HEARTBEAT_INDEX)
 
         # Определяем текущую версию схемы до создания таблиц, которые
         # появились в поздних миграциях. Иначе ensure_table создаст
@@ -1258,27 +1259,26 @@ class DatabaseManager:
         existing = self._db.execute("SELECT MAX(version) FROM schema_version")
         current_version = existing[0][0] if existing and existing[0][0] else 0
         if current_version == 0 or current_version >= 37:
-            self._db.execute_write(_SCHEMA_DOCUMENTS_LAST_MODIFIED_INDEX)
+            index_sqls.append(_SCHEMA_DOCUMENTS_LAST_MODIFIED_INDEX)
 
         if current_version == 0 or current_version >= 7:
             self._db.ensure_table("scan_errors", _SCHEMA_SCAN_ERRORS)
-            self._db.execute_write(_SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX)
+            index_sqls.append(_SCHEMA_SCAN_ERRORS_SCAN_ID_INDEX)
         if current_version == 0 or current_version >= 8:
             self._db.ensure_table("page_text", _SCHEMA_PAGE_TEXT)
         if current_version == 0 or current_version >= 9:
             self._db.ensure_table("scan_metrics", _SCHEMA_SCAN_METRICS)
-            self._db.execute_write(_SCHEMA_SCAN_METRICS_SCAN_ID_INDEX)
+            index_sqls.append(_SCHEMA_SCAN_METRICS_SCAN_ID_INDEX)
         if current_version == 0 or current_version >= 11:
             self._db.ensure_table("document_identifiers", _SCHEMA_DOCUMENT_IDENTIFIERS)
-            self._db.execute_write(_SCHEMA_DOCUMENT_IDENTIFIERS_SKELETON_INDEX)
-            self._db.execute_write(_SCHEMA_DOCUMENT_IDENTIFIERS_DOC_INDEX)
+            index_sqls.append(_SCHEMA_DOCUMENT_IDENTIFIERS_SKELETON_INDEX)
+            index_sqls.append(_SCHEMA_DOCUMENT_IDENTIFIERS_DOC_INDEX)
             self._db.ensure_table("identifier_fts", _SCHEMA_IDENTIFIER_FTS)
         if current_version == 0 or current_version >= 12:
             self._db.ensure_table("document_families", _SCHEMA_DOCUMENT_FAMILIES)
             self._db.ensure_table("document_family_members", _SCHEMA_DOCUMENT_FAMILY_MEMBERS)
             self._db.ensure_table("document_relations", _SCHEMA_DOCUMENT_RELATIONS)
-            for sql in _SCHEMA_DOCUMENT_FAMILY_INDEXES:
-                self._db.execute_write(sql)
+            index_sqls.extend(_SCHEMA_DOCUMENT_FAMILY_INDEXES)
             self._db.ensure_table("tqr_registry_entries", _SCHEMA_TQR_REGISTRY_ENTRIES)
         if current_version == 0 or current_version >= 13:
             self._db.ensure_table("tqr_resolutions", _SCHEMA_TQR_RESOLUTIONS)
@@ -1286,18 +1286,18 @@ class DatabaseManager:
             if current_version != 0:
                 self._db.ensure_table("document_native_files", _SCHEMA_DOCUMENT_NATIVE_FILES)
             self._db.ensure_table("document_editable_files", _SCHEMA_DOCUMENT_EDITABLE_FILES)
-            self._db.execute_write(_SCHEMA_EDITABLE_FILES_PATH_UNIQUE_INDEX)
-            self._db.execute_write(_SCHEMA_EDITABLE_FILES_PRIMARY_INDEX)
+            index_sqls.append(_SCHEMA_EDITABLE_FILES_PATH_UNIQUE_INDEX)
+            index_sqls.append(_SCHEMA_EDITABLE_FILES_PRIMARY_INDEX)
         if 15 <= current_version < 36:
-            self._db.execute_write(_SCHEMA_NATIVE_PATH_UNIQUE_INDEX)
+            index_sqls.append(_SCHEMA_NATIVE_PATH_UNIQUE_INDEX)
         if current_version == 0 or current_version >= 22:
             self._db.ensure_table("suggestion_term", _SCHEMA_SUGGESTION_TERM)
-            self._db.execute_write(_SCHEMA_SUGGESTION_TERM_PREFIX_INDEX)
+            index_sqls.append(_SCHEMA_SUGGESTION_TERM_PREFIX_INDEX)
         if current_version == 0 or current_version >= 23:
             self._db.ensure_table("suggestion_term_context", _SCHEMA_SUGGESTION_TERM_CONTEXT)
-            self._db.execute_write(_SCHEMA_SUGGESTION_TERM_CONTEXT_INDEX)
+            index_sqls.append(_SCHEMA_SUGGESTION_TERM_CONTEXT_INDEX)
             self._db.ensure_table("query_popularity", _SCHEMA_QUERY_POPULARITY)
-            self._db.execute_write(_SCHEMA_QUERY_POPULARITY_INDEX)
+            index_sqls.append(_SCHEMA_QUERY_POPULARITY_INDEX)
         if current_version == 0 or current_version >= 24:
             self._db.ensure_table("suggestion_term_staging", _SCHEMA_SUGGESTION_TERM_STAGING)
             self._db.ensure_table(
@@ -1310,20 +1310,21 @@ class DatabaseManager:
             self._db.ensure_table("tag_relation", _SCHEMA_TAG_RELATION)
             self._db.ensure_table("tag_alias", _SCHEMA_TAG_ALIAS)
             self._db.ensure_table("tag_doc_state", _SCHEMA_TAG_DOC_STATE)
-            for sql in (
-                _SCHEMA_TAG_ENTITY_INDEX,
-                _SCHEMA_TAG_EVIDENCE_INDEX,
-                _SCHEMA_TAG_EVIDENCE_DOC_INDEX,
-                _SCHEMA_TAG_EVIDENCE_TAG_DOC_INDEX,
-                _SCHEMA_TAG_RELATION_SOURCE_INDEX,
-                _SCHEMA_TAG_RELATION_DOC_INDEX,
-                _SCHEMA_TAG_RELATION_TARGET_INDEX,
-                _SCHEMA_TAG_ALIAS_TAG_INDEX,
-            ):
-                self._db.execute_write(sql)
+            index_sqls.extend(
+                (
+                    _SCHEMA_TAG_ENTITY_INDEX,
+                    _SCHEMA_TAG_EVIDENCE_INDEX,
+                    _SCHEMA_TAG_EVIDENCE_DOC_INDEX,
+                    _SCHEMA_TAG_EVIDENCE_TAG_DOC_INDEX,
+                    _SCHEMA_TAG_RELATION_SOURCE_INDEX,
+                    _SCHEMA_TAG_RELATION_DOC_INDEX,
+                    _SCHEMA_TAG_RELATION_TARGET_INDEX,
+                    _SCHEMA_TAG_ALIAS_TAG_INDEX,
+                )
+            )
         if current_version == 0 or current_version >= 19:
             self._db.ensure_table("document_dwg_pdf_links", _SCHEMA_DOCUMENT_DWG_PDF_LINKS)
-            self._db.execute_write(_SCHEMA_DOCUMENT_DWG_PDF_LINKS_INDEX)
+            index_sqls.append(_SCHEMA_DOCUMENT_DWG_PDF_LINKS_INDEX)
         if current_version == 0:
             # Новая база: создаём справочные таблицы с lang
             for sql in self._get_reference_tables_sql(include_lang=True):
@@ -1342,6 +1343,8 @@ class DatabaseManager:
             for trigger_sql in _SCHEMA_NATIVE_VIEW_TRIGGERS:
                 self._db.execute_write(trigger_sql)
         # else: существующая база — справочные таблицы будут созданы/обновлены миграциями
+        if index_sqls:
+            self._db.execute_write_many([(sql, ()) for sql in index_sqls])
 
     def ensure_fts_schema(self) -> None:
         """Создаёт полнотекстовый индекс FTS5, если он не существует.
