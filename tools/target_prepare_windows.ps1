@@ -99,6 +99,8 @@ param(
 
     [int]$Port = 0,
     [string]$DocId = '',
+    [string]$AdminPassword = '',
+    [switch]$SkipDependencies,
     [string]$ExpectedSidecarSha256 = 'dedee6545c870cb946a5b2d1306fe13c2184ae1bc7b2213e93c8c5c93f594198',
     [string]$ExpectedReleaseSha256 = '',
     [switch]$SkipDeploy,
@@ -471,10 +473,8 @@ function Repair-DdsTaskLogRedirect {
                     $newArgs = $newArgs -replace '(?i)\s*2>\s*&1', ''
                     $changed = $true
                 }
-                $actionParams = @{
-                    Execute = $execute
-                    Argument = $newArgs
-                }
+                $actionParams = @{ Execute = $execute }
+                if ($newArgs) { $actionParams.Argument = $newArgs }
                 if ($workingDir) { $actionParams.WorkingDirectory = $workingDir }
                 $actions += New-ScheduledTaskAction @actionParams
             }
@@ -614,13 +614,30 @@ try {
     Assert-Admin
 
     Write-Phase 'Checks'
-    $DdsRoot = (Resolve-Path -LiteralPath $DdsRoot).Path
+    if (Test-Path -LiteralPath $DdsRoot -PathType Container) {
+        $DdsRoot = (Resolve-Path -LiteralPath $DdsRoot).Path
+    } else {
+        $DdsRoot = [IO.Path]::GetFullPath($DdsRoot)
+        New-Item -ItemType Directory -Force -Path $DdsRoot | Out-Null
+        Write-Warn ("DDS root created: {0}" -f $DdsRoot)
+    }
     $CorpusRoot = (Resolve-Path -LiteralPath $CorpusRoot).Path
-
     Assert-Dir $DdsRoot 'DDS root'
     Assert-Dir $CorpusRoot 'Corpus root'
-    Assert-File (Join-Path $DdsRoot 'run.py') 'run.py'
-    Assert-File (Join-Path $DdsRoot 'config.json') 'config.json'
+    $hasRun = Test-Path -LiteralPath (Join-Path $DdsRoot 'run.py') -PathType Leaf
+    $hasConfig = Test-Path -LiteralPath (Join-Path $DdsRoot 'config.json') -PathType Leaf
+    if (-not $hasRun -or -not $hasConfig) {
+        if ($SkipDeploy) {
+            Fail ("clean target requires deployment; missing run.py or config.json in {0}" -f $DdsRoot)
+        }
+        if (-not $ReleaseZip) {
+            Fail 'clean target requires -ReleaseZip'
+        }
+        Write-Warn 'clean installation: previous DDS runtime not found; deploying release'
+    } else {
+        Assert-File (Join-Path $DdsRoot 'run.py') 'run.py'
+        Assert-File (Join-Path $DdsRoot 'config.json') 'config.json'
+    }
 
     $runtime = Resolve-DdsRuntime `
         -Root $DdsRoot `
@@ -695,7 +712,11 @@ try {
         $configPath = Join-Path $DdsRoot 'config.json'
         $ddsAssets = Join-Path $DdsRoot 'dds_assets'
         $ddsTools = Join-Path $DdsRoot 'dds_tools'
+        $ddsBase = Join-Path $DdsRoot 'dds_base'
+        $ddsLogs = Join-Path $DdsRoot 'dds_logs'
+        $ddsModules = Join-Path $DdsRoot 'dds_modules'
         $sidecar = Join-Path $ddsTools 'dwg_extract\bin\dds-dwg-extract.exe'
+        $configCreated = $false
 
         Write-Phase 'Migrate runtime directory names'
         $legacyAssets = Join-Path $DdsRoot 'assets'
@@ -714,7 +735,7 @@ try {
             Move-Item -LiteralPath $legacyTools -Destination $ddsTools -Force
             Write-Ok 'tools -> dds_tools'
         }
-        New-Item -ItemType Directory -Force -Path $ddsAssets, $ddsTools | Out-Null
+        New-Item -ItemType Directory -Force -Path $ddsAssets, $ddsTools, $ddsBase, $ddsLogs, $ddsModules | Out-Null
 
         Write-Phase 'Deploy runtime only'
         $robolog = Join-Path $tempRoot "robocopy.log"
@@ -739,6 +760,13 @@ try {
 
         Copy-Item -LiteralPath (Join-Path $stage 'run.py') -Destination (Join-Path $DdsRoot 'run.py') -Force
         Copy-Item -LiteralPath (Join-Path $stage 'requirements.txt') -Destination (Join-Path $DdsRoot 'requirements.txt') -Force
+        if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
+            $configExample = Join-Path $stage 'config.json.example'
+            Assert-File $configExample 'config.json.example'
+            Copy-Item -LiteralPath $configExample -Destination $configPath -Force
+            $configCreated = $true
+            Write-Warn 'config.json created from example for clean install'
+        }
 
         $ddsToolsBin = Join-Path $ddsTools 'dwg_extract\bin'
         New-Item -ItemType Directory -Force -Path $ddsToolsBin | Out-Null
@@ -763,6 +791,23 @@ try {
 
         Write-Phase 'Update DWG config/env'
         $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+        if ($configCreated) {
+            if ($null -eq $config.PSObject.Properties['dds'] -or $null -eq $config.dds) {
+                Ensure-ConfigProperty $config 'dds' (New-Object PSObject)
+            }
+            Ensure-ConfigProperty $config.dds 'db_path' (Join-Path $ddsBase 'dds_database.db')
+            Ensure-ConfigProperty $config.dds 'rd_directory' $CorpusRoot
+            Ensure-ConfigProperty $config.dds 'modules_directory' $ddsModules
+            Ensure-ConfigProperty $config.dds 'log_directory' $ddsLogs
+            if ($Port -gt 0) { Ensure-ConfigProperty $config.dds 'port' $Port }
+            if ($null -eq $config.PSObject.Properties['auth'] -or $null -eq $config.auth.users -or @($config.auth.users).Count -eq 0) {
+                Fail 'config.json.example has no auth.users[0] entry'
+            }
+            if (-not $AdminPassword) {
+                $AdminPassword = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N').Substring(0, 8)
+            }
+            $config.auth.users[0].password = $AdminPassword
+        }
         if ($null -eq $config.PSObject.Properties['dwg'] -or $null -eq $config.dwg) {
             Ensure-ConfigProperty $config 'dwg' (New-Object PSObject)
         }
@@ -793,12 +838,33 @@ try {
 
         Write-Phase 'Validate config'
         $python = Join-Path $DdsRoot '.venv\Scripts\python.exe'
+        if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+            $py = Get-Command py -ErrorAction SilentlyContinue
+            $pythonArgs = @()
+            if ($null -ne $py) {
+                $launcher = $py.Source
+                $pythonArgs = @('-3')
+            } else {
+                $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
+                if ($null -eq $pythonCmd) { Fail 'Python 3.12+ was not found; install it or pass a venv' }
+                $launcher = $pythonCmd.Source
+            }
+            & $launcher @pythonArgs -m venv (Join-Path $DdsRoot '.venv')
+            if ($LASTEXITCODE -ne 0) { Fail 'python -m venv failed' }
+            if (-not $SkipDependencies) {
+                & $python -m pip install -r (Join-Path $DdsRoot 'requirements.txt')
+                if ($LASTEXITCODE -ne 0) { Fail 'dependency installation failed' }
+            }
+        }
         Assert-File $python 'python venv'
         & $python (Join-Path $DdsRoot 'run.py') '--validate-config' '--config' $configPath
         if ($LASTEXITCODE -ne 0) {
             Fail ("config validation failed with exit code {0}" -f $LASTEXITCODE)
         }
         Write-Ok 'config valid'
+        if ($configCreated -and $AdminPassword) {
+            Write-Warn ("initial admin password: {0}" -f $AdminPassword)
+        }
 
         Write-Phase 'Verify deployed runtime files'
         $bad = @()

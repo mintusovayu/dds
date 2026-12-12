@@ -23,6 +23,7 @@ def test_clean_install_script_creates_runtime_layout() -> None:
         "config.json.example",
         "--validate-config",
         "Remove-Item -LiteralPath $legacyTools",
+        "-m venv",
     ):
         assert fragment in text
 
@@ -47,3 +48,8 @@ def test_target_prepare_handles_trimmed_assets_and_docs() -> None:
     assert "if (Test-Path -LiteralPath (Join-Path $stage 'assets'))" in text
     assert "default_references.json" in text
     assert "dds-<version>.zip" in text
+    assert "previous DDS runtime not found" in text
+    assert "initial admin password" in text
+    assert "clean installation" in text
+    assert "dds_logs" in text
+    assert "configCreated" in text
