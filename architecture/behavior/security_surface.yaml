@@ -71,6 +71,11 @@ invariants:
   enforcement: auto_login_role_gate
   tests:
   - tests/test_admin_auto_login_step_up.py
+- id: internal-ip-header-authenticated
+  statement: X-DDS-Client-IP is accepted from loopback only with the supervisor secret
+  enforcement: supervisor_client_ip_secret
+  tests:
+  - tests/test_security.py
 conditions:
 - id: request.policy
   table:

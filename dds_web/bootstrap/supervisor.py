@@ -11,6 +11,7 @@ from __future__ import annotations
 import collections
 import json
 import os
+import secrets
 import signal
 import socket
 import subprocess
@@ -54,6 +55,9 @@ class SupervisorState:
         self.tail: collections.deque[str] = collections.deque(maxlen=80)
         self.events: collections.deque[dict] = collections.deque(maxlen=500)
         self.restart_count = 0
+        self.client_ip_secret = os.environ.get(
+            "DDS_SUPERVISOR_CLIENT_IP_SECRET"
+        ) or secrets.token_hex(32)
         self.restart_requested = False
         self.last_crash_error = ""
         self.last_crash_exit_code: int | None = None
@@ -305,6 +309,7 @@ def run_supervisor(config_path: str, host: str, port: int) -> None:
         "DDS_STARTUP_STATUS_FILE": str(status_path),
         "DDS_SUPERVISOR_CHILD": "1",
         "DDS_SUPERVISOR_TELEMETRY_URL": f"http://127.0.0.1:{port}",
+        "DDS_SUPERVISOR_CLIENT_IP_SECRET": state.client_ip_secret,
     }
     cmd = _child_command(config_path, internal_port)
     current_child: subprocess.Popen[str] | None = None

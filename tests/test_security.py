@@ -166,6 +166,7 @@ def test_xff_spoof_is_ignored() -> None:
     )
     assert client_ip(spoof, settings) == "10.1.2.3"
 
+
 def test_login_rate_limiter() -> None:
     from dds_web.security import LoginRateLimiter
 
@@ -224,7 +225,9 @@ def test_login_rate_limit_is_disabled_by_default() -> None:
 def test_hsts_behind_trusted_proxy_only() -> None:
     from dds_web.security import SecuritySettings, _scope_is_https
 
-    trusted = SecuritySettings(trusted_proxies=(__import__("ipaddress").ip_network("127.0.0.1/32"),))
+    trusted = SecuritySettings(
+        trusted_proxies=(__import__("ipaddress").ip_network("127.0.0.1/32"),)
+    )
     scope = {
         "scheme": "http",
         "client": ("127.0.0.1", 1234),
@@ -234,3 +237,16 @@ def test_hsts_behind_trusted_proxy_only() -> None:
     untrusted = SecuritySettings()
     assert not _scope_is_https(scope, untrusted)
     assert _scope_is_https({**scope, "scheme": "https"}, untrusted)
+
+
+def test_client_ip_header_requires_supervisor_secret(monkeypatch) -> None:
+    from dds_web.security import SecuritySettings, client_ip
+
+    monkeypatch.setenv("DDS_SUPERVISOR_CLIENT_IP_SECRET", "shared")
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers={"X-DDS-Client-IP": "203.0.113.9"},
+    )
+    assert client_ip(request, SecuritySettings()) == "127.0.0.1"
+    request.headers["X-DDS-Client-IP-Secret"] = "shared"
+    assert client_ip(request, SecuritySettings()) == "203.0.113.9"

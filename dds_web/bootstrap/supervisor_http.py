@@ -355,6 +355,7 @@ class _Handler(BaseHTTPRequestHandler):
                 continue
             headers.append(f"{key}: {value}")
         headers.append(f"X-DDS-Client-IP: {canonical}")
+        headers.append(f"X-DDS-Client-IP-Secret: {state.client_ip_secret}")
         upstream.sendall(("\r\n".join(headers) + "\r\n\r\n").encode("latin-1"))
         response = b""
         try:
@@ -438,6 +439,7 @@ class _Handler(BaseHTTPRequestHandler):
         if original_host:
             headers["X-Forwarded-Host"] = original_host
         headers["X-DDS-Client-IP"] = canonical
+        headers["X-DDS-Client-IP-Secret"] = state.client_ip_secret
         # Long synchronous operations and diagnostics must not be cut
         # off by the default 60-second proxy budget.
         proxy_timeout = proxy_timeout_for(self.path)

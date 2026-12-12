@@ -54,7 +54,9 @@
 
 from __future__ import annotations
 
+import hmac
 import ipaddress
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -153,6 +155,10 @@ def client_ip(request: Any, settings: SecuritySettings | None = None) -> str:
     direct = _client_host(request)
     headers = getattr(request, "headers", {}) or {}
     if direct in _LOOPBACK_HOSTS:
+        expected = os.environ.get("DDS_SUPERVISOR_CLIENT_IP_SECRET", "")
+        supplied = str(headers.get("X-DDS-Client-IP-Secret", "") or "")
+        if expected and not hmac.compare_digest(supplied, expected):
+            return direct
         internal = _valid_ip(str(headers.get(_INTERNAL_CLIENT_IP_HEADER, "") or ""))
         if internal:
             return internal
