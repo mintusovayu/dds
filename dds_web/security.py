@@ -107,6 +107,10 @@ def parse_security_settings(config: dict[str, Any]) -> SecuritySettings:
         raise ValueError("security login/hsts значения должны быть целыми.") from exc
     if max_attempts < 0 or window <= 0 or hsts < 0:
         raise ValueError("security login/hsts значения вне допустимого диапазона.")
+    if max_attempts == 0 and os.environ.get("DDS_ALLOW_INSECURE_LOGIN") != "1":
+        # Never disable brute-force protection by accident. An explicit
+        # opt-in is required for isolated local development.
+        max_attempts = 5
     return SecuritySettings(
         headers_enabled=bool(raw.get("headers_enabled", True)),
         trusted_proxies=tuple(networks),

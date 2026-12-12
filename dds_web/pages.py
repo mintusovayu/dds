@@ -644,7 +644,8 @@ async def login_submit(
     security_settings = getattr(request.app.state, "security_settings", None)
     rate_limiter = getattr(request.app.state, "login_rate_limiter", None)
     login_client_ip = client_ip(request, security_settings)
-    if rate_limiter is not None and not rate_limiter.allowed(login_client_ip):
+    login_rate_key = f"{username}:{login_client_ip}"
+    if rate_limiter is not None and not rate_limiter.allowed(login_rate_key):
         from urllib.parse import quote
 
         safe_next = quote(next, safe="/")
@@ -685,7 +686,7 @@ async def login_submit(
         # Определить флаг secure для cookie
         secure_flag = should_use_secure_cookie(request, security_settings)
         if rate_limiter is not None:
-            rate_limiter.reset(login_client_ip)
+            rate_limiter.reset(login_rate_key)
 
         # Создать redirect и установить cookie
         response = RedirectResponse(url=next, status_code=303)
@@ -713,7 +714,7 @@ async def login_submit(
         from urllib.parse import quote
 
         if rate_limiter is not None:
-            rate_limiter.record_failure(login_client_ip)
+            rate_limiter.record_failure(login_rate_key)
         safe_next = quote(next, safe="/")
         return RedirectResponse(
             url=f"/login?error=Неверный+логин+или+пароль&next={safe_next}",

@@ -76,6 +76,11 @@ invariants:
   enforcement: supervisor_client_ip_secret
   tests:
   - tests/test_security.py
+- id: login-rate-safe-default
+  statement: zero login attempts is fail-safe unless explicitly opted out
+  enforcement: DDS_ALLOW_INSECURE_LOGIN
+  tests:
+  - tests/test_security.py
 conditions:
 - id: request.policy
   table:

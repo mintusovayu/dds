@@ -17,7 +17,9 @@
 - `trusted_proxies` — CIDR, от которых принимаются
   `X-Real-IP`/`X-Forwarded-Proto`; `X-Forwarded-For` не
   используется для определения IP;
-- `login_max_attempts=0` отключает rate limit (только для изолированной разработки);
+- `login_max_attempts=0` не отключает защиту по умолчанию: значение
+  поднимается до 5. Явное отключение — только
+  `DDS_ALLOW_INSECURE_LOGIN=1` для изолированной разработки;
 - `headers_enabled=false` отключает CSP (остальные заголовки
   остаются).
 

@@ -250,3 +250,13 @@ def test_client_ip_header_requires_supervisor_secret(monkeypatch) -> None:
     assert client_ip(request, SecuritySettings()) == "127.0.0.1"
     request.headers["X-DDS-Client-IP-Secret"] = "shared"
     assert client_ip(request, SecuritySettings()) == "203.0.113.9"
+
+
+def test_zero_login_attempts_is_safe_by_default(monkeypatch) -> None:
+    from dds_web.security import SecuritySettings, parse_security_settings
+
+    monkeypatch.delenv("DDS_ALLOW_INSECURE_LOGIN", raising=False)
+    assert parse_security_settings({"security": {"login_max_attempts": 0}}).login_max_attempts == 5
+    monkeypatch.setenv("DDS_ALLOW_INSECURE_LOGIN", "1")
+    assert parse_security_settings({"security": {"login_max_attempts": 0}}).login_max_attempts == 0
+    assert SecuritySettings().login_max_attempts == 5
