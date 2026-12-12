@@ -14,9 +14,10 @@
       7. API/browser smoke hooks
       8. Optional full corpus audit
 
-    Minimal deployment copies only run.py, requirements, dds_core,
-    dds_web, dds_assets, dds_docs and the DWG sidecar. It does not
-    copy docs/deploy/scripts/tools sources/tests.
+    Minimal deployment copies only runtime files from the release:
+    run.py, requirements, dds_core, dds_web, dds_assets, default
+    references and the DWG sidecar. It does not copy docs/deploy/
+    scripts/tools sources/tests.
 
     This script does NOT create a backup/snapshot and does NOT verify
     network isolation: those are assumed already done. It also does not

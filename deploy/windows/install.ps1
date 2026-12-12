@@ -211,6 +211,9 @@ try {
             $PythonExe = $python.Source
         }
     }
+    if ([IO.Path]::GetFileNameWithoutExtension($PythonExe) -eq 'py') {
+        $pythonArgs = @('-3')
+    }
     $venv = Join-Path $root '.venv'
     & $PythonExe @pythonArgs -m venv $venv
     if ($LASTEXITCODE -ne 0) { Fail 'python -m venv failed' }
