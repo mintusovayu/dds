@@ -123,11 +123,11 @@ class DwgSceneService:
                 if cached is not None:
                     return cached
             get_layout = getattr(self._cache, "get_layout", None)
+            put_layout = getattr(self._cache, "put_layout", None)
             if callable(get_layout):
                 disk_cached = get_layout(digest, layout)
                 if disk_cached is not None:
                     enriched = self._enrich(disk_cached)
-                    put_layout = getattr(self._cache, "put_layout", None)
                     if enriched is not disk_cached and callable(put_layout):
                         try:
                             put_layout(enriched, layout)
@@ -150,7 +150,6 @@ class DwgSceneService:
             if artifact.file_sha256 != digest:
                 raise DwgSceneError("scene SHA does not match source")
             artifact = self._enrich(artifact)
-            put_layout = getattr(self._cache, "put_layout", None)
             if callable(put_layout):
                 try:
                     put_layout(artifact, layout)
