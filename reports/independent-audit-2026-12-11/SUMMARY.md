@@ -526,3 +526,14 @@
   transitions, tests, dependencies, influences.
 - Full pytest: **1842 passed, 4 skipped, 8 warnings**.
 - Coverage: **80.40% line / 68.73% branch**.
+
+## Full aspect audit — 2026-12-12
+
+- Каталог расширен до **25 аспектов**, включая network_transport,
+  async_runtime, feedback_observability, concurrency_locks,
+  database_queries, security_surface, ui_experience, dwg_quality,
+  usage_scenarios и architecture_unification.
+- Полный отчёт: `reports/independent-audit-2026-12-11/FULL-AUDIT-ASPECTS.md`.
+- Найдено 2 P0: admin auto-login по IP; restore теряет WAL повреждённой БД.
+- Зафиксированы P1/P2 по scan, FTS/DB, supervisor/network, security/UI, DWG.
+- Full pytest: **1842 passed, 4 skipped, 8 warnings**.
