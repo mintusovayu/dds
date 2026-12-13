@@ -13,12 +13,12 @@
 | LOG-07 | tag refresh chunks >500 doc_ids; tag failure emits warning event | `sqlite_tag_repository.py`, `scan_finalization.py` |
 | LOG-08 | monotonic `event_id` per logging subscriber | `logging_subscriber.py`, `tests/test_log_event_contract.py` |
 | LOG-10 | slow query adds operation + row_count | `events.py`, `sqlite_adapter.py` |
-| LOG-11 | finalization event types are INFO in journal/log | `logging_subscriber.py`, `scan_event_journal.py` |
+| LOG-11 | finalization event types are INFO in journal/log; worker log has wall-clock prefix and JSONL mirror | `logging_subscriber.py`, `scan_event_journal.py`, `supervisor.py`, `tests/test_supervisor_worker_log_format.py` |
 
 ## Проверки
 
 ```text
-1885 passed, 4 skipped, 8 warnings
+1886 passed, 4 skipped, 8 warnings
 quality gates: PASS
 aspects: 33/33
 behavior: 33/33
@@ -28,14 +28,13 @@ mypy: 397 files, no issues
 ## Release
 
 ```text
-1.4.39
-release sha256: 8b77cc613a9e7352a353d722188268e943d150cd4dc58952a7eab5504c2b4cfc
-target bundle: dist/dds-1.4.39-target-deploy.zip
+1.4.40
+release sha256: pending rebuild
+target bundle: dist/dds-1.4.40-target-deploy.zip
 ```
 
 ## Ещё не закрыто
 
-- supervisor stdout log пока plain text без wall-clock/JSON;
 - retention/compression и redaction путей;
 - production pilot scan на 160k после установки 1.4.39;
 - target deploy: сейчас 1.4.37.

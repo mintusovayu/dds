@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -233,11 +234,25 @@ def _rotate_log_file(
 
 def _read_child_log(stream: Any, state: SupervisorState, log_file: Path) -> None:
     _rotate_log_file(log_file)
-    with log_file.open("a", encoding="utf-8") as out:
+    json_log = log_file.with_name(log_file.name + ".jsonl")
+    _rotate_log_file(json_log)
+    with (
+        log_file.open("a", encoding="utf-8") as out,
+        json_log.open("a", encoding="utf-8") as json_out,
+    ):
         for line in iter(stream.readline, ""):
+            stamp = datetime.now(UTC).isoformat(timespec="milliseconds")
             state.append_log(line)
-            out.write(line)
+            out.write(f"{stamp} {line}")
             out.flush()
+            json_out.write(
+                json.dumps(
+                    {"ts": stamp, "source": "worker", "line": line.rstrip("\n")},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+            json_out.flush()
             print(f"[worker] {line.rstrip()}", flush=True)
     stream.close()
 
