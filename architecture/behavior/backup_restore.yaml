@@ -156,6 +156,11 @@ invariants:
   enforcement: os.replace(part, compressed)
   tests:
   - tests/test_db_recovery.py
+- id: supervisor-log-retention
+  statement: old supervisor logs are gzip-compressed before rotation
+  enforcement: _rotate_log_file
+  tests:
+  - tests/test_supervisor_log_retention.py
 locks:
 - id: maintenance
   scope: db_directory

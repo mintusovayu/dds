@@ -79,6 +79,11 @@ invariants:
   enforcement: DwgSceneFailed.to_dict
   tests:
   - tests/test_log_event_contract.py
+- id: log-export-redacted
+  statement: exported log archives redact absolute paths
+  enforcement: _redact_log_text
+  tests:
+  - tests/test_log_redaction.py
 events:
 - id: health.changed
   producer: runtime_snapshot

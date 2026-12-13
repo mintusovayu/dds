@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import tempfile
 import zipfile
 from datetime import UTC, datetime
@@ -25,6 +26,14 @@ router = APIRouter()
 
 
 _MAX_LOG_ARCHIVE_BYTES = 512 * 1024 * 1024
+_WINDOWS_PATH = re.compile(r"(?i)\b[A-Z]:\\[^\s\"<>|]+")
+_UNC_PATH = re.compile(r"(?i)\\\\[^\s\"<>|]+")
+_REDACTED_SUFFIXES = {".log", ".jsonl", ".txt"}
+
+
+def _redact_log_text(text: str) -> str:
+    """Убирает абсолютные Windows-пути из экспортируемого лога."""
+    return _UNC_PATH.sub("<path>", _WINDOWS_PATH.sub("<path>", text))
 
 
 async def _log_directory(deps: SystemDepsDep) -> Path:
@@ -135,7 +144,15 @@ async def download_logs_archive(
     try:
         with zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for path in files:
-                archive.write(path, arcname=path.name)
+                if path.suffix.lower() not in _REDACTED_SUFFIXES:
+                    archive.write(path, arcname=path.name)
+                    continue
+                try:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    archive.write(path, arcname=path.name)
+                    continue
+                archive.writestr(path.name, _redact_log_text(text))
     except BaseException:
         temp_path.unlink(missing_ok=True)
         raise

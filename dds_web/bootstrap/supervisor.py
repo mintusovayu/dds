@@ -9,6 +9,7 @@ maintenance-страницу/health, а application worker запускаетс�
 from __future__ import annotations
 
 import collections
+import gzip
 import json
 import os
 import secrets
@@ -224,6 +225,18 @@ def _rotate_log_file(
     """Ротирует supervisor log при превышении max_bytes."""
     if not log_file.is_file() or log_file.stat().st_size < max_bytes:
         return
+    oldest = Path(f"{log_file}.{backups}")
+    if oldest.is_file():
+        try:
+            with (
+                oldest.open("rb") as source_file,
+                gzip.open(Path(f"{oldest}.gz"), "wb") as target_file,
+            ):
+                while chunk := source_file.read(1024 * 1024):
+                    target_file.write(chunk)
+            oldest.unlink()
+        except OSError:
+            pass
     for index in range(backups, 0, -1):
         source = log_file if index == 1 else Path(f"{log_file}.{index - 1}")
         target = Path(f"{log_file}.{index}")

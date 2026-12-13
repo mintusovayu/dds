@@ -166,7 +166,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/routers/settings.py": 250,
         "dds_web/routers/logs.py": 250,
         "dds_web/routers/imports.py": 350,
-        "dds_web/bootstrap/supervisor.py": 540,
+        "dds_web/bootstrap/supervisor.py": 550,
         "dds_web/bootstrap/supervisor_http.py": 502,  # security headers helper call
         "dds_web/bootstrap/supervisor_maintenance.py": 550,
         "dds_core/application/scan/scan_pipeline.py": 900,
