@@ -3,9 +3,9 @@
 ```yaml
 id: DDS-REM-004
 type: epic
-status: ready
+status: implemented
 priority: P0
-owner: unassigned
+owner: agent
 source: reports/log-audit-2026-12-13/REPORT.md
 start_version: 1.4.39
 ```
