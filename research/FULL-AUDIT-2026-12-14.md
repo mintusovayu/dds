@@ -100,7 +100,7 @@ Vulture:
 | `TermNormalizer` | лемматизация suggestions |
 | `HighlightsService` | принимает готовые terms |
 | `SearchPlan.debug` | диагностика |
-| `SearchPlan.highlight_terms` | контракт; пока terms выводятся из match_query |
+| `SearchPlan.highlight_terms` | теперь передаётся в backend и snippet builder |
 
 Vulture не является единственным критерием: публичные entrypoints,
 dataclass-поля и DI-классы не считаются мёртвыми.

@@ -61,6 +61,8 @@ def build_snippet(
     original: str,
     query: str,
     max_length: int = config.SEARCH_SNIPPET_LENGTH,
+    *,
+    terms: tuple[str, ...] | None = None,
 ) -> tuple[str, tuple[str, ...]]:
     """Строит оригинальный сниппет и термины подсветки.
 
@@ -68,6 +70,8 @@ def build_snippet(
         original: Оригинальный текст страницы.
         query: Поисковый запрос.
         max_length: Максимальная длина окна.
+        terms: готовые термины из QueryAnalysis/SearchPlan; если заданы,
+            запрос повторно не разбирается.
 
     Returns:
         ``(snippet, terms)``. Если совпадений нет — начало оригинала
@@ -75,7 +79,13 @@ def build_snippet(
     """
     if not original:
         return "", ()
-    terms = query_terms(query)
+    if terms is not None:
+        normalized_terms = tuple(
+            word for term in terms for word in normalize_text(term).split() if word
+        )
+        terms = tuple(dict.fromkeys(normalized_terms))
+    else:
+        terms = query_terms(query)
     intervals = _intervals(original, terms) if terms else []
     if not intervals:
         return original[:max_length], ()
@@ -99,5 +109,7 @@ def build_snippet(
     snippet = "".join(parts)
     prefix = "..." if start > 0 else ""
     suffix = "..." if end < len(original) else ""
-    original_terms = tuple[Any, ...](dict[str, Any].fromkeys(original[left:right] for left, right in visible))
+    original_terms = tuple[Any, ...](
+        dict[str, Any].fromkeys(original[left:right] for left, right in visible)
+    )
     return f"{prefix}{snippet}{suffix}", original_terms

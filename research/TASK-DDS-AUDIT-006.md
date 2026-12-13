@@ -17,7 +17,7 @@ lead_aspect: query_understanding
 | F-03 | filter words (`объект 2510`, `последняя`) оставались в FTS | P1 | fixed |
 | F-04 | legacy analyzer branch/feature flag | P1 | removed |
 | F-05 | неиспользуемый `protected_identifiers` | P2 | removed |
-| F-06 | `SearchPlan.highlight_terms` не передаётся отдельным параметром backend | P2 | accepted debt |
+| F-06 | `SearchPlan.highlight_terms` не передавался отдельным параметром backend | P2 | fixed |
 | F-07 | target deploy/release | — | excluded: target unavailable |
 
 ## Fixes

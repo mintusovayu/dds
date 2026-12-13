@@ -91,10 +91,12 @@ application-слой больше не содержит SQL-строк ни на
 
 from __future__ import annotations
 
+import inspect
 import threading
 import time
 from collections import OrderedDict
 from dataclasses import replace
+from typing import Any
 
 from ...domain import config
 from ...domain.file_name_parser import parse_document_name
@@ -124,6 +126,19 @@ def _with_plan_filters(filters: SearchFilters | None, plan: SearchPlan) -> Searc
     object_code = plan.filters.get("object") or current.object_code
     latest = current.latest_revisions_only or plan.filters.get("latest") == "true"
     return replace(current, object_code=object_code, latest_revisions_only=latest)
+
+
+def _call_backend(func: Any, **kwargs: Any) -> Any:
+    """Pass highlight_terms only to backends that declare the parameter."""
+    terms = kwargs.pop("highlight_terms", None)
+    if terms is None:
+        return func(**kwargs)
+    try:
+        if "highlight_terms" in inspect.signature(func).parameters:
+            return func(highlight_terms=terms, **kwargs)
+    except (TypeError, ValueError):
+        pass
+    return func(**kwargs)
 
 
 class SearchEngine:
@@ -248,12 +263,14 @@ class SearchEngine:
 
         # Краткоживущий кэш результатов для повторяющихся запросов.
         self._search_cache: OrderedDict[
-            tuple[str, int, int, str], tuple[float, list[SearchResult], int]
+            tuple[str, int, int, str, tuple[str, ...]], tuple[float, list[SearchResult], int]
         ] = OrderedDict()
         self._search_cache_lock = threading.Lock()
         self._search_cache_size = config.SEARCH_RESULT_CACHE_SIZE
         self._search_cache_ttl = config.SEARCH_RESULT_CACHE_TTL_SECONDS
-        self._search_build_locks: dict[tuple[str, int, int, str], threading.Lock] = {}
+        self._search_build_locks: dict[
+            tuple[str, int, int, str, tuple[str, ...]], threading.Lock
+        ] = {}
         self._search_build_locks_guard = threading.Lock()
         self._exact_total_cache: dict[tuple[str, str], int] = {}
         self._exact_total_lock = threading.Lock()
@@ -278,7 +295,9 @@ class SearchEngine:
                 identifier_results = self._search_identifiers(identifier.raw, merged, limit, offset)
                 if identifier_results is not None:
                     return identifier_results
-        return self._search_with_count_cached(plan.match_query, merged, limit, offset)
+        return self._search_with_count_cached(
+            plan.match_query, merged, limit, offset, plan.highlight_terms
+        )
 
     def search(
         self,
@@ -338,12 +357,13 @@ class SearchEngine:
         filters: SearchFilters | None = None,
         limit: int = config.SEARCH_DEFAULT_LIMIT,
         offset: int = 0,
+        highlight_terms: tuple[str, ...] | None = None,
     ) -> tuple[list[SearchResult], int]:
         """Search with short-lived cache and single-flight."""
         query = query.strip() if query else ""
         if not query:
-            return self._search_with_count_uncached(query, filters, limit, offset)
-        key = self._search_cache_key(query, filters, limit, offset)
+            return self._search_with_count_uncached(query, filters, limit, offset, highlight_terms)
+        key = self._search_cache_key(query, filters, limit, offset, highlight_terms)
         now = time.monotonic()
         with self._search_cache_lock:
             cached = self._search_cache.get(key)
@@ -359,7 +379,9 @@ class SearchEngine:
                     cached = self._search_cache.get(key)
                     if cached is not None and now - cached[0] <= self._search_cache_ttl:
                         return cached[1], cached[2]
-                result = self._search_with_count_uncached(query, filters, limit, offset)
+                result = self._search_with_count_uncached(
+                    query, filters, limit, offset, highlight_terms
+                )
                 with self._search_cache_lock:
                     self._search_cache[key] = (time.monotonic(), result[0], result[1])
                     self._search_cache.move_to_end(key)
@@ -377,7 +399,8 @@ class SearchEngine:
         filters: SearchFilters | None,
         limit: int,
         offset: int,
-    ) -> tuple[str, int, int, str]:
+        highlight_terms: tuple[str, ...] | None = None,
+    ) -> tuple[str, int, int, str, tuple[str, ...]]:
         filter_key = repr(
             (
                 filters.file_path_pattern if filters else None,
@@ -397,7 +420,7 @@ class SearchEngine:
                 filters.cursor if filters else None,
             )
         )
-        return query, limit, offset, filter_key
+        return query, limit, offset, filter_key, tuple(highlight_terms or ())
 
     def _search_with_count_uncached(
         self,
@@ -405,6 +428,7 @@ class SearchEngine:
         filters: SearchFilters | None,
         limit: int,
         offset: int,
+        highlight_terms: tuple[str, ...] | None = None,
     ) -> tuple[list[SearchResult], int]:
         """Выполняет поиск документов с подсчётом общего количества.
 
@@ -441,18 +465,22 @@ class SearchEngine:
         # сканирования FTS (иначе частые термы дают ~2× задержку).
         combined = getattr(self._backend, "search_with_count", None)
         if combined is not None:
-            return combined(
+            return _call_backend(
+                combined,
                 query=query,
                 filters=filters,
                 limit=limit,
                 offset=offset,
+                highlight_terms=highlight_terms,
             )
 
-        results = self._backend.search(
+        results = _call_backend(
+            self._backend.search,
             query=query,
             filters=filters,
             limit=limit,
             offset=offset,
+            highlight_terms=highlight_terms,
         )
         if "count" in self._backend.get_capabilities():
             total = self._backend.count(query=query, filters=filters)

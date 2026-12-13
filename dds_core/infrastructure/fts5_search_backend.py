@@ -302,6 +302,7 @@ class FTS5SearchBackend:
         filters: SearchFilters | None = None,
         limit: int = config.SEARCH_DEFAULT_LIMIT,
         offset: int = 0,
+        highlight_terms: tuple[str, ...] | None = None,
     ) -> tuple[list[SearchResult], int]:
         """Выполняет doc-level поиск и подтягивает страницы для сниппетов.
 
@@ -442,7 +443,7 @@ class FTS5SearchBackend:
             if page_number in seen_pages[doc_id]:
                 continue
             seen_pages[doc_id].add(page_number)
-            snippet, page_terms = build_snippet(original_text, query)
+            snippet, page_terms = build_snippet(original_text, query, terms=highlight_terms)
             pages_by_doc[doc_id].append(
                 PageHit(page_number=page_number, snippet=snippet, terms=page_terms)
             )
@@ -494,13 +495,16 @@ class FTS5SearchBackend:
         filters: SearchFilters | None = None,
         limit: int = config.SEARCH_DEFAULT_LIMIT,
         offset: int = 0,
+        highlight_terms: tuple[str, ...] | None = None,
     ) -> list[SearchResult]:
         """Выполняет поиск; возвращает только результаты.
 
         Обёртка над :meth:`_search_and_count` для контракта
         ``ISearchBackend.search``.
         """
-        results, _ = self._search_and_count(query, filters, limit, offset)
+        results, _ = self._search_and_count(
+            query, filters, limit, offset, highlight_terms=highlight_terms
+        )
         return results
 
     def search_with_count(
@@ -509,6 +513,7 @@ class FTS5SearchBackend:
         filters: SearchFilters | None = None,
         limit: int = config.SEARCH_DEFAULT_LIMIT,
         offset: int = 0,
+        highlight_terms: tuple[str, ...] | None = None,
     ) -> tuple[list[SearchResult], int]:
         """Выполняет поиск и возвращает результаты вместе с total.
 
@@ -525,7 +530,9 @@ class FTS5SearchBackend:
         Returns:
             Кортеж ``(результаты, количество уникальных документов)``.
         """
-        return self._search_and_count(query, filters, limit, offset)
+        return self._search_and_count(
+            query, filters, limit, offset, highlight_terms=highlight_terms
+        )
 
     def document_ids_for_query(
         self,
