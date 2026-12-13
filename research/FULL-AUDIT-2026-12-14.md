@@ -127,3 +127,48 @@ mypy: no issues
 - legacy/flag/мёртвый helper удалены;
 - аспекты и поведение консистентны;
 - target deploy не рассматривался по условию задачи.
+
+---
+
+## 7. Матрица всех аспектов
+
+Проверены **все 34** аспекта, не только `query_understanding`.
+
+```text
+aspects: 34
+catalog errors: 0
+undeclared external aspects: 0
+scoped files claimed: 100%
+behavior contracts: 34
+```
+
+Наибольшее число внешних зависимостей (все объявлены):
+
+| Аспект | Файлов | Тестовых паттернов | Внешних аспектов |
+|---|---:|---:|---:|
+| `test_quality` | 307 | 3 | 16 |
+| `architecture_unification` | 76 | 4 | 11 |
+| `platform_tooling` | 119 | 2 | 10 |
+| `startup_lifecycle` | 11 | 8 | 9 |
+| `web_ui_shell` | 166 | 27 | 9 |
+| `async_runtime` | 7 | 5 | 9 |
+| `network_transport` | 7 | 5 | 7 |
+| `security_surface` | 7 | 10 | 7 |
+| `usage_scenarios` | 7 | 4 | 7 |
+| `backup_restore` | 10 | 3 | 6 |
+
+Все внешние связи объявлены через `depends_on`/`influences`;
+`undeclared external aspects = 0` для каждого аспекта.
+
+### Общие выводы по всем аспектам
+
+- нет аспектов без behavior contract;
+- нет scoped-файлов без владельца;
+- нет неизвестных зависимостей;
+- все invariants ссылаются на существующие тесты;
+- layer contracts `lint-imports` 5/5;
+- для нового аспекта владение и влияния объявлены.
+
+Единственные найденные проблемы касались `query_understanding` и
+связанного `search_retrieval`; они перечислены в разделах 3–4 и
+исправлены.
