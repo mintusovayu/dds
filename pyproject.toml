@@ -14,7 +14,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dds"
-version = "1.4.41"
+version = "1.4.42"
 description = "Deep Doc Search — система поиска и анализа рабочей документации"
 requires-python = ">=3.12"
 readme = "README.md"
@@ -37,6 +37,10 @@ asyncio_mode = "auto"
 # Без этого pytest не добавляет корень в sys.path, и импорты dds_core.*
 # падают с ModuleNotFoundError. Параметр появился в pytest 7.0.
 pythonpath = ["."]
+# Starlette 1.6 still references the deprecated anyio alias; upstream fix.
+filterwarnings = [
+    "ignore:The anyio.abc.BlockingPortal alias is deprecated:DeprecationWarning",
+]
 
 
 # ---------------------------------------------------------------------

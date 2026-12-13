@@ -30,6 +30,14 @@ ownership:
   rules:
   - - run.py
     - startup_lifecycle
+  - - dds_core/domain/query*.py
+    - query_understanding
+  - - dds_core/domain/query/**/*.py
+    - query_understanding
+  - - dds_core/application/search/query*.py
+    - query_understanding
+  - - dds_core/infrastructure/query/**/*.py
+    - query_understanding
   - - dds_core/domain/**/*.py
     - domain_contracts
   - - dds_core/application/scan/**/*.py
@@ -515,6 +523,7 @@ aspects:
   depends_on:
   - database_storage
   - domain_contracts
+  - query_understanding
   influences:
   - platform_shared
   - web_ui_shell
@@ -663,6 +672,7 @@ aspects:
   depends_on:
   - auth_access
   influences:
+  - query_understanding
   - backup_restore
   - database_storage
   - documents_preview
@@ -1079,6 +1089,7 @@ aspects:
   depends_on:
   - database_storage
   influences:
+  - query_understanding
   - domain_contracts
   - platform_shared
   - database_storage
@@ -1301,6 +1312,7 @@ aspects:
   - domain_contracts
   - database_storage
   influences:
+  - query_understanding
   - auth_access
   - backup_restore
   - documents_preview
@@ -1439,6 +1451,7 @@ aspects:
   - release_deploy
   behavior: architecture/behavior/test_quality.yaml
   influences:
+  - query_understanding
   - auth_access
   - backup_restore
   - database_storage
@@ -1678,3 +1691,38 @@ aspects:
   - dwg_viewer
   - feedback_observability
   - usage_scenarios
+- id: query_understanding
+  title: Query understanding and lexical semantics
+  summary: Query canonicalization, structural tokens, protected identifiers, intent,
+    entities, filters, synonyms and morphology contracts; no FTS execution.
+  entrypoints:
+  - dds_core/application/search/query_analyzer.py::QueryAnalyzer.analyze
+  - dds_core/domain/query_tokenizer.py::tokenize_search_query
+  files:
+  - dds_core/domain/query*.py
+  - dds_core/domain/query/**/*.py
+  - dds_core/application/search/query*.py
+  - dds_core/infrastructure/query/**/*.py
+  tests:
+  - tests/test_query*.py
+  invariants:
+  - id: structural-only
+    statement: The query tokenizer structures a query and never normalizes or resolves it.
+    checks:
+    - tests/test_query_tokenizer.py
+  - id: identifiers-preserved
+    statement: Technical identifiers remain a single token and keep their original spelling.
+    checks:
+    - tests/test_query_understanding_boundaries.py
+  - id: no-backend-imports
+    statement: Query domain code has no SQL, FTS or HTTP imports.
+    checks:
+    - tests/test_query_understanding_boundaries.py
+  depends_on:
+  - domain_contracts
+  influences:
+  - search_retrieval
+  - documents_preview
+  - web_ui_shell
+  - observability
+  behavior: architecture/behavior/query_understanding.yaml

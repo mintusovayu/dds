@@ -94,6 +94,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import OrderedDict
+from dataclasses import replace
 
 from ...domain import config
 from ...domain.file_name_parser import parse_document_name
@@ -103,13 +104,26 @@ from ...domain.identifier_extraction import (
     is_letter_tag_query,
 )
 from ...domain.models import Document, PageHit, SearchFilters, SearchResult
+from ...domain.query import SearchPlan
 from ...domain.repositories import IDocumentRepository, IIdentifierRepository
 from ...domain.search import ISearchBackend
 from ...domain.snippet_builder import build_snippet
+from .query_analyzer import QueryAnalyzer
+from .query_planner import QueryPlanner
 
 # ----------------------------------------------------------------------
 # Поисковый движок
 # ----------------------------------------------------------------------
+
+
+def _with_plan_filters(filters: SearchFilters | None, plan: SearchPlan) -> SearchFilters | None:
+    """Merge metadata constraints extracted by the query planner."""
+    if not plan.filters:
+        return filters
+    current = filters or SearchFilters()
+    object_code = plan.filters.get("object") or current.object_code
+    latest = current.latest_revisions_only or plan.filters.get("latest") == "true"
+    return replace(current, object_code=object_code, latest_revisions_only=latest)
 
 
 class SearchEngine:
@@ -183,6 +197,8 @@ class SearchEngine:
         backend: ISearchBackend,
         document_repository: IDocumentRepository,
         identifier_repository: IIdentifierRepository | None = None,
+        query_analyzer: QueryAnalyzer | None = None,
+        query_planner: QueryPlanner | None = None,
     ) -> None:
         """Инициализирует поисковый движок.
 
@@ -220,6 +236,8 @@ class SearchEngine:
         self._backend = backend
         self._document_repository = document_repository
         self._identifier_repository = identifier_repository
+        self._query_analyzer = query_analyzer or QueryAnalyzer()
+        self._query_planner = query_planner or QueryPlanner()
 
         # LRU-кэш текста страниц: ключ (doc_id, page, file_hash) → текст.
         # file_hash в ключе обеспечивает автоинвалидацию при
@@ -239,6 +257,28 @@ class SearchEngine:
         self._search_build_locks_guard = threading.Lock()
         self._exact_total_cache: dict[tuple[str, str], int] = {}
         self._exact_total_lock = threading.Lock()
+
+    def search_with_plan(
+        self,
+        plan: SearchPlan,
+        *,
+        filters: SearchFilters | None = None,
+        limit: int = config.SEARCH_DEFAULT_LIMIT,
+        offset: int = 0,
+    ) -> tuple[list[SearchResult], int]:
+        """Execute a pre-analysed query plan through the normal cached path."""
+        merged = _with_plan_filters(filters, plan)
+        if len(plan.identifiers) == 1:
+            identifier = plan.identifiers[0]
+            exact_query = plan.match_query.strip().casefold()
+            if exact_query in {
+                identifier.raw.casefold(),
+                identifier.canonical.casefold(),
+            }:
+                identifier_results = self._search_identifiers(identifier.raw, merged, limit, offset)
+                if identifier_results is not None:
+                    return identifier_results
+        return self._search_with_count_cached(plan.match_query, merged, limit, offset)
 
     def search(
         self,
@@ -269,17 +309,11 @@ class SearchEngine:
             для пустого запроса). Пустой список, если ничего
             не найдено.
         """
-        # Не выбрасываем исключение при пустом запросе.
+        # Every public search goes through one analysed plan.
         query = query.strip() if query else ""
-        identifier_results = self._search_identifiers(query, filters, limit, offset)
-        if identifier_results is not None:
-            return identifier_results[0]
-        return self._backend.search(
-            query=query,
-            filters=filters,
-            limit=limit,
-            offset=offset,
-        )
+        plan = self._query_planner.plan(self._query_analyzer.analyze(query))
+        results, _ = self.search_with_plan(plan, filters=filters, limit=limit, offset=offset)
+        return results
 
     def search_with_count(
         self,
@@ -294,7 +328,9 @@ class SearchEngine:
         Pagination/total remain PDF-authoritative; DWG-only total is
         approximate for the current page and is documented for Phase E.
         """
-        return self._search_with_count_cached(query, filters, limit, offset)
+        query = query.strip() if query else ""
+        plan = self._query_planner.plan(self._query_analyzer.analyze(query))
+        return self.search_with_plan(plan, filters=filters, limit=limit, offset=offset)
 
     def _search_with_count_cached(
         self,

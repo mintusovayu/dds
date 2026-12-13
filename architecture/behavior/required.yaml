@@ -5,6 +5,7 @@ required_aspects:
 - database_storage
 - scan_indexing
 - search_retrieval
+- query_understanding
 - documents_preview
 - dwg_viewer
 - auth_access

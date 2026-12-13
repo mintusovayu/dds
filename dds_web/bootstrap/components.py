@@ -24,6 +24,8 @@ from dds_core.application.reference_data_initializer import ReferenceDataInitial
 from dds_core.application.reference_data_service import ReferenceDataService
 from dds_core.application.scan.scan_orchestrator import ScanOrchestrator
 from dds_core.application.search.engine import SearchEngine
+from dds_core.application.search.query_analyzer import QueryAnalyzer
+from dds_core.application.search.query_planner import QueryPlanner
 from dds_core.application.search.suggestion_service import SearchSuggestionService
 from dds_core.application.tag_lookup_service import TagLookupService
 from dds_core.domain import config as core_config
@@ -38,6 +40,8 @@ from dds_core.infrastructure.file_scanner import DirectoryScanner
 from dds_core.infrastructure.fts5_search_backend import FTS5SearchBackend
 from dds_core.infrastructure.process_task_runner import ProcessTaskRunner
 from dds_core.infrastructure.pymupdf_text_extractor import PyMuPDFTextExtractor
+from dds_core.infrastructure.query.dictionary import StaticSynonymProvider
+from dds_core.infrastructure.query.lemmatizer import PymorphyLemmatizer
 from dds_core.infrastructure.sqlite_adapter import SQLiteAdapter
 from dds_core.infrastructure.sqlite_document_card_repository import (
     SqliteDocumentCardRepository,
@@ -331,6 +335,11 @@ def create_components(
         search_backend,
         document_repository,
         identifier_repository=identifier_repository,
+        query_analyzer=QueryAnalyzer(
+            synonyms=StaticSynonymProvider(),
+            lemmatizer=PymorphyLemmatizer(),
+        ),
+        query_planner=QueryPlanner(),
     )
     search_suggestion_service = SearchSuggestionService(
         SqliteSearchSuggestionRepository(db),

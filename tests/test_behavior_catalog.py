@@ -12,7 +12,7 @@ from tools.check_behavior import load_all, main
 def test_behavior_contracts_are_valid_and_required() -> None:
     contracts, errors = load_all()
     assert not errors, errors
-    assert len(contracts) == 33
+    assert len(contracts) == 34
     assert {
         "backup_restore",
         "startup_lifecycle",

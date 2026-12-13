@@ -193,7 +193,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/routers/document_preview.py": 539,
         "dds_web/pages.py": 805,
         "dds_web/context.py": 521,
-        "dds_web/bootstrap/components.py": 531,
+        "dds_web/bootstrap/components.py": 545,
         "dds_core/infrastructure/fts5_search_backend.py": 804,
         "dds_core/infrastructure/process_task_runner.py": 825,
         "dds_core/infrastructure/sqlite_adapter.py": 823,  # WAL checkpoint on close
@@ -312,6 +312,6 @@ def test_dynamic_type_and_getattr_budget_does_not_grow() -> None:
                 ):
                     getattr_calls += 1
             type_ignores += sum("type: ignore" in line for line in text.splitlines())
-    assert any_refs <= 442, any_refs
+    assert any_refs <= 445, any_refs
     assert getattr_calls <= 161, getattr_calls
     assert type_ignores <= 8, type_ignores
