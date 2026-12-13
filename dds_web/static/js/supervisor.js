@@ -53,10 +53,12 @@ function render(state) {
     var hasStartupProgress = startupProgress !== null && isFinite(startupProgress) && startupProgress >= 0;
     var barWidth = hasStartupProgress
         ? Math.min(100, startupProgress) : (phaseProgress[phase] || 8);
-    document.getElementById("progress-bar").style.width = barWidth + "%";
+    var progressBar = document.getElementById("progress-bar");
+    progressBar.style.width = barWidth + "%";
+    progressBar.className = "boot-progress__bar" + (failed ? " is-error" : "");
     document.getElementById("progress-shell").setAttribute("aria-valuenow", String(Math.round(barWidth)));
-    document.getElementById("phase-percent").textContent = Math.round(barWidth) + "%" +
-        (hasStartupProgress ? "" : " (оценка)");
+    document.getElementById("phase-percent").textContent = failed
+        ? "—" : (Math.round(barWidth) + "%" + (hasStartupProgress ? "" : " (оценка)"));
     document.getElementById("phase-stage").textContent = state.stage ? "стадия: " + state.stage : "стадия: —";
     document.getElementById("phase-updated").textContent = "обновлено: " + fmtAgo(state.age_seconds);
     document.getElementById("phase-eta").textContent = "оценка: " + fmtEta(
@@ -71,18 +73,18 @@ function render(state) {
     var operation = document.getElementById("operation-card");
     var hasAction = !!state.action;
     var startupBusy = !ready && (phase === "worker_starting" || phase === "database" || phase === "migration");
-    if (hasAction || startupBusy) {
+    if (hasAction || startupBusy || failed) {
         operation.classList.remove("is-idle");
         document.getElementById("op-title").textContent = hasAction
             ? (actionLabels[state.action] || state.action)
-            : (label + (phase === "database" ? " · backup/миграция" : ""));
+            : (failed ? "Ошибка запуска" : (label + (phase === "database" ? " · backup/миграция" : "")));
     } else {
         operation.classList.add("is-idle");
         document.getElementById("op-title").textContent = "Нет активной операции";
     }
     var opProgress = hasAction
         ? (state.action_progress !== undefined ? state.action_progress : state.progress)
-        : state.progress;
+        : (failed ? null : state.progress);
     var hasOpProgress = opProgress !== null && opProgress !== undefined &&
         isFinite(Number(opProgress)) && Number(opProgress) >= 0;
     var opWidth = hasOpProgress ? Math.min(100, Number(opProgress)) : (phaseProgress[phase] || 8);
@@ -92,20 +94,20 @@ function render(state) {
         ? Math.round(Number(opProgress)) + "%" : "—";
     document.getElementById("op-stage").textContent = hasAction
         ? (state.action_stage || state.stage || "выполняется")
-        : (state.stage || (startupBusy ? "подготовка" : "—"));
+        : (failed ? "worker остановлен" : (state.stage || (startupBusy ? "подготовка" : "—")));
     var done = Number(state.bytes_done || 0);
     var total = Number(state.bytes_total || 0);
-    document.getElementById("op-bytes").textContent = total
+    document.getElementById("op-bytes").textContent = (!failed && total)
         ? (done / (1024 ** 3)).toFixed(1) + " / " + (total / (1024 ** 3)).toFixed(1) + " ГБ" : "—";
     document.getElementById("op-elapsed").textContent = "прошло: " + fmtSeconds(
         hasAction ? state.action_elapsed_seconds : state.elapsed_seconds
     );
-    document.getElementById("op-eta").textContent = "оценка: " + fmtEta(
+    document.getElementById("op-eta").textContent = "оценка: " + (failed ? "—" : fmtEta(
         hasAction ? state.action_eta_seconds
             : (hasStartupProgress && startupProgress > 0 && state.elapsed_seconds
                 ? Number(state.elapsed_seconds) * (100 - startupProgress) / startupProgress
                 : null)
-    );
+    ));
     document.getElementById("op-updated").textContent = hasAction ? "" : "обновлено: " + fmtAgo(state.age_seconds);
     document.getElementById("elapsed").textContent = fmtSeconds(state.elapsed_seconds);
     document.getElementById("worker-state").textContent = state.worker_alive ? "работает" : "остановлен";
