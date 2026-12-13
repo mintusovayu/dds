@@ -18,7 +18,7 @@
 ## Проверки
 
 ```text
-1886 passed, 4 skipped, 8 warnings
+1888 passed, 4 skipped, 8 warnings
 quality gates: PASS
 aspects: 33/33
 behavior: 33/33
@@ -28,13 +28,12 @@ mypy: 397 files, no issues
 ## Release
 
 ```text
-1.4.40
-release sha256: 7a2cf680adb315faa1103ddd50559b2323e2f645474f21a087ed86be9d98362c
-target bundle: dist/dds-1.4.40-target-deploy.zip
+1.4.41
+release sha256: fb9f809ecd38bc2cd0ddee52e5fce5aea970193754ca6998ddd1cb09416ad9f5
+target bundle: dist/dds-1.4.41-target-deploy.zip
 ```
 
 ## Ещё не закрыто
 
-- retention/compression и redaction путей;
 - production pilot scan на 160k после установки 1.4.39;
 - target deploy: сейчас 1.4.37.
