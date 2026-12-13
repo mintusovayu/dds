@@ -161,6 +161,10 @@ function render(state) {
             ? "операция: " + (actionLabels[state.action] || state.action)
             : (failed ? "требуется внимание" : (ready ? "приложение готово" : "supervisor удерживает порт"));
     }
+    var statusUpdated = document.getElementById("status-updated");
+    if (statusUpdated) {
+        statusUpdated.textContent = "обновлено: " + fmtAgo(state.age_seconds);
+    }
     var statusAction = document.getElementById("status-action");
     if (statusAction) {
         statusAction.textContent = "операция: " +
