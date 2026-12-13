@@ -73,12 +73,14 @@ function render(state) {
     var operation = document.getElementById("operation-card");
     var hasAction = !!state.action;
     var startupBusy = !ready && (phase === "worker_starting" || phase === "database" || phase === "migration");
-    if (hasAction || startupBusy || failed) {
+    if (hasAction || failed) {
+        operation.hidden = false;
         operation.classList.remove("is-idle");
         document.getElementById("op-title").textContent = hasAction
             ? (actionLabels[state.action] || state.action)
-            : (failed ? "Ошибка запуска" : (label + (phase === "database" ? " · backup/миграция" : "")));
+            : "Ошибка запуска";
     } else {
+        operation.hidden = !ready;
         operation.classList.add("is-idle");
         document.getElementById("op-title").textContent = "Нет активной операции";
     }

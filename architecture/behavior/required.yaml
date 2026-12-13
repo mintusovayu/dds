@@ -31,3 +31,4 @@ required_aspects:
 - ui_optimization
 - aspect_interaction
 - context_strategy
+- visual_design

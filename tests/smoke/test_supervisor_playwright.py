@@ -69,6 +69,10 @@ def test_supervisor_ui_e2e(tmp_path: Path, monkeypatch) -> None:
                             f"/static/css/theme-{theme}.css"
                         )
                     page.evaluate(
+                        "render({phase:'database', message:'backup', ready:false, progress:42})"
+                    )
+                    assert not page.locator("#operation-card").is_visible()
+                    page.evaluate(
                         """render({phase:'database', message:'backup', ready:false,
                         action:'backup', stage:'compress', progress:42,
                         bytes_done:42, bytes_total:100})"""

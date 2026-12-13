@@ -1634,3 +1634,42 @@ aspects:
   - web_ui_shell
   - zig_code_quality
   behavior: architecture/behavior/context_strategy.yaml
+- id: visual_design
+  title: Web design system and visual consistency
+  summary: Unified tokens, typography, spacing, colour semantics, component reuse,
+    visual hierarchy, conciseness and beauty across app and supervisor.
+  entrypoints:
+  - dds_web/static/css/tokens.css
+  - dds_web/static/css/supervisor.css
+  files:
+  - dds_web/static/css/**/*.css
+  - dds_web/templates/**/*.html
+  tests:
+  - tests/test_frontend_static.py
+  - tests/smoke/test_ui_appearance.py
+  - tests/smoke/test_supervisor_playwright.py
+  - tests/js/ui_contract_rules.test.mjs
+  invariants:
+  - id: single-design-system
+    statement: supervisor and app share canonical tokens and component language
+    checks:
+    - dds_web/static/css/tokens.css
+    - dds_web/static/css/supervisor.css
+  - id: state-colour-semantics
+    statement: running/success/error states use the same semantic colours
+    checks:
+    - tests/smoke/test_supervisor_playwright.py
+  - id: no-duplicate-primary-progress
+    statement: one primary progress signal per screen; no duplicate competing progress
+      bars
+    checks:
+    - tests/smoke/test_ui_appearance.py
+  - id: typography-scale
+    statement: font sizes and spacing come from the token scale
+    checks:
+    - dds_web/static/css/tokens.css
+  depends_on:
+  - web_ui_shell
+  - ui_experience
+  - ui_optimization
+  behavior: architecture/behavior/visual_design.yaml

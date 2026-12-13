@@ -83,7 +83,7 @@ awaitable; синхронный thread нельзя прервать средс�
 
 ## Аспекты
 
-Нормативный каталог: `architecture/aspects.yaml` (32 аспекта; включая Rust, Zig-toolchain, target platform, test quality, UI optimization, aspect interaction и context strategy).
+Нормативный каталог: `architecture/aspects.yaml` (33 аспекта; включая Rust, Zig-toolchain, target platform, test quality, UI optimization, visual design, aspect interaction и context strategy).
 Каждый аспект имеет entrypoints, files, tests, invariants,
 dependencies/influences. Поведение критичных аспектов фиксируется в
 `architecture/behavior/*.yaml`. Проверки:

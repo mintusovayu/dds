@@ -1,0 +1,68 @@
+aspect: visual_design
+version: 1
+commands:
+- id: design.render
+  entrypoint: dds_web/templates/supervisor_maintenance.html
+  preconditions:
+  - theme.loaded
+  effects:
+  - view.rendered
+  tests:
+  - tests/smoke/test_supervisor_playwright.py
+- id: design.tokens
+  entrypoint: dds_web/static/css/tokens.css
+  preconditions:
+  - css.loaded
+  effects:
+  - tokens.applied
+  tests:
+  - tests/test_frontend_static.py
+state_machines:
+- id: visual_state
+  initial: unchecked
+  states:
+  - unchecked
+  - consistent
+  - inconsistent
+  transitions:
+  - id: V1
+    from: unchecked
+    to: consistent
+    event: design.check
+    tests:
+    - tests/smoke/test_ui_appearance.py
+  - id: V2
+    from: unchecked
+    to: inconsistent
+    event: design.violation
+    tests:
+    - tests/smoke/test_supervisor_playwright.py
+invariants:
+- id: single-design-system
+  statement: supervisor and app share tokens/component language
+  enforcement: tokens audit
+  tests:
+  - tests/test_frontend_static.py
+- id: state-colour-semantics
+  statement: status colours are semantic and consistent
+  enforcement: CSS token audit
+  tests:
+  - tests/smoke/test_supervisor_playwright.py
+- id: no-duplicate-primary-progress
+  statement: one primary progress signal per screen
+  enforcement: UI audit
+  tests:
+  - tests/smoke/test_ui_appearance.py
+- id: typography-scale
+  statement: font sizes/spacing use the token scale
+  enforcement: CSS audit
+  tests:
+  - tests/test_frontend_static.py
+events:
+- id: design.checked
+  producer: design_audit
+  consumers:
+  - ui
+  ordering: per-run
+  tests:
+  - tests/test_frontend_static.py
