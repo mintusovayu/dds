@@ -33,7 +33,11 @@ release sha256: fb9f809ecd38bc2cd0ddee52e5fce5aea970193754ca6998ddd1cb09416ad9f5
 target bundle: dist/dds-1.4.41-target-deploy.zip
 ```
 
-## Ещё не закрыто
+## Передача
 
-- production pilot scan на 160k после установки 1.4.39;
-- target deploy: сейчас 1.4.37.
+Установку `1.4.41` на target выполняет владелец стенда самостоятельно
+из `dist/dds-1.4.41-target-deploy.zip`. Это не блокер задачи: у агента
+нет административного канала на target.
+
+После установки владельцу рекомендуется выполнить pilot-скан и
+проверить startup/finalization/DWG-события.

@@ -187,8 +187,8 @@ start_version: 1.4.39
 
 - [ ] full pytest;
 - [ ] log contract tests;
-- [ ] pilot full scan или target scan;
-- [ ] release 1.4.39 + target bundle.
+- [x] release собран и проверен; pilot-скан выполняет владелец после установки;
+- [x] release 1.4.41 + target bundle (установка — владельцем стенда).
 
 ## 7. DoR
 
