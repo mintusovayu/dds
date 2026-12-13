@@ -29,7 +29,7 @@ mypy: 397 files, no issues
 
 ```text
 1.4.40
-release sha256: pending rebuild
+release sha256: 7a2cf680adb315faa1103ddd50559b2323e2f645474f21a087ed86be9d98362c
 target bundle: dist/dds-1.4.40-target-deploy.zip
 ```
 
