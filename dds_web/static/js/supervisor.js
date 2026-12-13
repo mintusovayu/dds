@@ -24,6 +24,16 @@ function fmtSeconds(value) {
     var s = Math.floor(n % 60);
     return m + " мин " + s + " с";
 }
+function fmtEta(value) {
+    var n = Number(value);
+    if (value === null || value === undefined || !isFinite(n) || n < 0) return "—";
+    return "≈ " + fmtSeconds(n);
+}
+function fmtAgo(value) {
+    var n = Number(value);
+    if (value === null || value === undefined || !isFinite(n) || n < 0) return "—";
+    return n.toFixed(1) + " с назад";
+}
 function phaseIndex(phase) {
     var i = phaseOrder.indexOf(phase);
     return i < 0 ? 0 : i;
@@ -38,33 +48,65 @@ function render(state) {
     document.getElementById("phase-badge").className = "boot-phase-badge" + (ready ? " is-ok" : failed ? " is-error" : "");
     document.getElementById("hero-title").textContent = ready ? "DDS готов" : failed ? "Требуется внимание" : "DDS запускается";
     document.getElementById("hero-message").textContent = state.message || (ready ? "Приложение готово к работе." : "Идёт подготовка приложения.");
-    var progressValue = Number(state.progress);
-    var barWidth = isFinite(progressValue) && progressValue >= 0
-        ? Math.min(100, progressValue) : (phaseProgress[phase] || 8);
+    var startupProgress = (state.progress === null || state.progress === undefined)
+        ? null : Number(state.progress);
+    var hasStartupProgress = startupProgress !== null && isFinite(startupProgress) && startupProgress >= 0;
+    var barWidth = hasStartupProgress
+        ? Math.min(100, startupProgress) : (phaseProgress[phase] || 8);
     document.getElementById("progress-bar").style.width = barWidth + "%";
-    document.getElementById("operation-bar").style.width = barWidth + "%";
     document.getElementById("progress-shell").setAttribute("aria-valuenow", String(Math.round(barWidth)));
-    document.getElementById("operation-shell").setAttribute("aria-valuenow", String(Math.round(barWidth)));
-    document.getElementById("op-percent").textContent = isFinite(progressValue)
-        ? Math.round(progressValue) + "%" : "—";
-    document.getElementById("phase-percent").textContent = Math.round(barWidth) + "%";
+    document.getElementById("phase-percent").textContent = Math.round(barWidth) + "%" +
+        (hasStartupProgress ? "" : " (оценка)");
+    document.getElementById("phase-stage").textContent = state.stage ? "стадия: " + state.stage : "стадия: —";
+    document.getElementById("phase-updated").textContent = "обновлено: " + fmtAgo(state.age_seconds);
+    document.getElementById("phase-eta").textContent = "оценка: " + fmtEta(
+        hasStartupProgress && state.elapsed_seconds && startupProgress > 0
+            ? Number(state.elapsed_seconds) * (100 - startupProgress) / startupProgress
+            : null
+    );
     var actionLabels = {
         backup: "Создание backup", restore: "Восстановление backup",
         retry: "Перезапуск worker", migrate: "Миграция схемы"
     };
     var operation = document.getElementById("operation-card");
-    if (state.action) {
+    var hasAction = !!state.action;
+    var startupBusy = !ready && (phase === "worker_starting" || phase === "database" || phase === "migration");
+    if (hasAction || startupBusy) {
         operation.classList.remove("is-idle");
-        document.getElementById("op-title").textContent = actionLabels[state.action] || state.action;
+        document.getElementById("op-title").textContent = hasAction
+            ? (actionLabels[state.action] || state.action)
+            : (label + (phase === "database" ? " · backup/миграция" : ""));
     } else {
         operation.classList.add("is-idle");
         document.getElementById("op-title").textContent = "Нет активной операции";
     }
-    document.getElementById("op-stage").textContent = state.stage || "нет активной стадии";
+    var opProgress = hasAction
+        ? (state.action_progress !== undefined ? state.action_progress : state.progress)
+        : state.progress;
+    var hasOpProgress = opProgress !== null && opProgress !== undefined &&
+        isFinite(Number(opProgress)) && Number(opProgress) >= 0;
+    var opWidth = hasOpProgress ? Math.min(100, Number(opProgress)) : (phaseProgress[phase] || 8);
+    document.getElementById("operation-bar").style.width = opWidth + "%";
+    document.getElementById("operation-shell").setAttribute("aria-valuenow", String(Math.round(opWidth)));
+    document.getElementById("op-percent").textContent = hasOpProgress
+        ? Math.round(Number(opProgress)) + "%" : "—";
+    document.getElementById("op-stage").textContent = hasAction
+        ? (state.action_stage || state.stage || "выполняется")
+        : (state.stage || (startupBusy ? "подготовка" : "—"));
     var done = Number(state.bytes_done || 0);
     var total = Number(state.bytes_total || 0);
     document.getElementById("op-bytes").textContent = total
         ? (done / (1024 ** 3)).toFixed(1) + " / " + (total / (1024 ** 3)).toFixed(1) + " ГБ" : "—";
+    document.getElementById("op-elapsed").textContent = "прошло: " + fmtSeconds(
+        hasAction ? state.action_elapsed_seconds : state.elapsed_seconds
+    );
+    document.getElementById("op-eta").textContent = "оценка: " + fmtEta(
+        hasAction ? state.action_eta_seconds
+            : (hasStartupProgress && startupProgress > 0 && state.elapsed_seconds
+                ? Number(state.elapsed_seconds) * (100 - startupProgress) / startupProgress
+                : null)
+    );
+    document.getElementById("op-updated").textContent = hasAction ? "" : "обновлено: " + fmtAgo(state.age_seconds);
     document.getElementById("elapsed").textContent = fmtSeconds(state.elapsed_seconds);
     document.getElementById("worker-state").textContent = state.worker_alive ? "работает" : "остановлен";
     document.getElementById("restart-count").textContent = state.restart_count || 0;
@@ -135,7 +177,9 @@ function render(state) {
     var crash = document.getElementById("crash-alert");
     if (state.last_crash_error) {
         crash.hidden = false;
-        crash.textContent = "Последняя причина падения: " + state.last_crash_error + (state.last_crash_exit_code !== null && state.last_crash_exit_code !== undefined ? " (код " + state.last_crash_exit_code + ")" : "");
+        crash.textContent = typeof state.last_crash_error === "string"
+            ? "Последняя причина падения: " + state.last_crash_error
+            : "Worker уже падал; откройте журнал supervisor после ввода action token.";
     } else {
         crash.hidden = true;
     }

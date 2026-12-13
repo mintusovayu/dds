@@ -61,6 +61,11 @@ invariants:
   enforcement: ui_state_contract
   tests:
   - tests/smoke/**/*.py
+- id: operation-progress
+  statement: every long operation exposes phase/stage/progress/elapsed/outcome
+  enforcement: supervisor public snapshot
+  tests:
+  - tests/test_supervisor_feedback.py
 events:
 - id: operation.changed
   producer: operations

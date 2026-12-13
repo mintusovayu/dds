@@ -228,10 +228,8 @@ class _Handler(BaseHTTPRequestHandler):
                     active_db,
                     backup_dir,
                     keep=int(getattr(state, "backup_keep", 0) or 0),
-                    progress=lambda stage, done, total: setattr(
-                        state,
-                        "action_message",
-                        f"{stage}: {int(done * 100 / total)}%" if total else stage,
+                    progress=lambda stage, done, total: state.update_action_progress(
+                        stage, done, total
                     ),
                 ),
             )
@@ -265,7 +263,11 @@ class _Handler(BaseHTTPRequestHandler):
                     raise ValueError("backup не входит в список валидных кандидатов")
                 if state.stop_worker_callback is not None:
                     state.stop_worker_callback()
-                result = restore_from_backup(state.db_path, backup_path)
+                result = restore_from_backup(
+                    state.db_path,
+                    backup_path,
+                    progress=state.update_action_progress,
+                )
                 if state.restart_worker_callback is not None:
                     state.restart_worker_callback()
                 return result

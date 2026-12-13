@@ -27,6 +27,15 @@ from typing import Any
 from dds_core.infrastructure.maintenance_lock import inspect_lock
 from dds_web.bootstrap.startup_status import read_startup_status, write_startup_status
 from dds_web.bootstrap.supervisor_http import _Handler, _SupervisorHTTPServer
+from dds_web.bootstrap.supervisor_progress import (
+    eta_seconds as _eta_seconds,
+)
+from dds_web.bootstrap.supervisor_progress import (
+    public_snapshot as _public_snapshot,
+)
+from dds_web.bootstrap.supervisor_progress import (
+    update_action_progress as _update_action_progress,
+)
 
 
 def _free_port() -> int:
@@ -66,11 +75,19 @@ class SupervisorState:
         self.action = ""
         self.action_message = ""
         self.action_result: dict[str, Any] | None = None
+        self.action_started_at: float | None = None
+        self.action_stage = ""
+        self.action_progress: float | None = None
+        self.action_done = 0
+        self.action_total = 0
         self.db_path = ""
         self.backup_keep = 0
         self.stop_worker_callback: Any = None
         self.restart_worker_callback: Any = None
         self._stop = threading.Event()
+
+    def update_action_progress(self, stage: str, done: int = 0, total: int = 0) -> None:
+        _update_action_progress(self, stage, done, total)
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -97,6 +114,20 @@ class SupervisorState:
                 "action": self.action,
                 "action_message": self.action_message,
                 "action_result": self.action_result,
+                "action_started_at": self.action_started_at,
+                "action_elapsed_seconds": (
+                    round(time.monotonic() - self.action_started_at, 1)
+                    if self.action_started_at is not None
+                    else None
+                ),
+                "action_stage": self.action_stage,
+                "action_progress": self.action_progress,
+                "action_done": self.action_done,
+                "action_total": self.action_total,
+                "action_eta_seconds": _eta_seconds(
+                    self.action_progress,
+                    self.action_started_at,
+                ),
                 "log_tail": list(self.tail),
                 "rss_mb": _rss_mb(),
                 "disk_free_mb": _disk_free_mb(self.db_path),
@@ -107,15 +138,7 @@ class SupervisorState:
 
     def public_snapshot(self) -> dict[str, Any]:
         """Safe subset for unauthenticated maintenance polling."""
-        with self.lock:
-            status = read_startup_status(self.status_path) or {}
-            child_alive = bool(self.child is not None and self.child.poll() is None)
-            return {
-                "ready": self.ready,
-                "phase": status.get("phase", "starting"),
-                "worker_alive": child_alive,
-                "elapsed_seconds": round(time.monotonic() - self.started_at, 1),
-            }
+        return _public_snapshot(self)
 
     def start_action(self, name: str, func: Any) -> bool:
         """Запускает обслуживающее действие в фоне; одно действие за раз."""
@@ -125,6 +148,11 @@ class SupervisorState:
             self.action = name
             self.action_message = "выполняется"
             self.action_result = None
+            self.action_started_at = time.monotonic()
+            self.action_stage = "starting"
+            self.action_progress = None
+            self.action_done = 0
+            self.action_total = 0
             self._event("action.started", name)
 
         def run() -> None:
@@ -133,10 +161,14 @@ class SupervisorState:
                 with self.lock:
                     self.action_result = result if isinstance(result, dict) else {"result": result}
                     self.action_message = "готово"
+                    self.action_stage = "done"
+                    self.action_progress = 100.0
                     self._event("action.completed", self.action or "action")
             except Exception as exc:
                 with self.lock:
                     self.action_message = f"ошибка: {exc}"
+                    self.action_stage = "failed"
+                    self.action_progress = 100.0
                     self._event("action.failed", str(exc))
             finally:
                 with self.lock:

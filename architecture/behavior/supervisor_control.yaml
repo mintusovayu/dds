@@ -65,6 +65,11 @@ invariants:
   enforcement: _action_allowed
   tests:
   - tests/test_supervisor_auth.py
+- id: operation-feedback
+  statement: supervisor status exposes safe progress for startup/backup/restore
+  enforcement: public_snapshot
+  tests:
+  - tests/test_supervisor_feedback.py
 conditions:
 - id: supervisor.action
   table:

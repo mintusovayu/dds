@@ -104,6 +104,11 @@
                         <div class="boot-progress__bar" id="progress-bar"></div>
                     </div>
                     <div class="boot-progress-note" id="progress-note">Supervisor удерживает внешний порт и ждёт готовности worker.</div>
+                    <div class="boot-progress-note" id="progress-meta">
+                        <span id="phase-stage">—</span> ·
+                        <span id="phase-updated">обновлено: —</span> ·
+                        <span id="phase-eta">оценка: —</span>
+                    </div>
 
                     <div class="boot-metrics">
                         <div class="boot-metric"><div class="boot-metric__label">Прошло</div><div class="boot-metric__value" id="elapsed">—</div></div>
@@ -118,7 +123,13 @@
                             <span id="op-percent">—</span>
                         </div>
                         <div class="boot-operation-bar" role="progressbar" aria-label="Прогресс операции" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="operation-shell"><i id="operation-bar"></i></div>
-                        <div class="boot-operation-meta"><span id="op-stage">—</span><span id="op-bytes">—</span></div>
+                        <div class="boot-operation-meta">
+                            <span id="op-stage">—</span>
+                            <span id="op-bytes">—</span>
+                            <span id="op-elapsed">—</span>
+                            <span id="op-eta">оценка: —</span>
+                            <span id="op-updated">—</span>
+                        </div>
                     </div>
 
                     <div class="boot-crash alert alert--error" id="crash-alert" hidden></div>
