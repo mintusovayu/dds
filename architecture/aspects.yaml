@@ -1673,3 +1673,8 @@ aspects:
   - ui_experience
   - ui_optimization
   behavior: architecture/behavior/visual_design.yaml
+  influences:
+  - supervisor_control
+  - dwg_viewer
+  - feedback_observability
+  - usage_scenarios
