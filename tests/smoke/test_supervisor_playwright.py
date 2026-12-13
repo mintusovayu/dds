@@ -82,6 +82,11 @@ def test_supervisor_ui_e2e(tmp_path: Path, monkeypatch) -> None:
                     assert page.locator("#op-stage").inner_text() == "compress"
                     assert "42" in page.locator("#op-percent").inner_text()
                     assert page.locator("#operation-shell").get_attribute("aria-valuenow") == "42"
+                    page.evaluate(
+                        "render({phase:'database', ready:false, progress:42, age_seconds:30})"
+                    )
+                    assert "устарело" in page.locator("#top-freshness").inner_text().lower()
+                    assert page.locator("#stale-banner").is_visible()
                     page.evaluate("render({phase:'failed', ready:false, last_crash_error:'boom'})")
                     assert "внимание" in page.locator("#hero-title").inner_text().lower()
                     page.evaluate("render({phase:'stopped', ready:false})")

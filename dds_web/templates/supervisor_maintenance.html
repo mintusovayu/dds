@@ -20,16 +20,23 @@
 <link rel="stylesheet" href="/static/css/supervisor.css">
 </head>
 <body class="boot-page">
+<header class="boot-topbar">
+    <div class="boot-topbar-brand">
+        <div class="boot-mark">DDS</div>
+        <div>
+            <div class="boot-brand-title">Deep Doc Search</div>
+            <div class="boot-brand-sub">Supervisor · служебный режим</div>
+        </div>
+    </div>
+    <div class="boot-topbar-right">
+        <span class="boot-pill"><span class="boot-status-dot" id="top-dot"></span>target <b id="top-target">—</b></span>
+        <span class="boot-pill">DDS <b id="top-version">—</b></span>
+        <span class="boot-pill">PID <b id="top-pid">—</b></span>
+        <span class="boot-pill" id="top-freshness">обновлено: —</span>
+    </div>
+</header>
 <div class="app-container boot-layout">
     <aside class="sidebar boot-sidebar">
-        <div class="boot-brand">
-            <div class="boot-mark">DDS</div>
-            <div>
-                <div class="boot-brand-title">Deep Doc Search</div>
-                <div class="boot-brand-sub">Supervisor</div>
-            </div>
-        </div>
-
         <div class="boot-side-section">
             <div class="boot-side-label">Этапы запуска</div>
             <ol class="boot-steps" id="steps">
@@ -90,6 +97,7 @@
                 <span class="boot-callout__icon" aria-hidden="true">i</span>
                 <span id="next-action-text">Дождитесь завершения подготовки — вкладка приложения откроется автоматически.</span>
             </div>
+            <div class="boot-stale" id="stale-banner" role="alert" hidden></div>
 
             <div class="boot-grid">
                 <section class="card boot-card boot-card--progress">
@@ -98,20 +106,34 @@
                             <div class="boot-card__eyebrow">Live</div>
                             <h2>Ход запуска</h2>
                         </div>
-                        <span class="boot-percent" id="phase-percent">0%</span>
+                        <span class="boot-live-pill" id="live-label"><span class="boot-live-dot"></span>обновляется</span>
+                    </div>
+                    <div class="boot-bigline">
+                        <div class="boot-percent" id="phase-percent">0%</div>
+                        <div class="boot-op-stage" id="phase-stage">—</div>
                     </div>
                     <div class="boot-progress" role="progressbar" aria-label="Прогресс запуска" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-shell">
                         <div class="boot-progress__bar" id="progress-bar"></div>
                     </div>
                     <div class="boot-progress-note" id="progress-note">Supervisor удерживает внешний порт и ждёт готовности worker.</div>
-                    <div class="boot-progress-note" id="progress-meta">
-                        <span id="phase-stage">—</span> ·
-                        <span id="phase-updated">обновлено: —</span> ·
+                    <div class="boot-progress-meta">
+                        <span id="phase-updated">обновлено: —</span>
                         <span id="phase-eta">оценка: —</span>
                     </div>
 
-                    <div class="boot-metrics">
-                        <div class="boot-metric"><div class="boot-metric__label">Прошло</div><div class="boot-metric__value" id="elapsed">—</div></div>
+                    <div class="boot-stats">
+                        <div class="boot-stat"><small>Прогресс</small><b id="startup-bytes">—</b></div>
+                        <div class="boot-stat"><small>Прошло</small><b id="elapsed">—</b></div>
+                        <div class="boot-stat"><small>Скорость</small><b id="startup-speed">—</b></div>
+                        <div class="boot-stat"><small>Осталось</small><b id="startup-eta">—</b></div>
+                    </div>
+                    <div class="boot-flow" id="boot-flow" aria-label="Этапы запуска">
+                        <div class="boot-flow__step" data-flow="snapshot"><span>✓</span>Снимок</div><i></i>
+                        <div class="boot-flow__step" data-flow="compress"><span>2</span>Сжатие</div><i></i>
+                        <div class="boot-flow__step" data-flow="verify"><span>3</span>Проверка</div><i></i>
+                        <div class="boot-flow__step" data-flow="migration"><span>4</span>Миграция</div>
+                    </div>
+                    <div class="boot-metrics boot-metrics--secondary">
                         <div class="boot-metric"><div class="boot-metric__label">Worker</div><div class="boot-metric__value" id="worker-state">—</div></div>
                         <div class="boot-metric"><div class="boot-metric__label">Рестарты</div><div class="boot-metric__value" id="restart-count">0</div></div>
                         <div class="boot-metric"><div class="boot-metric__label">Повтор</div><div class="boot-metric__value" id="next-restart">—</div></div>

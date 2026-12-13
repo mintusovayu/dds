@@ -44,6 +44,30 @@ function render(state) {
     var ready = !!state.ready || phase === "ready";
     var failed = phase === "failed" || !!state.last_crash_error && !ready;
     var label = phaseLabels[phase] || phase;
+    var age = Number(state.age_seconds);
+    var stale = state.age_seconds !== null && state.age_seconds !== undefined &&
+        isFinite(age) && age > 5;
+    var target = document.getElementById("top-target");
+    if (target) target.textContent = window.location.host || "—";
+    var topPid = document.getElementById("top-pid");
+    if (topPid) topPid.textContent = state.supervisor_pid || "—";
+    var topVersion = document.getElementById("top-version");
+    if (topVersion) topVersion.textContent = state.version || "—";
+    var topFresh = document.getElementById("top-freshness");
+    if (topFresh) {
+        topFresh.textContent = stale ? "устарело: " + fmtAgo(state.age_seconds)
+            : "обновлено: " + fmtAgo(state.age_seconds);
+        topFresh.classList.toggle("is-stale", stale);
+    }
+    var topDot = document.getElementById("top-dot");
+    if (topDot) topDot.className = "boot-status-dot" + (failed ? " is-error" : (stale ? " is-busy" : ""));
+    var staleBanner = document.getElementById("stale-banner");
+    if (staleBanner) {
+        staleBanner.hidden = !stale;
+        staleBanner.textContent = stale
+            ? "Статус не обновлялся " + fmtAgo(state.age_seconds) + ". Supervisor может быть занят или недоступен; не перезапускайте worker без проверки лога."
+            : "";
+    }
     document.getElementById("phase-label").textContent = label;
     document.getElementById("phase-badge").className = "boot-phase-badge" + (ready ? " is-ok" : failed ? " is-error" : "");
     document.getElementById("hero-title").textContent = ready ? "DDS готов" : failed ? "Требуется внимание" : "DDS запускается";
@@ -59,13 +83,21 @@ function render(state) {
     document.getElementById("progress-shell").setAttribute("aria-valuenow", String(Math.round(barWidth)));
     document.getElementById("phase-percent").textContent = failed
         ? "—" : (Math.round(barWidth) + "%" + (hasStartupProgress ? "" : " (оценка)"));
-    document.getElementById("phase-stage").textContent = state.stage ? "стадия: " + state.stage : "стадия: —";
+    document.getElementById("phase-stage").textContent = state.stage || "—";
     document.getElementById("phase-updated").textContent = "обновлено: " + fmtAgo(state.age_seconds);
-    document.getElementById("phase-eta").textContent = "оценка: " + fmtEta(
-        hasStartupProgress && state.elapsed_seconds && startupProgress > 0
-            ? Number(state.elapsed_seconds) * (100 - startupProgress) / startupProgress
-            : null
-    );
+    var startupEta = hasStartupProgress && state.elapsed_seconds && startupProgress > 0
+        ? Number(state.elapsed_seconds) * (100 - startupProgress) / startupProgress
+        : null;
+    document.getElementById("phase-eta").textContent = "оценка: " + fmtEta(startupEta);
+    var startupDone = Number(state.bytes_done || 0);
+    var startupTotal = Number(state.bytes_total || 0);
+    document.getElementById("startup-bytes").textContent = startupTotal
+        ? (startupDone / (1024 ** 3)).toFixed(1) + " / " + (startupTotal / (1024 ** 3)).toFixed(1) + " ГБ"
+        : "—";
+    document.getElementById("startup-speed").textContent = startupDone && state.elapsed_seconds
+        ? ((startupDone / (1024 ** 2)) / Math.max(1, Number(state.elapsed_seconds))).toFixed(1) + " МБ/с"
+        : "—";
+    document.getElementById("startup-eta").textContent = fmtEta(startupEta);
     var actionLabels = {
         backup: "Создание backup", restore: "Восстановление backup",
         retry: "Перезапуск worker", migrate: "Миграция схемы"
@@ -97,8 +129,8 @@ function render(state) {
     document.getElementById("op-stage").textContent = hasAction
         ? (state.action_stage || state.stage || "выполняется")
         : (failed ? "worker остановлен" : (state.stage || (startupBusy ? "подготовка" : "—")));
-    var done = Number(state.bytes_done || 0);
-    var total = Number(state.bytes_total || 0);
+    var done = Number(hasAction ? (state.action_done || 0) : (state.bytes_done || 0));
+    var total = Number(hasAction ? (state.action_total || 0) : (state.bytes_total || 0));
     document.getElementById("op-bytes").textContent = (!failed && total)
         ? (done / (1024 ** 3)).toFixed(1) + " / " + (total / (1024 ** 3)).toFixed(1) + " ГБ" : "—";
     document.getElementById("op-elapsed").textContent = "прошло: " + fmtSeconds(
@@ -172,6 +204,11 @@ function render(state) {
     document.getElementById("phase-badge").querySelector(".boot-phase-badge__dot").style.background = "currentColor";
     var statusDot = document.getElementById("status-dot");
     statusDot.className = "status-bar__dot " + (failed ? "status-bar__dot--error" : (ready ? "status-bar__dot--ok" : "status-bar__dot--running"));
+    var stage = (state.action && state.action_stage) || state.stage || "";
+    var flowState = /snapshot/.test(stage) ? 0 : /compress/.test(stage) ? 1 : /verify/.test(stage) ? 2 : /migrat/.test(stage) || phase === "migration" ? 3 : 0;
+    document.querySelectorAll("#boot-flow .boot-flow__step").forEach(function (el, index) {
+        el.className = "boot-flow__step" + (index < flowState ? " is-done" : (index === flowState ? " is-active" : ""));
+    });
     var idx = phaseIndex(phase);
     document.querySelectorAll("#steps .boot-step").forEach(function (el) {
         var stepPhase = el.getAttribute("data-phase");

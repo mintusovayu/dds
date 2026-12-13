@@ -57,6 +57,7 @@ class SupervisorState:
         self.status_path = status_path
         self.internal_port = internal_port
         self.started_at = time.monotonic()
+        self.supervisor_pid = os.getpid()
         self.lock = threading.Lock()
         self.child: subprocess.Popen[str] | None = None
         self.ready = False

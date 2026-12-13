@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from dds_core.domain import config as core_config
 from dds_web.bootstrap.startup_status import read_startup_status
 
 
@@ -48,6 +49,7 @@ def public_snapshot(state: Any) -> dict[str, Any]:
             progress = max(0.0, min(100.0, float(progress)))
         return {
             "ready": state.ready,
+            "version": core_config.APP_VERSION,
             "phase": status.get("phase", "starting"),
             "message": public_text(status.get("message", "")),
             "stage": public_text(status.get("stage", "")),
@@ -57,10 +59,13 @@ def public_snapshot(state: Any) -> dict[str, Any]:
             "updated_at": status.get("updated_at"),
             "age_seconds": age_seconds(status.get("updated_at")),
             "worker_alive": child_alive,
+            "supervisor_pid": state.supervisor_pid,
             "elapsed_seconds": round(time.monotonic() - state.started_at, 1),
             "action": state.action,
             "action_stage": state.action_stage,
             "action_progress": state.action_progress,
+            "action_done": state.action_done,
+            "action_total": state.action_total,
             "action_elapsed_seconds": (
                 round(time.monotonic() - state.action_started_at, 1)
                 if state.action_started_at is not None
