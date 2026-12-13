@@ -86,9 +86,11 @@
         <div class="editor-content boot-content">
             <header class="boot-hero">
                 <div class="boot-hero__copy">
-                    <div class="boot-eyebrow">Служебный режим</div>
-                    <h1 id="hero-title">DDS запускается</h1>
-                    <p id="hero-message" aria-live="polite">Внешний сервер доступен. Идёт подготовка приложения.</p>
+                    <div class="boot-hero__line">
+                        <span class="boot-eyebrow">Служебный режим</span>
+                        <h1 id="hero-title">DDS запускается</h1>
+                    </div>
+                    <p id="hero-message" class="sr-only" aria-live="polite">Внешний сервер доступен. Идёт подготовка приложения.</p>
                 </div>
                 <div class="boot-phase-badge" id="phase-badge"><span class="boot-phase-badge__dot"></span><span id="phase-label">Инициализация</span></div>
             </header>
@@ -171,15 +173,21 @@
                         <small>Нужен для обслуживания. Хранится только в памяти вкладки.</small>
                     </label>
 
-                    <div class="boot-action-group">
-                        <div class="boot-action-copy"><b>Перезапуск</b><small>Остановить и поднять worker заново.</small></div>
+                    <div class="boot-admin-tabs" role="tablist" aria-label="Операции supervisor">
+                        <button class="boot-admin-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="admin-panel-retry" data-admin-tab="retry">Перезапуск</button>
+                        <button class="boot-admin-tab" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-backup" data-admin-tab="backup">Backup</button>
+                        <button class="boot-admin-tab" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-restore" data-admin-tab="restore">Восстановление</button>
+                    </div>
+
+                    <div class="boot-admin-panel" id="admin-panel-retry" data-admin-panel="retry" role="tabpanel">
+                        <div class="boot-action-copy"><b>Перезапуск worker</b><small>Остановить и поднять worker заново.</small></div>
                         <div class="boot-action-row">
                             <button id="retry" class="btn btn--primary btn--sm" type="button">Перезапустить</button>
                             <button id="migrate" class="btn btn--ghost btn--sm" type="button">С миграцией</button>
                         </div>
                     </div>
 
-                    <div class="boot-action-group">
+                    <div class="boot-admin-panel" id="admin-panel-backup" data-admin-panel="backup" role="tabpanel" hidden>
                         <div class="boot-action-copy"><b>Backup базы</b><small>Снимок, проверка и сжатие выполняются в фоне.</small></div>
                         <div class="boot-action-row">
                             <button id="backup" class="btn btn--ghost btn--sm" type="button">Создать backup</button>
@@ -187,12 +195,12 @@
                         <div class="boot-result" id="action-result">Действия выполняются в фоне supervisor.</div>
                     </div>
 
-                    <div class="boot-action-group boot-action-group--danger">
-                        <div class="boot-action-copy"><b>Восстановление</b><small>Доступно только после выбора завершённого backup.</small></div>
-                        <select id="backup-select" class="input"><option value="">— выберите backup —</option></select>
+                    <div class="boot-admin-panel boot-admin-panel--danger" id="admin-panel-restore" data-admin-panel="restore" role="tabpanel" hidden>
+                        <div class="boot-action-copy"><b>Восстановление</b><small>Только завершённый backup. Во время другой операции недоступно.</small></div>
+                        <select id="backup-select" class="input" aria-label="Выберите backup"><option value="">— выберите backup —</option></select>
                         <details class="boot-danger">
                             <summary>Опасная зона · восстановление backup</summary>
-                            <p>Текущая БД будет сохранена как <code>*.corrupt.*</code>. Restore требует подтверждения и недоступен во время другой операции.</p>
+                            <p>Текущая БД будет сохранена как <code>*.corrupt.*</code>. Restore требует подтверждения.</p>
                             <button id="restore" class="btn btn--ghost btn--sm" type="button" disabled>Восстановить backup</button>
                         </details>
                     </div>

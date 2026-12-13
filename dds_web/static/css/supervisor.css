@@ -262,3 +262,70 @@
     .boot-stat:nth-child(3) { padding-left: 0; border-left: 0; }
     .boot-flow { overflow-x: auto; }
 }
+
+/* Compact single-screen layout: 10px rhythm, one-row hero, tabbed admin. */
+.boot-content { padding: 10px 12px 12px; }
+.boot-hero {
+    align-items: center; gap: 10px; padding: 0 0 10px;
+}
+.boot-hero__line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.boot-hero h1 { font-size: var(--font-size-xl); line-height: 1.1; letter-spacing: -.02em; margin: 0; }
+.boot-eyebrow { margin: 0; font-size: var(--font-size-2xs); letter-spacing: .8px; }
+.boot-hero p { margin: 0; }
+.boot-phase-badge { min-height: 28px; padding: 5px 9px; }
+.boot-callout { margin: 0 0 10px; padding: 8px 10px; }
+.boot-stale { margin: 0 0 10px; }
+.boot-grid, .boot-bottom-grid { gap: 10px; margin-top: 10px; align-items: stretch; }
+.boot-card { padding: 10px 12px; border-radius: 10px; height: 100%; }
+.boot-card__head { margin-bottom: 8px; gap: 8px; }
+.boot-card__head h2 { font-size: var(--font-size-sm); }
+.boot-bigline { margin: 0 0 7px; }
+.boot-percent { font-size: 34px; }
+.boot-progress { height: 7px; }
+.boot-progress-note { margin-top: 6px; }
+.boot-progress-meta { margin-top: 5px; }
+.boot-stats { margin-top: 8px; padding-top: 8px; }
+.boot-stat { padding: 0 8px; }
+.boot-stat small { margin-bottom: 2px; }
+.boot-flow { margin-top: 8px; padding: 7px 8px; }
+.boot-metrics { margin-top: 8px; gap: 6px; }
+.boot-metric { padding: 6px 7px; }
+.boot-metrics--secondary { margin-top: 8px; }
+.boot-operation { margin-top: 8px; padding: 7px 8px; }
+.boot-operation-bar { margin-top: 6px; }
+.boot-card--controls { gap: 8px; overflow: hidden; }
+.boot-field { gap: 3px; }
+.boot-field small { font-size: 10px; }
+.boot-admin-tabs {
+    display: flex; gap: 4px; padding: 3px; border: 1px solid var(--border-subtle);
+    border-radius: 10px; background: var(--bg-editor); flex-wrap: wrap;
+}
+.boot-admin-tab {
+    flex: 1 1 auto; min-height: 28px; padding: 5px 8px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--fg-muted); font: 600 var(--font-size-2xs)/1.2 var(--font-family); cursor: pointer;
+}
+.boot-admin-tab.is-active { background: var(--bg-button); color: var(--fg-button); }
+.boot-admin-tab:focus-visible { outline: 2px solid var(--fg-accent); outline-offset: 1px; }
+.boot-admin-panel { display: flex; flex-direction: column; gap: 7px; min-height: 0; }
+.boot-admin-panel[hidden] { display: none; }
+.boot-admin-panel--danger { border-top: 1px solid color-mix(in srgb, var(--fg-error) 28%, var(--border-subtle)); padding-top: 8px; }
+.boot-result { min-height: 0; }
+.boot-actions-note { margin-top: auto; font-size: 10px; }
+.boot-bottom-grid { margin-bottom: 0; }
+.boot-log { max-height: 150px; min-height: 70px; padding: 7px 8px; }
+.boot-diag { gap: 3px; }
+.boot-diag > div { padding: 4px 6px; font-size: 11px; }
+.boot-sidebar { gap: 10px; padding: 10px; }
+.boot-steps { gap: 1px; }
+.boot-step { min-height: 29px; padding: 3px 6px; }
+.boot-sidebar-footer { padding-top: 7px; gap: 3px; }
+@media (max-width: 1020px) {
+    .boot-card { height: auto; }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.boot-content { display: flex; flex-direction: column; }
+.boot-grid { flex: 0 0 auto; }
+.boot-bottom-grid { flex: 1 1 auto; min-height: 0; }
+.boot-log-card, .boot-diag-card { min-height: 0; }
+.boot-log-card { display: flex; flex-direction: column; }
+.boot-log { flex: 1 1 auto; max-height: none; min-height: 120px; }

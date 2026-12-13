@@ -286,6 +286,34 @@ async function loadBackups() {
         select.value = current;
     } catch (e) {}
 }
+
+function switchAdminTab(name) {
+    document.querySelectorAll("[data-admin-tab]").forEach(function (tab) {
+        var active = tab.getAttribute("data-admin-tab") === name;
+        tab.classList.toggle("is-active", active);
+        tab.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.querySelectorAll("[data-admin-panel]").forEach(function (panel) {
+        panel.hidden = panel.getAttribute("data-admin-panel") !== name;
+    });
+    if (name === "restore") loadBackups();
+}
+document.querySelectorAll("[data-admin-tab]").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+        switchAdminTab(tab.getAttribute("data-admin-tab"));
+    });
+    tab.addEventListener("keydown", function (event) {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        var tabs = Array.prototype.slice.call(document.querySelectorAll("[data-admin-tab]"));
+        var index = tabs.indexOf(tab);
+        var next = tabs[(index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+        if (next) {
+            event.preventDefault();
+            switchAdminTab(next.getAttribute("data-admin-tab"));
+            next.focus();
+        }
+    });
+});
 document.getElementById("retry").addEventListener("click", function () { action("/api/bootstrap/retry", {method: "POST"}); });
 document.getElementById("migrate").addEventListener("click", function () { action("/api/bootstrap/migrate", {method: "POST"}); });
 document.getElementById("backup").addEventListener("click", function () { action("/api/bootstrap/backup", {method: "POST"}).then(loadBackups); });

@@ -72,6 +72,24 @@ def test_supervisor_ui_e2e(tmp_path: Path, monkeypatch) -> None:
                         "render({phase:'database', message:'backup', ready:false, progress:42})"
                     )
                     assert not page.locator("#operation-card").is_visible()
+                    boxes = page.evaluate(
+                        """(() => {
+                        const box = (s) => document.querySelector(s).getBoundingClientRect();
+                        return {p: box('.boot-card--progress'), a: box('.boot-card--controls'),
+                                g: box('.boot-grid'), b: box('.boot-bottom-grid'),
+                                h: box('.boot-hero'), badge: box('#phase-badge')};
+                        })()"""
+                    )
+                    assert abs(boxes["p"]["height"] - boxes["a"]["height"]) <= 1
+                    assert 0 <= boxes["b"]["y"] - (boxes["g"]["y"] + boxes["g"]["height"]) <= 12
+                    assert boxes["h"]["height"] <= 60
+                    assert (
+                        abs(
+                            (boxes["h"]["y"] + boxes["h"]["height"] / 2)
+                            - (boxes["badge"]["y"] + boxes["badge"]["height"] / 2)
+                        )
+                        <= 12
+                    )
                     page.evaluate(
                         """render({phase:'database', message:'backup', ready:false,
                         action:'backup', stage:'compress', progress:42,
@@ -102,6 +120,10 @@ def test_supervisor_ui_e2e(tmp_path: Path, monkeypatch) -> None:
                     )
                     page.locator("#action-token").focus()
                     assert page.evaluate("document.activeElement.id") == "action-token"
+                    page.locator('[data-admin-tab="backup"]').click()
+                    assert page.locator("#admin-panel-backup").is_visible()
+                    assert page.locator("#admin-panel-retry").is_hidden()
+                    page.locator('[data-admin-tab="restore"]').click()
                     page.locator(".boot-danger summary").click()
                     assert page.locator(".boot-danger").evaluate("el => el.open") is True
                     browser.close()
