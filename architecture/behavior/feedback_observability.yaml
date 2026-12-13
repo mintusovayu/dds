@@ -66,6 +66,11 @@ invariants:
   enforcement: supervisor public snapshot
   tests:
   - tests/test_supervisor_feedback.py
+- id: startup-status-resilient
+  statement: startup status retries Windows replace errors without killing heartbeat
+  enforcement: write_startup_status
+  tests:
+  - tests/test_startup_status_resilience.py
 events:
 - id: operation.changed
   producer: operations

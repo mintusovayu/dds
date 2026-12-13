@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
+import uuid
 from pathlib import Path
 from typing import Any
+
+_logger = logging.getLogger("dds.startup_status")
+_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8)
 
 
 def write_startup_status(
@@ -62,13 +67,34 @@ def write_startup_status(
         return payload
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_suffix(target.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    os.replace(temporary, target)
-    return payload
+    temporary = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        with temporary.open("w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False, indent=2))
+            handle.flush()
+            os.fsync(handle.fileno())
+        last_error: OSError | None = None
+        for delay in (0.0, *_RETRY_DELAYS):
+            if delay:
+                time.sleep(delay)
+            try:
+                os.replace(temporary, target)
+                return payload
+            except OSError as exc:
+                last_error = exc
+        _logger.warning(
+            "startup status replace failed after retries: %s -> %s: %s",
+            temporary,
+            target,
+            last_error,
+        )
+        payload["write_error"] = str(last_error or "replace failed")
+        return payload
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def read_startup_status(path: str | Path | None) -> dict[str, Any] | None:

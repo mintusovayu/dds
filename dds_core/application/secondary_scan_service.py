@@ -5,9 +5,11 @@ from __future__ import annotations
 import inspect
 import logging
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ..domain.event_bus import IEventBus
 from ..domain.events import (
@@ -22,7 +24,9 @@ from ..domain.modules import IModuleLifecycle
 from ..domain.relations import IDocumentRelationService
 from ..domain.repositories import IScanStateRepository
 from .document_metadata_service import DocumentMetadataService
-from .scan.scan_records import ScanRecordService
+
+if TYPE_CHECKING:
+    from .scan.scan_records import ScanRecordService
 
 _logger = logging.getLogger("dds.scan_orchestrator")
 
@@ -90,10 +94,7 @@ class SecondaryScanService:
 
         if self._metadata_service is not None and self._metadata_service.has_pending_documents():
             return True
-        return (
-            self._relation_service is not None
-            and self._relation_service.has_pending_documents()
-        )
+        return self._relation_service is not None and self._relation_service.has_pending_documents()
 
     def _cancelled(self, scan_id: int, correlation_id: str) -> SecondaryScanResult:
         self._event_bus.publish(
@@ -164,19 +165,38 @@ class SecondaryScanService:
                 )
             )
 
-            def emit_progress(stage: str, processed: int, module_name: str = "") -> None:
+            last_progress: dict[str, tuple[float, int]] = {}
+
+            def emit_progress(
+                stage: str,
+                processed: int,
+                module_name: str = "",
+                total: int | None = None,
+            ) -> None:
+                limit = total_documents if total is None else max(0, int(total))
+                bounded = max(0, min(processed, limit))
+                key = f"{stage}:{module_name}"
+                now = time.monotonic()
+                previous = last_progress.get(key)
+                is_final = bounded in (0, limit)
+                if (
+                    previous is not None
+                    and not is_final
+                    and previous[1] != 0
+                    and now - previous[0] < 1.0
+                ):
+                    return
+                last_progress[key] = (now, bounded)
                 self._event_bus.publish(
                     ScanSecondaryProgressUpdated(
                         correlation_id=correlation_id,
                         source="ScanOrchestrator",
                         stage=stage,
                         scan_id=secondary_scan_id,
-                        processed_documents=max(0, min(processed, total_documents)),
-                        total_documents=total_documents,
+                        processed_documents=bounded,
+                        total_documents=limit,
                         module_name=module_name,
-                        progress_percent=(
-                            (processed / total_documents * 100) if total_documents > 0 else 0.0
-                        ),
+                        progress_percent=(bounded / limit * 100) if limit > 0 else 0.0,
                     )
                 )
 
@@ -196,9 +216,7 @@ class SecondaryScanService:
                 # Повторный secondary не должен каждый раз полностью
                 # перестраивать 150k+ связей. Если все валидные документы
                 # уже имеют member-запись — работа завершена.
-                pending_check = getattr(
-                    self._relation_service, "has_pending_documents", None
-                )
+                pending_check = getattr(self._relation_service, "has_pending_documents", None)
                 needs_rebuild = True
                 if callable(pending_check):
                     try:
@@ -211,8 +229,7 @@ class SecondaryScanService:
                     emit_progress("document_relations", 0)
 
                     def relation_progress(processed: int, total: int) -> None:
-                        _ = total
-                        emit_progress("document_relations", processed)
+                        emit_progress("document_relations", processed, total=total)
 
                     try:
                         if _supports_on_progress(self._relation_service.rebuild):
@@ -243,8 +260,7 @@ class SecondaryScanService:
                 emit_progress("native_files", 0)
 
                 def native_progress(processed: int, total: int) -> None:
-                    _ = total
-                    emit_progress("native_files", processed)
+                    emit_progress("native_files", processed, total=total)
 
                 try:
                     if _supports_on_progress(self._native_service.rebuild):

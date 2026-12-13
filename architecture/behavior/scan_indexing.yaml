@@ -87,6 +87,16 @@ invariants:
   enforcement: heartbeat_retry
   tests:
   - tests/test_scan_state_v29.py
+- id: finalization-visible
+  statement: finalization emits started/progress/completed and is included in elapsed
+  enforcement: ScanFinalizationService
+  tests:
+  - tests/test_scan_finalization_observability.py
+- id: progress-log-budget
+  statement: secondary progress is throttled to at most 1% steps
+  enforcement: SecondaryScanService.emit_progress
+  tests:
+  - tests/test_secondary_progress.py
 locks:
 - id: scan_owner
   scope: scan_state

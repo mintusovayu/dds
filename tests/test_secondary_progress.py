@@ -169,3 +169,32 @@ def test_secondary_respects_cancel_check() -> None:
     assert completed and completed[-1].status == "interrupted"
     assert records.completed is not None
     assert records.completed.status.value == "interrupted"
+
+
+def test_secondary_progress_is_throttled_but_keeps_final() -> None:
+    events = []
+
+    class _NativeMany:
+        def rebuild(self, on_progress=None):
+            if on_progress is not None:
+                for i in range(1000):
+                    on_progress(i, 1000)
+            return {"native": 1, "matched": 1}
+
+    service = SecondaryScanService(
+        records=_Records(),  # type: ignore[arg-type]
+        state_repository=_State(),  # type: ignore[arg-type]
+        metadata_service=None,
+        relation_service=None,
+        native_service=_NativeMany(),  # type: ignore[arg-type]
+        module_lifecycle=_Modules(),  # type: ignore[arg-type]
+        event_bus=SimpleNamespace(publish=events.append),  # type: ignore[arg-type]
+    )
+    service.run("corr", "/rd")
+    native = [
+        event
+        for event in events
+        if isinstance(event, ScanSecondaryProgressUpdated) and event.stage == "native_files"
+    ]
+    assert len(native) < 200
+    assert native[-1].processed_documents == native[-1].total_documents

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Protocol, runtime_checkable
 
 from .document_card_records import (
@@ -208,7 +208,11 @@ class IIdentifierIndexer(Protocol):
         """Перестраивает индекс и возвращает число записей."""
         ...
 
-    def rebuild_changed_since(self, since_iso: str) -> int:
+    def rebuild_changed_since(
+        self,
+        since_iso: str,
+        progress: Callable[[int, int], None] | None = None,
+    ) -> int:
         """Обновляет identifiers документов, изменённых после ``since_iso``."""
         ...
 

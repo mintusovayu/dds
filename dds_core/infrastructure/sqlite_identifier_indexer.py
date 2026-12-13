@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from ..domain.identifier_extraction import extract_identifiers
 from ..domain.interfaces import IDatabase
 
@@ -20,7 +22,11 @@ class SqliteIdentifierIndexer:
         doc_ids = [str(row[0]) for row in self._db.execute("SELECT doc_id FROM documents")]
         return self._rebuild_docs(doc_ids)
 
-    def rebuild_changed_since(self, since_iso: str) -> int:
+    def rebuild_changed_since(
+        self,
+        since_iso: str,
+        progress: Callable[[int, int], None] | None = None,
+    ) -> int:
         """Обновляет identifiers только для документов, изменённых после ``since_iso``.
 
         Документы, которые не переиндексировались, сохраняют старые
@@ -33,10 +39,15 @@ class SqliteIdentifierIndexer:
                 (since_iso,),
             )
         ]
-        return self._rebuild_docs(doc_ids)
+        return self._rebuild_docs(doc_ids, progress)
 
-    def _rebuild_docs(self, doc_ids: list[str]) -> int:
+    def _rebuild_docs(
+        self,
+        doc_ids: list[str],
+        progress: Callable[[int, int], None] | None = None,
+    ) -> int:
         total = 0
+        total_docs = len(doc_ids)
         for start in range(0, len(doc_ids), 100):
             chunk = doc_ids[start : start + 100]
             placeholders = ",".join("?" for _ in chunk)
@@ -101,4 +112,6 @@ class SqliteIdentifierIndexer:
             if inserted:
                 self._db.execute_write_many(queries)
                 total += inserted
+            if progress is not None:
+                progress(min(start + len(chunk), total_docs), total_docs)
         return total

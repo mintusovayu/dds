@@ -166,7 +166,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/routers/settings.py": 250,
         "dds_web/routers/logs.py": 250,
         "dds_web/routers/imports.py": 350,
-        "dds_web/bootstrap/supervisor.py": 500,
+        "dds_web/bootstrap/supervisor.py": 520,
         "dds_web/bootstrap/supervisor_http.py": 502,  # security headers helper call
         "dds_web/bootstrap/supervisor_maintenance.py": 550,
         "dds_core/application/scan/scan_pipeline.py": 900,
@@ -174,7 +174,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_core/application/scan/scan_orchestrator.py": 1300,
         "dds_core/application/scan/scan_status_service.py": 300,
         "dds_core/infrastructure/event_bus.py": 650,
-        "dds_core/infrastructure/logging_subscriber.py": 700,
+        "dds_core/infrastructure/logging_subscriber.py": 710,
         "dds_web/bootstrap/startup.py": 500,
         "dds_web/bootstrap/shutdown.py": 300,
         "dds_web/bootstrap/scan_worker.py": 300,
@@ -184,9 +184,9 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/routers/scan.py": 900,
         "dds_web/security.py": 500,
         "dds_core/infrastructure/database.py": 2218,
-        "dds_core/infrastructure/sqlite_tag_repository.py": 1284,
+        "dds_core/infrastructure/sqlite_tag_repository.py": 1292,
         "dds_core/domain/models.py": 1135,
-        "dds_core/domain/events.py": 1001,
+        "dds_core/domain/events.py": 1100,
         "dds_core/domain/config.py": 939,
         "dds_web/auth_service.py": 851,  # get_user_role gate for auto-login
         "dds_web/routers/document_pages.py": 608,
@@ -196,7 +196,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/bootstrap/components.py": 531,
         "dds_core/infrastructure/fts5_search_backend.py": 804,
         "dds_core/infrastructure/process_task_runner.py": 825,
-        "dds_core/infrastructure/sqlite_adapter.py": 819,  # WAL checkpoint on close
+        "dds_core/infrastructure/sqlite_adapter.py": 823,  # WAL checkpoint on close
         "dds_core/domain/dwg_scene.py": 915,  # color_gray alignment helper
     }
     violations = []

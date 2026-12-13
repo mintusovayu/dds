@@ -294,7 +294,7 @@ class SQLiteAdapter:
                 explain_plan = ""
                 if config.EXPLAIN_SLOW_QUERIES:
                     explain_plan = self._get_explain_plan(conn, query, params)
-                self._publish_slow_query(query, duration_ms, explain_plan)
+                self._publish_slow_query(query, duration_ms, explain_plan, len(rows))
 
             return rows
         except sqlite3.Error as e:
@@ -764,6 +764,7 @@ class SQLiteAdapter:
         query: str,
         duration_ms: float,
         explain_plan: str = "",
+        row_count: int | None = None,
     ) -> None:
         """Публикует событие ``DatabaseQuerySlow``, если шина доступна.
 
@@ -785,6 +786,8 @@ class SQLiteAdapter:
                     params_count=query.count("?"),
                     duration_ms=duration_ms,
                     explain_plan=explain_plan,
+                    operation=query.lstrip().split(None, 1)[0].upper() if query.strip() else "",
+                    row_count=row_count,
                 )
             )
 

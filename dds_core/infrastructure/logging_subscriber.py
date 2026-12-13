@@ -117,11 +117,13 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
+from typing import cast
 
 from ..domain import config
-from ..domain.events import Event
+from ..domain.events import Event, PdfTextlessDetected
 from ..domain.models import ScanErrorCode
 from .event_bus import AsyncEventBus, Subscription
 
@@ -209,6 +211,9 @@ class LoggingSubscriber:
                 ``config.DEFAULT_LOG_LEVEL``.
         """
         self._logger = logger or logging.getLogger("dds.events")
+        self._event_sequence = 0
+        self._textless_pending = 0
+        self._textless_sample: PdfTextlessDetected | None = None
         self._level_mapping = level_mapping or default_level_mapping()
 
         # Установка уровня логирования
@@ -387,6 +392,36 @@ class LoggingSubscriber:
         if not self._logger.isEnabledFor(level):
             return
 
+        if event.event_type == "scan.started":
+            self._textless_pending = 0
+            self._textless_sample = None
+        if event.event_type == "pdf.no_text_layer":
+            self._textless_pending += 1
+            self._textless_sample = cast(PdfTextlessDetected, event)
+            if self._textless_pending < 100:
+                return
+            event = dataclasses.replace(
+                cast(PdfTextlessDetected, event),
+                aggregated_count=self._textless_pending,
+            )
+            self._textless_pending = 0
+        if event.event_type == "scan.completed" and self._textless_pending:
+            sample = self._textless_sample
+            pending = self._textless_pending
+            self._textless_pending = 0
+            self._textless_sample = None
+            if sample is not None:
+                sample = dataclasses.replace(sample, aggregated_count=pending)
+            if sample is not None:
+                if sample.event_id == 0:
+                    self._event_sequence += 1
+                    sample = dataclasses.replace(sample, event_id=self._event_sequence)
+                level = self._event_level(sample)
+                if self._logger.isEnabledFor(level):
+                    self._logger.log(level, json.dumps(sample.to_dict(), ensure_ascii=False))
+        if isinstance(event, Event) and event.event_id == 0:
+            self._event_sequence += 1
+            event = dataclasses.replace(event, event_id=self._event_sequence)
         message = json.dumps(event.to_dict(), ensure_ascii=False)
         self._logger.log(level, message)
 
@@ -595,6 +630,11 @@ def default_level_mapping() -> dict[str, int]:
         {
             "scan.started": logging.INFO,
             "scan.completed": logging.INFO,
+            "scan.finalization.started": logging.INFO,
+            "scan.finalization.progress": logging.INFO,
+            "scan.finalization.completed": logging.INFO,
+            "scan.finalization.warning": logging.WARNING,
+            "dwg.scene.failed": logging.ERROR,
             "scan.batch_lost": logging.ERROR,
             "scan.progress": logging.DEBUG,
         }

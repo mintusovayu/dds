@@ -77,6 +77,11 @@ invariants:
   enforcement: config.DB_MMAP_SIZE
   tests:
   - tests/test_query_plans.py
+- id: slow-query-actionable
+  statement: slow query logs include operation, row count and plan when available
+  enforcement: DatabaseQuerySlow
+  tests:
+  - tests/test_log_event_contract.py
 events:
 - id: query.slow
   producer: db_query

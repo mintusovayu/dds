@@ -32,6 +32,7 @@ async def events_middleware(
     stats = getattr(request.app.state, "request_stats", None)
     start_time = time.monotonic()
     status_code = 500
+    error_code = ""
     headers = getattr(request, "headers", {})
     supplied = headers.get("X-Correlation-ID", "") if hasattr(headers, "get") else ""
     correlation_id = (
@@ -46,6 +47,8 @@ async def events_middleware(
         if hasattr(response, "headers"):
             response.headers["X-Correlation-ID"] = correlation_id
         status_code = response.status_code
+        if hasattr(response, "headers"):
+            error_code = str(response.headers.get("X-DDS-Error-Code", "") or "")
         return response
     finally:
         duration_ms = (time.monotonic() - start_time) * 1000
@@ -58,6 +61,7 @@ async def events_middleware(
                     path=request.url.path,
                     status_code=status_code,
                     duration_ms=duration_ms,
+                    error_code=error_code,
                 )
             )
 
@@ -81,6 +85,7 @@ async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
         headers={
             **(exc.headers or {}),
             "X-Correlation-ID": getattr(request.state, "correlation_id", ""),
+            "X-DDS-Error-Code": exc.code,
         },
     )
 

@@ -323,6 +323,84 @@ class ScanProgressUpdated(Event):
         return data
 
 
+@dataclass(frozen=True)
+class ScanFinalizationStarted(Event):
+    """Post-scan finalization started."""
+
+    event_type: ClassVar[str] = "scan.finalization.started"
+    scan_id: int = 0
+    stage: str = "finalizing"
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update({"scan_id": self.scan_id, "stage": self.stage})
+        return data
+
+
+@dataclass(frozen=True)
+class ScanFinalizationProgress(Event):
+    """Progress of a post-scan finalization stage."""
+
+    event_type: ClassVar[str] = "scan.finalization.progress"
+    scan_id: int = 0
+    stage: str = ""
+    processed: int = 0
+    total: int = 0
+    elapsed_seconds: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(
+            {
+                "scan_id": self.scan_id,
+                "stage": self.stage,
+                "processed": self.processed,
+                "total": self.total,
+                "elapsed_seconds": self.elapsed_seconds,
+                "progress_percent": (
+                    min(100.0, 100.0 * self.processed / self.total) if self.total else None
+                ),
+            }
+        )
+        return data
+
+
+@dataclass(frozen=True)
+class ScanFinalizationCompleted(Event):
+    """Post-scan finalization completed."""
+
+    event_type: ClassVar[str] = "scan.finalization.completed"
+    scan_id: int = 0
+    elapsed_seconds: float = 0.0
+    status: str = "completed"
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(
+            {
+                "scan_id": self.scan_id,
+                "elapsed_seconds": self.elapsed_seconds,
+                "status": self.status,
+            }
+        )
+        return data
+
+
+@dataclass(frozen=True)
+class ScanFinalizationWarning(Event):
+    """A finalization sub-step degraded without aborting the scan."""
+
+    event_type: ClassVar[str] = "scan.finalization.warning"
+    scan_id: int = 0
+    stage: str = ""
+    message: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update({"scan_id": self.scan_id, "stage": self.stage, "message": self.message})
+        return data
+
+
 # ----------------------------------------------------------------------
 # События вторичного сканирования (индикация)
 # ----------------------------------------------------------------------
@@ -499,6 +577,7 @@ class PdfTextlessDetected(Event):
     page_count: int = 0
     has_annotations: bool = False
     annotation_count: int = 0
+    aggregated_count: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
@@ -509,6 +588,7 @@ class PdfTextlessDetected(Event):
                 "page_count": self.page_count,
                 "has_annotations": self.has_annotations,
                 "annotation_count": self.annotation_count,
+                "aggregated_count": self.aggregated_count,
             }
         )
         return data
@@ -597,6 +677,8 @@ class DatabaseQuerySlow(Event):
     params_count: int = 0
     duration_ms: float = 0.0
     explain_plan: str = ""
+    operation: str = ""
+    row_count: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
@@ -608,6 +690,8 @@ class DatabaseQuerySlow(Event):
                 "params_count": self.params_count,
                 "duration_ms": self.duration_ms,
                 "explain_plan": self.explain_plan,
+                "operation": self.operation,
+                "row_count": self.row_count,
             }
         )
         return data
@@ -769,6 +853,7 @@ class RequestCompleted(Event):
     path: str = ""
     status_code: int = 0
     duration_ms: float = 0.0
+    error_code: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         data = super().to_dict()
@@ -778,6 +863,7 @@ class RequestCompleted(Event):
                 "path": self.path,
                 "status_code": self.status_code,
                 "duration_ms": self.duration_ms,
+                "error_code": self.error_code,
             }
         )
         return data
@@ -999,3 +1085,15 @@ class DwgSceneFailed(Event):
     doc_id: str = ""
     layout: str = ""
     reason: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        data = super().to_dict()
+        data.update(
+            {
+                "doc_id": self.doc_id,
+                "layout": self.layout,
+                "reason": self.reason,
+                "error_code": "dwg_scene_failed",
+            }
+        )
+        return data

@@ -127,6 +127,7 @@ import asyncio
 import logging
 import os
 import socket
+import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import Executor
@@ -630,6 +631,7 @@ class ScanOrchestrator:
         self._cancel_requested = False
         self._rd_directory = rd_directory
         scan_started_at = datetime.now(UTC).isoformat()
+        scan_started_monotonic = time.monotonic()
 
         # Correlation ID для связывания событий
         if correlation_id is None:
@@ -749,14 +751,26 @@ class ScanOrchestrator:
                 pass
             self._current_pipeline = None
 
-        await self._remove_missing_documents(pipeline, progress)
+        finalization_started = time.monotonic()
+        self._finalization().publish_finalization_started(correlation_id, scan_id)
         finalizing_heartbeat = asyncio.create_task(self._heartbeat_loop(scan_id))
         try:
+            await self._remove_missing_documents(pipeline, progress)
+            self._finalization().publish_finalization_progress(
+                correlation_id, scan_id, "remove_missing", 1, 1
+            )
             await self._rebuild_identifier_index(
                 progress,
                 scan_started_at=scan_started_at,
                 correlation_id=correlation_id,
                 scan_id=scan_id,
+            )
+            progress.elapsed_seconds = time.monotonic() - scan_started_monotonic
+            self._finalization().publish_finalization_completed(
+                correlation_id,
+                scan_id,
+                time.monotonic() - finalization_started,
+                progress.status.value,
             )
         finally:
             finalizing_heartbeat.cancel()

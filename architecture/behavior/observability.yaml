@@ -69,6 +69,16 @@ invariants:
   enforcement: shutdown_event
   tests:
   - tests/test_telemetry_sse_load.py
+- id: event-id-monotonic
+  statement: structured log events have monotonic event_id within a run
+  enforcement: LoggingSubscriber._event_sequence
+  tests:
+  - tests/test_log_event_contract.py
+- id: dwg-errors-actionable
+  statement: DWG failures are ERROR with doc_id and reason
+  enforcement: DwgSceneFailed.to_dict
+  tests:
+  - tests/test_log_event_contract.py
 events:
 - id: health.changed
   producer: runtime_snapshot

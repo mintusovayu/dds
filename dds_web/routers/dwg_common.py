@@ -116,7 +116,9 @@ async def _extract_layout(
                     reason=str(exc),
                 )
             )
-        raise ApiError(status_code=500, detail="DWG scene extraction failed") from exc
+        raise ApiError(
+            status_code=500, code=ErrorCode.DWG_UNAVAILABLE, detail="DWG scene extraction failed"
+        ) from exc
 
 
 def _layout_artifact(

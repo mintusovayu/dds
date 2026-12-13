@@ -572,6 +572,12 @@ class SqliteTagRepository(ITagRepository):
         if doc_ids is not None:
             if not doc_ids:
                 return 0
+            if len(doc_ids) > 500:
+                total = 0
+                for start in range(0, len(doc_ids), 500):
+                    chunk = set(sorted(doc_ids)[start : start + 500])
+                    total += self.refresh_incremental(chunk)
+                return total
             ids = tuple(sorted(doc_ids))
             placeholders = ",".join("?" for _ in ids)
             rows = self._db.execute(

@@ -7,14 +7,24 @@ orchestrator keeps thin compatibility delegates for its existing unit tests.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
+import time
 from collections.abc import Callable
 from concurrent.futures import Executor
 
 from ...domain import config
 from ...domain.documents import ITextIndexer
 from ...domain.event_bus import IEventBus
-from ...domain.events import ScanCancelled, ScanCompleted, ScanProgressUpdated
+from ...domain.events import (
+    ScanCancelled,
+    ScanCompleted,
+    ScanFinalizationCompleted,
+    ScanFinalizationProgress,
+    ScanFinalizationStarted,
+    ScanFinalizationWarning,
+    ScanProgressUpdated,
+)
 from ...domain.models import ScanPhase, ScanProgress, ScanStatus
 from ...domain.repositories import IIdentifierIndexer
 from ...domain.scanning import IScannedPipeline
@@ -47,6 +57,51 @@ class ScanFinalizationService:
         self._cancel_requested = cancel_requested or (lambda: False)
         self._set_last_progress = set_last_progress or (lambda _progress: None)
         self._terminal_published: set[tuple[int, str]] = set()
+
+    def publish_finalization_started(self, correlation_id: str, scan_id: int) -> None:
+        self._event_bus.publish(
+            ScanFinalizationStarted(
+                correlation_id=correlation_id,
+                source="ScanFinalization",
+                stage="finalizing",
+                scan_id=scan_id,
+            )
+        )
+
+    def publish_finalization_progress(
+        self,
+        correlation_id: str,
+        scan_id: int,
+        stage: str,
+        processed: int,
+        total: int,
+        elapsed_seconds: float = 0.0,
+    ) -> None:
+        self._event_bus.publish(
+            ScanFinalizationProgress(
+                correlation_id=correlation_id,
+                source="ScanFinalization",
+                stage=stage,
+                scan_id=scan_id,
+                processed=processed,
+                total=total,
+                elapsed_seconds=elapsed_seconds,
+            )
+        )
+
+    def publish_finalization_completed(
+        self, correlation_id: str, scan_id: int, elapsed_seconds: float, status: str
+    ) -> None:
+        self._event_bus.publish(
+            ScanFinalizationCompleted(
+                correlation_id=correlation_id,
+                source="ScanFinalization",
+                stage="finalizing",
+                scan_id=scan_id,
+                elapsed_seconds=elapsed_seconds,
+                status=status,
+            )
+        )
 
     async def remove_missing_documents(
         self, pipeline: IScannedPipeline, progress: ScanProgress
@@ -125,12 +180,42 @@ class ScanFinalizationService:
                 eta_seconds=progress.eta_seconds,
             )
         )
-        try:
-            await run_blocking_in_executor(
-                self._scan_executor,
-                identifier_indexer.rebuild_changed_since,
-                scan_started_at,
+        last_emit = [0.0]
+
+        def on_identifier_progress(done: int, total: int) -> None:
+            now = time.monotonic()
+            if done < total and now - last_emit[0] < 5.0:
+                return
+            last_emit[0] = now
+            self.publish_finalization_progress(
+                correlation_id,
+                scan_id,
+                "identifier_index",
+                done,
+                total,
             )
+
+        supports_progress = False
+        try:
+            supports_progress = (
+                "progress" in inspect.signature(identifier_indexer.rebuild_changed_since).parameters
+            )
+        except (TypeError, ValueError):
+            pass
+        try:
+            if supports_progress:
+                await run_blocking_in_executor(
+                    self._scan_executor,
+                    identifier_indexer.rebuild_changed_since,
+                    scan_started_at,
+                    on_identifier_progress,
+                )
+            else:
+                await run_blocking_in_executor(
+                    self._scan_executor,
+                    identifier_indexer.rebuild_changed_since,
+                    scan_started_at,
+                )
         except Exception as e:
             _logger.warning("Не удалось перестроить identifier-индекс: %s", e)
         if self._cancel_requested():
@@ -169,9 +254,11 @@ class ScanFinalizationService:
                 self._rebuild_suggestion_terms()
         if self._tag_index_rebuild and progress.indexed_files > 0:
             try:
-                asyncio.get_running_loop().run_in_executor(None, self._rebuild_tag_index)
+                asyncio.get_running_loop().run_in_executor(
+                    None, self._rebuild_tag_index, correlation_id, scan_id
+                )
             except RuntimeError:
-                self._rebuild_tag_index()
+                self._rebuild_tag_index(correlation_id, scan_id)
 
     def publish_cancelled(self, correlation_id: str, scan_id: int) -> None:
         key = (scan_id, "cancelled")
@@ -187,7 +274,7 @@ class ScanFinalizationService:
             )
         )
 
-    def _rebuild_tag_index(self) -> None:
+    def _rebuild_tag_index(self, correlation_id: str = "", scan_id: int = 0) -> None:
         callback = self._tag_index_rebuild
         if callback is None:
             return
@@ -195,6 +282,15 @@ class ScanFinalizationService:
             callback()
         except Exception as exc:  # pragma: no cover - defensive
             _logger.warning("Не удалось перестроить индекс тегов: %s", exc)
+            self._event_bus.publish(
+                ScanFinalizationWarning(
+                    correlation_id=correlation_id,
+                    source="ScanFinalization",
+                    stage="tag_index",
+                    scan_id=scan_id,
+                    message=f"tag index failed: {exc}",
+                )
+            )
 
     def _rebuild_suggestion_terms(self) -> None:
         callback = self._suggestion_terms_rebuild
