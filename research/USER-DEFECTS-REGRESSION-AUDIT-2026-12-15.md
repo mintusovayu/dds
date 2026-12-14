@@ -63,3 +63,13 @@ python tools/check_quality_gates.py
 ```
 
 Итоговые результаты полного прогона: см. `research/pytest-regression-rules.log`.
+
+## Release 1.4.52
+
+```text
+release:
+a2c17e0d283b0a4661cde83b54a34323405644a3bd521a295ea1dc738562ef73
+
+target bundle:
+253ecdf54e55fe67b2da76ffe20d8d16b5268c9f6879bc1fdbe4b0661ffad9e4
+```
