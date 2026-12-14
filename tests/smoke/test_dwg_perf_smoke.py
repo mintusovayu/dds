@@ -1,10 +1,7 @@
-"""Opt-in microbenchmarks for the DWG renderer (DDS_PERF=1)."""
+"""DWG renderer performance guards (smoke)."""
 
 from __future__ import annotations
 
-import os
-
-import pytest
 from playwright.sync_api import Page
 
 
@@ -30,7 +27,7 @@ def _scene(count: int) -> dict:
         )
     return {
         "scene_format_version": 3,
-        "extractor_version": 58,
+        "extractor_version": 69,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -49,7 +46,6 @@ def _scene(count: int) -> dict:
     }
 
 
-@pytest.mark.skipif(os.environ.get("DDS_PERF") != "1", reason="set DDS_PERF=1")
 def test_hatch_cache_repeated_draw(admin_page: Page) -> None:
     elapsed = admin_page.evaluate(
         """() => {
@@ -75,7 +71,6 @@ def test_hatch_cache_repeated_draw(admin_page: Page) -> None:
     assert elapsed < 1500, elapsed
 
 
-@pytest.mark.skipif(os.environ.get("DDS_PERF") != "1", reason="set DDS_PERF=1")
 def test_scene_20k_static_and_pan(admin_page: Page) -> None:
     import json
 
@@ -125,7 +120,6 @@ def test_scene_20k_static_and_pan(admin_page: Page) -> None:
     assert after["drawMs"] < 2500
 
 
-@pytest.mark.skipif(os.environ.get("DDS_PERF") != "1", reason="set DDS_PERF=1")
 def test_zoom_frame_smoothness_20k(admin_page: Page) -> None:
     import json
 

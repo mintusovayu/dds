@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 68;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 69;
 pub const SCENE_GEOMETRY_KINDS: [&str; 12] = [
     "line",
     "polyline",
@@ -1076,11 +1076,21 @@ pub(super) fn collect(
         if !block_name.is_empty() {
             let mut path = block_path.to_vec();
             path.push(block_name.clone());
-            for child in doc.entities_in_block(&block_name) {
-                collect(doc, child, space, layout, &path, depth + 1, out, host_path);
+            let children: Vec<EntityType> = doc.entities_in_block(&block_name).cloned().collect();
+            if !children.is_empty() {
+                for child in &children {
+                    collect(doc, child, space, layout, &path, depth + 1, out, host_path);
+                }
+                return;
             }
-            return;
         }
+        // Some dimensions have no anonymous block (or its handle is
+        // missing). Explode the dimension itself into lines/text so the
+        // viewer still shows the measurement.
+        for part in entity.flatten() {
+            collect(doc, &part, space, layout, block_path, depth + 1, out, host_path);
+        }
+        return;
     }
     let mut entity_geometry = geometry(entity);
     if let EntityType::Viewport(viewport) = entity {
@@ -2137,4 +2147,29 @@ mod tests {
             .iter()
             .any(|entity| entity.kind == "TABLE" && entity.geometry.kind == "rect"));
     }
+    #[test]
+    fn dimension_without_block_is_exploded_to_text_and_lines() {
+        use acadrust::entities::{Dimension, DimensionLinear};
+        let mut doc = acadrust::CadDocument::new();
+        let dimension = DimensionLinear::horizontal(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(9000.0, 0.0, 0.0),
+        );
+        let entity = EntityType::Dimension(Box::new(Dimension::Linear(dimension)));
+        let mut out = Vec::new();
+        collect(
+            &doc,
+            &entity,
+            "model",
+            "Model",
+            &[],
+            0,
+            &mut out,
+            std::path::Path::new(""),
+        );
+        let _ = &mut doc;
+        assert!(out.iter().any(|item| item.geometry.kind == "text"));
+        assert!(out.iter().any(|item| item.geometry.kind == "line"));
+    }
+
 }

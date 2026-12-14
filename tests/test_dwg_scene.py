@@ -112,7 +112,7 @@ def test_scene_service_cache_hit(tmp_path: Path) -> None:
             return "a" * 64
 
     class Extractor:
-        extractor_version = 68
+        extractor_version = 69
 
         def __init__(self) -> None:
             self.calls = 0
@@ -122,7 +122,7 @@ def test_scene_service_cache_hit(tmp_path: Path) -> None:
             return scene
 
     class Cache:
-        extractor_version = 68
+        extractor_version = 69
 
         def __init__(self) -> None:
             self.items = {}
@@ -890,10 +890,10 @@ def test_viewport_cache_distinguishes_none_bbox_from_zero_bbox() -> None:
     scene = _scene()
 
     class Cache:
-        extractor_version = 68
+        extractor_version = 69
 
     class Extractor:
-        extractor_version = 68
+        extractor_version = 69
 
     service = DwgSceneService(
         Extractor(), Cache(), object(), DwgLimits(), viewport_cache=DwgSceneViewportCache()
@@ -993,7 +993,7 @@ def test_scene_layout_extraction_is_cached(tmp_path: Path) -> None:
     source.write_bytes(b"x")
 
     class Extractor:
-        extractor_version = 68
+        extractor_version = 69
 
         def __init__(self) -> None:
             self.layouts: list[str | None] = []
@@ -1003,7 +1003,7 @@ def test_scene_layout_extraction_is_cached(tmp_path: Path) -> None:
             return scene
 
     class Cache:
-        extractor_version = 68
+        extractor_version = 69
 
         def get(self, sha):
             return None

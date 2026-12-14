@@ -86,6 +86,11 @@ invariants:
   enforcement: aligned_color_gray
   tests:
   - tests/test_dwg_scene.py
+- id: dimension-fallback
+  statement: dimensions without an anonymous block are exploded into lines and text
+  enforcement: scene_dimension_flatten
+  tests:
+  - tests/dwg/test_scene_dimension_fallback.py
 - id: sidecar-hash-pinned
   statement: target sidecar hash matches shipped exe
   enforcement: ExpectedSidecarSha256

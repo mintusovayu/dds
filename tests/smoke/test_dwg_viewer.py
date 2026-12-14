@@ -9,10 +9,22 @@ from urllib.parse import parse_qs, urlparse
 from playwright.sync_api import Page
 
 
+def _changed_rgb_pixels(diff) -> int:
+    """Count non-zero RGB pixels without deprecated ``Image.getdata``."""
+    raw = diff.tobytes()
+    return sum(1 for i in range(0, len(raw), 3) if raw[i] or raw[i + 1] or raw[i + 2])
+
+
+def _has_red_pixel(image) -> bool:
+    """True if an RGB image has a red-dominant pixel."""
+    raw = image.tobytes()
+    return any(raw[i] > 150 and raw[i + 1] < 100 for i in range(0, len(raw), 3))
+
+
 def _scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 68,
+        "extractor_version": 69,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -139,7 +151,7 @@ def test_dwg_viewer_tool_palette_and_ruler(admin_page: Page) -> None:
 def _paper_scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 68,
+        "extractor_version": 69,
         "file_sha256": "b" * 64,
         "acad_version": "AC1032",
         "layouts": [
@@ -268,7 +280,7 @@ def test_dwg_paper_frame_visual_regression(admin_page: Page, tmp_path) -> None:
     expected = Image.open(baseline).convert("RGB")
     current = Image.open(actual).convert("RGB")
     diff = ImageChops.difference(expected, current)
-    changed = sum(1 for pixel in diff.getdata() if max(pixel) > 0)
+    changed = _changed_rgb_pixels(diff)
     pixels = current.width * current.height
     assert pixels > 0
     assert changed / pixels < 0.01, f"screenshot diff too large: {changed}/{pixels}"
@@ -300,7 +312,7 @@ def _shx_scene() -> dict:
     )
     artifact = DwgSceneArtifact(
         scene_format_version=3,
-        extractor_version=68,
+        extractor_version=69,
         file_sha256="d" * 64,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Model", "model"),),
@@ -354,7 +366,7 @@ def test_dwg_shx_text_visual_regression(admin_page: Page, tmp_path) -> None:
     expected = Image.open(baseline).convert("RGB")
     current = Image.open(actual).convert("RGB")
     diff = ImageChops.difference(expected, current)
-    changed = sum(1 for pixel in diff.getdata() if max(pixel) > 0)
+    changed = _changed_rgb_pixels(diff)
     pixels = current.width * current.height
     assert pixels > 0
     assert changed / pixels < 0.01, f"screenshot diff too large: {changed}/{pixels}"
@@ -367,7 +379,7 @@ def _hatch_scene() -> dict:
     ]
     return {
         "scene_format_version": 3,
-        "extractor_version": 68,
+        "extractor_version": 69,
         "file_sha256": "e" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -440,7 +452,7 @@ def test_dwg_hatch_pattern_visual(admin_page: Page, tmp_path) -> None:
     expected = Image.open(baseline).convert("RGB")
     current = Image.open(actual).convert("RGB")
     diff = ImageChops.difference(expected, current)
-    changed = sum(1 for pixel in diff.getdata() if max(pixel) > 0)
+    changed = _changed_rgb_pixels(diff)
     pixels = current.width * current.height
     assert pixels > 0
     assert changed / pixels < 0.01
@@ -454,7 +466,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
 
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 68,
+        "extractor_version": 69,
         "file_sha256": "f" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -540,11 +552,9 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
     assert baseline.is_file(), "baseline missing; run with DDS_UPDATE_BASELINES=1"
     expected = Image.open(baseline).convert("RGB")
     current = Image.open(actual).convert("RGB")
-    assert any(red > 150 and green < 100 for red, green, _blue in current.getdata()), (
-        "CTB ACI 1 must render as red"
-    )
+    assert _has_red_pixel(current), "CTB ACI 1 must render as red"
     diff = ImageChops.difference(expected, current)
-    changed = sum(1 for pixel in diff.getdata() if max(pixel) > 0)
+    changed = _changed_rgb_pixels(diff)
     pixels = current.width * current.height
     assert pixels > 0
     assert changed / pixels < 0.01
@@ -553,7 +563,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 68,
+        "extractor_version": 69,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -629,7 +639,7 @@ def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
 def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 68,
+        "extractor_version": 69,
         "file_sha256": "b" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -711,7 +721,7 @@ def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
 def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 68,
+        "extractor_version": 69,
         "file_sha256": "c" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -780,7 +790,7 @@ def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
 def test_dwg_calibration_sets_coefficient(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 68,
+        "extractor_version": 69,
         "file_sha256": "d" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -1410,7 +1420,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 68,
+        "extractor_version": 69,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1646,7 +1656,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 68,
+        "extractor_version": 69,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1793,7 +1803,7 @@ def test_rail_keeps_layers_when_card_arrives_after_preview(admin_page: Page) -> 
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 68,
+        "extractor_version": 69,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1842,7 +1852,7 @@ def test_layer_order_stays_stable_after_visibility_toggle(admin_page: Page) -> N
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 68,
+        "extractor_version": 69,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1899,7 +1909,7 @@ def test_layer_toggle_preserves_user_view(admin_page: Page) -> None:
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 68,
+        "extractor_version": 69,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1961,7 +1971,7 @@ def test_paper_preview_white_sheet_and_hidden_viewport(admin_page: Page) -> None
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"], "Лист0": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 68,
+        "extractor_version": 69,
         "stats": {"entities": 4},
     }
     card = _dwg_card(doc_id)
@@ -2080,7 +2090,7 @@ def test_document_editable_rail_lists_archive_entries(admin_page: Page) -> None:
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 68,
+        "extractor_version": 69,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
