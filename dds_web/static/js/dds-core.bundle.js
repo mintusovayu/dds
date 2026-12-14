@@ -11491,8 +11491,19 @@
 
     function drawGeometry(ctx, state, geom, color, textLayout, bbox, lineweight, fillPattern, fillGradient, fillLoops, textPaths, aci, toScreen, displayColor, hatchDraw, lineType) {
         var sourceWhite = /^#ffffff$/i.test(String(color || ""));
-        color = displayColor(color, geom.kind === "fill", aci);
-        if (sourceWhite && state.paperMode && (geom.kind === "fill" || geom.kind === "wipeout")) {
+        // Only wipeouts need the paper-white fill escape. A white ACI 7
+        // hatch/tick must become dark on a white sheet, otherwise the
+        // dimension ticks disappear.
+        color = displayColor(
+            color,
+            geom.kind === "wipeout" || geom.kind === "wipeout_inverted",
+            aci
+        );
+        if (
+            sourceWhite
+            && state.paperMode
+            && (geom.kind === "wipeout" || geom.kind === "wipeout_inverted")
+        ) {
             color = "#ffffff";
         }
         ctx.strokeStyle = color || "#d8dee9";

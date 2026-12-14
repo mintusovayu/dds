@@ -560,6 +560,84 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
     assert changed / pixels < 0.01
 
 
+def test_paper_white_hatch_stays_visible(admin_page: Page) -> None:
+    """White ACI 7 fills on a paper layout must render dark, not white."""
+    scene = {
+        "scene_format_version": 3,
+        "extractor_version": 70,
+        "file_sha256": "f" * 64,
+        "acad_version": "AC1032",
+        "layouts": [
+            {"name": "Model", "kind": "model"},
+            {"name": "Лист1", "kind": "paper"},
+        ],
+        "layers": [
+            {"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}
+        ],
+        "entities": [
+            {
+                "handle": "fill:white",
+                "kind": "HATCH",
+                "layer": "0",
+                "color": "#ffffff",
+                "aci": 7,
+                "space": "paper",
+                "layout": "Лист1",
+                "block_path": [],
+                "bbox": [10, 10, 0, 90, 90, 0],
+                "geometry": {
+                    "kind": "fill",
+                    "points": [[10, 10], [90, 10], [90, 90], [10, 90]],
+                },
+                "fill_loops": [[[10, 10], [90, 10], [90, 90], [10, 90]]],
+                "hatch_loops": [[[10, 10], [90, 10], [90, 90], [10, 90]]],
+            }
+        ],
+        "extents": [0, 0, 0, 100, 100, 0],
+        "stats": {"entities": 1},
+    }
+    meta = {
+        "doc_id": "dwg-white-fill",
+        "file_sha256": "f" * 64,
+        "acad_version": "AC1032",
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "stats": {},
+    }
+    admin_page.route(
+        "**/api/documents/dwg-white-fill/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-white-fill/dwg/bootstrap?layout=auto",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-white-fill/dwg/scene?layout=*",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        ),
+    )
+    admin_page.evaluate("window.DwgViewer.open('dwg-white-fill', 'fill.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.locator(".dwg-viewer__select").first.select_option("Лист1")
+    admin_page.wait_for_timeout(800)
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = Image.open(BytesIO(admin_page.locator(".dwg-viewer__canvas").screenshot())).convert(
+        "RGB"
+    )
+    r, g, b = image.getpixel((image.width // 2, image.height // 2))
+    assert (r + g + b) / 3 < 100, f"white ACI 7 fill vanished on paper: {(r, g, b)}"
+
+
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
