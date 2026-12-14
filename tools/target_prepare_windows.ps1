@@ -101,8 +101,8 @@ param(
     [string]$DocId = '',
     [string]$AdminPassword = '',
     [switch]$SkipDependencies,
-    [string]$ExpectedSidecarSha256 = '58beaf976d88a0152fa5aa4034bbd66ed03db36d35dfad37337ba713de874acb',
-    [string]$ExpectedReleaseSha256 = '250240961f18b516563c72c254a126953fe618755047645a2da58d24cd2466ac',
+    [string]$ExpectedSidecarSha256 = '2c51f3551a64e0c06df27e6b2d4eacfbe5dd1443ec79b6e158dd022e853cb9e3',
+    [string]$ExpectedReleaseSha256 = '0a464834a87210fa13df2fc23f3692a446be2a14872675a76fb40ec7220c2a15',
     [switch]$SkipDeploy,
     [int]$AuditTimeoutSeconds = 180,
     [switch]$OpenBrowser
