@@ -121,6 +121,7 @@ _PDF_FILE_NAME = "smoke_test_doc.pdf"
 """Имя PDF-файла, создаваемого fixture ``seeded_document``."""
 
 _PDF_SEARCH_TERM = "corpus"
+_PAGINATION_SEARCH_TERM = "paginationcorpus"
 """Термин, гарантированно присутствующий в PDF-документе.
 
 Поиск по нему возвращает непустой результат; используется для
@@ -629,6 +630,25 @@ def test_search_input_accepts_text(admin_page: Page) -> None:
     """
     admin_page.fill("#search-input", "test query")
     assert admin_page.input_value("#search-input") == "test query"
+
+
+def test_search_snippet_highlights_query(
+    admin_page: Page,
+    seeded_document: dict[str, str],
+) -> None:
+    """Поисковый сниппет содержит реальную подсветку найденного термина.
+
+    Регресс-защита: сервер обязан вернуть сниппет с маркерами, а
+    SearchRenderer — превратить их в ``<b>`` в основной строке
+    результата.
+    """
+    term = seeded_document["search_term"]
+    admin_page.fill("#search-input", term)
+    admin_page.click("#search-form button[type=submit]")
+    admin_page.wait_for_selector(".search-result-link", timeout=15000)
+    highlighted = admin_page.locator(".search-snippet-cell .snippet b").first
+    highlighted.wait_for(state="visible", timeout=10000)
+    assert term.casefold() in highlighted.inner_text().casefold()
 
 
 def test_search_form_submits_with_empty_query(admin_page: Page) -> None:
@@ -1794,6 +1814,12 @@ def test_document_pan_both_buttons(admin_page: Page, seeded_document: dict[str, 
         doc_id,
     )
     page.wait_for_timeout(300)
+    page.evaluate(
+        """() => {
+            const s = document.querySelector('.page-render-container');
+            if (s) { s.scrollLeft = 0; s.scrollTop = 0; }
+        }"""
+    )
     box = page.locator(".doc-page-area").bounding_box()
     assert box
     start_x = box["x"] + box["width"] / 2
@@ -1806,9 +1832,14 @@ def test_document_pan_both_buttons(admin_page: Page, seeded_document: dict[str, 
             """() => {
                 const a = document.querySelector('.page-render-container');
                 const b = document.querySelector('.editor-content');
+                const w = document.querySelector('.page-render-wrapper');
+                const m = new DOMMatrixReadOnly(w
+                    ? getComputedStyle(w).transform : 'none');
                 return {
                     aLeft: a ? a.scrollLeft : 0,
                     aTop: a ? a.scrollTop : 0,
+                    panX: m.m41,
+                    panY: m.m42,
                     bLeft: b ? b.scrollLeft : 0,
                     bTop: b ? b.scrollTop : 0
                 };
@@ -1822,8 +1853,8 @@ def test_document_pan_both_buttons(admin_page: Page, seeded_document: dict[str, 
     page.mouse.up(button="left")
     page.wait_for_timeout(100)
     after_left = positions()
-    assert after_left["aLeft"] != before["aLeft"]
-    assert after_left["bTop"] != before["bTop"]
+    assert after_left["panX"] != before["panX"]
+    assert after_left["panY"] != before["panY"]
 
     page.evaluate(
         "() => { const b=document.querySelector('.editor-content'); if (b) b.scrollTop=0; }"
@@ -1835,8 +1866,8 @@ def test_document_pan_both_buttons(admin_page: Page, seeded_document: dict[str, 
     page.mouse.up(button="right")
     page.wait_for_timeout(100)
     after_right = positions()
-    assert after_right["aLeft"] != before_right["aLeft"]
-    assert after_right["bTop"] != before_right["bTop"]
+    assert after_right["panX"] != before_right["panX"]
+    assert after_right["panY"] != before_right["panY"]
 
 
 def test_search_result_document_column_wide_and_centered(
@@ -2094,9 +2125,7 @@ def test_search_lazy_page_loading(admin_page: Page) -> None:
 
 
 def _assert_mobile_no_horizontal_overflow(page: Page) -> None:
-    assert page.evaluate(
-        "document.documentElement.scrollWidth <= window.innerWidth + 1"
-    )
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
 
 
 def test_mobile_login_search_and_filters(
@@ -2118,15 +2147,11 @@ def test_mobile_login_search_and_filters(
     assert page.locator("#filters-sidebar").bounding_box()["x"] < 0
 
     page.click("#mobile-filters-toggle")
-    assert page.evaluate(
-        "document.body.classList.contains('mobile-filters-open')"
-    )
+    assert page.evaluate("document.body.classList.contains('mobile-filters-open')")
     page.wait_for_timeout(350)
     assert page.locator("#filters-sidebar").bounding_box()["x"] >= 0
     page.click("#mobile-filters-close")
-    assert not page.evaluate(
-        "document.body.classList.contains('mobile-filters-open')"
-    )
+    assert not page.evaluate("document.body.classList.contains('mobile-filters-open')")
 
     page.fill("#search-input", seeded_document["search_term"])
     page.click("#search-form button[type=submit]")
@@ -2228,7 +2253,6 @@ def test_search_results_card_fills_to_status_bar(
     )
 
 
-
 def test_search_panel_frame_has_two_states(admin_page: Page) -> None:
     """Без чипов — компактная рамка; с чипами рамка содержит строку чипов."""
     page = admin_page
@@ -2309,14 +2333,20 @@ def test_saved_chips_refit_after_filter_change(admin_page: Page) -> None:
     username = page.locator("#main-init-data").get_attribute("data-username")
     key = "dds_saved_searches:" + username
     names = [
-        "Насосное оборудование", "Гидрошпонка", "Насосы", "Раздел 5",
-        "TQR июль", "Объект 3140", "Гидроизоляция", "Раздел 7",
-        "TQR август", "Объект 2510", "Насосная станция", "Приложение Г"
+        "Насосное оборудование",
+        "Гидрошпонка",
+        "Насосы",
+        "Раздел 5",
+        "TQR июль",
+        "Объект 3140",
+        "Гидроизоляция",
+        "Раздел 7",
+        "TQR август",
+        "Объект 2510",
+        "Насосная станция",
+        "Приложение Г",
     ]
-    items = [
-        {"query": name, "filters": {}, "label": name, "latest_only": False}
-        for name in names
-    ]
+    items = [{"query": name, "filters": {}, "label": name, "latest_only": False} for name in names]
     page.evaluate(
         """([key, items]) => localStorage.setItem(key, JSON.stringify(items))""",
         [key, items],
@@ -2381,9 +2411,7 @@ def test_palette_saved_tab_lists_and_applies(admin_page: Page) -> None:
     page.wait_for_timeout(100)
     assert page.evaluate("(k) => JSON.parse(localStorage.getItem(k) || '[]').length", key) == 0
     assert page.locator("#save-search").get_attribute("data-save-state") == "unsaved"
-    assert not page.locator("#save-search").evaluate(
-        "e => e.classList.contains('is-saved')"
-    )
+    assert not page.locator("#save-search").evaluate("e => e.classList.contains('is-saved')")
 
 
 def test_save_button_is_after_search_and_before_input(admin_page: Page) -> None:
@@ -2408,15 +2436,11 @@ def test_palette_history_command_opens_saved_tab(admin_page: Page) -> None:
     )
     page.keyboard.press("F2")
     page.wait_for_timeout(100)
-    command = page.locator(
-        ".command-palette__item", has_text="История запросов"
-    )
+    command = page.locator(".command-palette__item", has_text="История запросов")
     assert command.count() == 1
     command.click()
     page.wait_for_timeout(150)
-    assert page.locator(
-        '.command-palette__tab.is-active[data-palette-tab="saved"]'
-    ).count() == 1
+    assert page.locator('.command-palette__tab.is-active[data-palette-tab="saved"]').count() == 1
     assert page.locator(".command-palette__saved").count() == 1
 
 
@@ -2541,9 +2565,7 @@ def test_filter_role_tiles_two_centered_rows_without_checkboxes(
     field = page.locator("#filter-object").bounding_box()
     assert field
     assert min(box["x"] for box in boxes) >= field["x"]
-    assert page.locator("#search-content-only").evaluate(
-        "e => getComputedStyle(e).opacity"
-    ) == "0"
+    assert page.locator("#search-content-only").evaluate("e => getComputedStyle(e).opacity") == "0"
     before = page.locator(".filter-role-tile.filter-content-only").evaluate(
         "e => getComputedStyle(e).backgroundColor"
     )
@@ -2571,9 +2593,7 @@ def test_inline_reset_tracks_modes_and_disappears(admin_page: Page) -> None:
     page.wait_for_timeout(100)
     assert reset.is_hidden()
 
-    filter_mode = page.locator(
-        '.filter-role-tile[title="Только фильтр"]'
-    )
+    filter_mode = page.locator('.filter-role-tile[title="Только фильтр"]')
     filter_mode.click()
     page.wait_for_timeout(100)
     assert reset.is_visible()
@@ -2774,9 +2794,7 @@ def test_search_controls_follow_theme(admin_page: Page) -> None:
         )
 
     green = values()
-    assert page.locator("#save-search").evaluate(
-        "e => e.classList.contains('is-saved')"
-    )
+    assert page.locator("#save-search").evaluate("e => e.classList.contains('is-saved')")
     assert green["star"]["color"] == green["accent"]
     assert green["star"]["border"] == green["accent"]
     assert green["star"]["bg"] == green["selected"]
@@ -2791,12 +2809,10 @@ def test_search_controls_follow_theme(admin_page: Page) -> None:
     page.locator('[data-palette-tab="saved"]').click()
     page.wait_for_timeout(100)
     tab = page.locator('[data-palette-tab="saved"]').evaluate(
-        "e => ({color: getComputedStyle(e).color,"
-        " border: getComputedStyle(e).borderBottomColor})"
+        "e => ({color: getComputedStyle(e).color, border: getComputedStyle(e).borderBottomColor})"
     )
     badge = page.locator('[data-palette-tab="saved"] span').evaluate(
-        "e => ({bg: getComputedStyle(e).backgroundColor,"
-        " color: getComputedStyle(e).color})"
+        "e => ({bg: getComputedStyle(e).backgroundColor, color: getComputedStyle(e).color})"
     )
     assert tab["border"] == green["accent"]
     assert tab["color"] == green["primary"]
@@ -2836,17 +2852,17 @@ def test_query_history_autocomplete_keyboard_and_clear(
     suggestions = page.locator("#search-suggestions")
     assert suggestions.is_visible()
     assert page.locator("#search-input").get_attribute("aria-expanded") == "true"
-    assert page.locator(
-        ".search-suggestions__group-title", has_text="История"
-    ).count() == 1
+    assert page.locator(".search-suggestions__group-title", has_text="История").count() == 1
     assert term in page.locator(".search-suggestions__item").first.inner_text()
 
     page.keyboard.press("ArrowDown")
     page.wait_for_timeout(50)
     assert page.evaluate("document.activeElement.id") == "search-input"
-    assert page.locator("#search-input").get_attribute(
-        "aria-activedescendant"
-    ).startswith("search-suggestion-")
+    assert (
+        page.locator("#search-input")
+        .get_attribute("aria-activedescendant")
+        .startswith("search-suggestion-")
+    )
     page.keyboard.press("Enter")
     page.wait_for_timeout(100)
     assert page.locator("#search-input").input_value() == term
@@ -2879,9 +2895,7 @@ def test_autocomplete_saved_search_applies(
     page.fill("#search-input", "")
     page.locator("#search-input").focus()
     page.wait_for_timeout(150)
-    assert page.locator(
-        ".search-suggestions__group-title", has_text="Сохранённые"
-    ).count() == 1
+    assert page.locator(".search-suggestions__group-title", has_text="Сохранённые").count() == 1
     page.locator(".search-suggestions__item").first.click()
     page.wait_for_timeout(300)
     assert page.locator("#search-input").input_value() == term
@@ -2909,14 +2923,10 @@ def test_autocomplete_reference_applies_filter(admin_page: Page) -> None:
     )
     page.reload()
     page.wait_for_selector("#search-form")
-    page.wait_for_function(
-        "() => FilterCoordinator.getReferences().objects.codes.length > 0"
-    )
+    page.wait_for_function("() => FilterCoordinator.getReferences().objects.codes.length > 0")
     page.fill("#search-input", "2840")
     page.wait_for_timeout(100)
-    assert page.locator(
-        ".search-suggestions__group-title", has_text="Объекты"
-    ).count() == 1
+    assert page.locator(".search-suggestions__group-title", has_text="Объекты").count() == 1
     page.locator(".search-suggestions__item").first.click()
     page.wait_for_timeout(150)
     assert page.locator("#filter-object").input_value() == "2840"
@@ -2977,7 +2987,7 @@ def test_async_document_suggestions(admin_page: Page) -> None:
                             "label": "hydraulic calculation",
                             "hint": "популярный запрос",
                             "score": 5.0,
-                        }
+                        },
                     ],
                 }
             ),
@@ -2991,20 +3001,12 @@ def test_async_document_suggestions(admin_page: Page) -> None:
     page.wait_for_timeout(800)
     assert len(requests) == 1
     assert "q=hyd" in requests[0]
-    assert page.locator(
-        ".search-suggestions__group-title", has_text="Документы"
-    ).count() == 1
-    assert page.locator(
-        ".search-suggestions__group-title", has_text="Термины"
-    ).count() == 1
-    assert page.locator(
-        ".search-suggestions__group-title", has_text="Популярные"
-    ).count() == 1
+    assert page.locator(".search-suggestions__group-title", has_text="Документы").count() == 1
+    assert page.locator(".search-suggestions__group-title", has_text="Термины").count() == 1
+    assert page.locator(".search-suggestions__group-title", has_text="Популярные").count() == 1
     page.locator(".search-suggestions__item", has_text="Hydraulic calculation report").click()
     page.wait_for_timeout(100)
-    assert page.locator("#search-input").input_value() == (
-        "Hydraulic calculation report"
-    )
+    assert page.locator("#search-input").input_value() == ("Hydraulic calculation report")
 
 
 def test_tags_only_mode_tile_toggles_exclusively(admin_page: Page) -> None:
@@ -3050,8 +3052,7 @@ def test_search_file_type_badge_and_extension_hidden(
     assert not link.inner_text().endswith(".pdf")
     assert seeded_document["file_name"] in (link.get_attribute("title") or "")
     assert all(
-        not text.endswith(".pdf")
-        for text in page.locator(".search-result-link").all_inner_texts()
+        not text.endswith(".pdf") for text in page.locator(".search-result-link").all_inner_texts()
     )
 
 
@@ -3146,13 +3147,41 @@ def test_search_filters_align_results_bottom(admin_page: Page) -> None:
     assert rail["y"] + rail["height"] <= status["y"] + 1
 
 
-def test_page_size_keeps_pagination_visible(admin_page: Page) -> None:
+@pytest.fixture(scope="session")
+def pagination_corpus(
+    seeded_document: dict[str, str],
+    dds_app_server: str,
+    smoke_config_file: Path,
+    local_http: Any,
+) -> dict[str, str]:
+    """Добавляет документы, чтобы поиск дал больше одной страницы."""
+    config = json.loads(smoke_config_file.read_text(encoding="utf-8"))
+    rd_dir = Path(config["dds"]["rd_directory"])
+    for index in range(30):
+        _generate_smoke_pdf(
+            rd_dir / f"pagination_{index:02d}.pdf",
+            f"{_PAGINATION_SEARCH_TERM} fixture {index}",
+        )
+    local_http.post_json(f"{dds_app_server}/api/scan/start", {})
+    deadline = time.monotonic() + _SCAN_READY_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        data = local_http.get_json(
+            f"{dds_app_server}/api/search?q={urllib.parse.quote(_PAGINATION_SEARCH_TERM)}"
+        )
+        if int(data.get("total", 0)) >= 30:
+            return seeded_document
+        time.sleep(0.5)
+    raise AssertionError("pagination corpus was not indexed")
+
+
+def test_page_size_keeps_pagination_visible(
+    admin_page: Page, pagination_corpus: dict[str, str]
+) -> None:
     """R-UI-04: смена количества строк не прячет пагинацию."""
     page = admin_page
+    page.fill("#search-input", _PAGINATION_SEARCH_TERM)
     page.click("#search-submit")
     page.wait_for_timeout(900)
-    if page.locator("#search-page-size").count() == 0:
-        pytest.skip("smoke corpus has a single results page")
     page.select_option("#search-page-size", "25")
     page.wait_for_timeout(1000)
     pager = page.locator("#search-pagination")
@@ -3164,10 +3193,8 @@ def test_page_size_keeps_pagination_visible(admin_page: Page) -> None:
     assert box["y"] + box["height"] <= status["y"] + 1
 
 
-def test_render_mode_is_labelled_pdf(
-    admin_page: Page, seeded_document: dict[str, Any]
-) -> None:
-    """R-UI-05: кнопка режима рендера называется pdf."""
+def test_render_mode_is_labelled_pdf(admin_page: Page, seeded_document: dict[str, Any]) -> None:
+    """R-UI-05: кнопка режима рендера называется PDF."""
     page = admin_page
     page.fill("#search-input", seeded_document["search_term"])
     page.click("#search-form button[type=submit]")
@@ -3175,7 +3202,7 @@ def test_render_mode_is_labelled_pdf(
     page.locator(".search-result-link").first.click()
     page.wait_for_selector(".doc-title-block", timeout=15000)
     label = page.locator('.doc-view-row [data-view-mode="render"]').first
-    assert label.inner_text().strip() == "pdf"
+    assert label.inner_text().strip() == "PDF"
 
 
 def test_open_set_marks_target_section_open(admin_page: Page) -> None:
@@ -3201,7 +3228,7 @@ def test_open_set_marks_target_section_open(admin_page: Page) -> None:
 
 
 def test_search_gutters_use_one_token(admin_page: Page) -> None:
-    """R-UI-06: все зазоры поиска равны 12px."""
+    """R-UI-06: все зазоры поиска равны 10px."""
     page = admin_page
     page.click("#search-submit")
     page.wait_for_timeout(900)
@@ -3245,9 +3272,7 @@ def test_filter_labels_match_result_name_font(
     assert values[0:3] == values[3:6], values
 
 
-def test_pdf_and_dwg_switch_fonts_match(
-    admin_page: Page, seeded_document: dict[str, Any]
-) -> None:
+def test_pdf_and_dwg_switch_fonts_match(admin_page: Page, seeded_document: dict[str, Any]) -> None:
     """R-UI-08: кнопки pdf/DWG/Текст имеют одинаковый шрифт."""
     page = admin_page
     page.fill("#search-input", seeded_document["search_term"])
@@ -3282,9 +3307,7 @@ def test_settings_fab_has_uniform_gap(admin_page: Page) -> None:
         assert abs(values["bottom"] - 10) <= 1, values
 
 
-def test_document_card_gutters_are_10px(
-    admin_page: Page, seeded_document: dict[str, Any]
-) -> None:
+def test_document_card_gutters_are_10px(admin_page: Page, seeded_document: dict[str, Any]) -> None:
     """R-UI-06: все зазоры карточки документа равны 10px."""
     page = admin_page
     page.fill("#search-input", seeded_document["search_term"])
@@ -3348,9 +3371,23 @@ def test_fullscreen_settings_keeps_10px_gap(
     page.wait_for_selector(".search-result-link", timeout=15000)
     page.locator(".search-result-link").first.click()
     page.wait_for_selector(".doc-title-block", timeout=15000)
-    panel_id = page.locator(".tab-panel.active:not(#panel-search)").get_attribute(
-        "data-panel-id"
-    ).replace("doc-", "")
+    normal = page.evaluate(
+        """() => {
+            const p = document.querySelector('.tab-panel.active:not(#panel-search)').getBoundingClientRect();
+            const g = document.querySelector('.settings-fab').getBoundingClientRect();
+            const s = document.querySelector('.status-bar').getBoundingClientRect();
+            return {panelBottom: s.y - p.bottom, gearLeft: g.x - p.x,
+                    gearBottom: p.bottom - g.bottom};
+        }"""
+    )
+    assert abs(normal["panelBottom"] - 10) <= 1, normal
+    assert abs(normal["gearLeft"] - 10) <= 1, normal
+    assert abs(normal["gearBottom"] - 10) <= 1, normal
+    panel_id = (
+        page.locator(".tab-panel.active:not(#panel-search)")
+        .get_attribute("data-panel-id")
+        .replace("doc-", "")
+    )
     page.locator("#doc-page-fullscreen-" + panel_id).click()
     page.wait_for_timeout(500)
     values = page.evaluate(
@@ -3359,12 +3396,739 @@ def test_fullscreen_settings_keeps_10px_gap(
             const g = document.querySelector('.settings-fab').getBoundingClientRect();
             const s = document.querySelector('.status-bar').getBoundingClientRect();
             return {
-                left: g.x - (f.x + 8),
-                bottom: s.y - g.bottom,
+                left: g.x - f.x,
+                bottom: f.bottom - g.bottom,
+                statusGap: s.y - f.bottom,
                 z: getComputedStyle(document.querySelector('.settings-fab')).zIndex
             };
         }"""
     )
     assert abs(values["left"] - 10) <= 1, values
     assert abs(values["bottom"] - 10) <= 1, values
+    assert abs(values["statusGap"] - 10) <= 1, values
     assert int(values["z"]) >= 2000
+
+
+def test_pdf_free_pan_does_not_stick_at_canvas_edge(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-17: a panned PDF must be recoverable from bottom/right edge."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(500)
+    box = page.locator(".page-render-container").bounding_box()
+    assert box
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down(button="left")
+    page.mouse.move(x + 300, y + 300, steps=10)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(100)
+    edge = page.evaluate(
+        """() => {
+            const m = new DOMMatrixReadOnly(
+                getComputedStyle(document.querySelector('.page-render-wrapper')).transform);
+            return {x: m.m41, y: m.m42};
+        }"""
+    )
+    assert edge["x"] > 100 and edge["y"] > 100, edge
+    page.mouse.move(x, y)
+    page.mouse.down(button="left")
+    page.mouse.move(x - 300, y - 300, steps=10)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(100)
+    recovered = page.evaluate(
+        """() => {
+            const m = new DOMMatrixReadOnly(
+                getComputedStyle(document.querySelector('.page-render-wrapper')).transform);
+            return {x: m.m41, y: m.m42};
+        }"""
+    )
+    assert recovered["x"] < edge["x"] and recovered["y"] < edge["y"], recovered
+
+
+def test_pdf_free_pan_when_page_overflows_canvas(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-17: canvas mode pans freely even when the page is larger."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(400)
+    page.evaluate(
+        """() => {
+            const rec = window.DDSApp.getActiveDocumentRecord();
+            rec.renderer.setZoom(2.5);
+        }"""
+    )
+    page.wait_for_timeout(200)
+    layout = page.evaluate(
+        """() => {
+            const img = document.querySelector('.page-render-container img');
+            const scroll = document.querySelector('.page-render-container');
+            return {iw: img.offsetWidth, ih: img.offsetHeight,
+                    cw: scroll.clientWidth, ch: scroll.clientHeight};
+        }"""
+    )
+    assert layout["iw"] > layout["cw"] and layout["ih"] > layout["ch"], layout
+    box = page.locator(".page-render-container").bounding_box()
+    assert box
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+
+    def transform() -> dict[str, float]:
+        return page.evaluate(
+            """() => {
+                const m = new DOMMatrixReadOnly(
+                    getComputedStyle(document.querySelector('.page-render-wrapper')).transform);
+                return {x: m.m41, y: m.m42};
+            }"""
+        )
+
+    before = transform()
+    page.mouse.move(x, y)
+    page.mouse.down(button="left")
+    page.mouse.move(x + 200, y + 200, steps=8)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(100)
+    panned = transform()
+    assert abs((panned["x"] - before["x"]) - 200) < 8, (before, panned)
+    assert abs((panned["y"] - before["y"]) - 200) < 8, (before, panned)
+
+    page.mouse.move(x, y)
+    page.mouse.down(button="left")
+    page.mouse.move(x - 200, y - 200, steps=8)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(100)
+    recovered = transform()
+    assert abs(recovered["x"] - before["x"]) < 8, (before, recovered)
+    assert abs(recovered["y"] - before["y"]) < 8, (before, recovered)
+
+
+def test_document_dual_state_icon_controls(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-17: PDF controls are dual-state icon toggles with tooltips."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".doc-title-block", timeout=15000)
+    panel = page.locator(".tab-panel.active:not(#panel-search)")
+    toggles = panel.locator(".doc-nav-checks .doc-state-toggle")
+    assert toggles.count() == 3
+    for index in range(toggles.count()):
+        toggle = toggles.nth(index)
+        assert toggle.locator(".doc-toggle__icon").count() == 2
+        assert toggle.get_attribute("title")
+    reading = panel.locator("[data-doc-reading]")
+    assert reading.count() == 1
+    assert reading.get_attribute("aria-pressed") == "false"
+    assert reading.locator(".doc-toggle__icon").count() == 2
+    assert reading.evaluate(
+        "(el, id) => !!(el.compareDocumentPosition(document.getElementById(id)) & "
+        "Node.DOCUMENT_POSITION_FOLLOWING)",
+        "doc-transform-label-" + seeded_document["doc_id"],
+    )
+
+
+def test_pdf_canvas_free_pan_when_page_fits(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-17: canvas mode pans freely even when the page fits."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(500)
+    box = page.locator(".page-render-container").bounding_box()
+    assert box
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+    before = page.evaluate(
+        "() => getComputedStyle(document.querySelector('.page-render-wrapper')).transform"
+    )
+    page.mouse.move(x, y)
+    page.mouse.down(button="left")
+    page.mouse.move(x - 100, y - 80, steps=5)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(150)
+    after = page.evaluate(
+        "() => getComputedStyle(document.querySelector('.page-render-wrapper')).transform"
+    )
+    assert after != before, (before, after)
+    values = page.evaluate(
+        """() => {
+            const m = new DOMMatrixReadOnly(
+                getComputedStyle(document.querySelector('.page-render-wrapper')).transform);
+            return {x: m.m41, y: m.m42};
+        }"""
+    )
+    assert values["x"] < -20, values
+    assert values["y"] < -20, values
+    reading = page.locator("[data-doc-reading]").first
+    reading.click()
+    page.wait_for_timeout(150)
+    after_toggle = page.evaluate(
+        """() => {
+            const w = document.querySelector('.page-render-wrapper');
+            const s = document.querySelector('.page-render-container');
+            const i = s.querySelector('img');
+            const sr = s.getBoundingClientRect();
+            const ir = i.getBoundingClientRect();
+            return {
+                pan: getComputedStyle(w).transform,
+                dx: (sr.left + sr.width / 2) - (ir.left + ir.width / 2),
+                dy: (sr.top + sr.height / 2) - (ir.top + ir.height / 2)
+            };
+        }"""
+    )
+    assert after_toggle["pan"] == "matrix(1, 0, 0, 1, 0, 0)", after_toggle
+    assert abs(after_toggle["dx"]) < 1.5, after_toggle
+    assert abs(after_toggle["dy"]) < 1.5, after_toggle
+    reading.click()
+
+
+def test_pdf_wheel_speed_matches_dwg(admin_page: Page, seeded_document: dict[str, str]) -> None:
+    """R-UI-16: PDF wheel uses the same multiplicative step as DWG."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(400)
+    box = page.locator(".page-render-container").bounding_box()
+    assert box
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+    before = page.evaluate(
+        "() => { const i=document.querySelector('.page-render-container img');"
+        " return i.width / i.naturalWidth; }"
+    )
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -120)
+    page.wait_for_timeout(150)
+    after = page.evaluate(
+        "() => { const i=document.querySelector('.page-render-container img');"
+        " return i.width / i.naturalWidth; }"
+    )
+    assert 1.07 <= after / before <= 1.13, (before, after)
+    page.mouse.wheel(0, 120)
+    page.wait_for_timeout(150)
+    after_down = page.evaluate(
+        "() => { const i=document.querySelector('.page-render-container img');"
+        " return i.width / i.naturalWidth; }"
+    )
+    assert 0.88 <= after_down / after <= 0.92, (after, after_down)
+
+
+def test_pdf_reading_mode_controls(admin_page: Page, seeded_document: dict[str, str]) -> None:
+    """R-UI-17: reading mode exposes native vertical scroll and Ctrl zoom."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(400)
+    page.evaluate(
+        """() => {
+            const r = window.DDSApp.getActiveDocumentRecord();
+            r.renderer.setZoom(2.0);
+            const s = document.querySelector('.page-render-container');
+            s.scrollTop = 0; s.scrollLeft = 0;
+        }"""
+    )
+    button = page.locator("[data-doc-reading]").first
+    assert button.count() == 1
+    zoom_before = page.evaluate(
+        "() => { const i=document.querySelector('.page-render-container img');"
+        " return i.width / i.naturalWidth; }"
+    )
+    button.click()
+    page.wait_for_timeout(150)
+    zoom_after_toggle = page.evaluate(
+        "() => { const i=document.querySelector('.page-render-container img');"
+        " return i.width / i.naturalWidth; }"
+    )
+    assert abs(zoom_after_toggle - zoom_before) < 0.001
+    state = page.evaluate(
+        """() => {
+            const s=document.querySelector('.page-render-container');
+            const b=document.querySelector('[data-doc-reading]');
+            return {pressed:b.getAttribute('aria-pressed'),
+                    overflow:getComputedStyle(s).overflowY,
+                    scrollTop:s.scrollTop};
+        }"""
+    )
+    assert state["pressed"] == "true", state
+    assert state["overflow"] == "auto", state
+    icon_state = page.evaluate(
+        """() => {
+            const on=document.querySelector('.doc-reading-toggle .doc-toggle__icon--on');
+            const off=document.querySelector('.doc-reading-toggle .doc-toggle__icon--off');
+            return {on:getComputedStyle(on).display, off:getComputedStyle(off).display};
+        }"""
+    )
+    assert icon_state == {"on": "flex", "off": "none"}, icon_state
+    page.mouse.move(600, 400)
+    page.mouse.wheel(0, 300)
+    page.wait_for_timeout(150)
+    assert page.evaluate("() => document.querySelector('.page-render-container').scrollTop") > 0
+    page.keyboard.down("Control")
+    page.mouse.wheel(0, -120)
+    page.keyboard.up("Control")
+    page.wait_for_timeout(150)
+    assert (
+        page.evaluate(
+            "() => { const i=document.querySelector('.page-render-container img');"
+            " return i.width / i.naturalWidth; }"
+        )
+        > 2.0
+    )
+    center_before_off = page.evaluate(
+        """() => window.DDSApp.getActiveDocumentRecord().renderer._viewportCenterPoint()"""
+    )
+    button.click()
+    page.wait_for_timeout(150)
+    center_after_off = page.evaluate(
+        """() => window.DDSApp.getActiveDocumentRecord().renderer._viewportCenterPoint()"""
+    )
+    final = page.evaluate(
+        """() => {
+            const s=document.querySelector('.page-render-container');
+            const b=document.querySelector('[data-doc-reading]');
+            return {pressed:b.getAttribute('aria-pressed'),
+                    overflow:getComputedStyle(s).overflowY,
+                    scrollTop:s.scrollTop};
+        }"""
+    )
+    assert abs(center_after_off["x"] - center_before_off["x"]) < 1.5, (
+        center_before_off,
+        center_after_off,
+    )
+    assert abs(center_after_off["y"] - center_before_off["y"]) < 1.5, (
+        center_before_off,
+        center_after_off,
+    )
+    assert final["pressed"] == "false", final
+    assert final["overflow"] == "hidden", final
+    assert (
+        abs(
+            page.evaluate(
+                "() => { const i=document.querySelector('.page-render-container img');"
+                " return i.width / i.naturalWidth; }"
+            )
+            - zoom_after_toggle
+        )
+        > 0
+    )
+
+
+def test_pdf_initial_fit_page_is_centered(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-15: initial PDF render fits the page and is centered."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(500)
+    values = page.evaluate(
+        """() => {
+            const s = document.querySelector('.page-render-container');
+            const i = s.querySelector('img');
+            const sr = s.getBoundingClientRect();
+            const ir = i.getBoundingClientRect();
+            const pt = document.querySelector('.page-text').getBoundingClientRect();
+            const st = document.querySelector('.status-bar').getBoundingClientRect();
+            return {
+                imageW: ir.width, imageH: ir.height,
+                clientW: s.clientWidth, clientH: s.clientHeight,
+                dx: (ir.left + ir.width / 2) - (sr.left + sr.width / 2),
+                dy: (ir.top + ir.height / 2) - (sr.top + sr.height / 2),
+                overflowY: getComputedStyle(s).overflowY,
+                pageBottomGap: st.top - pt.bottom
+            };
+        }"""
+    )
+    assert values["imageW"] <= values["clientW"] - 8, values
+    assert values["imageH"] <= values["clientH"] - 8, values
+    assert abs(values["dx"]) <= 2, values
+    assert abs(values["dy"]) <= 2, values
+    assert values["overflowY"] == "hidden", values
+    assert 8 <= values["pageBottomGap"] <= 24, values
+
+    page.locator("[data-doc-zoom='in']").first.click()
+    page.wait_for_timeout(200)
+    centered = page.evaluate(
+        """() => {
+            const s = document.querySelector('.page-render-container');
+            const i = s.querySelector('img');
+            const sr = s.getBoundingClientRect();
+            const ir = i.getBoundingClientRect();
+            return {dx: (ir.left + ir.width / 2) - (sr.left + sr.width / 2),
+                    dy: (ir.top + ir.height / 2) - (sr.top + sr.height / 2)};
+        }"""
+    )
+    assert abs(centered["dx"]) <= 3, centered
+    assert abs(centered["dy"]) <= 3, centered
+
+
+def test_pdf_canvas_survives_one_column_breakpoint(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-15: the set rail must not collapse the PDF viewport at 1100px."""
+    page = admin_page
+    page.set_viewport_size({"width": 1100, "height": 760})
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(500)
+    values = page.evaluate(
+        """() => {
+            const c = document.querySelector('.page-render-container');
+            const m = document.querySelector('.doc-main');
+            const s = document.querySelector('.doc-set-panel');
+            return {canvas: c.clientHeight, main: m.getBoundingClientRect().height,
+                    rail: s ? s.getBoundingClientRect().height : 0};
+        }"""
+    )
+    assert values["canvas"] > 100, values
+    assert values["main"] > 300, values
+    assert values["rail"] > 0, values
+
+
+def test_pdf_refits_after_viewport_resize(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-15: non-zoomed PDF refits when the viewport changes."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(500)
+    before = page.evaluate(
+        "() => document.querySelector('.page-render-container img').getBoundingClientRect().height"
+    )
+    page.set_viewport_size({"width": 1400, "height": 700})
+    page.wait_for_timeout(500)
+    after = page.evaluate(
+        """() => {
+            const s = document.querySelector('.page-render-container');
+            const i = s.querySelector('img');
+            return {height: i.getBoundingClientRect().height,
+                    client: s.clientHeight};
+        }"""
+    )
+    assert after["height"] <= after["client"] - 8, after
+    assert after["height"] != before, (before, after)
+
+
+def test_pdf_wheel_zoom_keeps_cursor_anchor(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-17: wheel zoom keeps the document point under the cursor fixed."""
+    page = admin_page
+    doc_id = seeded_document["doc_id"]
+    page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {})",
+        [doc_id, seeded_document["file_name"]],
+    )
+    page.wait_for_selector(".page-render-container img", timeout=10000)
+    page.locator(".page-render-container").scroll_into_view_if_needed()
+    page.wait_for_timeout(500)
+    page.evaluate(
+        """id => {
+            const rec = window.DDSApp.getDocumentRecord(id);
+            if (rec && rec.renderer) rec.renderer.setZoom(2.0);
+        }""",
+        doc_id,
+    )
+    page.wait_for_timeout(200)
+    # Move the page so the anchor point is not at the transform origin.
+    box = page.locator(".page-render-container").bounding_box()
+    assert box
+    cx = box["x"] + box["width"] / 2
+    cy = box["y"] + box["height"] / 2
+    page.mouse.move(cx, cy)
+    page.mouse.down(button="left")
+    page.mouse.move(cx - 170, cy - 110, steps=6)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(100)
+
+    def anchor_at(x: float, y: float) -> dict[str, float]:
+        return page.evaluate(
+            """([x, y]) => {
+                const img = document.querySelector('.page-render-container img');
+                const r = img.getBoundingClientRect();
+                return {nx: (x - r.left) / r.width * img.naturalWidth,
+                        ny: (y - r.top) / r.height * img.naturalHeight,
+                        zoom: parseFloat(img.style.width) / img.naturalWidth};
+            }""",
+            [x, y],
+        )
+
+    # Off-centre cursor, not a scroll-derived position.
+    x = box["x"] + box["width"] * 0.27
+    y = box["y"] + box["height"] * 0.73
+    before = anchor_at(x, y)
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -120)
+    page.wait_for_timeout(250)
+    zoomed = anchor_at(x, y)
+    assert zoomed["zoom"] > before["zoom"], (before, zoomed)
+    assert abs(zoomed["nx"] - before["nx"]) < 0.75, (before, zoomed)
+    assert abs(zoomed["ny"] - before["ny"]) < 0.75, (before, zoomed)
+
+    # The reverse zoom must return the same anchor, not drift.
+    page.mouse.wheel(0, 120)
+    page.wait_for_timeout(250)
+    restored = anchor_at(x, y)
+    assert abs(restored["nx"] - before["nx"]) < 0.75, (before, restored)
+    assert abs(restored["ny"] - before["ny"]) < 0.75, (before, restored)
+
+
+def test_pdf_zoom_anchor_has_no_accumulated_drift(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-17: repeated wheel zoom must not accumulate cursor drift."""
+    page = admin_page
+    doc_id = seeded_document["doc_id"]
+    page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {})",
+        [doc_id, seeded_document["file_name"]],
+    )
+    page.wait_for_selector(".page-render-container img", timeout=10000)
+    page.wait_for_timeout(500)
+    page.evaluate(
+        """id => {
+            const rec = window.DDSApp.getDocumentRecord(id);
+            if (rec && rec.renderer) rec.renderer.setZoom(2.0);
+        }""",
+        doc_id,
+    )
+    box = page.locator(".page-render-container").bounding_box()
+    assert box
+    x = box["x"] + box["width"] * 0.31
+    y = box["y"] + box["height"] * 0.67
+
+    def anchor() -> dict[str, float]:
+        return page.evaluate(
+            """([x, y]) => {
+                const img = document.querySelector('.page-render-container img');
+                const r = img.getBoundingClientRect();
+                return {nx: (x - r.left) / r.width * img.naturalWidth,
+                        ny: (y - r.top) / r.height * img.naturalHeight};
+            }""",
+            [x, y],
+        )
+
+    before = anchor()
+    page.mouse.move(x, y)
+    for _ in range(4):
+        page.mouse.wheel(0, -120)
+        page.wait_for_timeout(100)
+    for _ in range(4):
+        page.mouse.wheel(0, 120)
+        page.wait_for_timeout(100)
+    after = anchor()
+    assert abs(after["nx"] - before["nx"]) < 1.0, (before, after)
+    assert abs(after["ny"] - before["ny"]) < 1.0, (before, after)
+
+
+def test_pdf_fit_width_spans_canvas(admin_page: Page, seeded_document: dict[str, str]) -> None:
+    """R-UI-18: fit-width overrides pan and fills the canvas edge-to-edge."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(500)
+    # Create a deliberate non-default view before pressing fit-width.
+    page.evaluate(
+        """() => {
+            const r = window.DDSApp.getActiveDocumentRecord().renderer;
+            r.setZoom(2.0);
+        }"""
+    )
+    box = page.locator(".page-render-container").bounding_box()
+    assert box
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down(button="left")
+    page.mouse.move(x + 170, y + 90, steps=6)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(150)
+
+    panel = page.locator(".tab-panel.active:not(#panel-search)")
+    panel.locator('[data-doc-zoom="fit-width"]').click()
+    page.wait_for_timeout(300)
+    metrics = page.evaluate(
+        """() => {
+            const s = document.querySelector('.page-render-container');
+            const w = document.querySelector('.page-render-wrapper');
+            const i = s.querySelector('img');
+            const sr = s.getBoundingClientRect();
+            const ir = i.getBoundingClientRect();
+            const cs = getComputedStyle(s);
+            return {
+                left: ir.left - (sr.left + parseFloat(cs.paddingLeft)),
+                right: (sr.right - parseFloat(cs.paddingRight)) - ir.right,
+                width: ir.width,
+                contentWidth: s.clientWidth - parseFloat(cs.paddingLeft) -
+                    parseFloat(cs.paddingRight),
+                panX: w.dataset.pdfPanX,
+                panY: w.dataset.pdfPanY,
+                scrollLeft: s.scrollLeft,
+                scrollTop: s.scrollTop,
+                zoom: parseFloat(i.style.width) / i.naturalWidth,
+            };
+        }"""
+    )
+    assert abs(metrics["left"]) <= 1.5, metrics
+    assert abs(metrics["right"]) <= 1.5, metrics
+    assert abs(metrics["width"] - metrics["contentWidth"]) <= 1.5, metrics
+    assert float(metrics["panX"]) == 0, metrics
+    assert float(metrics["panY"]) == 0, metrics
+    assert metrics["scrollLeft"] == 0 and metrics["scrollTop"] == 0, metrics
+
+    # The same edge-to-edge geometry must hold in reading mode.
+    page.locator("[data-doc-reading]").first.click()
+    page.wait_for_timeout(200)
+    panel.locator('[data-doc-zoom="fit-width"]').click()
+    page.wait_for_timeout(250)
+    reading = page.evaluate(
+        """() => {
+            const s = document.querySelector('.page-render-container');
+            const i = s.querySelector('img');
+            const sr = s.getBoundingClientRect();
+            const ir = i.getBoundingClientRect();
+            const cs = getComputedStyle(s);
+            return {
+                left: ir.left - (sr.left + parseFloat(cs.paddingLeft)),
+                right: (sr.right - parseFloat(cs.paddingRight)) - ir.right,
+                scrollLeft: s.scrollLeft
+            };
+        }"""
+    )
+    assert abs(reading["left"]) <= 1.5, reading
+    assert abs(reading["right"]) <= 1.5, reading
+    assert reading["scrollLeft"] == 0, reading
+
+    # A small page must also upscale to the edges, not stop at 100%.
+    page.set_viewport_size({"width": 2200, "height": 1000})
+    page.wait_for_timeout(250)
+    panel.locator('[data-doc-zoom="fit-width"]').click()
+    page.wait_for_timeout(250)
+    wide = page.evaluate(
+        """() => {
+            const s = document.querySelector('.page-render-container');
+            const i = s.querySelector('img');
+            const cs = getComputedStyle(s);
+            return {width: i.getBoundingClientRect().width,
+                    content: s.clientWidth - parseFloat(cs.paddingLeft) -
+                        parseFloat(cs.paddingRight)};
+        }"""
+    )
+    assert abs(wide["width"] - wide["content"]) <= 1.5, wide
+
+
+def test_pdf_reading_mode_preserves_viewport_center(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-18: reading toggle keeps the viewport-centre document point."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(500)
+    page.evaluate(
+        """() => {
+            const r = window.DDSApp.getActiveDocumentRecord().renderer;
+            r.setZoom(2.0);
+        }"""
+    )
+    box = page.locator(".page-render-container").bounding_box()
+    assert box
+    x = box["x"] + box["width"] / 2
+    y = box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down(button="left")
+    page.mouse.move(x + 140, y + 90, steps=6)
+    page.mouse.up(button="left")
+    page.wait_for_timeout(150)
+
+    def center_point() -> dict[str, float]:
+        return page.evaluate(
+            """() => {
+                const r = window.DDSApp.getActiveDocumentRecord().renderer;
+                const p = r._viewportCenterPoint();
+                const s = document.querySelector('.page-render-container');
+                return {x: p.x, y: p.y, scrollTop: s.scrollTop};
+            }"""
+        )
+
+    before = center_point()
+    page.locator("[data-doc-reading]").first.click()
+    page.wait_for_timeout(250)
+    reading = center_point()
+    assert abs(reading["x"] - before["x"]) < 1.5, (before, reading)
+    assert abs(reading["y"] - before["y"]) < 1.5, (before, reading)
+    assert reading["scrollTop"] > 0, reading
+
+    scroll = page.locator(".page-render-container")
+    scroll.evaluate("(node) => { node.scrollTop += 180; }")
+    page.wait_for_timeout(150)
+    reading_moved = center_point()
+    assert abs(reading_moved["y"] - reading["y"]) > 20, (reading, reading_moved)
+
+    page.locator("[data-doc-reading]").first.click()
+    page.wait_for_timeout(250)
+    canvas = center_point()
+    assert abs(canvas["x"] - reading_moved["x"]) < 1.5, (reading_moved, canvas)
+    assert abs(canvas["y"] - reading_moved["y"]) < 1.5, (reading_moved, canvas)
+
+
+def test_pdf_reading_control_syncs_on_programmatic_change(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """R-UI-19: programmatic reading change updates button state."""
+    page = admin_page
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=15000)
+    page.wait_for_timeout(400)
+    button = page.locator("[data-doc-reading]").first
+    page.evaluate("() => window.DDSApp.getActiveDocumentRecord().renderer.setReadingMode(true)")
+    page.wait_for_timeout(150)
+    assert button.get_attribute("aria-pressed") == "true"
+    assert "включён" in (button.get_attribute("title") or "")
+    page.evaluate("() => window.DDSApp.getActiveDocumentRecord().renderer.setReadingMode(false)")
+    page.wait_for_timeout(150)
+    assert button.get_attribute("aria-pressed") == "false"
+    assert "выключен" in (button.get_attribute("title") or "")

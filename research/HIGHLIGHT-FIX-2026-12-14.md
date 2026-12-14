@@ -42,7 +42,7 @@
 ## Проверки
 
 ```text
-pytest: 1907 passed
+pytest: 1908 passed
 quality gates: PASS
 aspects: 34/34
 behavior: 34/34
@@ -58,3 +58,11 @@ release:
 target bundle:
 4dd666eb2c399664c9f8a33a678c433c56248d64426b4027482fed97d6dcbafc
 ```
+
+
+## Regression tests
+
+- `tests/test_snippet_builder.py` — серверные terms/маркеры и fallback.
+- `tests/smoke/test_smoke_playwright.py::test_search_snippet_highlights_query` —
+  реальный браузерный поиск, проверка `<b>` в `.search-snippet-cell .snippet`.
+- `tests/test_query_search_plan.py` — plan terms доходят до результата.
