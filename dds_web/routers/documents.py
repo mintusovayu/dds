@@ -13,6 +13,12 @@ from starlette.background import BackgroundTask
 
 from ..api_errors import ApiError
 from ..context import DocumentDepsDep
+from .document_archive_preview import (
+    native_archive_entry_preview,
+)
+from .document_archive_preview import (
+    router as document_archive_preview_router,
+)
 from .document_card import (
     get_document,
     get_document_card,
@@ -33,7 +39,6 @@ from .document_pages import (
 )
 from .document_preview import (
     document_editable_archive_tree,
-    native_archive_entry_preview,
     native_document_files,
     native_document_preview,
 )
@@ -151,5 +156,6 @@ async def download_document_set_pdf(
 
 
 router.include_router(document_preview_router)
+router.include_router(document_archive_preview_router)
 router.include_router(document_card_router)
 router.include_router(document_pages_router)

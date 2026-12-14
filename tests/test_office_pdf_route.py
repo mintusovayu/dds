@@ -219,7 +219,7 @@ def test_doc_route_returns_office_pdf_payload(tmp_path: Path) -> None:
 def test_archive_entry_uses_libreoffice_pdf(tmp_path: Path) -> None:
     import zipfile
 
-    from dds_web.routers.document_preview import editable_archive_entry_preview
+    from dds_web.routers.document_archive_preview import editable_archive_entry_preview
 
     archive = tmp_path / "set.7z.zip"
     source = tmp_path / "a.docx"
@@ -253,7 +253,7 @@ def test_archive_entry_page_renders_png(tmp_path: Path) -> None:
     from concurrent.futures import ThreadPoolExecutor
 
     from dds_core.infrastructure.pymupdf_text_extractor import PyMuPDFTextExtractor
-    from dds_web.routers.document_preview import editable_archive_entry_page
+    from dds_web.routers.document_archive_preview import editable_archive_entry_page
     from docx import Document
     from starlette.requests import Request
 
