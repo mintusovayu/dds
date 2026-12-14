@@ -343,6 +343,42 @@
             }
         }
     });
+    function onLayerOrderStart(detail) {
+        var preview = actionPreview(detail.docId);
+        if (preview) preview.beginLayerDrag();
+    }
+
+    function onLayerOrderPreview(detail) {
+        var preview = actionPreview(detail.docId);
+        if (!preview) return;
+        preview.previewLayerOrder((detail.order || []).slice().reverse());
+    }
+
+    function onLayerOrderCommit(detail) {
+        var preview = actionPreview(detail.docId);
+        if (!preview) return;
+        preview.commitLayerOrder((detail.order || []).slice().reverse());
+    }
+
+    function onLayerOrderCancel(detail) {
+        var preview = actionPreview(detail.docId);
+        if (!preview) return;
+        preview.cancelLayerOrder();
+    }
+
+    document.addEventListener("dds:dwg-layer-order-start", function (event) {
+        onLayerOrderStart(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-layer-order-preview", function (event) {
+        onLayerOrderPreview(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-layer-order-commit", function (event) {
+        onLayerOrderCommit(event.detail || {});
+    });
+    document.addEventListener("dds:dwg-layer-order-cancel", function (event) {
+        onLayerOrderCancel(event.detail || {});
+    });
+
     document.addEventListener("dds:dwg-layer-visible", function (event) {
         onLayerVisible(event.detail || {});
     });

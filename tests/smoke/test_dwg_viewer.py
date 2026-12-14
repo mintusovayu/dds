@@ -2215,6 +2215,109 @@ def test_layer_order_stays_stable_after_visibility_toggle(admin_page: Page) -> N
     admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
 
 
+def test_embedded_layer_drag_reorders_z_order(admin_page: Page) -> None:
+    """The document rail is the embedded viewer's authoritative layer order."""
+    doc_id = "dwg-layer-drag-inline"
+    scene = _scene()
+    scene["layers"] = [
+        {"name": "Zeta", "color": "#ff0000", "visible": True, "plottable": True, "entity_count": 1},
+        {
+            "name": "Alpha",
+            "color": "#00ff00",
+            "visible": True,
+            "plottable": True,
+            "entity_count": 1,
+        },
+        {"name": "0", "color": "#0000ff", "visible": True, "plottable": True, "entity_count": 1},
+    ]
+    scene["entities"] = [
+        {
+            "handle": "z",
+            "kind": "LINE",
+            "layer": "Zeta",
+            "color": "#ff0000",
+            "draw_order": 20,
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [0, 0, 0, 100, 100, 0],
+            "geometry": {"kind": "line", "points": [[0, 0], [100, 100]]},
+        },
+        {
+            "handle": "a",
+            "kind": "LINE",
+            "layer": "Alpha",
+            "color": "#00ff00",
+            "draw_order": 10,
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [0, 0, 0, 100, 100, 0],
+            "geometry": {"kind": "line", "points": [[100, 0], [0, 100]]},
+        },
+        {
+            "handle": "0",
+            "kind": "LINE",
+            "layer": "0",
+            "color": "#0000ff",
+            "draw_order": 0,
+            "space": "model",
+            "layout": "Model",
+            "block_path": [],
+            "bbox": [0, 0, 0, 100, 100, 0],
+            "geometry": {"kind": "line", "points": [[0, 50], [100, 50]]},
+        },
+    ]
+    meta = {
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 70,
+        "stats": {"entities": 3},
+    }
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/meta",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/scene?layout=Model*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
+        [doc_id, "1800-0000-270-DIA-013-2_NATIVE.DWG"],
+    )
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+    _open_rail_section(admin_page, "layers")
+    admin_page.wait_for_selector("[data-layer='Zeta']")
+    def names() -> list[str]:
+        return admin_page.locator(".doc-rail__layer .doc-rail__layer-name").all_inner_texts()
+
+    assert names() == ["Zeta", "Alpha", "0"]
+    handle = admin_page.locator("[data-layer='Zeta'] .doc-rail__layer-drag")
+    target = admin_page.locator("[data-layer='Alpha']")
+    hb = handle.bounding_box()
+    tb = target.bounding_box()
+    assert hb is not None and tb is not None
+    admin_page.mouse.move(hb["x"] + 5, hb["y"] + hb["height"] / 2)
+    admin_page.mouse.down()
+    admin_page.wait_for_timeout(200)
+    admin_page.mouse.move(hb["x"] + 5, tb["y"] + tb["height"] * 0.9, steps=8)
+    admin_page.wait_for_timeout(300)
+    assert admin_page.locator(".doc-rail__layer-drop").count() == 1
+    admin_page.mouse.up()
+    admin_page.wait_for_timeout(500)
+    assert names() == ["Alpha", "Zeta", "0"]
+    admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
+
+
 def test_layer_toggle_preserves_user_view(admin_page: Page) -> None:
     """Layer visibility must not re-fit an already open DWG."""
     doc_id = "dwg-view-preserve"

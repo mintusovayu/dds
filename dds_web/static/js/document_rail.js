@@ -83,7 +83,10 @@
             '<span class="doc-rail__layer-color" style="background:' +
             escapeHtml(layer.color || "var(--fg-secondary)") + '"></span>' +
             '<span class="doc-rail__layer-name">' + escapeHtml(layer.name) + "</span>" +
-            '<span class="doc-rail__layer-count">' + (layer.count || 0) + "</span></div>";
+            '<span class="doc-rail__layer-count">' + (layer.count || 0) + "</span>" +
+            '<span class="doc-rail__layer-drag" role="button" tabindex="0" ' +
+            'title="Перетащить слой" aria-label="Перетащить слой ' +
+            escapeHtml(layer.name) + '">⠿</span></div>';
     }
 
     function layersBody(layers, status) {
@@ -107,6 +110,152 @@
             icon("eye") + '</button>' +
             '<span class="doc-rail__hint">DWG</span></div>' +
             layers.map(layerRow).join("");
+    }
+
+    var dragState = null;
+
+    function layerRows(panel) {
+        return Array.prototype.slice.call(panel.querySelectorAll(
+            '[data-rail-section="layers"] .doc-rail__layer'
+        ));
+    }
+
+    function cancelLayerDrag() {
+        if (!dragState) return;
+        var drag = dragState;
+        dragState = null;
+        if (drag.placeholder && drag.placeholder.parentNode) {
+            drag.placeholder.parentNode.removeChild(drag.placeholder);
+        }
+        if (drag.row) {
+            drag.row.classList.remove("is-dragging");
+            drag.row.setAttribute("aria-grabbed", "false");
+        }
+        if (drag.handle && drag.handle.hasPointerCapture &&
+                drag.handle.hasPointerCapture(drag.pointerId)) {
+            drag.handle.releasePointerCapture(drag.pointerId);
+        }
+        if (drag.keyHandler) window.removeEventListener("keydown", drag.keyHandler, true);
+        document.dispatchEvent(new CustomEvent("dds:dwg-layer-order-cancel", {
+            detail: { docId: drag.docId }
+        }));
+    }
+
+    function finishLayerDrag(commit) {
+        if (!dragState) return;
+        var drag = dragState;
+        var order = drag.lastOrder || layerRows(drag.panel).map(function (row) {
+            return row.dataset.layer;
+        });
+        if (drag.placeholder && drag.placeholder.parentNode) {
+            drag.placeholder.parentNode.removeChild(drag.placeholder);
+        }
+        dragState = null;
+        if (drag.row) drag.row.classList.remove("is-dragging");
+        if (drag.handle && drag.handle.hasPointerCapture &&
+                drag.handle.hasPointerCapture(drag.pointerId)) {
+            drag.handle.releasePointerCapture(drag.pointerId);
+        }
+        if (drag.keyHandler) window.removeEventListener("keydown", drag.keyHandler, true);
+        document.dispatchEvent(new CustomEvent(
+            commit ? "dds:dwg-layer-order-commit" : "dds:dwg-layer-order-cancel",
+            { detail: { docId: drag.docId, order: order } }
+        ));
+    }
+
+    function outsideLayers(panel, event) {
+        var body = panel.querySelector('[data-layers-body="1"]');
+        if (!body) return true;
+        var rect = body.getBoundingClientRect();
+        return event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom;
+    }
+
+    function layerDragMove(event) {
+        if (!dragState || event.pointerId !== dragState.pointerId) return;
+        event.preventDefault();
+        if (outsideLayers(dragState.panel, event)) {
+            cancelLayerDrag();
+            return;
+        }
+        var drag = dragState;
+        var rows = layerRows(drag.panel).filter(function (row) {
+            return row.dataset.layer !== drag.name;
+        });
+        var target = rows.length;
+        for (var index = 0; index < rows.length; index += 1) {
+            var rect = rows[index].getBoundingClientRect();
+            if (event.clientY < rect.top + rect.height / 2) {
+                target = index;
+                break;
+            }
+        }
+        var names = rows.map(function (row) { return row.dataset.layer; });
+        names.splice(target, 0, drag.name);
+        var before = rows[target] || null;
+        drag.panel.querySelector('[data-layers-body="1"]').insertBefore(
+            drag.placeholder, before
+        );
+        var key = names.join("|");
+        if (key !== drag.lastKey) {
+            drag.lastKey = key;
+            drag.lastOrder = names;
+            document.dispatchEvent(new CustomEvent("dds:dwg-layer-order-preview", {
+                detail: { docId: drag.docId, order: names }
+            }));
+        }
+    }
+
+    function layerDragEnd(event, commit) {
+        if (!dragState || event.pointerId !== dragState.pointerId) return;
+        event.preventDefault();
+        if (commit && outsideLayers(dragState.panel, event)) {
+            cancelLayerDrag();
+            return;
+        }
+        finishLayerDrag(commit);
+    }
+
+    function startLayerDrag(panel, docId, row, event) {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        var handle = row.querySelector(".doc-rail__layer-drag");
+        var names = layerRows(panel).map(function (item) { return item.dataset.layer; });
+        var drag = {
+            panel: panel,
+            docId: docId,
+            name: row.dataset.layer,
+            row: row,
+            handle: handle,
+            pointerId: event.pointerId,
+            lastOrder: names,
+            lastKey: names.join("|"),
+            placeholder: document.createElement("div"),
+            keyHandler: null
+        };
+        drag.placeholder.className = "doc-rail__layer-drop";
+        drag.keyHandler = function (keyEvent) {
+            if (keyEvent.key === "Escape") {
+                keyEvent.preventDefault();
+                cancelLayerDrag();
+            }
+        };
+        window.addEventListener("keydown", drag.keyHandler, true);
+        dragState = drag;
+        row.classList.add("is-dragging");
+        row.setAttribute("aria-grabbed", "true");
+        if (handle.setPointerCapture) handle.setPointerCapture(event.pointerId);
+        handle.addEventListener("pointermove", layerDragMove);
+        handle.addEventListener("pointerup", function (pointerEvent) {
+            layerDragEnd(pointerEvent, true);
+        });
+        handle.addEventListener("pointercancel", function (pointerEvent) {
+            layerDragEnd(pointerEvent, false);
+        });
+        document.dispatchEvent(new CustomEvent("dds:dwg-layer-order-start", {
+            detail: { docId: docId }
+        }));
     }
 
     function render(panel, opts) {
@@ -167,6 +316,12 @@
                 section.classList.toggle("is-open", open);
                 window.DdsControlState.setExpanded(head, open);
                 remember(docId, section.dataset.railSection, open);
+            });
+        });
+        panel.querySelectorAll(".doc-rail__layer-drag").forEach(function (handle) {
+            handle.addEventListener("pointerdown", function (event) {
+                var row = handle.closest("[data-layer]");
+                if (row) startLayerDrag(panel, docId, row, event);
             });
         });
         panel.querySelectorAll("[data-layer-visible]").forEach(function (button) {
