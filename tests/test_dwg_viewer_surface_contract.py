@@ -74,6 +74,23 @@ def test_layer_drag_handle_exists_in_both_dwg_surfaces() -> None:
     assert "dds:dwg-layer-order-preview" in rail
 
 
+def test_native_office_pdf_pager_contract() -> None:
+    preview = _source("dds_web/static/js/native_preview.js")
+    workspace = _source("dds_web/static/js/document_workspace.js")
+    css = _source("dds_web/static/css/dwg_workspace.css")
+    for marker in (
+        "data-office-page",
+        "data-office-zoom",
+        "native-office-pdf__toolbar",
+        "native-office-pdf__viewport",
+        "dds:native-page-count",
+    ):
+        assert marker in preview, f"native Office preview lost {marker}"
+    assert "is-native-mode" in workspace
+    assert ".tab-panel.is-native-mode .doc-nav-controls" in css
+    assert "is-office-pdf" in css
+
+
 def test_archive_office_preview_keeps_libreoffice_path() -> None:
     """Do not regress archive entries back to the native HTML/table renderer."""
     archive_routes = _source("dds_web/routers/document_archive_preview.py")

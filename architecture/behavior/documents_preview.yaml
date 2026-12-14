@@ -78,6 +78,11 @@ invariants:
   tests:
   - tests/test_office*.py
   - tests/smoke/test_dwg_viewer.py
+- id: office-pdf-page-controls
+  statement: native Office PDF preview shows one page at a time with its own pager and zoom controls; stale PDF navigation controls are hidden and the displayed page count follows the selected Office file
+  enforcement: office_pdf_viewer_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
 - id: attribute-escaped
   statement: file and layer names are escaped for HTML attributes
   enforcement: escape_attr

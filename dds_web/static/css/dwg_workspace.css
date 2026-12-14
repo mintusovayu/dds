@@ -338,6 +338,8 @@
 .tab-panel.is-dwg-mode .doc-page-controls,
 .tab-panel.is-dwg-mode .doc-nav-controls { display: none; }
 .tab-panel.is-dwg-mode .doc-page-area { flex: 1 1 auto; }
+.tab-panel.is-native-mode .doc-nav-controls { display: none; }
+.tab-panel.is-native-mode .doc-page-area { flex: 1 1 auto; }
 
 
 .dwg-embed__layout-select {
@@ -408,33 +410,89 @@
 .doc-native-surface .native-sheet-body .office-freeze-col { position: sticky; left: 0; z-index: 2; background: var(--bg-subtle); }
 .doc-native-surface .native-preview__notice { display:flex; align-items:center; gap:10px; justify-content:space-between; margin:0 0 10px; padding:8px 10px; border:1px solid var(--border-color); border-left:3px solid var(--color-warning, #d7a44b); border-radius:6px; background:var(--bg-subtle); color:var(--fg-secondary); font-size:var(--font-size-xs); }
 
-/* LibreOffice PDF preview: page images instead of semantic HTML. */
+/* LibreOffice PDF preview: one page at a time on an editor surface. */
+.doc-native-surface.is-office-pdf {
+    background: var(--bg-editor);
+}
 .doc-native-surface .native-office-pdf {
     display: flex;
     flex-direction: column;
+    align-items: center;
     gap: 0;
-    padding: 0;
+    width: 100%;
+    padding: 0 16px 24px;
 }
 .doc-native-surface .native-office-pdf__toolbar {
     position: sticky;
     top: 0;
-    z-index: 2;
-    padding: 6px 0;
-    background: var(--bg-editor);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    max-width: 1100px;
+    margin: 8px auto 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--bg-editor) 94%, transparent);
+}
+.doc-native-surface .native-office-pdf__pager,
+.doc-native-surface .native-office-pdf__zoom {
+    display: flex;
+    align-items: center;
+    gap: 4px;
 }
 .doc-native-surface .native-office-pdf__summary {
-    color: var(--fg-muted);
-    font: 10px var(--font-mono);
-    margin-right: auto;
+    color: var(--fg-secondary);
+    font: 11px var(--font-mono);
+    white-space: nowrap;
+}
+.doc-native-surface .native-office-pdf__page-input {
+    width: 44px;
+    height: 20px;
+    padding: 0 4px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: var(--bg-input);
+    color: var(--fg-primary);
+    font: 11px var(--font-mono);
+}
+.doc-native-surface .native-office-pdf__zoom-value {
+    min-width: 52px;
+    color: var(--fg-secondary);
+    font: 11px var(--font-mono);
+    text-align: center;
+}
+.doc-native-surface .native-office-pdf__viewport {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    width: 100%;
+    max-width: 1100px;
+    height: calc(100vh - 330px);
+    min-height: 280px;
+    margin: 12px auto 0;
+    overflow: auto;
+}
+.doc-native-surface .native-office-pdf__stage {
+    display: flex;
+    justify-content: center;
+    width: 100%;
 }
 .doc-native-surface .native-office-pdf__page {
     display: block;
+    flex: 0 0 auto;
     width: 100%;
     height: auto;
-    max-width: 1100px;
+    max-width: none;
     margin: 0 auto;
     background: #fff;
     border: 0;
     border-radius: 0;
-    box-shadow: none;
+    box-shadow: 0 2px 16px color-mix(in srgb, #000 38%, transparent);
+}
+.doc-native-surface .native-office-pdf__page[hidden] {
+    display: none;
 }

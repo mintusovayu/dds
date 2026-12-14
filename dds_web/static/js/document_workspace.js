@@ -32,11 +32,31 @@
         return root ? root.querySelectorAll("[data-view-mode]") : [];
     }
 
+    function setPageCount(docId, count) {
+        var root = panel(docId);
+        if (!root) return;
+        var value = root.querySelector("[data-doc-page-count]");
+        if (value) value.textContent = String(count);
+    }
+
+    function restorePageCount(docId) {
+        var root = panel(docId);
+        if (!root) return;
+        var value = root.querySelector("[data-doc-page-count]");
+        if (value) {
+            value.textContent = value.dataset.pdfPageCount ||
+                value.textContent || "0";
+        }
+    }
+
     function markMode(docId, mode) {
         var rec = record(docId);
         if (rec) rec.viewMode = mode;
         var root = panel(docId);
-        if (root) root.classList.toggle("is-dwg-mode", mode === "dwg");
+        if (root) {
+            root.classList.toggle("is-dwg-mode", mode === "dwg");
+            root.classList.toggle("is-native-mode", mode === "native");
+        }
         modeButtons(docId).forEach(function (button) {
             var active = button.dataset.viewMode === mode ||
                 (button.dataset.viewMode === "native" && (mode === "dwg" || mode === "native"));
@@ -52,6 +72,7 @@
     }
 
     function showPdf(docId) {
+        restorePageCount(docId);
         var text = pageText(docId);
         var dwg = container(docId);
         var native = nativeContainer(docId);
@@ -62,6 +83,7 @@
     }
 
     function showNative(docId) {
+        restorePageCount(docId);
         var selected = window.DdsEditableFormat
             ? window.DdsEditableFormat.getSelected(docId) : null;
         if (selected && selected.kind === "file") {
@@ -442,6 +464,13 @@
         var rec = record(docId);
         return rec ? rec.viewMode : "render";
     }
+
+    document.addEventListener("dds:native-page-count", function (event) {
+        var detail = event.detail || {};
+        if (detail.docId && Number(detail.pageCount) > 0) {
+            setPageCount(detail.docId, detail.pageCount);
+        }
+    });
 
     document.addEventListener("dds:editable-select", function (event) {
         var detail = event.detail || {};

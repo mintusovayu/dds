@@ -328,7 +328,9 @@
                 '<span class="doc-file-meta__value">' + fileSize + "</span></span>" +
                 '<span class="doc-file-meta__fact">' +
                 '<span class="doc-file-meta__label">Страниц:</span>' +
-                '<span class="doc-file-meta__value">' + (doc.page_count || 0) + "</span></span>" +
+                '<span class="doc-file-meta__value" data-doc-page-count ' +
+                'data-pdf-page-count="' + (doc.page_count || 0) + '">' +
+                (doc.page_count || 0) + "</span></span>" +
                 '<span class="doc-file-meta__fact">' +
                 '<span class="doc-file-meta__label">Дата изменения:</span>' +
                 '<span class="doc-file-meta__value">' +

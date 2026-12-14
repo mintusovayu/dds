@@ -2876,6 +2876,22 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
     doc_id = "native-archive"
     card = _dwg_card(doc_id)
     admin_page.route(
+        f"**/api/documents/{doc_id}",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "doc_id": doc_id,
+                    "file_path": "TDM/archive.pdf",
+                    "file_size": 1000,
+                    "page_count": 163,
+                    "last_modified": "",
+                }
+            ),
+        ),
+    )
+    admin_page.route(
         f"**/api/documents/{doc_id}/card",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
     )
@@ -2929,13 +2945,14 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
                 {
                     "kind": "office_pdf",
                     "provider": "libreoffice",
-                    "page_count": 1,
+                    "page_count": 3,
                     "pages": [
                         {
-                            "page": 0,
+                            "page": index,
                             "url": "data:image/png;base64,"
                             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
                         }
+                        for index in range(3)
                     ],
                     "pdf_url": f"/api/documents/{doc_id}/editable/archives/7/entries/preview.pdf?path=docs%2Fa.docx",
                     "warnings": [],
@@ -2947,6 +2964,7 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
         "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'render'})",
         [doc_id, "archive.pdf"],
     )
+    admin_page.wait_for_selector("[data-doc-page-count]", timeout=10000)
     _open_rail_section(admin_page, "editable")
     admin_page.locator("[data-archive-toggle]").click()
     admin_page.wait_for_selector("[data-editable-key^='entry:']")
@@ -2956,6 +2974,43 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
     assert native_button.inner_text().strip() == "DOCX"
     native_button.click()
     admin_page.wait_for_selector(f"#doc-native-{doc_id} .native-office-pdf__page", timeout=10000)
+    viewer = admin_page.evaluate(
+        """id => {
+            const surface = document.getElementById('doc-native-' + id);
+            return {
+                pages: surface.querySelectorAll('.native-office-pdf__page').length,
+                count: document.querySelector('[data-doc-page-count]')?.textContent,
+        visible: [...surface.querySelectorAll('.native-office-pdf__page')]
+                    .filter((page) => !!(page.offsetWidth || page.offsetHeight)).length,
+                total: surface.querySelector('[data-office-page-total]')?.textContent,
+                navDisplay: getComputedStyle(document.querySelector('.doc-nav-controls')).display,
+                office: surface.classList.contains('is-office-pdf'),
+                background: getComputedStyle(surface).backgroundColor,
+            };
+        }""",
+        doc_id,
+    )
+    assert viewer["pages"] == 3
+    assert viewer["visible"] == 1, "Office pages must not be glued together"
+    assert viewer["total"] == "3"
+    assert viewer["navDisplay"] == "none"
+    assert viewer["count"] == "3"
+    assert viewer["office"] is True
+    assert viewer["background"] not in ("rgb(255, 255, 255)", "rgba(0, 0, 0, 0)")
+
+    admin_page.locator("[data-office-page='next']").click()
+    admin_page.wait_for_timeout(200)
+    assert admin_page.locator(".native-office-pdf__page-input").input_value() == "2"
+    assert admin_page.locator(".native-office-pdf__page:not([hidden])").count() == 1
+    before_width = admin_page.locator(".native-office-pdf__page:not([hidden])").evaluate(
+        "image => image.style.width"
+    )
+    admin_page.locator("[data-office-zoom='in']").click()
+    admin_page.wait_for_timeout(200)
+    after_width = admin_page.locator(".native-office-pdf__page:not([hidden])").evaluate(
+        "image => image.style.width"
+    )
+    assert after_width != before_width
 
 
 def test_native_doc_preview_has_no_download_chrome(admin_page: Page) -> None:
@@ -3037,13 +3092,19 @@ def test_native_doc_preview_has_no_download_chrome(admin_page: Page) -> None:
             const style = window.getComputedStyle(surface);
             return {
                 padding: style.padding,
-                toolbar: !!surface.querySelector('.native-office-pdf__toolbar'),
+                pager: !!surface.querySelector('.native-office-pdf__toolbar'),
+                download: !!surface.querySelector('a[download], .native-office-pdf__download'),
                 pageBorder: window.getComputedStyle(page).borderTopWidth,
             };
         }""",
         doc_id,
     )
-    assert state == {"padding": "0px", "toolbar": False, "pageBorder": "0px"}
+    assert state == {
+        "padding": "0px",
+        "pager": True,
+        "download": False,
+        "pageBorder": "0px",
+    }
 
 
 def test_overlay_button_is_disabled_without_pdf(admin_page: Page) -> None:

@@ -7,6 +7,7 @@
     var controllers = Object.create(null);
 
     function message(container, text) {
+        container.classList.remove("is-office-pdf");
         container.innerHTML = "";
         var hint = document.createElement("p");
         hint.className = "native-preview__hint";
@@ -37,6 +38,7 @@
     }
 
     function showFallback(container, docId, selected, text) {
+        if (container) container.classList.remove("is-office-pdf");
         var url = downloadUrl(docId, selected);
         if (window.DdsPreviewFallback) {
             window.DdsPreviewFallback.show(container, text, url);
@@ -46,6 +48,7 @@
     }
 
     function renderSheets(container, sheets) {
+        container.classList.remove("is-office-pdf");
         container.innerHTML = "";
         if (!sheets || !sheets.length) {
             message(container, "В документе нет листов.");
@@ -134,18 +137,144 @@
 
     function renderPdfPages(container, payload, docId, selected) {
         container.innerHTML = "";
-        var surface = document.createElement("div");
-        surface.className = "native-office-pdf";
-        (payload.pages || []).forEach(function (page) {
+        container.classList.add("is-office-pdf");
+        var pages = payload.pages || [];
+        if (!pages.length) {
+            message(container, "В документе нет страниц.");
+            return;
+        }
+        var viewer = document.createElement("div");
+        viewer.className = "native-office-pdf";
+        var toolbar = document.createElement("div");
+        toolbar.className = "native-office-pdf__toolbar";
+        toolbar.innerHTML =
+            '<div class="native-office-pdf__pager" role="group" aria-label="Страницы">' +
+            '<button type="button" class="doc-nav-btn" data-office-page="prev" ' +
+            'title="Предыдущая страница" aria-label="Предыдущая страница">‹</button>' +
+            '<span class="native-office-pdf__summary">Страница ' +
+            '<input type="number" class="native-office-pdf__page-input" min="1" ' +
+            'value="1" aria-label="Номер страницы"> из ' +
+            '<span data-office-page-total></span></span>' +
+            '<button type="button" class="doc-nav-btn" data-office-page="next" ' +
+            'title="Следующая страница" aria-label="Следующая страница">›</button>' +
+            '</div>' +
+            '<div class="native-office-pdf__zoom" role="group" aria-label="Масштаб">' +
+            '<button type="button" class="doc-nav-btn" data-office-zoom="out" ' +
+            'title="Уменьшить" aria-label="Уменьшить">−</button>' +
+            '<span class="native-office-pdf__zoom-value" data-office-zoom-value>100%</span>' +
+            '<button type="button" class="doc-nav-btn" data-office-zoom="in" ' +
+            'title="Увеличить" aria-label="Увеличить">+</button>' +
+            '<button type="button" class="doc-nav-btn" data-office-zoom="width" ' +
+            'title="По ширине окна" aria-pressed="true">По ширине</button>' +
+            '<button type="button" class="doc-nav-btn" data-office-zoom="page" ' +
+            'title="Вся страница" aria-pressed="false">Страница</button>' +
+            '</div>';
+        var viewport = document.createElement("div");
+        viewport.className = "native-office-pdf__viewport";
+        var stage = document.createElement("div");
+        stage.className = "native-office-pdf__stage";
+        var images = [];
+        pages.forEach(function (page, index) {
             var image = document.createElement("img");
             image.className = "native-office-pdf__page";
-            image.loading = "lazy";
             image.decoding = "async";
             image.alt = "Страница " + (Number(page.page) + 1);
             image.src = page.url;
-            surface.appendChild(image);
+            image.hidden = index !== 0;
+            image.addEventListener("load", function () {
+                if (index === currentPage) applyWidth();
+            });
+            images.push(image);
+            stage.appendChild(image);
         });
-        container.appendChild(surface);
+        viewport.appendChild(stage);
+        viewer.appendChild(toolbar);
+        viewer.appendChild(viewport);
+        container.appendChild(viewer);
+        var totalPages = Number(payload.page_count) || pages.length;
+        document.dispatchEvent(new CustomEvent("dds:native-page-count", {
+            detail: { docId: docId, pageCount: totalPages }
+        }));
+        var currentPage = 0;
+        var fitMode = "width";
+        var zoom = 100;
+        var pageInput = toolbar.querySelector(".native-office-pdf__page-input");
+        var pageTotal = toolbar.querySelector("[data-office-page-total]");
+        var zoomValue = toolbar.querySelector("[data-office-zoom-value]");
+        pageTotal.textContent = String(pages.length);
+
+        function applyWidth() {
+            var image = images[currentPage];
+            if (!image) return;
+            var base = Math.min(Math.max(viewport.clientWidth - 2, 240), 1100);
+            var width = base;
+            if (fitMode === "page") {
+                var viewHeight = Math.max(viewport.clientHeight - 2, 240);
+                if (image.naturalWidth && image.naturalHeight) {
+                    width = Math.min(base, viewHeight * image.naturalWidth / image.naturalHeight);
+                }
+            } else if (fitMode === "custom") {
+                width = base * zoom / 100;
+            }
+            image.style.width = Math.round(Math.max(120, width)) + "px";
+            image.style.maxWidth = "none";
+            zoomValue.textContent = fitMode === "page"
+                ? "Страница"
+                : (fitMode === "width" ? "100%" : Math.round(zoom) + "%");
+            toolbar.querySelectorAll("[data-office-zoom]").forEach(function (button) {
+                var kind = button.dataset.officeZoom;
+                if (kind === "width" || kind === "page") {
+                    button.setAttribute("aria-pressed", kind === fitMode ? "true" : "false");
+                }
+            });
+        }
+
+        function showPage(index) {
+            currentPage = Math.max(0, Math.min(pages.length - 1, index));
+            images.forEach(function (image, offset) { image.hidden = offset !== currentPage; });
+            pageInput.value = String(currentPage + 1);
+            window.requestAnimationFrame(applyWidth);
+        }
+
+        function setFit(mode) {
+            fitMode = mode;
+            zoom = mode === "custom" ? zoom : 100;
+            applyWidth();
+        }
+
+        toolbar.querySelector('[data-office-page="prev"]').addEventListener("click", function () {
+            showPage(currentPage - 1);
+        });
+        toolbar.querySelector('[data-office-page="next"]').addEventListener("click", function () {
+            showPage(currentPage + 1);
+        });
+        pageInput.addEventListener("change", function () {
+            showPage(Number(pageInput.value) - 1);
+        });
+        toolbar.querySelector('[data-office-zoom="out"]').addEventListener("click", function () {
+            fitMode = "custom";
+            zoom = Math.max(25, zoom - 10);
+            applyWidth();
+        });
+        toolbar.querySelector('[data-office-zoom="in"]').addEventListener("click", function () {
+            fitMode = "custom";
+            zoom = Math.min(400, zoom + 10);
+            applyWidth();
+        });
+        toolbar.querySelector('[data-office-zoom="width"]').addEventListener("click", function () {
+            setFit("width");
+        });
+        toolbar.querySelector('[data-office-zoom="page"]').addEventListener("click", function () {
+            setFit("page");
+        });
+        if (window.ResizeObserver) {
+            var observer = new ResizeObserver(function () { applyWidth(); });
+            observer.observe(viewport);
+            viewer._officeResizeObserver = observer;
+        }
+        // Fit width is the initial view, matching LibreOffice's page view.
+        setFit("width");
+        window.requestAnimationFrame(applyWidth);
         (payload.warnings || []).forEach(function (warning) {
             showNotice(container, String(warning));
         });
@@ -208,6 +337,7 @@
                     window.DdsEditableFormat
                         ? window.DdsEditableFormat.getSelected(docId) : null);
             } else if (payload.kind === "office_html") {
+                container.classList.remove("is-office-pdf");
                 container.innerHTML = payload.html || "";
             } else if (payload.kind === "office_sheet") {
                 renderSheets(container, payload.sheets || []);
