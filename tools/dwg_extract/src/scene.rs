@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const SCENE_FORMAT_VERSION: u32 = 3;
-pub const SCENE_EXTRACTOR_VERSION: u32 = 69;
+pub const SCENE_EXTRACTOR_VERSION: u32 = 70;
 pub const SCENE_GEOMETRY_KINDS: [&str; 12] = [
     "line",
     "polyline",
@@ -571,6 +571,82 @@ fn scene_line_type(doc: &acadrust::CadDocument, entity: &EntityType) -> Option<S
 }
 
 #[allow(clippy::too_many_arguments)]
+fn dimension_tick_entities(
+    doc: &acadrust::CadDocument,
+    dimension: &acadrust::entities::Dimension,
+) -> Vec<EntityType> {
+    use acadrust::entities::{Dimension, Line};
+    use acadrust::types::Vector3;
+
+    let base = dimension.base();
+    let Some(style) = doc.dim_styles.get(&base.style_name) else {
+        return Vec::new();
+    };
+    let scale = style.dimscale.abs();
+    let tick_name = style.dimblk1_name.to_ascii_uppercase();
+    let tick_style = tick_name.contains("ARCHTICK")
+        || tick_name.contains("OBLIQUE")
+        || style.dimblk_name.to_ascii_uppercase().contains("ARCHTICK")
+        || style.dimblk_name.to_ascii_uppercase().contains("OBLIQUE");
+    let tick_size = if style.dimtsz > 0.0 {
+        (style.dimtsz * scale).abs()
+    } else {
+        (style.dimasz * scale).abs()
+    };
+    if (!tick_style && style.dimtsz <= 0.0) || !tick_size.is_finite() || tick_size <= 0.0 {
+        return Vec::new();
+    }
+
+    let (first, second, direction) = match dimension {
+        Dimension::Linear(value) => {
+            let direction = Vector3::new(value.rotation.cos(), value.rotation.sin(), 0.0);
+            let project = |point: Vector3| {
+                let offset = point - value.definition_point;
+                value.definition_point + direction * offset.dot(&direction)
+            };
+            (
+                project(value.first_point),
+                project(value.second_point),
+                direction,
+            )
+        }
+        Dimension::Aligned(value) => {
+            let direction = value.second_point - value.first_point;
+            if direction.length_squared() <= 1e-20 {
+                return Vec::new();
+            }
+            let direction = direction.normalize();
+            let project = |point: Vector3| {
+                let offset = point - value.definition_point;
+                value.definition_point + direction * offset.dot(&direction)
+            };
+            (
+                project(value.first_point),
+                project(value.second_point),
+                direction,
+            )
+        }
+        _ => return Vec::new(),
+    };
+
+    let perpendicular = Vector3::new(-direction.y, direction.x, 0.0);
+    let slash = Vector3::new(
+        direction.x * std::f64::consts::FRAC_1_SQRT_2
+            + perpendicular.x * std::f64::consts::FRAC_1_SQRT_2,
+        direction.y * std::f64::consts::FRAC_1_SQRT_2
+            + perpendicular.y * std::f64::consts::FRAC_1_SQRT_2,
+        0.0,
+    ) * (tick_size / 2.0);
+
+    let mut result = Vec::with_capacity(2);
+    for tip in [first, second] {
+        let mut line = Line::from_points(tip - slash, tip + slash);
+        line.common = base.common.clone();
+        result.push(EntityType::Line(line));
+    }
+    result
+}
+
 pub(super) fn collect(
     doc: &acadrust::CadDocument,
     entity: &EntityType,
@@ -1081,6 +1157,9 @@ pub(super) fn collect(
                 for child in &children {
                     collect(doc, child, space, layout, &path, depth + 1, out, host_path);
                 }
+                for tick in dimension_tick_entities(doc, dimension) {
+                    collect(doc, &tick, space, layout, &path, depth + 1, out, host_path);
+                }
                 return;
             }
         }
@@ -1088,7 +1167,28 @@ pub(super) fn collect(
         // missing). Explode the dimension itself into lines/text so the
         // viewer still shows the measurement.
         for part in entity.flatten() {
-            collect(doc, &part, space, layout, block_path, depth + 1, out, host_path);
+            collect(
+                doc,
+                &part,
+                space,
+                layout,
+                block_path,
+                depth + 1,
+                out,
+                host_path,
+            );
+        }
+        for tick in dimension_tick_entities(doc, dimension) {
+            collect(
+                doc,
+                &tick,
+                space,
+                layout,
+                block_path,
+                depth + 1,
+                out,
+                host_path,
+            );
         }
         return;
     }
@@ -2172,4 +2272,37 @@ mod tests {
         assert!(out.iter().any(|item| item.geometry.kind == "line"));
     }
 
+    #[test]
+    fn dimension_ticks_are_emitted_for_architectural_style() {
+        use acadrust::entities::{Dimension, DimensionLinear};
+        let mut doc = acadrust::CadDocument::new();
+        let mut style = acadrust::DimStyle::standard();
+        style.name = "ARCH".into();
+        style.dimtsz = 25.0;
+        style.dimscale = 1.0;
+        doc.dim_styles.add(style).expect("dim style");
+        let mut dimension = DimensionLinear::horizontal(
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(9000.0, 0.0, 0.0),
+        );
+        dimension.base.style_name = "ARCH".into();
+        let entity = EntityType::Dimension(Box::new(Dimension::Linear(dimension)));
+        let mut out = Vec::new();
+        collect(
+            &doc,
+            &entity,
+            "model",
+            "Model",
+            &[],
+            0,
+            &mut out,
+            std::path::Path::new(""),
+        );
+        assert!(
+            out.iter()
+                .filter(|item| item.geometry.kind == "line")
+                .count()
+                >= 5
+        );
+    }
 }

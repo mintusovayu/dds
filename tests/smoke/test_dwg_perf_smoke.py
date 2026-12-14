@@ -27,7 +27,7 @@ def _scene(count: int) -> dict:
         )
     return {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],

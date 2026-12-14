@@ -24,7 +24,7 @@ def _has_red_pixel(image) -> bool:
 def _scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -151,7 +151,7 @@ def test_dwg_viewer_tool_palette_and_ruler(admin_page: Page) -> None:
 def _paper_scene() -> dict:
     return {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "b" * 64,
         "acad_version": "AC1032",
         "layouts": [
@@ -312,7 +312,7 @@ def _shx_scene() -> dict:
     )
     artifact = DwgSceneArtifact(
         scene_format_version=3,
-        extractor_version=69,
+        extractor_version=70,
         file_sha256="d" * 64,
         acad_version="AC1032",
         layouts=(DwgSceneLayout("Model", "model"),),
@@ -379,7 +379,7 @@ def _hatch_scene() -> dict:
     ]
     return {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "e" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -466,7 +466,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
 
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "f" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -563,7 +563,7 @@ def test_dwg_ctb_plot_style_visual(admin_page: Page, tmp_path) -> None:
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "a" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -639,7 +639,7 @@ def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
 def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "b" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -721,7 +721,7 @@ def test_dwg_inverted_wipeout_masks_inside(admin_page: Page) -> None:
 def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "c" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -790,7 +790,7 @@ def test_dwg_complex_fill_with_hole(admin_page: Page) -> None:
 def test_dwg_calibration_sets_coefficient(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
-        "extractor_version": 69,
+        "extractor_version": 70,
         "file_sha256": "d" * 64,
         "acad_version": "AC1032",
         "layouts": [{"name": "Model", "kind": "model"}],
@@ -1420,7 +1420,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 69,
+        "extractor_version": 70,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1656,7 +1656,7 @@ def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Pag
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 69,
+        "extractor_version": 70,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1803,7 +1803,7 @@ def test_rail_keeps_layers_when_card_arrives_after_preview(admin_page: Page) -> 
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 69,
+        "extractor_version": 70,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1852,7 +1852,7 @@ def test_layer_order_stays_stable_after_visibility_toggle(admin_page: Page) -> N
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 69,
+        "extractor_version": 70,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1909,7 +1909,7 @@ def test_layer_toggle_preserves_user_view(admin_page: Page) -> None:
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 69,
+        "extractor_version": 70,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)
@@ -1971,7 +1971,7 @@ def test_paper_preview_white_sheet_and_hidden_viewport(admin_page: Page) -> None
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"], "Лист0": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 69,
+        "extractor_version": 70,
         "stats": {"entities": 4},
     }
     card = _dwg_card(doc_id)
@@ -2090,7 +2090,7 @@ def test_document_editable_rail_lists_archive_entries(admin_page: Page) -> None:
         "extents": scene["extents"],
         "layout_extents": {"Model": scene["extents"]},
         "file_sha256": scene["file_sha256"],
-        "extractor_version": 69,
+        "extractor_version": 70,
         "stats": {"entities": 2},
     }
     card = _dwg_card(doc_id)

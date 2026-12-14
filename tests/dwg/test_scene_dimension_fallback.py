@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
     shutil.which("cargo") is None or not (ROOT / ".cargo-home").is_dir(),
     reason="Rust cargo workspace/toolchain is not available",
 )
-def test_dimension_without_block_is_exploded_to_text_and_lines() -> None:
+def _run_rust_test(name: str) -> None:
     env = {
         **os.environ,
         "CARGO_HOME": str(ROOT / ".cargo-home"),
@@ -34,7 +34,7 @@ def test_dimension_without_block_is_exploded_to_text_and_lines() -> None:
             "test",
             "--locked",
             "--lib",
-            "dimension_without_block_is_exploded_to_text_and_lines",
+            name,
             "--manifest-path",
             "tools/dwg_extract/Cargo.toml",
         ],
@@ -45,3 +45,11 @@ def test_dimension_without_block_is_exploded_to_text_and_lines() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_dimension_without_block_is_exploded_to_text_and_lines() -> None:
+    _run_rust_test("dimension_without_block_is_exploded_to_text_and_lines")
+
+
+def test_dimension_ticks_are_emitted_for_architectural_style() -> None:
+    _run_rust_test("dimension_ticks_are_emitted_for_architectural_style")
