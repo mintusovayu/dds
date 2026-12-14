@@ -22,12 +22,14 @@ test("editable selection has one refresh path (event, not duplicate direct call)
   assert.doesNotMatch(editable, /refreshForSelection\s*\(/);
 });
 
-test("PDF office preview has no download toolbar", () => {
+test("PDF office preview navigates pages but has no download toolbar", () => {
   const native = readFileSync(
     new URL("../../dds_web/static/js/native_preview.js", import.meta.url),
     "utf8"
   );
-  assert.doesNotMatch(native, /native-office-pdf__toolbar/);
+  assert.match(native, /native-office-pdf__toolbar/);
+  assert.match(native, /data-office-page/);
+  assert.match(native, /data-office-zoom/);
   assert.doesNotMatch(native, /Скачать PDF/);
   assert.doesNotMatch(native, /Скачать оригинал/);
 });
