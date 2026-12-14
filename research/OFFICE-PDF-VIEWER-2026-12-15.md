@@ -55,5 +55,9 @@ version consistency: PASS
 ## Release 1.4.53
 
 ```text
-release: pending
+release:
+88c5a44accd36a391b28330306f663112627fa19373c06209857f78a6d3aee15
+
+target bundle:
+95206c73ce06fc4df20f7622c80976dc309b2dc3f17c6b78342d54c512261d81
 ```
