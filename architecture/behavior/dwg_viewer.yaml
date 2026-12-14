@@ -86,6 +86,11 @@ invariants:
   enforcement: aligned_color_gray
   tests:
   - tests/test_dwg_scene.py
+- id: layer-order
+  statement: layer panel order is the authoritative render order; drag reorder is live and cancellable
+  enforcement: layer_stack
+  tests:
+  - tests/smoke/test_dwg_viewer.py
 - id: dimension-fallback
   statement: dimensions without an anonymous block are exploded into lines and text
   enforcement: scene_dimension_flatten

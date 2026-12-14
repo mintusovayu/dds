@@ -751,6 +751,142 @@ def test_dimension_text_is_drawn_after_wipeout(admin_page: Page) -> None:
     assert dark > 0, "dimension text was hidden by a later wipeout"
 
 
+def test_dwg_layer_drag_reorders_and_cancels(admin_page: Page) -> None:
+    """Layer rows are reorderable and leaving the panel cancels the drag."""
+    scene = {
+        "scene_format_version": 3,
+        "extractor_version": 70,
+        "file_sha256": "c" * 64,
+        "acad_version": "AC1032",
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": [
+            {
+                "name": "A",
+                "color": "#ff0000",
+                "visible": True,
+                "plottable": True,
+                "entity_count": 1,
+            },
+            {
+                "name": "B",
+                "color": "#00ff00",
+                "visible": True,
+                "plottable": True,
+                "entity_count": 1,
+            },
+            {
+                "name": "C",
+                "color": "#0000ff",
+                "visible": True,
+                "plottable": True,
+                "entity_count": 1,
+            },
+        ],
+        "entities": [
+            {
+                "handle": "a",
+                "kind": "LINE",
+                "layer": "A",
+                "color": "#ff0000",
+                "draw_order": 0,
+                "space": "model",
+                "layout": "Model",
+                "block_path": [],
+                "bbox": [0, 0, 0, 100, 100, 0],
+                "geometry": {"kind": "line", "points": [[0, 0], [100, 100]]},
+            },
+            {
+                "handle": "b",
+                "kind": "LINE",
+                "layer": "B",
+                "color": "#00ff00",
+                "draw_order": 10,
+                "space": "model",
+                "layout": "Model",
+                "block_path": [],
+                "bbox": [0, 0, 0, 100, 100, 0],
+                "geometry": {"kind": "line", "points": [[100, 0], [0, 100]]},
+            },
+            {
+                "handle": "c",
+                "kind": "LINE",
+                "layer": "C",
+                "color": "#0000ff",
+                "draw_order": 20,
+                "space": "model",
+                "layout": "Model",
+                "block_path": [],
+                "bbox": [0, 0, 0, 100, 100, 0],
+                "geometry": {"kind": "line", "points": [[0, 50], [100, 50]]},
+            },
+        ],
+        "extents": [0, 0, 0, 100, 100, 0],
+        "stats": {"entities": 3},
+    }
+    meta = {
+        "doc_id": "dwg-layers",
+        "file_sha256": "c" * 64,
+        "acad_version": "AC1032",
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "stats": {},
+    }
+    admin_page.route(
+        "**/api/documents/dwg-layers/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-layers/dwg/bootstrap?layout=auto",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        ),
+    )
+    admin_page.evaluate("window.DwgViewer.open('dwg-layers', 'layers.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.wait_for_timeout(500)
+
+    def layer_names() -> list[str]:
+        return admin_page.locator(".dwg-viewer__layer").evaluate_all(
+            "els => els.map(el => el.dataset.layer)"
+        )
+
+    assert layer_names() == ["C", "B", "A"]
+    handle = admin_page.locator('.dwg-viewer__layer[data-layer="A"] .dwg-viewer__layer-drag')
+    hb = handle.bounding_box()
+    target = admin_page.locator('.dwg-viewer__layer[data-layer="C"]').bounding_box()
+    assert hb is not None and target is not None
+    static_before = admin_page.evaluate("window.DDSDwgPerf && window.DDSDwgPerf.staticCount")
+    admin_page.mouse.move(hb["x"] + 5, hb["y"] + hb["height"] / 2)
+    admin_page.mouse.down()
+    admin_page.wait_for_timeout(200)
+    admin_page.mouse.move(hb["x"] + 5, target["y"] + 2, steps=8)
+    admin_page.wait_for_timeout(300)
+    assert admin_page.locator(".dwg-viewer__layer-drop").count() == 1
+    assert (
+        admin_page.evaluate("window.DDSDwgPerf && window.DDSDwgPerf.staticCount") == static_before
+    )
+    admin_page.mouse.up()
+    admin_page.wait_for_timeout(500)
+    assert layer_names() == ["A", "C", "B"]
+
+    # A drag that leaves the panel must restore the order and cancel preview.
+    handle = admin_page.locator('.dwg-viewer__layer[data-layer="A"] .dwg-viewer__layer-drag')
+    hb = handle.bounding_box()
+    assert hb is not None
+    admin_page.mouse.move(hb["x"] + 5, hb["y"] + hb["height"] / 2)
+    admin_page.mouse.down()
+    admin_page.wait_for_timeout(150)
+    admin_page.mouse.move(900, 500, steps=8)
+    admin_page.wait_for_timeout(250)
+    assert admin_page.locator(".dwg-viewer__layer-drop").count() == 0
+    admin_page.mouse.up()
+    admin_page.wait_for_timeout(300)
+    assert layer_names() == ["A", "C", "B"]
+
+
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,

@@ -11733,67 +11733,267 @@
 /* ---- dwg_layers.js ---- */
 /**
  * DWG layer panel. DOM/state are injected by the viewer.
+ *
+ * Rows are displayed top-to-bottom (top = frontmost). The viewer keeps the
+ * canonical bottom-to-top order in ``state.layerOrder``.
  */
 (function () {
     "use strict";
+
+    var current = null;
+
+    function displayOrder() {
+        if (!current) return [];
+        return Array.prototype.map.call(
+            current.list.querySelectorAll(".dwg-viewer__layer"),
+            function (row) { return row.dataset.layer; }
+        );
+    }
+
+    function bottomOrder(order) {
+        return order.slice().reverse();
+    }
+
+    function clearDragArtifacts(drag) {
+        if (!drag) return;
+        if (drag.placeholder && drag.placeholder.parentNode) {
+            drag.placeholder.parentNode.removeChild(drag.placeholder);
+        }
+        if (drag.row) {
+            drag.row.classList.remove("is-dragging");
+            drag.row.removeAttribute("aria-grabbed");
+        }
+        if (current && current.list) current.list.classList.remove("is-dragging");
+        if (drag.keyHandler) {
+            window.removeEventListener("keydown", drag.keyHandler, true);
+        }
+        if (drag.handle && drag.handle.hasPointerCapture &&
+            drag.handle.hasPointerCapture(drag.pointerId)) {
+            drag.handle.releasePointerCapture(drag.pointerId);
+        }
+        current.drag = null;
+    }
+
+    function cancelDrag() {
+        if (!current || !current.drag) return;
+        var drag = current.drag;
+        clearDragArtifacts(drag);
+        if (current.opts.cancelOrder) current.opts.cancelOrder();
+    }
+
+    function finishDrag(commit) {
+        if (!current || !current.drag) return;
+        var drag = current.drag;
+        var order = drag.lastOrder || bottomOrder(displayOrder());
+        clearDragArtifacts(drag);
+        if (commit) {
+            if (current.opts.commitOrder) current.opts.commitOrder(order);
+        } else if (current.opts.cancelOrder) {
+            current.opts.cancelOrder();
+        }
+    }
+
+    function outside(list, event) {
+        var rect = list.getBoundingClientRect();
+        return event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom;
+    }
+
+    function insertionIndex(event, drag) {
+        var names = displayOrder().filter(function (name) { return name !== drag.name; });
+        var target = names.length;
+        for (var index = 0; index < names.length; index += 1) {
+            var row = current.rows[names[index]];
+            if (!row) continue;
+            var rect = row.getBoundingClientRect();
+            if (event.clientY < rect.top + rect.height / 2) {
+                target = index;
+                break;
+            }
+        }
+        return { names: names, index: target };
+    }
+
+    function movePlaceholder(event, drag) {
+        var result = insertionIndex(event, drag);
+        var names = result.names.slice();
+        names.splice(result.index, 0, drag.name);
+        if (!drag.placeholder) {
+            drag.placeholder = current.opts.el("div", "dwg-viewer__layer-drop");
+        }
+        var beforeName = result.names[result.index];
+        var before = beforeName ? current.rows[beforeName] : null;
+        current.list.insertBefore(drag.placeholder, before || null);
+        var order = bottomOrder(names);
+        if (order.join("|") !== (drag.lastOrder || []).join("|")) {
+            drag.lastOrder = order;
+            if (current.opts.previewOrder) current.opts.previewOrder(order);
+        }
+    }
+
+    function onPointerMove(event) {
+        if (!current || !current.drag || event.pointerId !== current.drag.pointerId) return;
+        event.preventDefault();
+        if (outside(current.list, event)) {
+            cancelDrag();
+            return;
+        }
+        movePlaceholder(event, current.drag);
+    }
+
+    function onPointerUp(event) {
+        if (!current || !current.drag || event.pointerId !== current.drag.pointerId) return;
+        event.preventDefault();
+        if (outside(current.list, event)) {
+            cancelDrag();
+            return;
+        }
+        finishDrag(true);
+    }
+
+    function onPointerCancel(event) {
+        if (!current || !current.drag || event.pointerId !== current.drag.pointerId) return;
+        event.preventDefault();
+        cancelDrag();
+    }
+
+    function startDrag(name, event) {
+        var row = current.rows[name];
+        if (!row || !event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        var handle = row.querySelector(".dwg-viewer__layer-drag");
+        var drag = {
+            name: name,
+            row: row,
+            handle: handle,
+            pointerId: event.pointerId,
+            lastOrder: current.opts.state.layerOrder.slice(),
+            placeholder: null,
+            keyHandler: null
+        };
+        drag.keyHandler = function (keyEvent) {
+            if (keyEvent.key === "Escape") {
+                keyEvent.preventDefault();
+                cancelDrag();
+            }
+        };
+        window.addEventListener("keydown", drag.keyHandler, true);
+        current.drag = drag;
+        row.classList.add("is-dragging");
+        row.setAttribute("aria-grabbed", "true");
+        current.list.classList.add("is-dragging");
+        if (current.opts.beginDrag) current.opts.beginDrag();
+        if (handle) {
+            handle.addEventListener("pointermove", onPointerMove);
+            handle.addEventListener("pointerup", onPointerUp);
+            handle.addEventListener("pointercancel", onPointerCancel);
+            if (handle.setPointerCapture) handle.setPointerCapture(event.pointerId);
+        }
+        movePlaceholder(event, drag);
+    }
+
+    function makeRow(layer) {
+        var opts = current.opts;
+        var row = opts.el("div", "dwg-viewer__layer");
+        row.dataset.layer = layer.name;
+        var checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = layer.visible !== false;
+        checkbox.addEventListener("change", function () {
+            opts.state.layers[layer.name].checked = checkbox.checked;
+            opts.state.layerRevision += 1;
+            opts.state.staticKey = "";
+            opts.invalidate();
+        });
+        var swatch = opts.el("span", "dwg-viewer__swatch");
+        swatch.style.backgroundColor = layer.color;
+        var only = opts.el("button", "dwg-viewer__layer-only", "Только");
+        only.type = "button";
+        only.title = "Показать только этот слой";
+        only.addEventListener("click", function () {
+            Object.keys(opts.state.layers).forEach(function (name) {
+                opts.state.layers[name].checked = name === layer.name;
+                opts.state.layers[name].checkbox.checked = name === layer.name;
+            });
+            opts.invalidate();
+        });
+        var opacity = document.createElement("input");
+        opacity.type = "range";
+        opacity.min = "0";
+        opacity.max = "1";
+        opacity.step = "0.1";
+        opacity.value = "1";
+        opacity.className = "dwg-viewer__opacity";
+        opacity.title = "Прозрачность слоя";
+        opacity.addEventListener("input", function () {
+            opts.state.layers[layer.name].opacity = Number(opacity.value);
+            opts.invalidate();
+        });
+        var drag = opts.el("span", "dwg-viewer__layer-drag", "⠿");
+        drag.title = "Перетащить слой";
+        drag.setAttribute("aria-label", "Перетащить слой " + layer.name);
+        drag.setAttribute("role", "button");
+        drag.addEventListener("pointerdown", function (event) {
+            startDrag(layer.name, event);
+        });
+        row.appendChild(checkbox);
+        row.appendChild(swatch);
+        row.appendChild(opts.el("span", "dwg-viewer__layer-name", layer.name));
+        row.appendChild(opts.el("span", "dwg-viewer__layer-count", String(layer.entity_count)));
+        row.appendChild(only);
+        row.appendChild(opacity);
+        row.appendChild(drag);
+        opts.state.layers[layer.name] = {
+            checked: checkbox.checked,
+            opacity: 1,
+            plottable: layer.plottable !== false,
+            checkbox: checkbox,
+            label: row
+        };
+        row.addEventListener("lostpointercapture", function (event) {
+            if (current && current.drag && current.drag.pointerId === event.pointerId) {
+                cancelDrag();
+            }
+        });
+        current.rows[layer.name] = row;
+        return row;
+    }
+
+    function setOrder(order) {
+        if (!current) return;
+        var names = (order || []).slice().reverse();
+        names.forEach(function (name) {
+            var row = current.rows[name];
+            if (row) current.list.appendChild(row);
+        });
+        current.opts.state.layerOrder = (order || []).slice();
+    }
 
     function render(meta, opts) {
         var list = opts.overlay.querySelector(".dwg-viewer__layers");
         while (list.firstChild) list.removeChild(list.firstChild);
         opts.state.layers = Object.create(null);
+        current = {
+            opts: opts,
+            list: list,
+            rows: Object.create(null),
+            drag: null
+        };
+        var names = Array.isArray(opts.state.layerOrder) && opts.state.layerOrder.length
+            ? opts.state.layerOrder.slice()
+            : meta.layers.map(function (layer) { return layer.name; });
+        var byName = Object.create(null);
+        meta.layers.forEach(function (layer) { byName[layer.name] = layer; });
+        names.slice().reverse().forEach(function (name) {
+            var layer = byName[name];
+            if (layer) list.appendChild(makeRow(layer));
+        });
         meta.layers.forEach(function (layer) {
-            var row = opts.el("div", "dwg-viewer__layer");
-            var checkbox = document.createElement("input");
-            checkbox.type = "checkbox";
-            checkbox.checked = layer.visible !== false;
-            checkbox.addEventListener("change", function () {
-                opts.state.layers[layer.name].checked = checkbox.checked;
-                opts.state.layerRevision += 1;
-                opts.state.staticKey = "";
-                opts.invalidate();
-            });
-            var swatch = opts.el("span", "dwg-viewer__swatch");
-            swatch.style.backgroundColor = layer.color;
-            var only = opts.el("button", "dwg-viewer__layer-only", "Только");
-            only.type = "button";
-            only.title = "Показать только этот слой";
-            only.addEventListener("click", function () {
-                Object.keys(opts.state.layers).forEach(function (name) {
-                    opts.state.layers[name].checked = name === layer.name;
-                    opts.state.layers[name].checkbox.checked = name === layer.name;
-                });
-                opts.invalidate();
-            });
-            var opacity = document.createElement("input");
-            opacity.type = "range";
-            opacity.min = "0";
-            opacity.max = "1";
-            opacity.step = "0.1";
-            opacity.value = "1";
-            opacity.className = "dwg-viewer__opacity";
-            opacity.title = "Прозрачность слоя";
-            opacity.addEventListener("input", function () {
-                opts.state.layers[layer.name].opacity = Number(opacity.value);
-                opts.invalidate();
-            });
-            row.appendChild(checkbox);
-            row.appendChild(swatch);
-            row.appendChild(opts.el("span", "dwg-viewer__layer-name", layer.name));
-            row.appendChild(opts.el("span", "dwg-viewer__layer-count", String(layer.entity_count)));
-            row.appendChild(only);
-            row.appendChild(opacity);
-            opts.state.layers[layer.name] = {
-                checked: checkbox.checked,
-                opacity: 1,
-                plottable: layer.plottable !== false,
-                checkbox: checkbox,
-                label: row
-            };
-            list.appendChild(row);
+            if (!current.rows[layer.name]) list.appendChild(makeRow(layer));
         });
     }
 
-    window.DDSDwgLayers = { render: render };
+    window.DDSDwgLayers = { render: render, setOrder: setOrder };
 }());
 
 /* ---- dwg_ruler.js ---- */
@@ -13665,6 +13865,10 @@ var API = "/api/documents/";
         sceneWorkerSeq: 0,
         sceneWorkerPending: null,
         sortedEntities: null,
+        layerOrder: [],
+        layerRank: Object.create(null),
+        previewLayerOrder: null,
+        dragLayerCache: null,
         sceneToken: 0,
         resizeObserver: null,
         interacting: false,
@@ -13756,6 +13960,10 @@ var API = "/api/documents/";
         STATE.tileCacheBytes = 0;
         STATE.sortedEntities = null;
         STATE.hitIndex = null;
+        STATE.layerOrder = [];
+        STATE.layerRank = Object.create(null);
+        STATE.previewLayerOrder = null;
+        STATE.dragLayerCache = null;
         STATE.layers = null;
         STATE.selected = null;
         STATE.selectedList = [];
@@ -14080,6 +14288,149 @@ var API = "/api/documents/";
         }
     }
 
+    function _clipScene(ctx) {
+        var clip = STATE.paperMode && STATE.scene.clip && STATE.scene.clip.points;
+        if (STATE.paperMode && clip && clip.length >= 3) {
+            ctx.save();
+            ctx.beginPath();
+            clip.forEach(function (point, index) {
+                var screen = _screen(point);
+                if (index === 0) ctx.moveTo(screen[0], screen[1]);
+                else ctx.lineTo(screen[0], screen[1]);
+            });
+            ctx.closePath();
+            ctx.clip();
+            return true;
+        }
+        if (STATE.paperMode && STATE.scene.extents) {
+            var ext = STATE.scene.extents;
+            var c0 = _screen([ext[0], ext[1]]);
+            var c1 = _screen([ext[3], ext[4]]);
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(Math.min(c0[0], c1[0]), Math.min(c0[1], c1[1]),
+                Math.abs(c1[0] - c0[0]), Math.abs(c1[1] - c0[1]));
+            ctx.clip();
+            return true;
+        }
+        return false;
+    }
+
+    function _drawLayerBase(ctx, width, height) {
+        if (STATE.paperMode) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, width, height);
+            _drawUnderlays(ctx);
+        }
+        _drawRasterImages(ctx);
+    }
+
+    function _buildLayerDragCache() {
+        if (!STATE.scene || !STATE.canvas || !STATE.view) return null;
+        var width = STATE.canvas.clientWidth;
+        var height = STATE.canvas.clientHeight;
+        var dpr = window.devicePixelRatio || 1;
+        var cache = { width: width, height: height, dpr: dpr, base: null, layers: Object.create(null) };
+        var base = _offscreen(Math.round(width * dpr), Math.round(height * dpr));
+        var baseCtx = base.getContext("2d");
+        baseCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        baseCtx.clearRect(0, 0, width, height);
+        _drawLayerBase(baseCtx, width, height);
+        cache.base = base;
+        var byLayer = Object.create(null);
+        var order = _orderForDraw().slice();
+        var entities = STATE.sortedEntities || STATE.scene.entities || [];
+        var visible = _visibleBbox();
+        entities.forEach(function (entity) {
+            if (!entity || !entity.layer || entity.kind === "VIEWPORT") return;
+            if (!_visible(entity)) return;
+            if (visible && entity.bbox &&
+                !(entity.bbox[0] <= visible[2] && entity.bbox[3] >= visible[0] &&
+                    entity.bbox[1] <= visible[3] && entity.bbox[4] >= visible[1])) return;
+            (byLayer[entity.layer] || (byLayer[entity.layer] = [])).push(entity);
+            if (order.indexOf(entity.layer) < 0) order.push(entity.layer);
+        });
+        order.forEach(function (name) {
+            var layer = STATE.layers && STATE.layers[name];
+            var canvas = _offscreen(Math.round(width * dpr), Math.round(height * dpr));
+            var ctx = canvas.getContext("2d");
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, width, height);
+            var clipped = _clipScene(ctx);
+            var opacity = layer && layer.opacity !== undefined ? layer.opacity : 1;
+            (byLayer[name] || []).forEach(function (entity) {
+                ctx.globalAlpha = opacity;
+                var lw = String(entity.kind || "").indexOf("PROXY_") === 0 ? 0.13 : entity.lineweight;
+                _drawEntity(ctx, entity, _plotLineweight(entity, lw));
+            });
+            ctx.globalAlpha = 1;
+            if (clipped) ctx.restore();
+            cache.layers[name] = canvas;
+        });
+        return cache;
+    }
+
+    function _beginLayerDrag() {
+        if (!STATE.dragLayerCache) STATE.dragLayerCache = _buildLayerDragCache();
+    }
+
+    function _normaliseLayerOrder(order) {
+        var existing = (_orderForDraw() || []).slice();
+        var seen = Object.create(null);
+        var next = [];
+        (order || []).forEach(function (name) {
+            if (typeof name === "string" && existing.indexOf(name) >= 0 && !seen[name]) {
+                seen[name] = true;
+                next.push(name);
+            }
+        });
+        existing.forEach(function (name) {
+            if (!seen[name]) next.push(name);
+        });
+        return next;
+    }
+
+    function _previewLayerOrder(order) {
+        if (!STATE.scene) return;
+        STATE.previewLayerOrder = _normaliseLayerOrder(order);
+        if (!STATE.dragLayerCache) STATE.dragLayerCache = _buildLayerDragCache();
+        STATE.layerRevision += 1;
+        _draw();
+    }
+
+    function _commitLayerOrder(order) {
+        STATE.layerOrder = _normaliseLayerOrder(order);
+        STATE.previewLayerOrder = null;
+        STATE.dragLayerCache = null;
+        STATE.layerRank = Object.create(null);
+        STATE.layerOrder.forEach(function (name, index) { STATE.layerRank[name] = index; });
+        STATE.layerRevision += 1;
+        STATE.staticKey = "";
+        _resortEntities();
+        _refreshLayerOrderPanel();
+        _draw();
+    }
+
+    function _cancelLayerOrder() {
+        STATE.previewLayerOrder = null;
+        STATE.dragLayerCache = null;
+        STATE.layerRevision += 1;
+        STATE.staticKey = "";
+        _draw();
+        _refreshLayerOrderPanel();
+    }
+
+    function _compositeLayerDragCache(ctx, width, height) {
+        var cache = STATE.dragLayerCache;
+        if (!cache || cache.width !== width || cache.height !== height) return false;
+        ctx.drawImage(cache.base, 0, 0, width, height);
+        _normaliseLayerOrder(_orderForDraw()).forEach(function (name) {
+            var canvas = cache.layers[name];
+            if (canvas) ctx.drawImage(canvas, 0, 0, width, height);
+        });
+        return true;
+    }
+
     function _renderStatic(width, height, dpr) {
         var renderStarted = performance.now();
         if (!STATE.staticCanvas) {
@@ -14169,25 +14520,31 @@ var API = "/api/documents/";
             STATE.staticKey = "";
         }
         STATE.paperMode = STATE.layout !== "Model";
-        var key = [
-            width, height, dpr, STATE.view.scale,
-            STATE.sceneRevision, STATE.layerRevision, STATE.paperMode,
-            STATE.plotStyle
-        ].join("|");
-        if (key !== STATE.staticKey) {
-            _renderStatic(width, height, dpr);
-            STATE.staticKey = key;
-        }
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
-        if (STATE.staticCanvas) {
-            var dx = 0;
-            var dy = 0;
-            if (STATE.staticView) {
-                dx = STATE.view.ox - STATE.staticView.ox;
-                dy = STATE.view.oy - STATE.staticView.oy;
+        var previewed = false;
+        if (STATE.previewLayerOrder && STATE.dragLayerCache) {
+            previewed = _compositeLayerDragCache(ctx, width, height);
+        }
+        if (!previewed) {
+            var key = [
+                width, height, dpr, STATE.view.scale,
+                STATE.sceneRevision, STATE.layerRevision, STATE.paperMode,
+                STATE.plotStyle
+            ].join("|");
+            if (key !== STATE.staticKey) {
+                _renderStatic(width, height, dpr);
+                STATE.staticKey = key;
             }
-            ctx.drawImage(STATE.staticCanvas, dx, dy, width, height);
+            if (STATE.staticCanvas) {
+                var dx = 0;
+                var dy = 0;
+                if (STATE.staticView) {
+                    dx = STATE.view.ox - STATE.staticView.ox;
+                    dy = STATE.view.oy - STATE.staticView.oy;
+                }
+                ctx.drawImage(STATE.staticCanvas, dx, dy, width, height);
+            }
         }
         _drawRuler(ctx);
         STATE.perf.drawMs = performance.now() - drawStarted;
@@ -14481,7 +14838,11 @@ var API = "/api/documents/";
                 STATE.layerRevision += 1;
                 STATE.staticKey = "";
                 _draw();
-            }
+            },
+            beginDrag: _beginLayerDrag,
+            previewOrder: _previewLayerOrder,
+            commitOrder: _commitLayerOrder,
+            cancelOrder: _cancelLayerOrder
         });
     }
 
@@ -14526,6 +14887,7 @@ var API = "/api/documents/";
         base.entities = values;
         base.extents = base.extents || extents;
         STATE.scene = base;
+        _initLayerOrder(base);
         STATE.sceneRevision += 1;
         STATE.staticKey = "";
         STATE.truncated = truncated;
@@ -14810,19 +15172,97 @@ var API = "/api/documents/";
         });
     }
 
-    function _entityDrawOrder(a, b) {
-        // Text is an annotation over wipeouts and hatch geometry. Some DWGs
-        // carry a wipeout with a later raw draw_order, which would paint the
-        // dimension text out. Keep all non-text Z order, but always draw
-        // text-like entities last.
-        function rank(entity) {
-            return ["TEXT", "MTEXT", "ATTRIB"].includes(String(entity.kind || "").toUpperCase())
-                ? 1
-                : 0;
-        }
-        var rankDelta = rank(a) - rank(b);
-        if (rankDelta) return rankDelta;
+    function _textRank(entity) {
+        return ["TEXT", "MTEXT", "ATTRIB"].includes(String(entity.kind || "").toUpperCase())
+            ? 1
+            : 0;
+    }
+
+    function _orderForDraw() {
+        return STATE.previewLayerOrder || STATE.layerOrder || [];
+    }
+
+    function _layerRank(name) {
+        var rank = STATE.layerRank[name];
+        return rank === undefined ? 100000 : rank;
+    }
+
+    function _entityDrawOrderWithin(a, b) {
+        var textDelta = _textRank(a) - _textRank(b);
+        if (textDelta) return textDelta;
         return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
+    }
+
+    function _entityDrawOrder(a, b) {
+        // Layer order is authoritative. Text stays last inside each layer so
+        // wipeouts from the same layer cannot cover annotations.
+        var layerDelta = _layerRank(a.layer) - _layerRank(b.layer);
+        if (layerDelta) return layerDelta;
+        return _entityDrawOrderWithin(a, b);
+    }
+
+    function _initLayerOrder(scene) {
+        var names = [];
+        var seen = Object.create(null);
+        var metaOrder = Object.create(null);
+        (scene.layers || []).forEach(function (layer, index) {
+            if (layer && layer.name && !seen[layer.name]) {
+                seen[layer.name] = true;
+                names.push(layer.name);
+            }
+            if (layer && layer.name) metaOrder[layer.name] = index;
+        });
+        (scene.entities || []).forEach(function (entity) {
+            if (entity && entity.layer && !seen[entity.layer]) {
+                seen[entity.layer] = true;
+                names.push(entity.layer);
+            }
+        });
+        var maxOrder = Object.create(null);
+        names.forEach(function (name) { maxOrder[name] = -Infinity; });
+        (scene.entities || []).forEach(function (entity) {
+            if (entity && entity.layer && maxOrder[entity.layer] !== undefined) {
+                maxOrder[entity.layer] = Math.max(
+                    maxOrder[entity.layer], Number(entity.draw_order) || 0
+                );
+            }
+        });
+        var rank = function (name) {
+            return Number.isFinite(maxOrder[name]) ? maxOrder[name] : 0;
+        };
+        var previous = (STATE.layerOrder || []).filter(function (name) {
+            return seen[name];
+        });
+        var next = previous.slice();
+        var missing = names.filter(function (name) { return next.indexOf(name) < 0; });
+        missing.sort(function (a, b) {
+            var diff = rank(a) - rank(b);
+            if (diff) return diff;
+            return (metaOrder[a] || 0) - (metaOrder[b] || 0);
+        });
+        next = next.concat(missing);
+        if (!previous.length) {
+            next.sort(function (a, b) {
+                var diff = rank(a) - rank(b);
+                if (diff) return diff;
+                return (metaOrder[a] || 0) - (metaOrder[b] || 0);
+            });
+        }
+        STATE.layerOrder = next;
+        STATE.layerRank = Object.create(null);
+        next.forEach(function (name, index) { STATE.layerRank[name] = index; });
+    }
+
+    function _resortEntities() {
+        if (!STATE.scene) return;
+        STATE.sortedEntities = (STATE.scene.entities || []).slice().sort(_entityDrawOrder);
+        STATE.hitIndex = _buildHitIndex(STATE.sortedEntities);
+    }
+
+    function _refreshLayerOrderPanel() {
+        if (window.DDSDwgLayers && window.DDSDwgLayers.setOrder) {
+            window.DDSDwgLayers.setOrder(STATE.layerOrder);
+        }
     }
 
     function _setLayout(scene) {
@@ -14839,6 +15279,7 @@ var API = "/api/documents/";
         STATE.viewportClips = {};
         STATE.viewportScales = {};
         STATE.layerAci = Object.create(null);
+        _initLayerOrder(scene);
         (scene.layers || []).forEach(function (layer) {
             if (layer && layer.name !== undefined && layer.aci !== undefined) {
                 STATE.layerAci[layer.name] = layer.aci;
@@ -14873,6 +15314,7 @@ var API = "/api/documents/";
             STATE.entityMap.set(_entityKey(entity), entity);
         });
         STATE.hitIndex = _buildHitIndex(STATE.sortedEntities);
+        _refreshLayerOrderPanel();
         STATE.truncated = !!scene.truncated;
         STATE.unsupported = Number(scene.stats && scene.stats.unsupported_entities) || 0;
         STATE.selected = null;
