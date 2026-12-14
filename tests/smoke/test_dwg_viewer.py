@@ -2202,12 +2202,18 @@ def test_layer_order_stays_stable_after_visibility_toggle(admin_page: Page) -> N
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
     _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='Zeta']")
+    admin_page.wait_for_function(
+        "id => { const p = window.DdsDwgPreview.get(id); return !!(p && p.scene); }",
+        arg=doc_id,
+    )
 
     def names() -> list[str]:
         return admin_page.locator(".doc-rail__layer .doc-rail__layer-name").all_inner_texts()
 
     before = names()
-    assert before == ["Zeta", "Alpha", "0"]
+    # Layers are tied on z-order (only "0" has entities, all at draw_order 0).
+    # The initial list is display order, top = frontmost.
+    assert before == ["0", "Alpha", "Zeta"]
 
     admin_page.locator("[data-layer='Alpha'] [data-layer-visible]").click()
     admin_page.wait_for_timeout(150)

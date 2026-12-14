@@ -377,11 +377,15 @@
             };
         }, this);
         this.layerOrder = order;
+        this.layerNames = order.slice();
         this.publishLayers();
     };
 
     Preview.prototype._initLayerOrder = function (scene) {
-        var names = Object.keys(this.layers);
+        var names = (this.layerNames || []).slice();
+        Object.keys(this.layers).forEach(function (name) {
+            if (names.indexOf(name) < 0) names.push(name);
+        });
         var maxOrder = Object.create(null);
         names.forEach(function (name) { maxOrder[name] = -Infinity; });
         ((scene && scene.entities) || []).forEach(function (entity) {

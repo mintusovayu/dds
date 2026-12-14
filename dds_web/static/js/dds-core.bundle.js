@@ -12817,11 +12817,15 @@ var API = "/api/documents/";
             };
         }, this);
         this.layerOrder = order;
+        this.layerNames = order.slice();
         this.publishLayers();
     };
 
     Preview.prototype._initLayerOrder = function (scene) {
-        var names = Object.keys(this.layers);
+        var names = (this.layerNames || []).slice();
+        Object.keys(this.layers).forEach(function (name) {
+            if (names.indexOf(name) < 0) names.push(name);
+        });
         var maxOrder = Object.create(null);
         names.forEach(function (name) { maxOrder[name] = -Infinity; });
         ((scene && scene.entities) || []).forEach(function (entity) {
@@ -17299,6 +17303,11 @@ var API = "/api/documents/";
         return source ? docId + ":" + source : docId;
     }
 
+    function previewHasScene(docId) {
+        var preview = window.DdsDwgPreview && window.DdsDwgPreview.get(docId);
+        return !!(preview && preview.scene);
+    }
+
     function updateRail(docId, layers, status) {
         // Layer state belongs to the selected editable file, not just the PDF.
         var key = railKey(docId);
@@ -17491,7 +17500,9 @@ var API = "/api/documents/";
             var meta = window.DdsDwgClient.getMeta(docId);
             if (meta) {
                 setDwgAvailable(docId, true);
-                updateRail(docId, layersFromMeta(meta), "ready");
+                if (!previewHasScene(docId)) {
+                    updateRail(docId, layersFromMeta(meta), "ready");
+                }
                 ensureCompatibility(docId, {
                     layout: window.DdsDwgClient.defaultLayout(meta)
                 });
@@ -17505,7 +17516,7 @@ var API = "/api/documents/";
         setDwgAvailable(detail.docId, true);
         // Meta may arrive before or after the card rail. Always publish it;
         // otherwise a late card render keeps the initial loading skeleton.
-        if (detail.meta) {
+        if (detail.meta && !previewHasScene(detail.docId)) {
             updateRail(detail.docId, layersFromMeta(detail.meta), "ready");
         }
     });

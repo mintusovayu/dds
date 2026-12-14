@@ -119,6 +119,11 @@
         return source ? docId + ":" + source : docId;
     }
 
+    function previewHasScene(docId) {
+        var preview = window.DdsDwgPreview && window.DdsDwgPreview.get(docId);
+        return !!(preview && preview.scene);
+    }
+
     function updateRail(docId, layers, status) {
         // Layer state belongs to the selected editable file, not just the PDF.
         var key = railKey(docId);
@@ -311,7 +316,9 @@
             var meta = window.DdsDwgClient.getMeta(docId);
             if (meta) {
                 setDwgAvailable(docId, true);
-                updateRail(docId, layersFromMeta(meta), "ready");
+                if (!previewHasScene(docId)) {
+                    updateRail(docId, layersFromMeta(meta), "ready");
+                }
                 ensureCompatibility(docId, {
                     layout: window.DdsDwgClient.defaultLayout(meta)
                 });
@@ -325,7 +332,7 @@
         setDwgAvailable(detail.docId, true);
         // Meta may arrive before or after the card rail. Always publish it;
         // otherwise a late card render keeps the initial loading skeleton.
-        if (detail.meta) {
+        if (detail.meta && !previewHasScene(detail.docId)) {
             updateRail(detail.docId, layersFromMeta(detail.meta), "ready");
         }
     });
