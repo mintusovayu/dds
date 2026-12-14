@@ -214,3 +214,72 @@ def test_doc_route_returns_office_pdf_payload(tmp_path: Path) -> None:
     assert payload["kind"] == "office_pdf"
     assert payload["page_count"] == 2
     assert payload["pages"][0]["url"].endswith("/0/render?file_id=6")
+
+
+def test_archive_entry_uses_libreoffice_pdf(tmp_path: Path) -> None:
+    import zipfile
+
+    from dds_web.routers.document_preview import editable_archive_entry_preview
+
+    archive = tmp_path / "set.7z.zip"
+    source = tmp_path / "a.docx"
+    from docx import Document
+
+    document = Document()
+    document.add_paragraph("archive preview")
+    document.save(source)
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.write(source, "a.docx")
+    repo = SimpleNamespace(list_for_doc=lambda _doc_id: [{"id": 5, "file_path": archive.name}])
+    service = OfficePdfPreviewService(_Converter(), tmp_path / "cache")
+    deps = SimpleNamespace(
+        rd_directory=str(tmp_path),
+        editable_file_repository=repo,
+        office_pdf_service=service,
+        preview_executor=None,
+        api_executor=None,
+    )
+    payload = asyncio.run(editable_archive_entry_preview("doc", 5, path="a.docx", deps=deps))
+    assert payload["kind"] == "office_pdf"
+    assert payload["provider"] == "libreoffice"
+    assert payload["pages"][0]["url"].endswith(
+        "/editable/archives/5/entries/pages/0/render?path=a.docx"
+    )
+    assert payload["pdf_url"].endswith("/editable/archives/5/entries/preview.pdf?path=a.docx")
+
+
+def test_archive_entry_page_renders_png(tmp_path: Path) -> None:
+    import zipfile
+    from concurrent.futures import ThreadPoolExecutor
+
+    from dds_core.infrastructure.pymupdf_text_extractor import PyMuPDFTextExtractor
+    from dds_web.routers.document_preview import editable_archive_entry_page
+    from docx import Document
+    from starlette.requests import Request
+
+    source = tmp_path / "a.docx"
+    document = Document()
+    document.add_paragraph("archive preview")
+    document.save(source)
+    archive = tmp_path / "set.zip"
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.write(source, "a.docx")
+    repo = SimpleNamespace(list_for_doc=lambda _doc_id: [{"id": 5, "file_path": archive.name}])
+    service = OfficePdfPreviewService(_Converter(), tmp_path / "cache")
+    deps = SimpleNamespace(
+        rd_directory=str(tmp_path),
+        editable_file_repository=repo,
+        office_pdf_service=service,
+        text_extractor=PyMuPDFTextExtractor(),
+        render_cache=None,
+        render_semaphore=None,
+        preview_executor=ThreadPoolExecutor(max_workers=1),
+        api_executor=ThreadPoolExecutor(max_workers=1),
+        event_bus=None,
+    )
+    request = Request({"type": "http", "headers": []})
+    response = asyncio.run(
+        editable_archive_entry_page("doc", 5, 0, path="a.docx", dpi=96, deps=deps, request=request)
+    )
+    assert response.media_type == "image/png"
+    assert response.body[:8] == b"\x89PNG\r\n\x1a\n"

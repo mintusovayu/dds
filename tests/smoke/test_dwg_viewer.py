@@ -2303,6 +2303,7 @@ def test_embedded_layer_drag_reorders_z_order(admin_page: Page) -> None:
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
     _open_rail_section(admin_page, "layers")
     admin_page.wait_for_selector("[data-layer='Zeta']")
+
     def names() -> list[str]:
         return admin_page.locator(".doc-rail__layer .doc-rail__layer-name").all_inner_texts()
 
@@ -2670,6 +2671,93 @@ def test_native_office_tab_renders_html(admin_page: Page) -> None:
         arg=doc_id,
         timeout=10000,
     )
+
+
+def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
+    """A DOCX selected inside an archive must render as the LibreOffice PDF."""
+    doc_id = "native-archive"
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/editable/files",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "files": [
+                        {
+                            "id": 7,
+                            "doc_id": doc_id,
+                            "file_path": "TDM/set.7z",
+                            "file_name": "set.7z",
+                            "extension": ".7z",
+                            "role": "archive",
+                            "variant": "",
+                            "is_primary": True,
+                            "file_size": 10,
+                            "match_kind": "exact",
+                            "confidence": 0.99,
+                            "updated_at": "",
+                        }
+                    ]
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/editable/archives/7/entries",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "available": True,
+                    "count": 1,
+                    "entries": [{"path": "docs/a.docx", "size": 10, "kind": "file"}],
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/editable/archives/7/entries/preview*",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "kind": "office_pdf",
+                    "provider": "libreoffice",
+                    "page_count": 1,
+                    "pages": [
+                        {
+                            "page": 0,
+                            "url": "data:image/png;base64,"
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+                        }
+                    ],
+                    "pdf_url": f"/api/documents/{doc_id}/editable/archives/7/entries/preview.pdf?path=docs%2Fa.docx",
+                    "warnings": [],
+                }
+            ),
+        ),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'render'})",
+        [doc_id, "archive.pdf"],
+    )
+    _open_rail_section(admin_page, "editable")
+    admin_page.locator("[data-archive-toggle]").click()
+    admin_page.wait_for_selector("[data-editable-key^='entry:']")
+    admin_page.locator("[data-editable-key^='entry:']").first.click()
+    native_button = admin_page.locator("[data-view-mode='native']")
+    native_button.wait_for(state="visible", timeout=10000)
+    assert native_button.inner_text().strip() == "DOCX"
+    native_button.click()
+    admin_page.wait_for_selector(f"#doc-native-{doc_id} .native-office-pdf__page", timeout=10000)
 
 
 def test_native_doc_preview_has_no_download_chrome(admin_page: Page) -> None:

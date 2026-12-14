@@ -72,6 +72,11 @@ invariants:
   enforcement: office_preview_contract
   tests:
   - tests/test_office*.py
+- id: archive-office-libreoffice
+  statement: Office entries selected inside an archive use the same LibreOffice PDF preview and fallback path as direct Office files
+  enforcement: office_preview_contract
+  tests:
+  - tests/test_office*.py
 - id: attribute-escaped
   statement: file and layer names are escaped for HTML attributes
   enforcement: escape_attr

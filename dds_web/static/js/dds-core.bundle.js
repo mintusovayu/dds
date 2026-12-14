@@ -13524,9 +13524,17 @@ var API = "/api/documents/";
             return response.json();
         }).then(function (payload) {
             if (signal && signal.aborted) return;
-            if (payload.kind === "office_html") container.innerHTML = payload.html || "";
-            else if (payload.kind === "office_sheet") renderSheets(container, payload.sheets || []);
-            else message(container, "Формат доступен только для скачивания.");
+            if (payload.kind === "office_pdf") {
+                renderPdfPages(container, payload, docId,
+                    window.DdsEditableFormat
+                        ? window.DdsEditableFormat.getSelected(docId) : null);
+            } else if (payload.kind === "office_html") {
+                container.innerHTML = payload.html || "";
+            } else if (payload.kind === "office_sheet") {
+                renderSheets(container, payload.sheets || []);
+            } else {
+                message(container, "Формат доступен только для скачивания.");
+            }
         });
     }
 
