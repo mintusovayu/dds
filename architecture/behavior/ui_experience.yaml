@@ -62,6 +62,12 @@ invariants:
   enforcement: icon_contract
   tests:
   - tests/smoke/**/*.py
+- id: viewer-toolbar-host
+  statement: PDF, DWG and Office previews use the same document toolbar host and shared control vocabulary
+  enforcement: viewer_toolbar_host
+  tests:
+  - tests/test_dwg_viewer_surface_contract.py
+  - tests/smoke/test_dwg_viewer.py
 - id: a11y-focus
   statement: modals trap focus and return it; skip links target existing element
   enforcement: a11y_contract

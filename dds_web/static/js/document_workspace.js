@@ -27,6 +27,25 @@
         return document.getElementById("doc-text-" + docId);
     }
 
+    function navHost(docId) {
+        return document.getElementById("doc-nav-" + docId);
+    }
+
+    function clearViewerToolbar(docId) {
+        var host = navHost(docId);
+        if (host) host.innerHTML = "";
+    }
+
+    function renderDwgToolbar(docId) {
+        var mode = (window.ViewModeManager && window.ViewModeManager.getMode(docId)) ||
+            (record(docId) && record(docId).viewMode);
+        if (mode !== "dwg") return;
+        var preview = controllers[docId];
+        var host = navHost(docId);
+        if (!preview || !preview.meta || !host) return;
+        preview.renderToolbar(host);
+    }
+
     function modeButtons(docId) {
         var root = panel(docId);
         return root ? root.querySelectorAll("[data-view-mode]") : [];
@@ -79,11 +98,15 @@
         if (text) text.hidden = false;
         if (dwg) dwg.hidden = true;
         if (native) native.hidden = true;
+        if (window.DocumentLoader && window.DocumentLoader.refreshNavigation) {
+            window.DocumentLoader.refreshNavigation(docId);
+        }
         markMode(docId, (window.ViewModeManager && window.ViewModeManager.getMode(docId)) || "render");
     }
 
     function showNative(docId) {
         restorePageCount(docId);
+        clearViewerToolbar(docId);
         var selected = window.DdsEditableFormat
             ? window.DdsEditableFormat.getSelected(docId) : null;
         if (selected && selected.kind === "file") {
@@ -110,7 +133,9 @@
         var dwg = container(docId);
         if (text) text.hidden = true;
         if (dwg) dwg.hidden = false;
+        clearViewerToolbar(docId);
         markMode(docId, "dwg");
+        renderDwgToolbar(docId);
     }
 
     function setDwgAvailable(docId, available) {
@@ -225,6 +250,7 @@
                 onMeta: function (meta) {
                     setDwgAvailable(docId, true);
                     updateRail(docId, layersFromMeta(meta), "ready");
+                    if (getMode(docId) === "dwg") renderDwgToolbar(docId);
                 },
                 onScene: function () { setDwgAvailable(docId, true); },
                 onFullscreen: function () { toggleFullscreen(docId); }
@@ -352,6 +378,7 @@
     document.addEventListener("dds:dwg-meta", function (event) {
         var detail = event.detail || {};
         setDwgAvailable(detail.docId, true);
+        if (getMode(detail.docId) === "dwg") renderDwgToolbar(detail.docId);
         // Meta may arrive before or after the card rail. Always publish it;
         // otherwise a late card render keeps the initial loading skeleton.
         if (detail.meta && !previewHasScene(detail.docId)) {
@@ -365,6 +392,8 @@
             updateRail(detail.docId, [], "unavailable");
         } else if (detail.status === "error") {
             updateRail(detail.docId, [], "error");
+        } else if (detail.status === "ready") {
+            if (getMode(detail.docId) === "dwg") renderDwgToolbar(detail.docId);
         } else if (detail.status === "loading") {
             var current = railStates[detail.docId];
             if (!current || current.status !== "ready") {

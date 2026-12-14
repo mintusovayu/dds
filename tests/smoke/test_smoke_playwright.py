@@ -1408,7 +1408,7 @@ def test_document_preview_fullscreen_controls(
     assert panel.locator(".doc-fullscreen-actions").is_visible()
     assert page.locator(f"#doc-card-{doc_id}").is_visible() is False
     assert panel.locator(".doc-header").is_visible() is False
-    assert panel.locator(".doc-nav-controls").is_visible() is False
+    assert panel.locator(".doc-nav-controls").is_visible() is True
     assert panel.locator(".doc-fullscreen-card svg").count() == 1
     assert panel.locator(".doc-fullscreen-exit svg").count() == 1
 

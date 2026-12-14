@@ -92,6 +92,18 @@ invariants:
   tests:
   - tests/smoke/test_dwg_viewer.py
   - tests/test_dwg_viewer_surface_contract.py
+- id: dwg-toolbar-preserved
+  statement: embedded DWG toolbar tools and fullscreen DWG tools remain reachable and functional after unification
+  enforcement: dwg_toolbar_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
+- id: viewer-controls-parity
+  statement: DWG uses the shared toolbar host for zoom, fit, layout and mode tools while preserving layers and fullscreen tools
+  enforcement: viewer_toolbar_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: text-after-wipeout
   statement: annotation text remains above wipeout geometry within its layer in both viewer surfaces
   enforcement: draw_order_text_last

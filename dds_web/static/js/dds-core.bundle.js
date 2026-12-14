@@ -3180,7 +3180,7 @@
                     ">" + label + "</button>";
             }
 
-            var html = '<div class="doc-pager" role="toolbar" aria-label="Навигация по страницам">' +
+            var html = '<div class="viewer-toolbar"><div class="doc-pager" role="toolbar" aria-label="Навигация по страницам">' +
                 pageButton(firstPage, "|‹", "Первая страница", firstPage === null || firstPage === currentPage) +
                 pageButton(prevPage === null ? currentPage : prevPage, "‹", "Предыдущая страница", prevPage === null) +
                 '<span class="doc-page-jump">Стр. ' +
@@ -3202,6 +3202,7 @@
                     '<button type="button" class="doc-nav-btn doc-zoom-fit" data-doc-zoom="fit-page" title="Вся страница">Страница</button>' +
                     "</div>";
             }
+            html += "</div>";
             container.innerHTML = html;
 
             function navigate(page) {
@@ -12524,6 +12525,10 @@ var API = "/api/documents/";
         this.soloSnapshot = null;
         this.view = { scale: 1, ox: 0, oy: 0 };
         this.userAdjusted = false;
+        this._fitScale = 1;
+        this._fitMode = "page";
+        this._toolbar = null;
+        this._layouts = [];
         this.gray = false;
         this.overlay = false;
         this.overlayCompatible = null;
@@ -12596,6 +12601,7 @@ var API = "/api/documents/";
             self.view.oy = drag.oy + event.clientY - drag.y;
             self.userAdjusted = true;
             self.draw();
+            self._notifyToolbar();
         });
         this.canvas.addEventListener("pointerup", function () { drag = null; self.canvas.classList.remove("is-panning"); });
         this.canvas.addEventListener("pointercancel", function () { drag = null; self.canvas.classList.remove("is-panning"); });
@@ -12609,6 +12615,7 @@ var API = "/api/documents/";
             else if (event.key === "ArrowDown") { self.view.oy += step; self.userAdjusted = true; self.draw(); }
             else return;
             event.preventDefault();
+            self._notifyToolbar();
         });
         this.root.querySelectorAll("[data-tool]").forEach(function (button) {
             button.addEventListener("click", function () {
@@ -12657,6 +12664,7 @@ var API = "/api/documents/";
         if (this.overlaySlider) this.overlaySlider.hidden = !this.overlay;
         if (this.overlay) this._pdf();
         this.draw();
+        this._notifyToolbar();
     };
 
     Preview.prototype._checkOverlay = function () {
@@ -12727,6 +12735,7 @@ var API = "/api/documents/";
                 button.title = "Совмещение недоступно";
             }
             self.draw();
+            self._notifyToolbar();
         });
     };
 
@@ -12751,6 +12760,7 @@ var API = "/api/documents/";
         try { window.localStorage.setItem(this._grayKey(), this.gray ? "1" : "0"); } catch (e) { /* ignore */ }
         this._updateGrayButton();
         this.draw();
+        this._notifyToolbar();
     };
 
     Preview.prototype._updateFullButton = function () {
@@ -12921,6 +12931,7 @@ var API = "/api/documents/";
     };
 
     Preview.prototype._fillLayouts = function (layouts) {
+        this._layouts = (layouts || []).map(function (layout) { return layout.name; });
         if (!this.footer) return;
         this.footer.innerHTML = "";
         (layouts || []).forEach(function (layout) {
@@ -12991,18 +13002,159 @@ var API = "/api/documents/";
         var height = this.canvas.clientHeight || 1;
         if (!ext || ext.length !== 6) {
             this.view = { scale: 1, ox: width / 2, oy: height / 2 };
+            this._fitScale = 1;
+            this._fitMode = "page";
             this.userAdjusted = false;
             this.draw();
+            this._notifyToolbar();
             return;
         }
         var spanX = Math.max(1e-9, ext[3] - ext[0]);
         var spanY = Math.max(1e-9, ext[4] - ext[1]);
         var scale = Math.min(width / spanX, height / spanY) * 0.9;
+        this._fitScale = scale;
+        this._fitMode = "page";
         this.view.scale = scale;
         this.view.ox = width / 2 - ((ext[0] + ext[3]) / 2) * scale;
         this.view.oy = height / 2 + ((ext[1] + ext[4]) / 2) * scale;
         this.userAdjusted = false;
         this.draw();
+        this._notifyToolbar();
+    };
+
+    Preview.prototype.fitWidth = function () {
+        if (!this.scene || !this.canvas) return;
+        var ext = this.overlayCrop
+            ? [this.overlayCrop[0], this.overlayCrop[1], 0,
+               this.overlayCrop[2], this.overlayCrop[3], 0]
+            : this.scene.extents;
+        if (!this.overlayCrop && this.meta && this.meta.layout_extents &&
+            this.meta.layout_extents[this.layout]) {
+            ext = this.meta.layout_extents[this.layout];
+        }
+        var width = this.canvas.clientWidth || 1;
+        var height = this.canvas.clientHeight || 1;
+        if (!ext || ext.length !== 6) {
+            this.fit();
+            return;
+        }
+        var spanX = Math.max(1e-9, ext[3] - ext[0]);
+        var scale = width / spanX;
+        this._fitMode = "width";
+        this.view.scale = scale;
+        this.view.ox = width / 2 - ((ext[0] + ext[3]) / 2) * scale;
+        this.view.oy = height / 2 + ((ext[1] + ext[4]) / 2) * scale;
+        this.userAdjusted = true;
+        this.draw();
+        this._notifyToolbar();
+    };
+
+    Preview.prototype.resetZoom = function () {
+        this.fit();
+    };
+
+    Preview.prototype.zoomIn = function () { this.zoom(1.2); };
+    Preview.prototype.zoomOut = function () { this.zoom(1 / 1.2); };
+    Preview.prototype.getZoomPercent = function () {
+        if (!this.view || !this.view.scale || !this._fitScale) return 100;
+        return Math.round(this.view.scale / this._fitScale * 100);
+    };
+
+    Preview.prototype._notifyToolbar = function () {
+        if (this._toolbar && this._toolbar.parentNode) this._updateToolbar();
+        document.dispatchEvent(new CustomEvent("dds:viewer-state", {
+            detail: { docId: this.docId, mode: "dwg" }
+        }));
+    };
+
+    Preview.prototype._updateToolbar = function () {
+        if (!this._toolbar) return;
+        var label = this._toolbar.querySelector("[data-dwg-zoom-label]");
+        if (label) label.textContent = this.getZoomPercent() + "%";
+        var select = this._toolbar.querySelector("[data-dwg-layout]");
+        if (select && this.layout) select.value = this.layout;
+        this._toolbar.querySelectorAll("[data-dwg-action^='fit-']").forEach(function (button) {
+            var active = (button.dataset.dwgAction === "fit-width" && this._fitMode === "width") ||
+                (button.dataset.dwgAction === "fit-page" && this._fitMode === "page");
+            button.classList.toggle("is-active", active);
+            button.setAttribute("aria-pressed", active ? "true" : "false");
+        }, this);
+        var gray = this._toolbar.querySelector('[data-dwg-toolbar="gray"]');
+        if (gray) {
+            gray.classList.toggle("is-active", !!this.gray);
+            gray.setAttribute("aria-pressed", this.gray ? "true" : "false");
+            gray.title = this.gray ? "Цветное изображение" : "Серое изображение";
+        }
+        var overlay = this._toolbar.querySelector('[data-dwg-toolbar="overlay"]');
+        if (overlay) {
+            overlay.disabled = !this.overlayCompatible;
+            overlay.classList.toggle("is-active", !!this.overlay);
+            overlay.setAttribute("aria-pressed", this.overlay ? "true" : "false");
+            overlay.title = this.overlayCompatible
+                ? (this.overlay ? "Выключить наложение DWG/PDF" : "Проверка совмещения DWG/PDF")
+                : "Совмещение недоступно";
+        }
+    };
+
+    Preview.prototype.renderToolbar = function (host) {
+        if (!host || !this.meta) return;
+        host.innerHTML = "";
+        var toolbar = document.createElement("div");
+        toolbar.className = "viewer-toolbar dwg-embed__toolbar";
+        toolbar.setAttribute("role", "toolbar");
+        toolbar.setAttribute("aria-label", "Инструменты DWG");
+        var layouts = this.meta.layouts || [];
+        var options = layouts.map(function (layout) {
+            var escaped = String(layout.name).replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+            return '<option value="' + escaped + '"' +
+                (layout.name === this.layout ? " selected" : "") + ">" +
+                escaped + "</option>";
+        }, this).join("");
+        toolbar.innerHTML =
+            '<div class="doc-pager" role="group" aria-label="Лист">' +
+            '<span class="doc-page-jump">Лист <select class="doc-viewer-layout" ' +
+            'data-dwg-layout aria-label="Лист DWG">' + options + "</select></span></div>" +
+            '<div class="doc-zoom-controls" role="group" aria-label="Масштаб">' +
+            '<button type="button" class="doc-nav-btn" data-dwg-action="zoom-out" ' +
+            'title="Отдалить" aria-label="Отдалить">−</button>' +
+            '<button type="button" class="doc-nav-btn doc-zoom-value" data-dwg-action="reset" ' +
+            'title="Сбросить масштаб"><span data-dwg-zoom-label>100%</span></button>' +
+            '<button type="button" class="doc-nav-btn" data-dwg-action="zoom-in" ' +
+            'title="Приблизить" aria-label="Приблизить">+</button>' +
+            '<button type="button" class="doc-nav-btn doc-zoom-fit" data-dwg-action="fit-width" ' +
+            'title="По ширине окна">По ширине</button>' +
+            '<button type="button" class="doc-nav-btn doc-zoom-fit" data-dwg-action="fit-page" ' +
+            'title="Вся страница">Страница</button></div>' +
+            '<div class="doc-viewer-tools" role="group" aria-label="DWG">' +
+            '<button type="button" class="doc-nav-btn" data-dwg-toolbar="gray" ' +
+            'title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">Серый</button>' +
+            '<button type="button" class="doc-nav-btn" data-dwg-toolbar="overlay" ' +
+            'title="Совмещение недоступно" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>Совмещение</button>' +
+            "</div>";
+        host.appendChild(toolbar);
+        this._toolbar = toolbar;
+        var self = this;
+        toolbar.querySelector("[data-dwg-layout]").addEventListener("change", function () {
+            self.setLayout(this.value);
+        });
+        toolbar.querySelectorAll("[data-dwg-action]").forEach(function (button) {
+            button.addEventListener("click", function () {
+                var action = button.dataset.dwgAction;
+                if (action === "zoom-in") self.zoomIn();
+                else if (action === "zoom-out") self.zoomOut();
+                else if (action === "reset") self.resetZoom();
+                else if (action === "fit-width") self.fitWidth();
+                else if (action === "fit-page") self.fit();
+            });
+        });
+        toolbar.querySelector('[data-dwg-toolbar="gray"]').addEventListener("click", function () {
+            self.setGray(!self.gray);
+        });
+        toolbar.querySelector('[data-dwg-toolbar="overlay"]').addEventListener("click", function () {
+            if (self.overlayCompatible) self.setOverlay(!self.overlay);
+        });
+        this._updateToolbar();
     };
 
     Preview.prototype.zoom = function (factor, x, y) {
@@ -13017,7 +13169,9 @@ var API = "/api/documents/";
         this.view.ox = next.ox;
         this.view.oy = next.oy;
         this.userAdjusted = true;
+        this._fitMode = "custom";
         this.draw();
+        this._notifyToolbar();
     };
 
     Preview.prototype._screen = function (point) {
@@ -13469,27 +13623,32 @@ var API = "/api/documents/";
         var viewer = document.createElement("div");
         viewer.className = "native-office-pdf";
         var toolbar = document.createElement("div");
-        toolbar.className = "native-office-pdf__toolbar";
+        toolbar.className = "viewer-toolbar native-office-pdf__toolbar";
         toolbar.innerHTML =
-            '<div class="native-office-pdf__pager" role="group" aria-label="Страницы">' +
+            '<div class="doc-pager" role="group" aria-label="Навигация по страницам">' +
+            '<button type="button" class="doc-nav-btn" data-office-page="first" ' +
+            'title="Первая страница" aria-label="Первая страница">|‹</button>' +
             '<button type="button" class="doc-nav-btn" data-office-page="prev" ' +
             'title="Предыдущая страница" aria-label="Предыдущая страница">‹</button>' +
-            '<span class="native-office-pdf__summary">Страница ' +
-            '<input type="number" class="native-office-pdf__page-input" min="1" ' +
+            '<span class="native-office-pdf__summary doc-page-jump">Стр. ' +
+            '<input type="number" class="native-office-pdf__page-input doc-page-input" min="1" ' +
             'value="1" aria-label="Номер страницы"> из ' +
             '<span data-office-page-total></span></span>' +
             '<button type="button" class="doc-nav-btn" data-office-page="next" ' +
             'title="Следующая страница" aria-label="Следующая страница">›</button>' +
+            '<button type="button" class="doc-nav-btn" data-office-page="last" ' +
+            'title="Последняя страница" aria-label="Последняя страница">›|</button>' +
             '</div>' +
-            '<div class="native-office-pdf__zoom" role="group" aria-label="Масштаб">' +
+            '<div class="doc-zoom-controls" role="group" aria-label="Масштаб">' +
             '<button type="button" class="doc-nav-btn" data-office-zoom="out" ' +
             'title="Уменьшить" aria-label="Уменьшить">−</button>' +
-            '<span class="native-office-pdf__zoom-value" data-office-zoom-value>100%</span>' +
+            '<button type="button" class="doc-nav-btn doc-zoom-value" data-office-zoom="reset" ' +
+            'title="Сбросить масштаб"><span data-office-zoom-value>100%</span></button>' +
             '<button type="button" class="doc-nav-btn" data-office-zoom="in" ' +
             'title="Увеличить" aria-label="Увеличить">+</button>' +
-            '<button type="button" class="doc-nav-btn" data-office-zoom="width" ' +
+            '<button type="button" class="doc-nav-btn doc-zoom-fit" data-office-zoom="width" ' +
             'title="По ширине окна" aria-pressed="true">По ширине</button>' +
-            '<button type="button" class="doc-nav-btn" data-office-zoom="page" ' +
+            '<button type="button" class="doc-nav-btn doc-zoom-fit" data-office-zoom="page" ' +
             'title="Вся страница" aria-pressed="false">Страница</button>' +
             '</div>';
         var viewport = document.createElement("div");
@@ -13511,9 +13670,15 @@ var API = "/api/documents/";
             stage.appendChild(image);
         });
         viewport.appendChild(stage);
-        viewer.appendChild(toolbar);
         viewer.appendChild(viewport);
         container.appendChild(viewer);
+        var navHost = document.getElementById("doc-nav-" + docId);
+        if (navHost) {
+            navHost.innerHTML = "";
+            navHost.appendChild(toolbar);
+        } else {
+            viewer.insertBefore(toolbar, viewport);
+        }
         var totalPages = Number(payload.page_count) || pages.length;
         document.dispatchEvent(new CustomEvent("dds:native-page-count", {
             detail: { docId: docId, pageCount: totalPages }
@@ -13521,6 +13686,7 @@ var API = "/api/documents/";
         var currentPage = 0;
         var fitMode = "width";
         var zoom = 100;
+        var resolutionTimer = null;
         var pageInput = toolbar.querySelector(".native-office-pdf__page-input");
         var pageTotal = toolbar.querySelector("[data-office-page-total]");
         var zoomValue = toolbar.querySelector("[data-office-zoom-value]");
@@ -13541,15 +13707,30 @@ var API = "/api/documents/";
             }
             image.style.width = Math.round(Math.max(120, width)) + "px";
             image.style.maxWidth = "none";
-            zoomValue.textContent = fitMode === "page"
-                ? "Страница"
-                : (fitMode === "width" ? "100%" : Math.round(zoom) + "%");
+            zoomValue.textContent = Math.round(zoom) + "%";
             toolbar.querySelectorAll("[data-office-zoom]").forEach(function (button) {
                 var kind = button.dataset.officeZoom;
                 if (kind === "width" || kind === "page") {
                     button.setAttribute("aria-pressed", kind === fitMode ? "true" : "false");
                 }
             });
+            scheduleHighResolution();
+        }
+
+        function scheduleHighResolution() {
+            if (resolutionTimer) window.clearTimeout(resolutionTimer);
+            resolutionTimer = window.setTimeout(function () {
+                var image = images[currentPage];
+                var page = pages[currentPage];
+                if (!image || !page || !page.url || /^data:/i.test(page.url)) return;
+                var targetDpi = Math.min(300, Math.max(150,
+                    Math.ceil((Math.max(zoom, 100) / 100 * 150) / 50) * 50));
+                var requested = Number(image.dataset.requestedDpi) || 150;
+                if (targetDpi <= requested) return;
+                image.dataset.requestedDpi = String(targetDpi);
+                image.src = page.url + (page.url.indexOf("?") >= 0 ? "&" : "?") +
+                    "dpi=" + targetDpi;
+            }, 250);
         }
 
         function showPage(index) {
@@ -13565,11 +13746,17 @@ var API = "/api/documents/";
             applyWidth();
         }
 
+        toolbar.querySelector('[data-office-page="first"]').addEventListener("click", function () {
+            showPage(0);
+        });
         toolbar.querySelector('[data-office-page="prev"]').addEventListener("click", function () {
             showPage(currentPage - 1);
         });
         toolbar.querySelector('[data-office-page="next"]').addEventListener("click", function () {
             showPage(currentPage + 1);
+        });
+        toolbar.querySelector('[data-office-page="last"]').addEventListener("click", function () {
+            showPage(pages.length - 1);
         });
         pageInput.addEventListener("change", function () {
             showPage(Number(pageInput.value) - 1);
@@ -13584,11 +13771,89 @@ var API = "/api/documents/";
             zoom = Math.min(400, zoom + 10);
             applyWidth();
         });
+        toolbar.querySelector('[data-office-zoom="reset"]').addEventListener("click", function () {
+            setFit("width");
+        });
         toolbar.querySelector('[data-office-zoom="width"]').addEventListener("click", function () {
             setFit("width");
         });
         toolbar.querySelector('[data-office-zoom="page"]').addEventListener("click", function () {
             setFit("page");
+        });
+
+        function setZoomAt(percent, clientX, clientY) {
+            var image = images[currentPage];
+            if (!image) return;
+            var oldWidth = image.clientWidth || image.naturalWidth || 1;
+            fitMode = "custom";
+            zoom = Math.max(25, Math.min(400, percent));
+            applyWidth();
+            var newWidth = image.clientWidth || oldWidth;
+            var ratio = newWidth / oldWidth;
+            var rect = viewport.getBoundingClientRect();
+            var px = clientX - rect.left;
+            var py = clientY - rect.top;
+            viewport.scrollLeft = (viewport.scrollLeft + px) * ratio - px;
+            viewport.scrollTop = (viewport.scrollTop + py) * ratio - py;
+        }
+
+        viewport.tabIndex = 0;
+        viewport.addEventListener("wheel", function (event) {
+            event.preventDefault();
+            var factor = event.deltaY > 0 ? 0.9 : 1.1;
+            setZoomAt(zoom * factor, event.clientX, event.clientY);
+        }, { passive: false });
+        var pan = null;
+        viewport.addEventListener("pointerdown", function (event) {
+            if (event.button !== 0) return;
+            viewport.focus();
+            pan = { x: event.clientX, y: event.clientY,
+                left: viewport.scrollLeft, top: viewport.scrollTop };
+            viewport.classList.add("is-panning");
+            if (viewport.setPointerCapture) viewport.setPointerCapture(event.pointerId);
+            event.preventDefault();
+        });
+        viewport.addEventListener("pointermove", function (event) {
+            if (!pan) return;
+            viewport.scrollLeft = pan.left - (event.clientX - pan.x);
+            viewport.scrollTop = pan.top - (event.clientY - pan.y);
+        });
+        function endPan() {
+            pan = null;
+            viewport.classList.remove("is-panning");
+        }
+        viewport.addEventListener("pointerup", endPan);
+        viewport.addEventListener("pointercancel", endPan);
+        viewport.addEventListener("keydown", function (event) {
+            var step = 40;
+            if (event.key === "+" || event.key === "=") {
+                setZoomAt(zoom + 10, viewport.getBoundingClientRect().left + 40,
+                    viewport.getBoundingClientRect().top + 40);
+            } else if (event.key === "-" || event.key === "_") {
+                setZoomAt(zoom - 10, viewport.getBoundingClientRect().left + 40,
+                    viewport.getBoundingClientRect().top + 40);
+            } else if (event.key === "0") {
+                setFit("width");
+            } else if (event.key === "ArrowLeft") {
+                viewport.scrollLeft -= step;
+            } else if (event.key === "ArrowRight") {
+                viewport.scrollLeft += step;
+            } else if (event.key === "ArrowUp") {
+                viewport.scrollTop -= step;
+            } else if (event.key === "ArrowDown") {
+                viewport.scrollTop += step;
+            } else if (event.key === "PageUp") {
+                showPage(currentPage - 1);
+            } else if (event.key === "PageDown") {
+                showPage(currentPage + 1);
+            } else if (event.key === "Home") {
+                showPage(0);
+            } else if (event.key === "End") {
+                showPage(pages.length - 1);
+            } else {
+                return;
+            }
+            event.preventDefault();
         });
         if (window.ResizeObserver) {
             var observer = new ResizeObserver(function () { applyWidth(); });
@@ -17351,6 +17616,25 @@ var API = "/api/documents/";
         return document.getElementById("doc-text-" + docId);
     }
 
+    function navHost(docId) {
+        return document.getElementById("doc-nav-" + docId);
+    }
+
+    function clearViewerToolbar(docId) {
+        var host = navHost(docId);
+        if (host) host.innerHTML = "";
+    }
+
+    function renderDwgToolbar(docId) {
+        var mode = (window.ViewModeManager && window.ViewModeManager.getMode(docId)) ||
+            (record(docId) && record(docId).viewMode);
+        if (mode !== "dwg") return;
+        var preview = controllers[docId];
+        var host = navHost(docId);
+        if (!preview || !preview.meta || !host) return;
+        preview.renderToolbar(host);
+    }
+
     function modeButtons(docId) {
         var root = panel(docId);
         return root ? root.querySelectorAll("[data-view-mode]") : [];
@@ -17403,11 +17687,15 @@ var API = "/api/documents/";
         if (text) text.hidden = false;
         if (dwg) dwg.hidden = true;
         if (native) native.hidden = true;
+        if (window.DocumentLoader && window.DocumentLoader.refreshNavigation) {
+            window.DocumentLoader.refreshNavigation(docId);
+        }
         markMode(docId, (window.ViewModeManager && window.ViewModeManager.getMode(docId)) || "render");
     }
 
     function showNative(docId) {
         restorePageCount(docId);
+        clearViewerToolbar(docId);
         var selected = window.DdsEditableFormat
             ? window.DdsEditableFormat.getSelected(docId) : null;
         if (selected && selected.kind === "file") {
@@ -17434,7 +17722,9 @@ var API = "/api/documents/";
         var dwg = container(docId);
         if (text) text.hidden = true;
         if (dwg) dwg.hidden = false;
+        clearViewerToolbar(docId);
         markMode(docId, "dwg");
+        renderDwgToolbar(docId);
     }
 
     function setDwgAvailable(docId, available) {
@@ -17549,6 +17839,7 @@ var API = "/api/documents/";
                 onMeta: function (meta) {
                     setDwgAvailable(docId, true);
                     updateRail(docId, layersFromMeta(meta), "ready");
+                    if (getMode(docId) === "dwg") renderDwgToolbar(docId);
                 },
                 onScene: function () { setDwgAvailable(docId, true); },
                 onFullscreen: function () { toggleFullscreen(docId); }
@@ -17676,6 +17967,7 @@ var API = "/api/documents/";
     document.addEventListener("dds:dwg-meta", function (event) {
         var detail = event.detail || {};
         setDwgAvailable(detail.docId, true);
+        if (getMode(detail.docId) === "dwg") renderDwgToolbar(detail.docId);
         // Meta may arrive before or after the card rail. Always publish it;
         // otherwise a late card render keeps the initial loading skeleton.
         if (detail.meta && !previewHasScene(detail.docId)) {
@@ -17689,6 +17981,8 @@ var API = "/api/documents/";
             updateRail(detail.docId, [], "unavailable");
         } else if (detail.status === "error") {
             updateRail(detail.docId, [], "error");
+        } else if (detail.status === "ready") {
+            if (getMode(detail.docId) === "dwg") renderDwgToolbar(detail.docId);
         } else if (detail.status === "loading") {
             var current = railStates[detail.docId];
             if (!current || current.status !== "ready") {

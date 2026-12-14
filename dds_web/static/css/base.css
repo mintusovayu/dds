@@ -3491,10 +3491,10 @@ body.doc-fullscreen-active {
     }
 }
 
-/* В полноэкранном режиме панель страниц не занимает место:
-   навигация доступна клавишами ArrowLeft / ArrowRight. */
+/* В полноэкранном режиме панель остаётся доступной как плавающий toolbar. */
 .tab-panel.is-fullscreen .doc-nav-controls {
-    display: none;
+    display: flex;
+    opacity: 1;
 }
 
 /* ==================================================================

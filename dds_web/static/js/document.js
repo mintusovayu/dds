@@ -474,7 +474,7 @@
                     ">" + label + "</button>";
             }
 
-            var html = '<div class="doc-pager" role="toolbar" aria-label="Навигация по страницам">' +
+            var html = '<div class="viewer-toolbar"><div class="doc-pager" role="toolbar" aria-label="Навигация по страницам">' +
                 pageButton(firstPage, "|‹", "Первая страница", firstPage === null || firstPage === currentPage) +
                 pageButton(prevPage === null ? currentPage : prevPage, "‹", "Предыдущая страница", prevPage === null) +
                 '<span class="doc-page-jump">Стр. ' +
@@ -496,6 +496,7 @@
                     '<button type="button" class="doc-nav-btn doc-zoom-fit" data-doc-zoom="fit-page" title="Вся страница">Страница</button>' +
                     "</div>";
             }
+            html += "</div>";
             container.innerHTML = html;
 
             function navigate(page) {

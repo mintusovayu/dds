@@ -21,7 +21,11 @@ def test_known_dwg_defect_smoke_tests_exist() -> None:
         "test_embedded_dimension_text_is_drawn_after_wipeout",
         "test_dwg_layer_drag_reorders_and_cancels",
         "test_embedded_layer_drag_reorders_z_order",
+        "test_embedded_dwg_unified_toolbar_preserves_tools",
+        "test_fullscreen_dwg_toolbar_keeps_all_tools",
         "test_native_archive_entry_uses_libreoffice_pdf",
+        "test_native_office_pdf_requests_high_resolution_on_zoom",
+        "test_toolbar_switches_between_pdf_and_dwg",
     ]
     missing = [name for name in required if f"def {name}(" not in smoke]
     assert not missing, f"missing DWG regression smoke tests: {missing}"
@@ -87,8 +91,68 @@ def test_native_office_pdf_pager_contract() -> None:
     ):
         assert marker in preview, f"native Office preview lost {marker}"
     assert "is-native-mode" in workspace
-    assert ".tab-panel.is-native-mode .doc-nav-controls" in css
+    assert ".tab-panel.is-native-mode .doc-nav-checks" in css
     assert "is-office-pdf" in css
+    assert "setFit" in preview
+    assert "setZoomAt" in preview
+    assert "pointerdown" in preview
+    assert "wheel" in preview
+    assert "scheduleHighResolution" in preview
+    assert "dpi=" in preview
+
+
+def test_shared_viewer_toolbar_contract() -> None:
+    """All three viewers share one toolbar host and control vocabulary."""
+    pdf = _source("dds_web/static/js/document.js")
+    native = _source("dds_web/static/js/native_preview.js")
+    dwg = _source("dds_web/static/js/dwg_preview.js")
+    workspace = _source("dds_web/static/js/document_workspace.js")
+    css = _source("dds_web/static/css/dwg_workspace.css")
+    for source, name in ((pdf, "pdf"), (native, "native"), (dwg, "dwg")):
+        for marker in ("viewer-toolbar", "doc-pager", "doc-zoom-controls", "doc-nav-btn"):
+            assert marker in source, f"{name} viewer lost shared toolbar marker {marker}"
+    assert "fit-width" in pdf and "fit-page" in pdf
+    assert "data-office-zoom" in native and "data-office-page" in native
+    assert "data-dwg-action" in dwg and "data-dwg-toolbar" in dwg
+    assert "renderDwgToolbar" in workspace
+    assert "clearViewerToolbar" in workspace
+    assert "renderToolbar" in dwg
+    assert "data-dwg-layout" in dwg
+    assert "refreshNavigation" in workspace
+    assert ".tab-panel .doc-nav .viewer-toolbar" in css
+
+
+def test_pdf_viewer_keeps_wheel_pan_fit_and_page_contracts() -> None:
+    pdf = _source("dds_web/static/js/document.js")
+    for marker in (
+        "wheel",
+        "pointerdown",
+        "fitWidth",
+        "fitPage",
+        "data-doc-zoom",
+        "data-doc-page",
+        "setReadingMode",
+    ):
+        assert marker in pdf, f"PDF viewer lost {marker}"
+
+
+def test_fullscreen_dwg_toolbar_contract() -> None:
+    standalone = _source("dds_web/static/js/dwg_viewer.js")
+    layers = _source("dds_web/static/js/dwg_layers.js")
+    for marker in (
+        'addTool("select"',
+        'addTool("pan"',
+        'addTool("ruler"',
+        'addTool("calibrate"',
+        "Вписать чертёж",
+        "Сбросить измерение",
+        "Сбросить калибровку",
+        "plotSelect",
+        "dwg-viewer__search",
+        "dwg-viewer__layer",
+    ):
+        assert marker in standalone, f"fullscreen DWG toolbar lost {marker}"
+    assert "dwg-viewer__opacity" in layers
 
 
 def test_archive_office_preview_keeps_libreoffice_path() -> None:

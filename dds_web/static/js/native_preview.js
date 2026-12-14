@@ -146,27 +146,32 @@
         var viewer = document.createElement("div");
         viewer.className = "native-office-pdf";
         var toolbar = document.createElement("div");
-        toolbar.className = "native-office-pdf__toolbar";
+        toolbar.className = "viewer-toolbar native-office-pdf__toolbar";
         toolbar.innerHTML =
-            '<div class="native-office-pdf__pager" role="group" aria-label="Страницы">' +
+            '<div class="doc-pager" role="group" aria-label="Навигация по страницам">' +
+            '<button type="button" class="doc-nav-btn" data-office-page="first" ' +
+            'title="Первая страница" aria-label="Первая страница">|‹</button>' +
             '<button type="button" class="doc-nav-btn" data-office-page="prev" ' +
             'title="Предыдущая страница" aria-label="Предыдущая страница">‹</button>' +
-            '<span class="native-office-pdf__summary">Страница ' +
-            '<input type="number" class="native-office-pdf__page-input" min="1" ' +
+            '<span class="native-office-pdf__summary doc-page-jump">Стр. ' +
+            '<input type="number" class="native-office-pdf__page-input doc-page-input" min="1" ' +
             'value="1" aria-label="Номер страницы"> из ' +
             '<span data-office-page-total></span></span>' +
             '<button type="button" class="doc-nav-btn" data-office-page="next" ' +
             'title="Следующая страница" aria-label="Следующая страница">›</button>' +
+            '<button type="button" class="doc-nav-btn" data-office-page="last" ' +
+            'title="Последняя страница" aria-label="Последняя страница">›|</button>' +
             '</div>' +
-            '<div class="native-office-pdf__zoom" role="group" aria-label="Масштаб">' +
+            '<div class="doc-zoom-controls" role="group" aria-label="Масштаб">' +
             '<button type="button" class="doc-nav-btn" data-office-zoom="out" ' +
             'title="Уменьшить" aria-label="Уменьшить">−</button>' +
-            '<span class="native-office-pdf__zoom-value" data-office-zoom-value>100%</span>' +
+            '<button type="button" class="doc-nav-btn doc-zoom-value" data-office-zoom="reset" ' +
+            'title="Сбросить масштаб"><span data-office-zoom-value>100%</span></button>' +
             '<button type="button" class="doc-nav-btn" data-office-zoom="in" ' +
             'title="Увеличить" aria-label="Увеличить">+</button>' +
-            '<button type="button" class="doc-nav-btn" data-office-zoom="width" ' +
+            '<button type="button" class="doc-nav-btn doc-zoom-fit" data-office-zoom="width" ' +
             'title="По ширине окна" aria-pressed="true">По ширине</button>' +
-            '<button type="button" class="doc-nav-btn" data-office-zoom="page" ' +
+            '<button type="button" class="doc-nav-btn doc-zoom-fit" data-office-zoom="page" ' +
             'title="Вся страница" aria-pressed="false">Страница</button>' +
             '</div>';
         var viewport = document.createElement("div");
@@ -188,9 +193,15 @@
             stage.appendChild(image);
         });
         viewport.appendChild(stage);
-        viewer.appendChild(toolbar);
         viewer.appendChild(viewport);
         container.appendChild(viewer);
+        var navHost = document.getElementById("doc-nav-" + docId);
+        if (navHost) {
+            navHost.innerHTML = "";
+            navHost.appendChild(toolbar);
+        } else {
+            viewer.insertBefore(toolbar, viewport);
+        }
         var totalPages = Number(payload.page_count) || pages.length;
         document.dispatchEvent(new CustomEvent("dds:native-page-count", {
             detail: { docId: docId, pageCount: totalPages }
@@ -198,6 +209,7 @@
         var currentPage = 0;
         var fitMode = "width";
         var zoom = 100;
+        var resolutionTimer = null;
         var pageInput = toolbar.querySelector(".native-office-pdf__page-input");
         var pageTotal = toolbar.querySelector("[data-office-page-total]");
         var zoomValue = toolbar.querySelector("[data-office-zoom-value]");
@@ -218,15 +230,30 @@
             }
             image.style.width = Math.round(Math.max(120, width)) + "px";
             image.style.maxWidth = "none";
-            zoomValue.textContent = fitMode === "page"
-                ? "Страница"
-                : (fitMode === "width" ? "100%" : Math.round(zoom) + "%");
+            zoomValue.textContent = Math.round(zoom) + "%";
             toolbar.querySelectorAll("[data-office-zoom]").forEach(function (button) {
                 var kind = button.dataset.officeZoom;
                 if (kind === "width" || kind === "page") {
                     button.setAttribute("aria-pressed", kind === fitMode ? "true" : "false");
                 }
             });
+            scheduleHighResolution();
+        }
+
+        function scheduleHighResolution() {
+            if (resolutionTimer) window.clearTimeout(resolutionTimer);
+            resolutionTimer = window.setTimeout(function () {
+                var image = images[currentPage];
+                var page = pages[currentPage];
+                if (!image || !page || !page.url || /^data:/i.test(page.url)) return;
+                var targetDpi = Math.min(300, Math.max(150,
+                    Math.ceil((Math.max(zoom, 100) / 100 * 150) / 50) * 50));
+                var requested = Number(image.dataset.requestedDpi) || 150;
+                if (targetDpi <= requested) return;
+                image.dataset.requestedDpi = String(targetDpi);
+                image.src = page.url + (page.url.indexOf("?") >= 0 ? "&" : "?") +
+                    "dpi=" + targetDpi;
+            }, 250);
         }
 
         function showPage(index) {
@@ -242,11 +269,17 @@
             applyWidth();
         }
 
+        toolbar.querySelector('[data-office-page="first"]').addEventListener("click", function () {
+            showPage(0);
+        });
         toolbar.querySelector('[data-office-page="prev"]').addEventListener("click", function () {
             showPage(currentPage - 1);
         });
         toolbar.querySelector('[data-office-page="next"]').addEventListener("click", function () {
             showPage(currentPage + 1);
+        });
+        toolbar.querySelector('[data-office-page="last"]').addEventListener("click", function () {
+            showPage(pages.length - 1);
         });
         pageInput.addEventListener("change", function () {
             showPage(Number(pageInput.value) - 1);
@@ -261,11 +294,89 @@
             zoom = Math.min(400, zoom + 10);
             applyWidth();
         });
+        toolbar.querySelector('[data-office-zoom="reset"]').addEventListener("click", function () {
+            setFit("width");
+        });
         toolbar.querySelector('[data-office-zoom="width"]').addEventListener("click", function () {
             setFit("width");
         });
         toolbar.querySelector('[data-office-zoom="page"]').addEventListener("click", function () {
             setFit("page");
+        });
+
+        function setZoomAt(percent, clientX, clientY) {
+            var image = images[currentPage];
+            if (!image) return;
+            var oldWidth = image.clientWidth || image.naturalWidth || 1;
+            fitMode = "custom";
+            zoom = Math.max(25, Math.min(400, percent));
+            applyWidth();
+            var newWidth = image.clientWidth || oldWidth;
+            var ratio = newWidth / oldWidth;
+            var rect = viewport.getBoundingClientRect();
+            var px = clientX - rect.left;
+            var py = clientY - rect.top;
+            viewport.scrollLeft = (viewport.scrollLeft + px) * ratio - px;
+            viewport.scrollTop = (viewport.scrollTop + py) * ratio - py;
+        }
+
+        viewport.tabIndex = 0;
+        viewport.addEventListener("wheel", function (event) {
+            event.preventDefault();
+            var factor = event.deltaY > 0 ? 0.9 : 1.1;
+            setZoomAt(zoom * factor, event.clientX, event.clientY);
+        }, { passive: false });
+        var pan = null;
+        viewport.addEventListener("pointerdown", function (event) {
+            if (event.button !== 0) return;
+            viewport.focus();
+            pan = { x: event.clientX, y: event.clientY,
+                left: viewport.scrollLeft, top: viewport.scrollTop };
+            viewport.classList.add("is-panning");
+            if (viewport.setPointerCapture) viewport.setPointerCapture(event.pointerId);
+            event.preventDefault();
+        });
+        viewport.addEventListener("pointermove", function (event) {
+            if (!pan) return;
+            viewport.scrollLeft = pan.left - (event.clientX - pan.x);
+            viewport.scrollTop = pan.top - (event.clientY - pan.y);
+        });
+        function endPan() {
+            pan = null;
+            viewport.classList.remove("is-panning");
+        }
+        viewport.addEventListener("pointerup", endPan);
+        viewport.addEventListener("pointercancel", endPan);
+        viewport.addEventListener("keydown", function (event) {
+            var step = 40;
+            if (event.key === "+" || event.key === "=") {
+                setZoomAt(zoom + 10, viewport.getBoundingClientRect().left + 40,
+                    viewport.getBoundingClientRect().top + 40);
+            } else if (event.key === "-" || event.key === "_") {
+                setZoomAt(zoom - 10, viewport.getBoundingClientRect().left + 40,
+                    viewport.getBoundingClientRect().top + 40);
+            } else if (event.key === "0") {
+                setFit("width");
+            } else if (event.key === "ArrowLeft") {
+                viewport.scrollLeft -= step;
+            } else if (event.key === "ArrowRight") {
+                viewport.scrollLeft += step;
+            } else if (event.key === "ArrowUp") {
+                viewport.scrollTop -= step;
+            } else if (event.key === "ArrowDown") {
+                viewport.scrollTop += step;
+            } else if (event.key === "PageUp") {
+                showPage(currentPage - 1);
+            } else if (event.key === "PageDown") {
+                showPage(currentPage + 1);
+            } else if (event.key === "Home") {
+                showPage(0);
+            } else if (event.key === "End") {
+                showPage(pages.length - 1);
+            } else {
+                return;
+            }
+            event.preventDefault();
         });
         if (window.ResizeObserver) {
             var observer = new ResizeObserver(function () { applyWidth(); });

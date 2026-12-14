@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from urllib.parse import parse_qs, urlparse
 
@@ -103,6 +104,52 @@ def test_dwg_viewer_opens_layers_and_properties(admin_page: Page) -> None:
     admin_page.locator(".dwg-viewer__search").press("Enter")
     assert "TEXT" in admin_page.locator(".dwg-viewer__props").inner_text()
     assert "НАСОС" in admin_page.locator(".dwg-viewer__props").inner_text()
+
+
+def test_fullscreen_dwg_toolbar_keeps_all_tools(admin_page: Page) -> None:
+    """Standalone DWG toolbar must retain its full toolset."""
+    meta = {
+        "doc_id": "dwg-tools-full",
+        "file_sha256": "a" * 64,
+        "acad_version": "AC1032",
+        "layouts": [{"name": "Model", "kind": "model"}],
+        "layers": _scene()["layers"],
+        "extents": [0, 0, 0, 100, 100, 0],
+        "stats": {"entities": 2},
+    }
+    admin_page.route(
+        "**/api/documents/dwg-tools-full/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-tools-full/dwg/scene?layout=Model*",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(_scene())
+        ),
+    )
+    admin_page.evaluate("window.DwgViewer.open('dwg-tools-full', 'tools.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    titles = admin_page.locator(".dwg-viewer__tool").evaluate_all(
+        "buttons => buttons.map(button => button.getAttribute('aria-label'))"
+    )
+    for required in (
+        "Выбор объекта (V)",
+        "Панорама (H)",
+        "Линейка (M)",
+        "Вписать чертёж",
+        "Сбросить измерение",
+        "Калибровать масштаб",
+        "Сбросить калибровку",
+    ):
+        assert required in titles, (required, titles)
+    assert admin_page.locator(".dwg-viewer__select").count() >= 2
+    assert admin_page.locator(".dwg-viewer__search").count() == 1
+    assert admin_page.locator(".dwg-viewer__layer-only").count() == 1
+    assert admin_page.locator(".dwg-viewer__opacity").count() == 1
+    assert admin_page.locator(".dwg-viewer__select").nth(1).locator("option").count() >= 3
+    admin_page.evaluate("window.DwgViewer.close()")
 
 
 def test_dwg_viewer_tool_palette_and_ruler(admin_page: Page) -> None:
@@ -1760,7 +1807,7 @@ def _open_embedded_scene(admin_page: Page, doc_id: str, scene: dict) -> None:
         ),
     )
     admin_page.route(
-        f"**/api/documents/{doc_id}/dwg/meta",
+        f"**/api/documents/{doc_id}/dwg/meta*",
         lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
     )
     admin_page.route(
@@ -1775,6 +1822,19 @@ def _open_embedded_scene(admin_page: Page, doc_id: str, scene: dict) -> None:
             body=json.dumps({"compatible": False, "reason": "test"}),
         ),
     )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/pages/0/render*",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="image/png",
+            body=(
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+                b"\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+                b"\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00"
+                b"\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82"
+            ),
+        ),
+    )
     admin_page.evaluate(
         "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
         [doc_id, "embedded.dwg"],
@@ -1785,6 +1845,86 @@ def _open_embedded_scene(admin_page: Page, doc_id: str, scene: dict) -> None:
         arg=doc_id,
     )
     admin_page.wait_for_timeout(300)
+
+
+def test_embedded_dwg_unified_toolbar_preserves_tools(admin_page: Page) -> None:
+    """Embedded DWG tools live in the shared toolbar and remain functional."""
+    doc_id = "dwg-unified"
+    scene = _scene()
+    scene["layouts"].append({"name": "Alt", "kind": "model"})
+    _open_embedded_scene(admin_page, doc_id, scene)
+    admin_page.wait_for_selector(".doc-nav .viewer-toolbar", timeout=10000)
+    toolbar = admin_page.locator(".doc-nav .viewer-toolbar")
+    assert toolbar.is_visible()
+    assert toolbar.locator(".doc-pager").count() == 1
+    assert toolbar.locator(".doc-zoom-controls").count() == 1
+    layout = toolbar.locator("select[data-dwg-layout]")
+    assert layout.input_value() == "Model"
+    assert layout.locator("option").count() == 2
+    layout.select_option("Alt")
+    admin_page.wait_for_timeout(300)
+    assert layout.input_value() == "Alt"
+    assert admin_page.evaluate("id => window.DdsDwgPreview.get(id).layout", doc_id) == "Alt"
+    assert admin_page.locator(".dwg-embed__tools").is_visible() is False
+    assert admin_page.locator(".dwg-embed__footer").is_visible() is False
+    assert admin_page.locator(f"#doc-page-fullscreen-{doc_id}").is_visible()
+
+    zoom_label = toolbar.locator("[data-dwg-zoom-label]")
+    assert zoom_label.inner_text() == "100%"
+    toolbar.locator('[data-dwg-action="zoom-in"]').click()
+    admin_page.wait_for_timeout(150)
+    assert zoom_label.inner_text() != "100%"
+    toolbar.locator('[data-dwg-action="reset"]').click()
+    admin_page.wait_for_timeout(100)
+    assert zoom_label.inner_text() == "100%"
+    toolbar.locator('[data-dwg-action="fit-width"]').click()
+    admin_page.wait_for_timeout(100)
+    assert toolbar.locator('[data-dwg-action="fit-width"]').get_attribute("aria-pressed") == "true"
+    toolbar.locator('[data-dwg-action="fit-page"]').click()
+    admin_page.wait_for_timeout(100)
+    assert toolbar.locator('[data-dwg-action="fit-page"]').get_attribute("aria-pressed") == "true"
+
+    gray = toolbar.locator('[data-dwg-toolbar="gray"]')
+    assert gray.get_attribute("aria-pressed") == "false"
+    gray.click()
+    admin_page.wait_for_timeout(100)
+    assert gray.get_attribute("aria-pressed") == "true"
+    gray.click()
+    admin_page.wait_for_timeout(100)
+    assert gray.get_attribute("aria-pressed") == "false"
+    overlay = toolbar.locator('[data-dwg-toolbar="overlay"]')
+    assert overlay.count() == 1
+    assert overlay.get_attribute("aria-label") == "Наложение DWG/PDF"
+    assert admin_page.locator("[data-layer='0']").count() == 1
+
+    # Existing wheel-zoom and drag-pan behavior is preserved.
+    before_view = admin_page.evaluate(
+        "id => { const p = window.DdsDwgPreview.get(id); return {scale:p.view.scale, ox:p.view.ox, oy:p.view.oy}; }",
+        doc_id,
+    )
+    box = admin_page.locator(".dwg-embed__canvas").bounding_box()
+    assert box is not None
+    admin_page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    admin_page.mouse.wheel(0, -120)
+    admin_page.wait_for_timeout(200)
+    zoomed = admin_page.evaluate(
+        "id => { const p = window.DdsDwgPreview.get(id); return {scale:p.view.scale, ox:p.view.ox, oy:p.view.oy}; }",
+        doc_id,
+    )
+    assert zoomed["scale"] != before_view["scale"]
+    admin_page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    admin_page.mouse.down()
+    admin_page.mouse.move(
+        box["x"] + box["width"] / 2 + 35, box["y"] + box["height"] / 2 + 25, steps=4
+    )
+    admin_page.mouse.up()
+    admin_page.wait_for_timeout(150)
+    panned = admin_page.evaluate(
+        "id => { const p = window.DdsDwgPreview.get(id); return {scale:p.view.scale, ox:p.view.ox, oy:p.view.oy}; }",
+        doc_id,
+    )
+    assert panned["ox"] != zoomed["ox"] or panned["oy"] != zoomed["oy"]
+    admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
 
 
 def test_embedded_paper_white_hatch_stays_visible(admin_page: Page) -> None:
@@ -2001,6 +2141,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     )
     admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
     admin_page.wait_for_selector(".doc-rail")
+    admin_page.wait_for_selector(".doc-nav .viewer-toolbar", timeout=10000)
     admin_page.wait_for_timeout(500)
     assert admin_page.evaluate(
         """() => {
@@ -2108,25 +2249,22 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     assert frame_gaps == {"body": "10px", "relations": "10px", "cardTop": "10px"}, frame_gaps
 
     # Fullscreen is the existing document fullscreen, not a browser modal.
-    full_button = admin_page.locator(".dwg-embed [data-tool='full']")
-    assert full_button.get_attribute("aria-pressed") == "false"
-    assert full_button.get_attribute("title") == "Полный экран"
+    full_button = admin_page.locator(f"#doc-page-fullscreen-{doc_id}")
+    assert full_button.is_visible()
     full_button.click()
     admin_page.wait_for_selector(".tab-panel.is-fullscreen")
     admin_page.wait_for_timeout(100)
-    assert full_button.get_attribute("aria-pressed") == "true"
-    assert full_button.get_attribute("title") == "Выйти из полного экрана"
+    assert admin_page.locator(".doc-nav .viewer-toolbar").is_visible()
     admin_page.keyboard.press("Escape")
     admin_page.wait_for_timeout(150)
     assert admin_page.locator(".tab-panel.is-fullscreen").count() == 0
-    assert full_button.get_attribute("aria-pressed") == "false"
-    assert full_button.get_attribute("title") == "Полный экран"
     assert admin_page.locator(".dwg-embed [data-tool='pan']").count() == 0
     assert admin_page.locator(".dwg-embed [data-tool='fit']").count() == 0
     assert admin_page.locator(".dwg-embed [data-tool='layers']").count() == 0
+    assert admin_page.locator(".dwg-embed [data-tool='full']").is_visible() is False
 
-    # Gray/color is a stateful icon in the existing DWG toolbar.
-    gray_button = admin_page.locator(".dwg-embed [data-tool='gray']")
+    # Gray/color and overlay are stateful controls in the shared toolbar.
+    gray_button = admin_page.locator('.doc-nav [data-dwg-toolbar="gray"]')
     assert gray_button.count() == 1
     assert gray_button.get_attribute("aria-pressed") == "false"
     assert gray_button.get_attribute("title") == "Серое изображение"
@@ -2139,15 +2277,127 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     admin_page.wait_for_timeout(100)
     assert gray_button.get_attribute("aria-pressed") == "false"
     assert gray_button.get_attribute("title") == "Серое изображение"
-    overlay_button = admin_page.locator('[data-tool="overlay"]')
+    overlay_button = admin_page.locator('.doc-nav [data-dwg-toolbar="overlay"]')
     assert overlay_button.is_enabled()
     overlay_button.click()
     admin_page.wait_for_timeout(300)
     assert admin_page.locator(".dwg-embed__overlay-slider").is_visible()
-    assert admin_page.locator('[data-tool="overlay"]').get_attribute("aria-pressed") == "true"
+    assert overlay_button.get_attribute("aria-pressed") == "true"
     assert admin_page.locator('[data-tool="crop"]').count() == 0
     admin_page.evaluate("window.DdsWorkspace.destroy('dwg-inline')")
     assert admin_page.evaluate("() => window.DdsWorkspace.getCompatibility('dwg-inline')") is None
+
+
+def test_toolbar_switches_between_pdf_and_dwg(admin_page: Page) -> None:
+    """The shared host must restore PDF controls after leaving DWG mode."""
+    doc_id = "dwg-toolbar-switch"
+    scene = _scene()
+    meta = {
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {"Model": scene["extents"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 70,
+        "stats": {"entities": 2},
+    }
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        re.compile(r".*/api/documents/" + re.escape(doc_id) + r"$"),
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "doc_id": doc_id,
+                    "file_path": "TDM/doc.pdf",
+                    "file_size": 1000,
+                    "page_count": 1,
+                    "last_modified": "",
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/editable/files",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "files": [
+                        {
+                            "id": 21,
+                            "doc_id": doc_id,
+                            "file_path": "TDM/doc.dwg",
+                            "file_name": "doc.dwg",
+                            "extension": ".dwg",
+                            "role": "primary_native",
+                            "variant": "",
+                            "is_primary": True,
+                            "file_size": 10,
+                            "match_kind": "exact",
+                            "confidence": 0.99,
+                            "updated_at": "",
+                        }
+                    ]
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/meta*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/scene?layout=Model*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/overlay-check*",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"compatible": False, "reason": "test"}),
+        ),
+    )
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+        b"\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+        b"\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00"
+        b"\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/pages/0/render*",
+        lambda r: r.fulfill(status=200, content_type="image/png", body=png),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'render'})",
+        [doc_id, "doc.pdf"],
+    )
+    admin_page.wait_for_selector(f"#doc-page-input-{doc_id}", timeout=10000)
+    assert admin_page.locator(".doc-nav-checks").is_visible()
+
+    admin_page.wait_for_selector("[data-view-mode='native']:not([hidden])", timeout=10000)
+    admin_page.locator("[data-view-mode='native']").click()
+    admin_page.wait_for_timeout(2500)
+    print(
+        "STATE",
+        admin_page.evaluate(
+            """() => { const p=window.DdsDwgPreview.get('dwg-toolbar-switch'); return {mode: window.ViewModeManager.getMode('dwg-toolbar-switch'), preview: !!p, meta: !!(p&&p.meta), scene: !!(p&&p.scene), host: document.getElementById('doc-nav-dwg-toolbar-switch')?.innerHTML.slice(0,160), disp: getComputedStyle(document.querySelector('.doc-nav')).display}; }"""
+        ),
+    )
+    admin_page.wait_for_selector(".doc-nav select[data-dwg-layout]", timeout=10000)
+    assert admin_page.locator(".doc-nav-checks").is_visible() is False
+
+    admin_page.locator("[data-view-mode='render']").click()
+    admin_page.wait_for_selector(f"#doc-page-input-{doc_id}", timeout=10000)
+    assert admin_page.locator(".doc-nav-checks").is_visible()
+    assert admin_page.locator(".doc-nav select[data-dwg-layout]").count() == 0
 
 
 def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Page) -> None:
@@ -2982,8 +3232,10 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
                 count: document.querySelector('[data-doc-page-count]')?.textContent,
         visible: [...surface.querySelectorAll('.native-office-pdf__page')]
                     .filter((page) => !!(page.offsetWidth || page.offsetHeight)).length,
-                total: surface.querySelector('[data-office-page-total]')?.textContent,
+                total: document.querySelector('[data-office-page-total]')?.textContent,
                 navDisplay: getComputedStyle(document.querySelector('.doc-nav-controls')).display,
+                checks: getComputedStyle(document.querySelector('.doc-nav-checks')).display,
+                toolbar: !!document.querySelector('.doc-nav .native-office-pdf__toolbar'),
                 office: surface.classList.contains('is-office-pdf'),
                 background: getComputedStyle(surface).backgroundColor,
             };
@@ -2993,7 +3245,9 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
     assert viewer["pages"] == 3
     assert viewer["visible"] == 1, "Office pages must not be glued together"
     assert viewer["total"] == "3"
-    assert viewer["navDisplay"] == "none"
+    assert viewer["navDisplay"] == "flex"
+    assert viewer["checks"] == "none"
+    assert viewer["toolbar"] is True
     assert viewer["count"] == "3"
     assert viewer["office"] is True
     assert viewer["background"] not in ("rgb(255, 255, 255)", "rgba(0, 0, 0, 0)")
@@ -3002,6 +3256,10 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
     admin_page.wait_for_timeout(200)
     assert admin_page.locator(".native-office-pdf__page-input").input_value() == "2"
     assert admin_page.locator(".native-office-pdf__page:not([hidden])").count() == 1
+    office_toolbar = admin_page.locator(".doc-nav .native-office-pdf__toolbar")
+    assert office_toolbar.locator("[data-office-page='first']").count() == 1
+    assert office_toolbar.locator("[data-office-page='last']").count() == 1
+    assert office_toolbar.locator("[data-office-zoom='reset']").count() == 1
     before_width = admin_page.locator(".native-office-pdf__page:not([hidden])").evaluate(
         "image => image.style.width"
     )
@@ -3011,6 +3269,30 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
         "image => image.style.width"
     )
     assert after_width != before_width
+
+    # Wheel zoom and drag pan are part of the Office viewport contract.
+    viewport = admin_page.locator(".native-office-pdf__viewport")
+    box = viewport.bounding_box()
+    assert box is not None
+    admin_page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    admin_page.mouse.wheel(0, -120)
+    admin_page.wait_for_timeout(200)
+    wheel_width = admin_page.locator(".native-office-pdf__page:not([hidden])").evaluate(
+        "image => image.style.width"
+    )
+    assert wheel_width != after_width
+    before_scroll = viewport.evaluate("element => [element.scrollLeft, element.scrollTop]")
+    admin_page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    admin_page.mouse.down()
+    admin_page.mouse.move(
+        box["x"] + box["width"] / 2 - 40,
+        box["y"] + box["height"] / 2 - 40,
+        steps=4,
+    )
+    admin_page.mouse.up()
+    admin_page.wait_for_timeout(150)
+    after_scroll = viewport.evaluate("element => [element.scrollLeft, element.scrollTop]")
+    assert after_scroll != before_scroll
 
 
 def test_native_doc_preview_has_no_download_chrome(admin_page: Page) -> None:
@@ -3092,7 +3374,7 @@ def test_native_doc_preview_has_no_download_chrome(admin_page: Page) -> None:
             const style = window.getComputedStyle(surface);
             return {
                 padding: style.padding,
-                pager: !!surface.querySelector('.native-office-pdf__toolbar'),
+                pager: !!document.querySelector('.doc-nav .native-office-pdf__toolbar'),
                 download: !!surface.querySelector('a[download], .native-office-pdf__download'),
                 pageBorder: window.getComputedStyle(page).borderTopWidth,
             };
@@ -3105,6 +3387,82 @@ def test_native_doc_preview_has_no_download_chrome(admin_page: Page) -> None:
         "download": False,
         "pageBorder": "0px",
     }
+
+
+def test_native_office_pdf_requests_high_resolution_on_zoom(admin_page: Page) -> None:
+    """Zooming Office pages must request sharper page images, not only CSS scale."""
+    doc_id = "native-hires"
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/editable/files",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "files": [
+                        {
+                            "id": 11,
+                            "doc_id": doc_id,
+                            "file_path": "TDM/a.docx",
+                            "file_name": "a.docx",
+                            "extension": ".docx",
+                            "role": "primary_native",
+                            "variant": "",
+                            "is_primary": True,
+                            "file_size": 10,
+                            "match_kind": "exact",
+                            "confidence": 0.99,
+                            "updated_at": "",
+                        }
+                    ]
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/editable/preview*",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "kind": "office_pdf",
+                    "provider": "libreoffice",
+                    "page_count": 1,
+                    "pages": [{"page": 0, "url": f"/api/documents/{doc_id}/office-page/0.png"}],
+                    "pdf_url": "",
+                    "warnings": [],
+                }
+            ),
+        ),
+    )
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+        b"\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+        b"\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00"
+        b"\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/office-page/0.png*",
+        lambda r: r.fulfill(status=200, content_type="image/png", body=png),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'render'})",
+        [doc_id, "hires.docx"],
+    )
+    admin_page.locator("[data-view-mode='native']").click()
+    admin_page.wait_for_selector(".native-office-pdf__page", timeout=10000)
+    image_src = admin_page.locator(".native-office-pdf__page").get_attribute("src") or ""
+    assert "dpi=" not in image_src
+    admin_page.locator("[data-office-zoom='in']").click()
+    admin_page.wait_for_timeout(500)
+    image_src = admin_page.locator(".native-office-pdf__page").get_attribute("src") or ""
+    assert "dpi=200" in image_src, image_src
 
 
 def test_overlay_button_is_disabled_without_pdf(admin_page: Page) -> None:

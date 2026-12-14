@@ -79,10 +79,17 @@ invariants:
   - tests/test_office*.py
   - tests/smoke/test_dwg_viewer.py
 - id: office-pdf-page-controls
-  statement: native Office PDF preview shows one page at a time with its own pager and zoom controls; stale PDF navigation controls are hidden and the displayed page count follows the selected Office file
+  statement: native Office PDF preview uses the shared document toolbar for one-page navigation, zoom, fit and page count; stale PDF navigation controls are hidden
   enforcement: office_pdf_viewer_contract
   tests:
   - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
+- id: office-pdf-gestures
+  statement: native Office PDF supports wheel zoom, drag pan, keyboard and fit gestures including archive entries
+  enforcement: office_pdf_gesture_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: attribute-escaped
   statement: file and layer names are escaped for HTML attributes
   enforcement: escape_attr

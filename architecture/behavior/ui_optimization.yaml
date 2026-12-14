@@ -50,6 +50,18 @@ invariants:
   enforcement: navigation audit
   tests:
   - tests/smoke/test_ui_appearance.py
+- id: viewer-toolbar-parity
+  statement: zoom, pan, page/layout navigation and fit controls have one path across PDF, DWG and Office previews
+  enforcement: viewer_toolbar_parity
+  tests:
+  - tests/test_dwg_viewer_surface_contract.py
+  - tests/smoke/test_dwg_viewer.py
+- id: viewer-gesture-parity
+  statement: wheel zoom, drag pan, keyboard and fit actions behave consistently in all page-based preview surfaces
+  enforcement: viewer_gesture_parity
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/smoke/test_smoke_playwright.py
 - id: control-label-state
   statement: controls have label/aria state
   enforcement: JS contract
