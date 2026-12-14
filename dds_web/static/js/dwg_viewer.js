@@ -904,9 +904,7 @@
         STATE.sceneRevision += 1;
         STATE.staticKey = "";
         STATE.truncated = truncated;
-        var comparator = function (a, b) {
-            return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
-        };
+        var comparator = _entityDrawOrder;
         var incoming = values.slice().sort(comparator);
         var previous = STATE.sortedEntities || [];
         if (previous.length && previous.length > 1000) {
@@ -1187,6 +1185,21 @@
         });
     }
 
+    function _entityDrawOrder(a, b) {
+        // Text is an annotation over wipeouts and hatch geometry. Some DWGs
+        // carry a wipeout with a later raw draw_order, which would paint the
+        // dimension text out. Keep all non-text Z order, but always draw
+        // text-like entities last.
+        function rank(entity) {
+            return ["TEXT", "MTEXT", "ATTRIB"].includes(String(entity.kind || "").toUpperCase())
+                ? 1
+                : 0;
+        }
+        var rankDelta = rank(a) - rank(b);
+        if (rankDelta) return rankDelta;
+        return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
+    }
+
     function _setLayout(scene) {
         if (window.DDSDwgSceneContract) {
             window.DDSDwgSceneContract.assertScene(scene);
@@ -1230,9 +1243,7 @@
             }
         });
         STATE.entityMap = new Map();
-        STATE.sortedEntities = (scene.entities || []).slice().sort(function (a, b) {
-            return (Number(a.draw_order) || 0) - (Number(b.draw_order) || 0);
-        });
+        STATE.sortedEntities = (scene.entities || []).slice().sort(_entityDrawOrder);
         (scene.entities || []).forEach(function (entity) {
             STATE.entityMap.set(_entityKey(entity), entity);
         });

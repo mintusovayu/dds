@@ -638,6 +638,119 @@ def test_paper_white_hatch_stays_visible(admin_page: Page) -> None:
     assert (r + g + b) / 3 < 100, f"white ACI 7 fill vanished on paper: {(r, g, b)}"
 
 
+def test_dimension_text_is_drawn_after_wipeout(admin_page: Page) -> None:
+    """A wipeout must not paint over dimension text even with a later raw order."""
+    loop = [[30, 30], [70, 30], [70, 70], [30, 70]]
+    scene = {
+        "scene_format_version": 3,
+        "extractor_version": 70,
+        "file_sha256": "b" * 64,
+        "acad_version": "AC1032",
+        "layouts": [
+            {"name": "Model", "kind": "model"},
+            {"name": "Лист1", "kind": "paper"},
+        ],
+        "layers": [
+            {
+                "name": "TS_Размер",
+                "color": "#ffffff",
+                "visible": True,
+                "plottable": True,
+                "entity_count": 1,
+            },
+            {
+                "name": "TS_Размер_Текст",
+                "color": "#ffffff",
+                "visible": True,
+                "plottable": True,
+                "entity_count": 1,
+            },
+        ],
+        "entities": [
+            {
+                "handle": "text:1",
+                "kind": "TEXT",
+                "layer": "TS_Размер_Текст",
+                "color": "#ffffff",
+                "aci": 7,
+                "draw_order": 0,
+                "space": "paper",
+                "layout": "Лист1",
+                "block_path": [],
+                "bbox": [35, 35, 0, 65, 65, 0],
+                "geometry": {
+                    "kind": "text",
+                    "text": "2000",
+                    "anchor": [40, 40],
+                    "height": 20,
+                    "rotation": 0,
+                },
+            },
+            {
+                "handle": "wipe:1",
+                "kind": "WIPEOUT",
+                "layer": "TS_Размер",
+                "color": "#ffffff",
+                "aci": 7,
+                "draw_order": 100,
+                "space": "paper",
+                "layout": "Лист1",
+                "block_path": [],
+                "bbox": loop[0] + loop[2],
+                "geometry": {"kind": "wipeout", "points": loop, "closed": True},
+            },
+        ],
+        "extents": [0, 0, 0, 100, 100, 0],
+        "stats": {"entities": 2},
+    }
+    meta = {
+        "doc_id": "dwg-text-wipe",
+        "file_sha256": "b" * 64,
+        "acad_version": "AC1032",
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "stats": {},
+    }
+    admin_page.route(
+        "**/api/documents/dwg-text-wipe/dwg/meta",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(meta)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-text-wipe/dwg/bootstrap?layout=auto",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/dwg-text-wipe/dwg/scene?layout=*",
+        lambda route: route.fulfill(
+            status=200, content_type="application/json", body=json.dumps(scene)
+        ),
+    )
+    admin_page.evaluate("window.DwgViewer.open('dwg-text-wipe', 'text.dwg')")
+    admin_page.wait_for_selector(".dwg-viewer__canvas")
+    admin_page.locator(".dwg-viewer__select").first.select_option("Лист1")
+    admin_page.wait_for_timeout(800)
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = Image.open(BytesIO(admin_page.locator(".dwg-viewer__canvas").screenshot())).convert(
+        "RGB"
+    )
+    left, top = image.width // 2 - 30, image.height // 2 - 30
+    dark = 0
+    for y in range(top, top + 60):
+        for x in range(left, left + 60):
+            r, g, b = image.getpixel((x, y))
+            if r + g + b < 240:
+                dark += 1
+    assert dark > 0, "dimension text was hidden by a later wipeout"
+
+
 def test_dwg_draw_order_keeps_z_order(admin_page: Page) -> None:
     scene = {
         "scene_format_version": 3,
