@@ -1737,6 +1737,182 @@ def _open_rail_section(page: Page, section: str) -> None:
     page.wait_for_selector(f"[data-rail-section='{section}'].is-open")
 
 
+def _open_embedded_scene(admin_page: Page, doc_id: str, scene: dict) -> None:
+    """Open a synthetic scene in the embedded document-tab viewer."""
+    meta = {
+        "layouts": scene["layouts"],
+        "layers": scene["layers"],
+        "extents": scene["extents"],
+        "layout_extents": {item["name"]: scene["extents"] for item in scene["layouts"]},
+        "file_sha256": scene["file_sha256"],
+        "extractor_version": 70,
+        "stats": {"entities": len(scene["entities"])},
+    }
+    card = _dwg_card(doc_id)
+    admin_page.route(
+        f"**/api/documents/{doc_id}/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/editable/files",
+        lambda r: r.fulfill(
+            status=200, content_type="application/json", body=json.dumps({"files": []})
+        ),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/meta",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(meta)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/scene?layout=*",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(scene)),
+    )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/dwg/overlay-check*",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps({"compatible": False, "reason": "test"}),
+        ),
+    )
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'dwg'})",
+        [doc_id, "embedded.dwg"],
+    )
+    admin_page.wait_for_selector(f"#doc-dwg-{doc_id}:not([hidden])")
+    admin_page.wait_for_function(
+        "id => { const p = window.DdsDwgPreview.get(id); return !!(p && p.scene); }",
+        arg=doc_id,
+    )
+    admin_page.wait_for_timeout(300)
+
+
+def test_embedded_paper_white_hatch_stays_visible(admin_page: Page) -> None:
+    """White ACI 7 fills must be dark in the embedded viewer too."""
+    scene = {
+        "scene_format_version": 3,
+        "extractor_version": 70,
+        "file_sha256": "e" * 64,
+        "acad_version": "AC1032",
+        "layouts": [
+            {"name": "Model", "kind": "model"},
+            {"name": "Лист1", "kind": "paper"},
+        ],
+        "layers": [
+            {"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 1}
+        ],
+        "entities": [
+            {
+                "handle": "fill:white",
+                "kind": "HATCH",
+                "layer": "0",
+                "color": "#ffffff",
+                "aci": 7,
+                "space": "paper",
+                "layout": "Лист1",
+                "block_path": [],
+                "bbox": [10, 10, 0, 90, 90, 0],
+                "geometry": {
+                    "kind": "fill",
+                    "points": [[10, 10], [90, 10], [90, 90], [10, 90]],
+                },
+                "fill_loops": [[[10, 10], [90, 10], [90, 90], [10, 90]]],
+                "hatch_loops": [[[10, 10], [90, 10], [90, 90], [10, 90]]],
+            }
+        ],
+        "extents": [0, 0, 0, 100, 100, 0],
+        "stats": {"entities": 1},
+    }
+    _open_embedded_scene(admin_page, "dwg-embedded-white", scene)
+    admin_page.wait_for_function(
+        "id => { const p = window.DdsDwgPreview.get(id); return p && p.layout === 'Лист1'; }",
+        arg="dwg-embedded-white",
+    )
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = Image.open(BytesIO(admin_page.locator(".dwg-embed__canvas").screenshot())).convert(
+        "RGB"
+    )
+    r, g, b = image.getpixel((image.width // 2, image.height // 2))
+    assert (r + g + b) / 3 < 100, f"embedded white ACI 7 fill vanished: {(r, g, b)}"
+
+
+def test_embedded_dimension_text_is_drawn_after_wipeout(admin_page: Page) -> None:
+    """A same-layer wipeout must not cover text in the embedded viewer."""
+    loop = [[30, 30], [70, 30], [70, 70], [30, 70]]
+    scene = {
+        "scene_format_version": 3,
+        "extractor_version": 70,
+        "file_sha256": "d" * 64,
+        "acad_version": "AC1032",
+        "layouts": [
+            {"name": "Model", "kind": "model"},
+            {"name": "Лист1", "kind": "paper"},
+        ],
+        "layers": [
+            {"name": "0", "color": "#ffffff", "visible": True, "plottable": True, "entity_count": 2}
+        ],
+        "entities": [
+            {
+                "handle": "text:1",
+                "kind": "TEXT",
+                "layer": "0",
+                "color": "#ffffff",
+                "aci": 7,
+                "draw_order": 0,
+                "space": "paper",
+                "layout": "Лист1",
+                "block_path": [],
+                "bbox": [35, 35, 0, 65, 65, 0],
+                "geometry": {
+                    "kind": "text",
+                    "text": "2000",
+                    "anchor": [40, 40],
+                    "height": 20,
+                    "rotation": 0,
+                },
+            },
+            {
+                "handle": "wipe:1",
+                "kind": "WIPEOUT",
+                "layer": "0",
+                "color": "#ffffff",
+                "aci": 7,
+                "draw_order": 100,
+                "space": "paper",
+                "layout": "Лист1",
+                "block_path": [],
+                "bbox": [30, 30, 0, 70, 70, 0],
+                "geometry": {"kind": "wipeout", "points": loop, "closed": True},
+            },
+        ],
+        "extents": [0, 0, 0, 100, 100, 0],
+        "stats": {"entities": 2},
+    }
+    _open_embedded_scene(admin_page, "dwg-embedded-wipe", scene)
+    admin_page.wait_for_function(
+        "id => { const p = window.DdsDwgPreview.get(id); return p && p.layout === 'Лист1'; }",
+        arg="dwg-embedded-wipe",
+    )
+    from io import BytesIO
+
+    from PIL import Image
+
+    image = Image.open(BytesIO(admin_page.locator(".dwg-embed__canvas").screenshot())).convert(
+        "RGB"
+    )
+    left, top = image.width // 2 - 30, image.height // 2 - 30
+    dark = 0
+    for y in range(top, top + 60):
+        for x in range(left, left + 60):
+            r, g, b = image.getpixel((x, y))
+            if r + g + b < 240:
+                dark += 1
+    assert dark > 0, "embedded dimension text was hidden by a wipeout"
+
+
 def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     """DWG renders inline, layers live in rail, solo is reversible."""
     doc_id = "dwg-inline"
@@ -2319,8 +2495,30 @@ def test_embedded_layer_drag_reorders_z_order(admin_page: Page) -> None:
     admin_page.mouse.move(hb["x"] + 5, tb["y"] + tb["height"] * 0.9, steps=8)
     admin_page.wait_for_timeout(300)
     assert admin_page.locator(".doc-rail__layer-drop").count() == 1
+    live = admin_page.evaluate(
+        """id => {
+            const p = window.DdsDwgPreview.get(id);
+            return {preview: p.previewOrder, cache: !!p.dragLayerCache};
+        }""",
+        doc_id,
+    )
+    assert live["preview"] and live["cache"], live
     admin_page.mouse.up()
     admin_page.wait_for_timeout(500)
+    assert names() == ["Alpha", "Zeta", "0"]
+
+    # Leaving the rail cancels a second drag and keeps the committed order.
+    handle = admin_page.locator("[data-layer='Zeta'] .doc-rail__layer-drag")
+    hb = handle.bounding_box()
+    assert hb is not None
+    admin_page.mouse.move(hb["x"] + 5, hb["y"] + hb["height"] / 2)
+    admin_page.mouse.down()
+    admin_page.wait_for_timeout(150)
+    admin_page.mouse.move(900, 500, steps=8)
+    admin_page.wait_for_timeout(250)
+    assert admin_page.locator(".doc-rail__layer-drop").count() == 0
+    admin_page.mouse.up()
+    admin_page.wait_for_timeout(300)
     assert names() == ["Alpha", "Zeta", "0"]
     admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
 

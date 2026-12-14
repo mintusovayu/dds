@@ -117,6 +117,28 @@ code, API endpoint, `DDS_DWG_TEXT_INDEXING` and `dwg_text_*` tables
 (migration v34). Do not reintroduce it without a new ADR.
 
 
+## DWG viewer surface parity (normative)
+
+У пользователя два разных DWG-просмотрщика:
+
+- полноэкранный `dwg_viewer.js` + `dwg_layers.js`;
+- встроенный во вкладку документа `dwg_preview.js` + правая панель
+  `document_rail.js`.
+
+Любое пользовательское изменение DWG (порядок отрисовки, текст после
+wipeout, белые ACI 7 fill/hatch, порядок слоёв, drag-and-drop, размеры)
+обязано быть реализовано и проверено **в обоих** просмотрщиках, если
+изменение не явно ограничено только одним. Нельзя считать изменение
+готовым, если тест проходит только для полноэкранного `DwgViewer`:
+вкладка документа использует `DdsDwgPreview`.
+
+Минимальные smoke-тесты для обеих поверхностей перечислены в
+`tests/test_dwg_viewer_surface_contract.py`; этот файл должен оставаться
+зелёным. Для архивных Office-файлов действует то же правило LibreOffice
+PDF, что и для прямых файлов; native HTML/таблица — только fallback.
+Контракты: `architecture/behavior/dwg_viewer.yaml`,
+`architecture/behavior/documents_preview.yaml`.
+
 ## DWG 3D backend: сохранить на будущее
 
 3D-бэкенд DWG **не удалять и не отключать**. Это зарезервированная

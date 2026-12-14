@@ -77,6 +77,7 @@ invariants:
   enforcement: office_preview_contract
   tests:
   - tests/test_office*.py
+  - tests/smoke/test_dwg_viewer.py
 - id: attribute-escaped
   statement: file and layer names are escaped for HTML attributes
   enforcement: escape_attr

@@ -87,9 +87,26 @@ invariants:
   tests:
   - tests/test_dwg_scene.py
 - id: layer-order
-  statement: layer panel order is the authoritative render order; drag reorder is live and cancellable
+  statement: layer panel order is the authoritative render order in both standalone and embedded viewers; drag reorder is live and cancellable
   enforcement: layer_stack
   tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
+- id: text-after-wipeout
+  statement: annotation text remains above wipeout geometry within its layer in both viewer surfaces
+  enforcement: draw_order_text_last
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+- id: white-aci7-paper
+  statement: white ACI 7 fills and hatches remain visible on paper in both viewer surfaces; only wipeouts stay white
+  enforcement: paper_fill_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+- id: viewer-surface-parity
+  statement: a user-visible DWG fix verified in the standalone viewer must also be verified in the embedded document viewer and its rail
+  enforcement: dwg_surface_contract
+  tests:
+  - tests/test_dwg_viewer_surface_contract.py
   - tests/smoke/test_dwg_viewer.py
 - id: dimension-fallback
   statement: dimensions without an anonymous block are exploded into lines and text
