@@ -87,6 +87,11 @@ def build_snippet(
     else:
         terms = query_terms(query)
     intervals = _intervals(original, terms) if terms else []
+    if not intervals and terms is not None:
+        # A plan term can be normalized differently from the original
+        # page; fall back to the raw query rather than losing the snippet.
+        terms = query_terms(query)
+        intervals = _intervals(original, terms) if terms else []
     if not intervals:
         return original[:max_length], ()
 

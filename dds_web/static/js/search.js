@@ -1444,7 +1444,10 @@
                     // показываем DocTitle из RB_DocCard.
                     snippetDiv.textContent = result.doc_title || "";
                 } else if (minSnippet) {
-                    snippetDiv.innerHTML = this.escapeAndHighlight(minSnippet);
+                    snippetDiv.innerHTML = this.escapeAndHighlight(
+                        minSnippet,
+                        result.pages && result.pages[0] ? result.pages[0].terms : []
+                    );
                 }
 
                 // Вставить готовую строку в тело таблицы.
@@ -1740,7 +1743,8 @@
                 var pageSnippet = pageFragment.querySelector(".snippet");
                 if (!entry.isQueryEmpty) {
                     pageSnippet.innerHTML = this.escapeAndHighlight(
-                        page.snippet || ""
+                        page.snippet || "",
+                        page.terms || []
                     );
                 }
                 container.appendChild(pageFragment);
@@ -2086,13 +2090,32 @@
          * @returns {string} — HTML-строка с тегами ``<b>`` вместо
          *   маркеров и экранированными спецсимволами.
          */
-        escapeAndHighlight: function (text) {
+        escapeAndHighlight: function (text, terms) {
             if (!text) return "";
             var escaped = escapeHtml(text);
             var START_MARKER = "[[DDS_HIGHLIGHT_START]]";
             var END_MARKER = "[[DDS_HIGHLIGHT_END]]";
+            var hadMarkers = escaped.indexOf(START_MARKER) !== -1;
             escaped = escaped.split(START_MARKER).join("<b>");
             escaped = escaped.split(END_MARKER).join("</b>");
+            if (hadMarkers || !terms || !terms.length) return escaped;
+
+            // Fallback for responses where the server supplied terms but
+            // no marker (e.g. a plan term normalized differently from
+            // the page). Keep this strictly text-safe.
+            function escapedRegex(value) {
+                return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            }
+            var seen = {};
+            terms.slice().sort(function (a, b) {
+                return String(b).length - String(a).length;
+            }).forEach(function (term) {
+                var value = String(term || "").trim();
+                if (value.length < 2 || seen[value]) return;
+                seen[value] = true;
+                var pattern = new RegExp(escapedRegex(escapeHtml(value)), "gi");
+                escaped = escaped.replace(pattern, "<b>$&</b>");
+            });
             return escaped;
         }
     };
