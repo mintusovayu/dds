@@ -92,3 +92,25 @@ ee30403cf0c1e00eabd410d85fabc403fa2309c8ebf36065345ee188fdcc1c47
   состоянии;
 - release gate `tests/test_release_bundle.py` теперь проверяет, что
   CSS-файлы также закоммичены.
+
+## Проверки 1.4.58
+
+```text
+full pytest: 1941 passed
+quality gates: PASS
+aspects: 34/34
+behavior: 34/34
+version consistency: PASS
+release verify: PASS
+```
+
+## Релиз 1.4.58
+
+```text
+release:
+c9ec208f73a9be048b0722b730a49b684b0941ce266c75c755cb944efb014c05
+
+target:
+dist/dds-1.4.58-target-deploy.zip
+a52d1e3248c8e81b640aa6bfa06d5ca1c7d5cb31e17e823ea119eece5cd08362
+```
