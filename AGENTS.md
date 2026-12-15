@@ -157,6 +157,22 @@ scrollbar в viewport не показывается. PDF-специфичные 
 `tests/test_dwg_viewer_surface_contract.py`; контракты `documents_preview.yaml` ->
 `office-pdf-page-controls`, `office-pdf-gestures`.
 
+## Tag card and Office canvas (normative)
+
+`#tag-card` сворачивается до sticky-заголовка кнопкой с теми же иконкой,
+шевроном и 160 ms анимацией, что у панели «Влияющие документы»;
+`aria-expanded`/`aria-controls` обязательны, состояние запоминается по
+каноническому тегу в localStorage, по умолчанию карточка раскрыта.
+Модальная карточка тега не сворачивается.
+
+Office PDF/DOC/XLSX (`native-office-pdf`) использует весь видимый холст
+`.doc-native-surface`: viewport без `max-width:1100px` и фиксированной
+высоты, `overflow:hidden`, fit-width от фактической ширины viewport.
+Свободный pan обрезается только по реальному краю холста. Контракты:
+`documents_preview.yaml` -> `office-pdf-canvas-boundary`,
+`ui_optimization.yaml` -> `tag-card-collapsible`,
+`ui_experience.yaml` -> `panel-build-pattern`.
+
 ## Viewer toolbar geometry (normative)
 
 PDF, встроенный DWG и Office PDF используют одну рамку панели

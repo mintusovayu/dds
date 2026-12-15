@@ -3398,6 +3398,31 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
     assert viewer["office"] is True
     assert viewer["background"] not in ("rgb(255, 255, 255)", "rgba(0, 0, 0, 0)")
 
+    boundary = admin_page.evaluate(
+        """id => {
+            const surface = document.getElementById('doc-native-' + id);
+            const viewport = surface.querySelector('.native-office-pdf__viewport');
+            const page = surface.querySelector('.native-office-pdf__page:not([hidden])');
+            const s = surface.getBoundingClientRect();
+            const v = viewport.getBoundingClientRect();
+            const p = page.getBoundingClientRect();
+            return {
+                surfaceW: s.width, surfaceH: s.height,
+                viewportW: v.width, viewportH: v.height,
+                pageW: p.width,
+                overflow: getComputedStyle(surface).overflow,
+                maxWidth: getComputedStyle(viewport).maxWidth,
+                viewportHeight: getComputedStyle(viewport).height,
+            };
+        }""",
+        doc_id,
+    )
+    assert abs(boundary["surfaceW"] - boundary["viewportW"]) <= 1, boundary
+    assert abs(boundary["surfaceH"] - boundary["viewportH"]) <= 1, boundary
+    assert boundary["overflow"] == "hidden", boundary
+    assert boundary["maxWidth"] == "none", boundary
+    assert abs(boundary["pageW"] - boundary["viewportW"]) <= 2, boundary
+
     admin_page.locator("[data-office-page='next']").click()
     admin_page.wait_for_timeout(200)
     assert admin_page.locator(".native-office-pdf__page-input").input_value() == "2"

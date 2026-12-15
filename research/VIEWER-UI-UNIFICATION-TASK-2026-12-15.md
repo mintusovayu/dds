@@ -509,3 +509,15 @@ quality gates PASS, aspects 34/34, behavior 34/34.
 
 Полный прогон 1.4.56: **1936 passed**, quality PASS, aspects 34/34,
 behavior 34/34. Релиз: `192f5cb1e3b4a736d4837f66170923dff48a5d3451891775f1452091eb388fea`.
+
+## 17. Доработка 1.4.57: карточка тега и Office canvas
+
+- `#tag-card` сворачивается до sticky-заголовка с иконкой/шевроном и
+  160 ms анимацией как у «Влияющих документов»; состояние per-tag;
+- Office PDF/DOC/XLSX viewport растянут на фактический
+  `.doc-native-surface`; удалены max-width 1100px и фиксированная
+  высота; free-pan clipping только по краю canvas;
+- добавлены smoke-тесты `tests/smoke/test_tag_card.py` и проверки
+  границ Office; static guards обновлены;
+- аспекты `ui_optimization`, `ui_experience`, `visual_design`,
+  `documents_preview`, `test_quality` обновлены и проверены.

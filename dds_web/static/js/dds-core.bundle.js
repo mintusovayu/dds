@@ -10241,6 +10241,34 @@
         }
     }
 
+    var _tagOpenPrefix = "dds.tag.card.open.";
+
+    function _tagOpen(tag) {
+        try {
+            return window.localStorage.getItem(_tagOpenPrefix + tag) !== "0";
+        } catch (e) {
+            return true;
+        }
+    }
+
+    function _rememberTagOpen(tag, open) {
+        try {
+            window.localStorage.setItem(_tagOpenPrefix + tag, open ? "1" : "0");
+        } catch (e) { /* ignore */ }
+    }
+
+    function _collapseIcon() {
+        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
+            'tag-card__collapse-icon" aria-hidden="true">' +
+            '<path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+    }
+
+    function _collapseChevron() {
+        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
+            'tag-card__collapse-chev" aria-hidden="true">' +
+            '<path d="M9 18l6-6-6-6"/></svg>';
+    }
+
     function render(data, targetId) {
         var card = document.getElementById(targetId || "tag-card");
         if (!card) { return; }
@@ -10248,17 +10276,59 @@
         card.classList.remove("hidden");
         card.setAttribute("data-tag", data.tag);
 
-        var header = el("div", "tag-card__header");
-        var titleBox = el("div", "tag-card__title-box");
-        titleBox.appendChild(el("div", "tag-card__eyebrow", kindLabel(data.kind)));
-        titleBox.appendChild(el("h3", "tag-card__title", data.tag));
+        var tag = canonical(data.tag || "");
+        var isMain = !targetId || targetId === "tag-card";
+        var expanded = isMain ? _tagOpen(tag) : true;
+        var body = el("div", "tag-card__body");
+        body.id = isMain ? "tag-card-body" : "tag-card-modal-body";
+
+        var header;
+        var titleBox = el("span", "tag-card__title-box");
+        titleBox.appendChild(el("span", "tag-card__eyebrow", kindLabel(data.kind)));
+        titleBox.appendChild(el("span", "tag-card__title", data.tag));
         if (data.alias_of) {
-            titleBox.appendChild(el("div", "tag-card__alias", "Локальный тег: " + data.alias_of));
+            titleBox.appendChild(el("span", "tag-card__alias", "Локальный тег: " + data.alias_of));
         }
-        header.appendChild(titleBox);
         var badge = el("span", "tag-card__confidence", "источник " + (data.confidence || "C"));
-        header.appendChild(badge);
+        if (isMain) {
+            header = el("button", "tag-card__header");
+            header.type = "button";
+            header.setAttribute("data-tag-toggle", "1");
+            header.setAttribute("aria-controls", body.id);
+            header.innerHTML = _collapseIcon();
+            header.appendChild(titleBox);
+            header.appendChild(badge);
+            header.insertAdjacentHTML("beforeend", _collapseChevron());
+            var toggleOptions = {
+                onTitle: "Свернуть карточку тега",
+                offTitle: "Развернуть карточку тега"
+            };
+            if (window.DdsControlState) {
+                window.DdsControlState.setExpanded(header, expanded, toggleOptions);
+            } else {
+                header.setAttribute("aria-expanded", expanded ? "true" : "false");
+                header.title = expanded ? toggleOptions.onTitle : toggleOptions.offTitle;
+            }
+            header.addEventListener("click", function () {
+                var next = !card.classList.contains("is-open");
+                card.classList.toggle("is-open", next);
+                if (window.DdsControlState) {
+                    window.DdsControlState.setExpanded(header, next, toggleOptions);
+                } else {
+                    header.setAttribute("aria-expanded", next ? "true" : "false");
+                    header.title = next ? toggleOptions.onTitle : toggleOptions.offTitle;
+                }
+                _rememberTagOpen(tag, next);
+            });
+            card.classList.toggle("is-open", expanded);
+        } else {
+            header = el("div", "tag-card__header");
+            header.appendChild(titleBox);
+            header.appendChild(badge);
+            card.classList.remove("is-open");
+        }
         card.appendChild(header);
+        card.appendChild(body);
 
         var serviceText = data.service || "";
         if (data.confidence === "C" && serviceText.length > 240) {
@@ -10274,7 +10344,7 @@
             row("WBS", data.wbs),
             row("Оборудование", data.equipment)
         ]);
-        if (identity) { card.appendChild(identity); }
+        if (identity) { body.appendChild(identity); }
 
         var location = section("Где", [
             row("Здание", data.building),
@@ -10285,7 +10355,7 @@
             row("I/O", data.io_type),
             row("Линия", data.line)
         ]);
-        if (location) { card.appendChild(location); }
+        if (location) { body.appendChild(location); }
 
         var cable = section("Кабель", [
             row("Откуда", data.cable_from),
@@ -10294,10 +10364,10 @@
             row("Сечение", data.cable_size),
             row("Длина", data.cable_length)
         ]);
-        if (cable) { card.appendChild(cable); }
+        if (cable) { body.appendChild(cable); }
 
         if (data.manufacturer || data.model) {
-            card.appendChild(section("Изготовитель", [
+            body.appendChild(section("Изготовитель", [
                 row("Производитель", data.manufacturer),
                 row("Модель", data.model)
             ]));
@@ -10316,7 +10386,7 @@
                 line.addEventListener("click", function () { openSource(item); });
                 contextBlock.appendChild(line);
             });
-            card.appendChild(contextBlock);
+            body.appendChild(contextBlock);
         }
 
         if (data.relations && data.relations.length) {
@@ -10340,7 +10410,7 @@
                 chips.appendChild(chip);
             });
             relBlock.appendChild(chips);
-            card.appendChild(relBlock);
+            body.appendChild(relBlock);
         }
 
         var evidence = (data.evidence || []).filter(function (item) {
@@ -10366,7 +10436,7 @@
                 list.appendChild(button);
             });
             sources.appendChild(list);
-            card.appendChild(sources);
+            body.appendChild(sources);
         }
 
         if (data.source_doc_id) {
@@ -10382,7 +10452,7 @@
                 });
             });
             footer.appendChild(open);
-            card.appendChild(footer);
+            body.appendChild(footer);
         }
     }
 
@@ -10390,6 +10460,7 @@
         var card = document.getElementById("tag-card");
         if (card) {
             card.classList.add("hidden");
+            card.classList.remove("is-open");
             card.replaceChildren();
         }
     }
@@ -13810,10 +13881,10 @@ var API = "/api/documents/";
         function applyWidth() {
             var image = images[currentPage];
             if (!image) return;
-            var base = Math.min(Math.max(viewport.clientWidth - 2, 240), 1100);
+            var base = Math.max(viewport.clientWidth, 240);
             var width = base;
             if (fitMode === "page") {
-                var viewHeight = Math.max(viewport.clientHeight - 2, 240);
+                var viewHeight = Math.max(viewport.clientHeight, 240);
                 if (image.naturalWidth && image.naturalHeight) {
                     width = Math.min(base, viewHeight * image.naturalWidth / image.naturalHeight);
                 }

@@ -239,10 +239,10 @@
         function applyWidth() {
             var image = images[currentPage];
             if (!image) return;
-            var base = Math.min(Math.max(viewport.clientWidth - 2, 240), 1100);
+            var base = Math.max(viewport.clientWidth, 240);
             var width = base;
             if (fitMode === "page") {
-                var viewHeight = Math.max(viewport.clientHeight - 2, 240);
+                var viewHeight = Math.max(viewport.clientHeight, 240);
                 if (image.naturalWidth && image.naturalHeight) {
                     width = Math.min(base, viewHeight * image.naturalWidth / image.naturalHeight);
                 }

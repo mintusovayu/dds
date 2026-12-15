@@ -84,6 +84,12 @@ invariants:
   tests:
   - tests/smoke/test_dwg_viewer.py
   - tests/test_dwg_viewer_surface_contract.py
+- id: office-pdf-canvas-boundary
+  statement: the Office PDF viewport fills the visible native canvas exactly; free-pan clipping occurs only at the real canvas edge and there is no inner 1100px/fixed-height boundary or outer scrollbar
+  enforcement: office_canvas_boundary
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: viewer-state-scope
   statement: viewer state is tab-scoped, keyed by document, mode and selected Office content; mode switch restores the view, page change keeps fit/zoom and resets pan, and new Office content starts fit-width
   enforcement: viewer_state_contract

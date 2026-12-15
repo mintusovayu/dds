@@ -101,6 +101,9 @@ def test_native_office_pdf_pager_contract() -> None:
     assert "dpi=" in preview
     assert "applyPan" in preview
     assert "overflow: hidden" in css
+    assert "max-width: 1100px" not in css
+    assert "100vh - 330px" not in css
+    assert ".doc-native-surface.is-office-pdf" in css
 
 
 def test_shared_viewer_toolbar_contract() -> None:
@@ -127,6 +130,30 @@ def test_shared_viewer_toolbar_contract() -> None:
     assert ".tab-panel .doc-nav-controls {" in css
     assert "margin-left: auto" in css
     assert ".tab-panel .doc-nav .viewer-toolbar .doc-zoom-controls" in css
+
+
+def test_tag_card_collapse_uses_influence_pattern() -> None:
+    """The tag card reuses the influence panel's icon and animation."""
+    tag_card = _source("dds_web/static/js/tag_card.js")
+    document_card = _source("dds_web/static/js/document_card.js")
+    css = _source("dds_web/static/css/base.css")
+    for marker in (
+        "data-tag-toggle",
+        "tag-card__body",
+        "tag-card__collapse-icon",
+        "tag-card__collapse-chev",
+        "DdsControlState.setExpanded",
+        "dds.tag.card.open.",
+    ):
+        assert marker in tag_card, f"tag card lost {marker}"
+    icon_path = "M4 6h16M7 12h10M10 18h4"
+    chevron_path = "M9 18l6-6-6-6"
+    assert icon_path in tag_card and icon_path in document_card
+    assert chevron_path in tag_card and chevron_path in document_card
+    assert ".tag-card__collapse-icon" in css
+    assert ".tag-card__collapse-chev" in css
+    assert "transition: transform 160ms ease" in css
+    assert ".tag-card:not(.is-open) > .tag-card__body" in css
 
 
 def test_viewer_state_roundtrip_contract() -> None:

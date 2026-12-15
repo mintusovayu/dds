@@ -57,6 +57,13 @@ invariants:
   enforcement: css_tokens
   tests:
   - tests/smoke/**/*.py
+- id: panel-build-pattern
+  statement: collapsible panels use the influence-panel icon/chevron, 160ms rotation animation, aria-expanded and keyboard-operable toggle buttons
+  enforcement: panel_toggle_contract
+  tests:
+  - tests/smoke/test_tag_card.py
+  - tests/test_dwg_viewer_surface_contract.py
+  - tests/smoke/test_dwg_viewer.py
 - id: stateful-icon-contract
   statement: stateful icon controls expose both glyph and aria state
   enforcement: icon_contract
