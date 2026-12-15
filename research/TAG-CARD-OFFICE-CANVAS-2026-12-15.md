@@ -47,3 +47,25 @@
 Тесты: `tests/smoke/test_tag_card.py`,
 `tests/smoke/test_dwg_viewer.py` (Office canvas), static guardrails в
 `tests/test_dwg_viewer_surface_contract.py`.
+
+## Проверки 1.4.57
+
+```text
+full pytest: 1939 passed
+quality gates: PASS
+aspects: 34/34
+behavior: 34/34
+version consistency: PASS
+release verify: PASS
+```
+
+## Релиз 1.4.57
+
+```text
+release:
+6f4e9bf74bc4ae8bf91454bd5c04ae2200a2701b061948f8cdc1df7e38d13dd0
+
+target:
+dist/dds-1.4.57-target-deploy.zip
+ee30403cf0c1e00eabd410d85fabc403fa2309c8ebf36065345ee188fdcc1c47
+```
