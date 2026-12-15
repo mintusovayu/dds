@@ -29,6 +29,7 @@ CORE_FILES = (
     "search_panel.js",
     "search_autocomplete.js",
     "tag_type_labels.js",
+    "panel_toggle.js",
     "tag_card.js",
     "tag_results.js",
     "vendor/emf2svg.umd.js",

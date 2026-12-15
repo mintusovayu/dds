@@ -58,7 +58,7 @@ invariants:
   tests:
   - tests/smoke/**/*.py
 - id: panel-build-pattern
-  statement: collapsible panels use the influence-panel icon/chevron, 160ms rotation animation, aria-expanded and keyboard-operable toggle buttons
+  statement: collapsible panels use the shared DdsPanelToggle icon/chevron, 160ms rotation animation, aria-expanded, explicit body hidden state and keyboard-operable toggle buttons
   enforcement: panel_toggle_contract
   tests:
   - tests/smoke/test_tag_card.py

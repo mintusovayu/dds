@@ -63,7 +63,7 @@ invariants:
   - tests/smoke/test_dwg_viewer.py
   - tests/smoke/test_smoke_playwright.py
 - id: tag-card-collapsible
-  statement: the tag card can be collapsed to its sticky header without losing tag/confidence context, and the collapsed state is remembered per tag
+  statement: the tag card can be collapsed to its sticky header with a compact source/relation/context summary; the collapsed state is remembered per tag
   enforcement: tag_card_collapse
   tests:
   - tests/smoke/test_tag_card.py

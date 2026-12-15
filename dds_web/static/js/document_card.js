@@ -703,15 +703,15 @@
     }
 
     function _influenceIcon() {
-        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
-            'doc-card__influence-icon" aria-hidden="true">' +
-            '<path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+        return window.DdsPanelToggle
+            ? window.DdsPanelToggle.icon("doc-card__influence-icon")
+            : "";
     }
 
     function _influenceChevron() {
-        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
-            'doc-card__influence-chev" aria-hidden="true">' +
-            '<path d="M9 18l6-6-6-6"/></svg>';
+        return window.DdsPanelToggle
+            ? window.DdsPanelToggle.chevron("doc-card__influence-chev")
+            : "";
     }
 
     function renderDocumentCard(docId, data) {

@@ -10162,6 +10162,55 @@
     };
 })();
 
+/* ---- panel_toggle.js ---- */
+/**
+ * Shared collapse control used by the influence panel and the tag card.
+ *
+ * The icon and chevron geometry and the 160ms rotation motion are part of
+ * the common panel vocabulary; owners only provide state and persistence.
+ */
+(function () {
+    "use strict";
+
+    var ICON_PATH = "M4 6h16M7 12h10M10 18h4";
+    var CHEVRON_PATH = "M9 18l6-6-6-6";
+
+    function svg(path, className) {
+        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' + className +
+            '" aria-hidden="true"><path d="' + path + '"/></svg>';
+    }
+
+    function icon(extraClass) {
+        return svg(ICON_PATH, "panel-toggle__icon" +
+            (extraClass ? " " + extraClass : ""));
+    }
+
+    function chevron(extraClass) {
+        return svg(CHEVRON_PATH, "panel-toggle__chevron" +
+            (extraClass ? " " + extraClass : ""));
+    }
+
+    function apply(panel, button, body, open, options) {
+        var expanded = !!open;
+        if (panel) panel.classList.toggle("is-open", expanded);
+        if (body) {
+            body.hidden = !expanded;
+            body.setAttribute("aria-hidden", expanded ? "false" : "true");
+        }
+        if (!button) return;
+        button.setAttribute("aria-expanded", expanded ? "true" : "false");
+        if (options && (options.onTitle || options.offTitle) && window.DdsControlState) {
+            window.DdsControlState.setExpanded(button, expanded, options);
+        }
+    }
+
+    window.DdsPanelToggle = {
+        icon: icon,
+        chevron: chevron,
+        apply: apply,
+    };
+}());
+
 /* ---- tag_card.js ---- */
 /**
  * Карточка тега: запрос к /api/tags/{tag} при вводе точного тега.
@@ -10258,15 +10307,15 @@
     }
 
     function _collapseIcon() {
-        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
-            'tag-card__collapse-icon" aria-hidden="true">' +
-            '<path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+        return window.DdsPanelToggle
+            ? window.DdsPanelToggle.icon("tag-card__collapse-icon")
+            : "";
     }
 
     function _collapseChevron() {
-        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
-            'tag-card__collapse-chev" aria-hidden="true">' +
-            '<path d="M9 18l6-6-6-6"/></svg>';
+        return window.DdsPanelToggle
+            ? window.DdsPanelToggle.chevron("tag-card__collapse-chev")
+            : "";
     }
 
     function render(data, targetId) {
@@ -10281,6 +10330,28 @@
         var expanded = isMain ? _tagOpen(tag) : true;
         var body = el("div", "tag-card__body");
         body.id = isMain ? "tag-card-body" : "tag-card-modal-body";
+
+        var sourceKeys = {};
+        var sourceCount = 0;
+        (data.evidence || []).filter(function (item) {
+            return item.doc_id && item.value;
+        }).forEach(function (item) {
+            var key = [item.doc_id, item.page, item.field].join("|");
+            if (sourceKeys[key]) { return; }
+            sourceKeys[key] = true;
+            sourceCount += 1;
+        });
+        var contextCount = (data.evidence || []).filter(function (item) {
+            return item.kind === "context" && item.value;
+        }).slice(0, 3).length;
+        var relationKeys = {};
+        var relationCount = 0;
+        (data.relations || []).forEach(function (item) {
+            var key = [item.relation_type, item.target_tag].join("|");
+            if (relationKeys[key]) { return; }
+            relationKeys[key] = true;
+            relationCount += 1;
+        });
 
         var header;
         var titleBox = el("span", "tag-card__title-box");
@@ -10303,31 +10374,33 @@
                 onTitle: "Свернуть карточку тега",
                 offTitle: "Развернуть карточку тега"
             };
-            if (window.DdsControlState) {
-                window.DdsControlState.setExpanded(header, expanded, toggleOptions);
-            } else {
-                header.setAttribute("aria-expanded", expanded ? "true" : "false");
-                header.title = expanded ? toggleOptions.onTitle : toggleOptions.offTitle;
-            }
+            window.DdsPanelToggle.apply(card, header, body, expanded, toggleOptions);
             header.addEventListener("click", function () {
                 var next = !card.classList.contains("is-open");
-                card.classList.toggle("is-open", next);
-                if (window.DdsControlState) {
-                    window.DdsControlState.setExpanded(header, next, toggleOptions);
-                } else {
-                    header.setAttribute("aria-expanded", next ? "true" : "false");
-                    header.title = next ? toggleOptions.onTitle : toggleOptions.offTitle;
-                }
+                window.DdsPanelToggle.apply(card, header, body, next, toggleOptions);
+                if (summary) summary.hidden = next;
                 _rememberTagOpen(tag, next);
             });
-            card.classList.toggle("is-open", expanded);
         } else {
             header = el("div", "tag-card__header");
             header.appendChild(titleBox);
             header.appendChild(badge);
             card.classList.remove("is-open");
         }
+        var summary = null;
+        if (isMain) {
+            summary = el("div", "tag-card__summary");
+            [["Источники", sourceCount], ["Связи", relationCount],
+                ["Контекст", contextCount]].forEach(function (item) {
+                var summaryItem = el("span", "tag-card__summary-item");
+                summaryItem.appendChild(el("span", "", item[0]));
+                summaryItem.appendChild(el("span", "tag-card__summary-count", item[1]));
+                summary.appendChild(summaryItem);
+            });
+            summary.hidden = expanded;
+        }
         card.appendChild(header);
+        if (summary) card.appendChild(summary);
         card.appendChild(body);
 
         var serviceText = data.service || "";
@@ -17583,15 +17656,15 @@ var API = "/api/documents/";
     }
 
     function _influenceIcon() {
-        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
-            'doc-card__influence-icon" aria-hidden="true">' +
-            '<path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+        return window.DdsPanelToggle
+            ? window.DdsPanelToggle.icon("doc-card__influence-icon")
+            : "";
     }
 
     function _influenceChevron() {
-        return '<svg viewBox="0 0 24 24" class="icon icon--sm ' +
-            'doc-card__influence-chev" aria-hidden="true">' +
-            '<path d="M9 18l6-6-6-6"/></svg>';
+        return window.DdsPanelToggle
+            ? window.DdsPanelToggle.chevron("doc-card__influence-chev")
+            : "";
     }
 
     function renderDocumentCard(docId, data) {

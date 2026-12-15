@@ -136,24 +136,30 @@ def test_tag_card_collapse_uses_influence_pattern() -> None:
     """The tag card reuses the influence panel's icon and animation."""
     tag_card = _source("dds_web/static/js/tag_card.js")
     document_card = _source("dds_web/static/js/document_card.js")
+    panel_toggle = _source("dds_web/static/js/panel_toggle.js")
     css = _source("dds_web/static/css/base.css")
     for marker in (
         "data-tag-toggle",
         "tag-card__body",
+        "tag-card__summary",
         "tag-card__collapse-icon",
         "tag-card__collapse-chev",
-        "DdsControlState.setExpanded",
+        "DdsPanelToggle.apply",
         "dds.tag.card.open.",
     ):
         assert marker in tag_card, f"tag card lost {marker}"
+    assert "body.hidden" in panel_toggle
+    assert "DdsPanelToggle.icon" in document_card
+    assert "DdsPanelToggle.icon" in tag_card
     icon_path = "M4 6h16M7 12h10M10 18h4"
     chevron_path = "M9 18l6-6-6-6"
-    assert icon_path in tag_card and icon_path in document_card
-    assert chevron_path in tag_card and chevron_path in document_card
-    assert ".tag-card__collapse-icon" in css
-    assert ".tag-card__collapse-chev" in css
+    assert icon_path in panel_toggle
+    assert chevron_path in panel_toggle
+    assert ".panel-toggle__icon" in css
+    assert ".panel-toggle__chevron" in css
     assert "transition: transform 160ms ease" in css
     assert ".tag-card:not(.is-open) > .tag-card__body" in css
+    assert ".tag-card__summary[hidden]" in css
 
 
 def test_viewer_state_roundtrip_contract() -> None:

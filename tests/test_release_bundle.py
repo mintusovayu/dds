@@ -18,6 +18,18 @@ def test_frontend_bundle_is_committed() -> None:
     assert result.returncode == 0, "frontend bundle is not committed"
 
 
+def test_frontend_styles_are_committed() -> None:
+    """Release gate: shipped CSS must be part of HEAD, not a dirty worktree."""
+    result = subprocess.run(
+        ["git", "status", "--porcelain", "--", "dds_web/static/css"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert not result.stdout.strip(), "frontend CSS is not committed:\n" + result.stdout
+
+
 def test_frontend_bundle_generation_is_current() -> None:
     result = subprocess.run(
         [sys.executable, "tools/build_frontend_bundle.py", "--check"],

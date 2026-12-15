@@ -74,6 +74,19 @@ def test_tag_card_collapses_and_remembers_state(admin_page: Page) -> None:
     assert admin_page.locator("#tag-card").evaluate("el => el.classList.contains('is-open')")
     assert admin_page.locator("#tag-card .tag-card__body").is_visible()
     assert admin_page.locator("#tag-card .tag-card__source").count() == 1
+    assert admin_page.locator("#tag-card .tag-card__summary").is_visible() is False
+    header_style = header.evaluate(
+        """el => ({
+            border: getComputedStyle(el).borderTopWidth,
+            background: getComputedStyle(el).backgroundColor,
+            eyebrow: getComputedStyle(el.querySelector('.tag-card__eyebrow')).display,
+            title: getComputedStyle(el.querySelector('.tag-card__title')).display,
+        })"""
+    )
+    assert header_style["border"] == "0px", header_style
+    assert header_style["background"] != "rgba(0, 0, 0, 0)", header_style
+    assert header_style["eyebrow"] == "block", header_style
+    assert header_style["title"] == "block", header_style
     assert header.locator(".tag-card__collapse-icon").count() == 1
     assert header.locator(".tag-card__collapse-chev").count() == 1
     assert header.locator(".tag-card__collapse-icon").evaluate(
@@ -86,6 +99,13 @@ def test_tag_card_collapses_and_remembers_state(admin_page: Page) -> None:
     assert header.get_attribute("aria-expanded") == "false"
     assert not admin_page.locator("#tag-card").evaluate("el => el.classList.contains('is-open')")
     assert not admin_page.locator("#tag-card .tag-card__body").is_visible()
+    assert admin_page.locator("#tag-card .tag-card__body").evaluate("el => el.hidden")
+    assert admin_page.locator("#tag-card .tag-card__summary").is_visible()
+    assert admin_page.locator("#tag-card .tag-card__summary-count").all_inner_texts() == [
+        "1",
+        "0",
+        "0",
+    ]
     height_after = admin_page.locator("#tag-card").bounding_box()["height"]
     assert height_after < height_before - 10
     stored = admin_page.evaluate(
@@ -97,6 +117,8 @@ def test_tag_card_collapses_and_remembers_state(admin_page: Page) -> None:
     admin_page.wait_for_timeout(150)
     assert header.get_attribute("aria-expanded") == "true"
     assert admin_page.locator("#tag-card .tag-card__body").is_visible()
+    assert admin_page.locator("#tag-card .tag-card__body").evaluate("el => el.hidden") is False
+    assert admin_page.locator("#tag-card .tag-card__summary").is_visible() is False
 
     header.click()
     admin_page.wait_for_timeout(100)

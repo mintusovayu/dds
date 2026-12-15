@@ -54,7 +54,7 @@ invariants:
   tests:
   - tests/smoke/test_ui_appearance.py
 - id: shared-collapse-motion
-  statement: influence and tag-card collapse controls use the same icon/chevron geometry and 160ms rotation motion
+  statement: influence and tag-card collapse controls use the shared DdsPanelToggle icon/chevron geometry and 160ms rotation motion
   enforcement: visual_panel_toggle_audit
   tests:
   - tests/test_dwg_viewer_surface_contract.py
