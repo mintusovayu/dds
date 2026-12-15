@@ -63,7 +63,7 @@ invariants:
   tests:
   - tests/smoke/**/*.py
 - id: viewer-toolbar-host
-  statement: PDF, DWG and Office previews use the same document toolbar host and shared control vocabulary
+  statement: PDF, DWG and Office previews use the same document toolbar host, one panel boundary and shared control vocabulary; mode extras stay inside that panel
   enforcement: viewer_toolbar_host
   tests:
   - tests/test_dwg_viewer_surface_contract.py

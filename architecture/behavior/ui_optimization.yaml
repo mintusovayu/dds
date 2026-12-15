@@ -62,6 +62,12 @@ invariants:
   tests:
   - tests/smoke/test_dwg_viewer.py
   - tests/smoke/test_smoke_playwright.py
+- id: viewer-toolbar-geometry
+  statement: every viewer uses one bordered toolbar panel with pager/layout on the left, zoom right-aligned and viewer extras inside the panel at the far right
+  enforcement: viewer_toolbar_geometry
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: viewer-state-roundtrip
   statement: PDF, DWG and Office previews keep their own view state in the document tab; mode switches restore exact zoom, fit mode and pan, page/layout changes keep fit/zoom and reset pan, and selected Office content resets to fit-width
   enforcement: viewer_state_contract

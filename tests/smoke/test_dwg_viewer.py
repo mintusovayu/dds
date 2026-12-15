@@ -1784,6 +1784,38 @@ def _open_rail_section(page: Page, section: str) -> None:
     page.wait_for_selector(f"[data-rail-section='{section}'].is-open")
 
 
+def _viewer_toolbar_geometry(admin_page: Page, doc_id: str) -> dict | None:
+    """Measured geometry of the shared viewer toolbar panel."""
+    return admin_page.evaluate(
+        """id => {
+            const controls = document.querySelector('#doc-nav-' + id)?.closest('.doc-nav-controls');
+            if (!controls) return null;
+            const toolbar = controls.querySelector('.viewer-toolbar');
+            const pager = toolbar?.querySelector('.doc-pager');
+            const zoom = toolbar?.querySelector('.doc-zoom-controls');
+            const tools = toolbar?.querySelector('.doc-viewer-tools');
+            const checks = controls.querySelector('.doc-nav-checks');
+            const box = el => {
+                if (!el) return null;
+                const r = el.getBoundingClientRect();
+                return {left: r.left, right: r.right, width: r.width};
+            };
+            return {
+                outerBorder: getComputedStyle(controls).borderTopWidth,
+                toolbarBorder: toolbar ? getComputedStyle(toolbar).borderTopWidth : null,
+                pager: box(pager),
+                zoom: box(zoom),
+                tools: box(tools),
+                checks: checks && getComputedStyle(checks).display !== 'none'
+                    ? box(checks) : null,
+                checksInControls: !!(checks && controls.contains(checks)),
+                toolsInControls: !!(tools && controls.contains(tools)),
+            };
+        }""",
+        doc_id,
+    )
+
+
 def _open_embedded_scene(admin_page: Page, doc_id: str, scene: dict) -> None:
     """Open a synthetic scene in the embedded document-tab viewer."""
     meta = {
@@ -2408,6 +2440,12 @@ def test_toolbar_switches_between_pdf_and_dwg(admin_page: Page) -> None:
     admin_page.wait_for_selector(f"#doc-page-input-{doc_id}", timeout=10000)
     admin_page.wait_for_selector(".page-render-container img", timeout=10000)
     assert admin_page.locator(".doc-nav-checks").is_visible()
+    pdf_geometry = _viewer_toolbar_geometry(admin_page, doc_id)
+    assert pdf_geometry and pdf_geometry["outerBorder"] != "0px", pdf_geometry
+    assert pdf_geometry["toolbarBorder"] == "0px", pdf_geometry
+    assert pdf_geometry["checks"] and pdf_geometry["checksInControls"], pdf_geometry
+    assert pdf_geometry["zoom"]["left"] > pdf_geometry["pager"]["left"], pdf_geometry
+    assert pdf_geometry["checks"]["left"] >= pdf_geometry["zoom"]["right"] - 1, pdf_geometry
 
     # Build a non-default PDF state, then verify it survives both switches.
     admin_page.locator('.doc-nav [data-doc-zoom="in"]').click()
@@ -2427,6 +2465,12 @@ def test_toolbar_switches_between_pdf_and_dwg(admin_page: Page) -> None:
     admin_page.locator("[data-view-mode='native']").click()
     admin_page.wait_for_selector(".doc-nav select[data-dwg-layout]", timeout=10000)
     assert admin_page.locator(".doc-nav-checks").is_visible() is False
+    dwg_geometry = _viewer_toolbar_geometry(admin_page, doc_id)
+    assert dwg_geometry and dwg_geometry["outerBorder"] != "0px", dwg_geometry
+    assert dwg_geometry["toolbarBorder"] == "0px", dwg_geometry
+    assert dwg_geometry["tools"] and dwg_geometry["toolsInControls"], dwg_geometry
+    assert dwg_geometry["checks"] is None, dwg_geometry
+    assert dwg_geometry["tools"]["left"] >= dwg_geometry["zoom"]["right"] - 1, dwg_geometry
     admin_page.locator('.doc-nav [data-dwg-action="zoom-in"]').click()
     admin_page.wait_for_timeout(150)
     dwg_box = admin_page.locator(".dwg-embed__canvas").bounding_box()
@@ -3373,6 +3417,12 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
     assert after_width != before_width
 
     # Wheel zoom and drag pan are part of the Office viewport contract.
+    office_geometry = _viewer_toolbar_geometry(admin_page, doc_id)
+    assert office_geometry and office_geometry["outerBorder"] != "0px", office_geometry
+    assert office_geometry["toolbarBorder"] == "0px", office_geometry
+    assert office_geometry["checks"] is None, office_geometry
+    assert office_geometry["zoom"]["left"] > office_geometry["pager"]["left"], office_geometry
+    assert office_geometry["tools"] is None, office_geometry
     viewport = admin_page.locator(".native-office-pdf__viewport")
     box = viewport.bounding_box()
     assert box is not None

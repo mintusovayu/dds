@@ -491,3 +491,17 @@ Ctrl+колесо = zoom; это должно быть явно отражено
 Полный прогон 1.4.55: **1936 passed**, full smoke **174 passed**,
 quality gates PASS, aspects 34/34, behavior 34/34.
 Релиз: `bb8a82371c1883d27b573ef7c72d4f923c34c5774b043ee5fc4ab6cafb3dc5a5`.
+
+## 16. Доработка 1.4.56: единая геометрия toolbar
+
+Выполнено по аспектам `ui_optimization`, `ui_experience`,
+`documents_preview`, `dwg_viewer`, `test_quality`:
+
+- рамка панели перенесена на `.doc-nav-controls` и включает
+  дополнительные функции PDF;
+- pager/layout слева, zoom-группа справа через `margin-left:auto`;
+- дополнительные функции (`doc-nav-checks` PDF, `.doc-viewer-tools` DWG)
+  внутри рамки и правее zoom; у Office extra-слот пуст;
+- удалён дублирующийся unified-toolbar CSS block;
+- добавлены геометрические smoke-проверки для PDF/DWG/Office и
+  статический guard на единственный блок CSS.

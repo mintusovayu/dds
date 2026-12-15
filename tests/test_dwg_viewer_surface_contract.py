@@ -122,6 +122,11 @@ def test_shared_viewer_toolbar_contract() -> None:
     assert "data-dwg-layout" in dwg
     assert "refreshNavigation" in workspace
     assert ".tab-panel .doc-nav .viewer-toolbar" in css
+    assert css.count("/* Unified viewer toolbar:") == 1
+    assert css.count("/* Unified viewer toolbar host:") == 0
+    assert ".tab-panel .doc-nav-controls {" in css
+    assert "margin-left: auto" in css
+    assert ".tab-panel .doc-nav .viewer-toolbar .doc-zoom-controls" in css
 
 
 def test_viewer_state_roundtrip_contract() -> None:

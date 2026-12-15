@@ -157,6 +157,17 @@ scrollbar в viewport не показывается. PDF-специфичные 
 `tests/test_dwg_viewer_surface_contract.py`; контракты `documents_preview.yaml` ->
 `office-pdf-page-controls`, `office-pdf-gestures`.
 
+## Viewer toolbar geometry (normative)
+
+PDF, встроенный DWG и Office PDF используют одну рамку панели
+`.doc-nav-controls`: навигация по страницам/листу слева, zoom-группа
+прижата вправо, дополнительные функции вьювера (`doc-nav-checks` у PDF,
+`.doc-viewer-tools` у DWG) находятся внутри рамки и правее zoom. Для
+DOC/XLSX действует та же геометрия. Дублирующиеся toolbar CSS-блоки
+запрещены. Контракт: `architecture/behavior/ui_optimization.yaml` ->
+`viewer-toolbar-geometry`, `architecture/behavior/ui_experience.yaml` ->
+`viewer-toolbar-host`.
+
 ## Viewer state (normative)
 
 PDF, встроенный DWG и Office PDF используют общий `DdsViewerState`

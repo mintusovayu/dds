@@ -387,7 +387,13 @@
 }
 
 
-/* Unified viewer toolbar host: one `.doc-nav` shape for PDF, DWG and Office. */
+/* Unified viewer toolbar: one bordered panel; pager left, zoom right, extras rightmost. */
+.tab-panel .doc-nav-controls {
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+    padding: 4px 8px;
+}
 .tab-panel .doc-nav-controls > .doc-nav {
     display: flex;
     align-items: center;
@@ -397,13 +403,13 @@
 .tab-panel .doc-nav .viewer-toolbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: 10px;
     width: 100%;
-    padding: 4px 8px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
-    background: var(--bg-input);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
 }
 .tab-panel .doc-nav .viewer-toolbar .doc-pager,
 .tab-panel .doc-nav .viewer-toolbar .doc-zoom-controls,
@@ -413,55 +419,8 @@
     gap: 4px;
     flex-wrap: wrap;
 }
-.tab-panel .doc-nav .doc-pager .doc-viewer-layout {
-    height: 24px;
-    max-width: 220px;
-    padding: 0 6px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-sm);
-    background: var(--bg-input);
-    color: var(--fg-primary);
-    font: 11px var(--font-mono);
-}
-.tab-panel .doc-nav .doc-viewer-tools .doc-nav-btn.is-active {
-    border-color: var(--fg-accent);
-    color: var(--fg-accent);
-}
-.tab-panel .doc-nav .doc-pager .doc-page-jump {
-    font-size: var(--font-size-xs);
-}
-
-
-.tab-panel .doc-nav:empty {
-    display: none;
-}
-
-
-/* Unified viewer toolbar host: one `.doc-nav` shape for PDF, DWG and Office. */
-.tab-panel .doc-nav-controls > .doc-nav {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-}
-.tab-panel .doc-nav .viewer-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    width: 100%;
-    padding: 4px 8px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
-    background: var(--bg-input);
-}
-.tab-panel .doc-nav .viewer-toolbar .doc-pager,
-.tab-panel .doc-nav .viewer-toolbar .doc-zoom-controls,
-.tab-panel .doc-nav .doc-viewer-tools {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex-wrap: wrap;
+.tab-panel .doc-nav .viewer-toolbar .doc-zoom-controls {
+    margin-left: auto;
 }
 .tab-panel .doc-nav .doc-pager .doc-viewer-layout {
     height: 24px;
@@ -485,5 +444,9 @@
     font-size: var(--font-size-xs);
 }
 .tab-panel .doc-nav:empty {
+    display: none;
+}
+.tab-panel.is-dwg-mode .doc-nav-controls:has(> .doc-nav:empty),
+.tab-panel.is-native-mode .doc-nav-controls:has(> .doc-nav:empty) {
     display: none;
 }
