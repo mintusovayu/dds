@@ -252,8 +252,7 @@
                     updateRail(docId, layersFromMeta(meta), "ready");
                     if (getMode(docId) === "dwg") renderDwgToolbar(docId);
                 },
-                onScene: function () { setDwgAvailable(docId, true); },
-                onFullscreen: function () { toggleFullscreen(docId); }
+                onScene: function () { setDwgAvailable(docId, true); }
             });
         controllers[docId] = preview;
         return preview;
@@ -290,11 +289,11 @@
         var preview = controllers[docId];
         if (preview) {
             if (!preview.scene) preview.ensure();
-            // Layer/solo/focus events call activateDwg too. Only fit when
-            // actually entering DWG, not on every layer visibility change.
+            // Layer/solo/focus events call activateDwg too. Restore the
+            // saved view only when entering the mode, not on layer updates.
             if (!wasActive) {
                 window.requestAnimationFrame(function () {
-                    if (preview.scene) preview.fit();
+                    if (preview.scene) preview.restoreViewState();
                 });
             }
         }
@@ -348,14 +347,6 @@
         if (!preview || !preview.meta) return;
         preview._resetLayers(preview.meta.layers || []);
         preview.draw();
-    }
-
-    function toggleFullscreen(docId) {
-        if (!app()) return;
-        if (typeof app().enterFullscreen !== "function") return;
-        var isFull = document.body.classList.contains("doc-fullscreen-active");
-        if (isFull && app().exitFullscreen) app().exitFullscreen();
-        else app().enterFullscreen(docId);
     }
 
     function ensurePrefetch(docId, opts) {
@@ -527,10 +518,10 @@
         ensurePrefetch: ensurePrefetch,
         ensureCompatibility: ensureCompatibility,
         getCompatibility: getCompatibility,
-        toggleFullscreen: toggleFullscreen,
         getRailState: getRailState,
         updateRail: updateRail,
         destroy: function (docId) {
+            if (window.DdsViewerState) window.DdsViewerState.clearDocument(docId);
             if (window.DdsDwgPreview) window.DdsDwgPreview.destroy(docId);
             if (window.DdsDocumentRail) window.DdsDocumentRail.clearState(docId);
             delete controllers[docId];

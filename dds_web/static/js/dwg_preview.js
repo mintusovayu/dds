@@ -43,10 +43,6 @@
 
     function icon(name) {
         var paths = {
-            plus: '<path d="M12 4v16M4 12h16"/>',
-            minus: '<path d="M4 12h16"/>',
-            full: '<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/>',
-            fullExit: '<path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"/>',
             gray: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
             overlay: '<rect x="3" y="4" width="11" height="14"/><rect x="9" y="2" width="11" height="14" opacity=".65"/>',
         };
@@ -85,7 +81,6 @@
         this._fitScale = 1;
         this._fitMode = "page";
         this._toolbar = null;
-        this._layouts = [];
         this.gray = false;
         this.overlay = false;
         this.overlayCompatible = null;
@@ -110,29 +105,13 @@
         this.root = document.createElement("div");
         this.root.className = "dwg-embed";
         this.root.innerHTML =
-            '<div class="dwg-embed__tools">' +
-            '<button type="button" data-tool="zoomin" title="Приблизить" aria-label="Приблизить">' + icon("plus") + "</button>" +
-            '<button type="button" data-tool="zoomout" title="Отдалить" aria-label="Отдалить">' + icon("minus") + "</button>" +
-            '<button type="button" data-tool="full" title="Полный экран" aria-label="Полный экран" aria-pressed="false">' + icon("full") + "</button>" +
-            '<button type="button" data-tool="gray" title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">' + icon("gray") + "</button>" +
-            '<button type="button" data-tool="overlay" title="Проверка совмещения DWG/PDF" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>' + icon("overlay") + "</button>" +
-            "</div>" +
             '<div class="dwg-embed__canvas-wrap"><canvas class="dwg-embed__canvas" tabindex="0" ' +
             'role="img" aria-label="Просмотр DWG. Стрелки — панорама, плюс и минус — масштаб."></canvas>' +
-            '<div class="dwg-embed__status" role="status"></div></div>' +
-            '<div class="dwg-embed__footer"><select class="dwg-embed__layout-select" aria-label="Лист DWG"></select></div>';
+            '<div class="dwg-embed__status" role="status"></div></div>';
         this.container.innerHTML = "";
         this.container.appendChild(this.root);
         this.canvas = this.root.querySelector(".dwg-embed__canvas");
         this.statusEl = this.root.querySelector(".dwg-embed__status");
-        this.footer = this.root.querySelector(".dwg-embed__layout-select");
-        this.footer.addEventListener("change", function () { self.setLayout(self.footer.value); });
-        var grayButton = this.root.querySelector('[data-tool="gray"]');
-        grayButton.addEventListener("click", function () { self.setGray(!self.gray); });
-        var overlayButton = this.root.querySelector('[data-tool="overlay"]');
-        if (overlayButton) overlayButton.addEventListener("click", function () {
-            if (self.overlayCompatible) self.setOverlay(!self.overlay);
-        });
         var slider = document.createElement("input");
         slider.type = "range"; slider.min = "0"; slider.max = "100"; slider.value = "50";
         slider.className = "dwg-embed__overlay-slider"; slider.hidden = true;
@@ -157,6 +136,7 @@
             self.view.ox = drag.ox + event.clientX - drag.x;
             self.view.oy = drag.oy + event.clientY - drag.y;
             self.userAdjusted = true;
+            self._fitMode = "custom";
             self.draw();
             self._notifyToolbar();
         });
@@ -171,30 +151,15 @@
             else if (event.key === "ArrowUp") { self.view.oy -= step; self.userAdjusted = true; self.draw(); }
             else if (event.key === "ArrowDown") { self.view.oy += step; self.userAdjusted = true; self.draw(); }
             else return;
+            if (event.key.indexOf("Arrow") === 0) self._fitMode = "custom";
             event.preventDefault();
             self._notifyToolbar();
-        });
-        this.root.querySelectorAll("[data-tool]").forEach(function (button) {
-            button.addEventListener("click", function () {
-                var tool = button.dataset.tool;
-                if (tool === "zoomin") self.zoom(1.2);
-                else if (tool === "zoomout") self.zoom(1 / 1.2);
-                else if (tool === "full") self.opts.onFullscreen && self.opts.onFullscreen();
-            });
         });
         this.resizeObserver = new ResizeObserver(function () {
             if (self.userAdjusted) self.draw();
             else self.fit();
         });
         this.resizeObserver.observe(this.root);
-        this._fullscreenListener = function (event) {
-            var detail = event.detail || {};
-            if (detail.fullscreen !== false && detail.docId &&
-                    detail.docId !== self.docId) return;
-            self._updateFullButton();
-        };
-        document.addEventListener("dds:fullscreen-change", this._fullscreenListener);
-        this._updateFullButton();
         this.ensure();
     };
 
@@ -213,11 +178,6 @@
 
     Preview.prototype.setOverlay = function (value) {
         this.overlay = !!value;
-        var button = this.root.querySelector('[data-tool="overlay"]');
-        if (button) {
-            button.classList.toggle("is-active", this.overlay);
-            button.setAttribute("aria-pressed", this.overlay ? "true" : "false");
-        }
         if (this.overlaySlider) this.overlaySlider.hidden = !this.overlay;
         if (this.overlay) this._pdf();
         this.draw();
@@ -226,41 +186,26 @@
 
     Preview.prototype._checkOverlay = function () {
         var self = this;
-        var button = this.root.querySelector('[data-tool="overlay"]');
         var precomputed = this.overlayResult;
         this.overlayCompatible = null;
         this.overlayCrop = null;
         this.overlayPage = null;
         this.overlayResult = null;
         if (!this.opts.pdfUrl) {
-            if (button) {
-                button.disabled = true;
-                button.title = "PDF недоступен";
-            }
+            this.overlayCompatible = false;
+            this._notifyToolbar();
             return;
         }
         if (precomputed && (!precomputed.layout || precomputed.layout === this.layout)) {
             this.overlayCompatible = !!precomputed.compatible;
             this.overlayCrop = this.overlayCompatible && precomputed.crop ? precomputed.crop : null;
             this.overlayPage = this.overlayCompatible && precomputed.page_rect ? precomputed.page_rect : null;
-            if (button) {
-                button.disabled = !this.overlayCompatible;
-                button.title = this.overlayCompatible
-                    ? "Наложение DWG/PDF"
-                    : "Совмещение недоступно: " + (precomputed.reason || "нет границы");
-            }
             if (this.overlayCompatible) self.fit(); else self.draw();
+            self._notifyToolbar();
             return;
         }
-        if (button) {
-            button.disabled = true;
-            button.title = "Проверка совмещения…";
-        }
         if (!this.opts.overlayCheck) {
-            if (button) {
-                button.disabled = true;
-                button.title = "Совмещение недоступно";
-            }
+            this._notifyToolbar();
             return;
         }
         this.overlayCheckPromise = this.opts.overlayCheck(this.layout).then(function (result) {
@@ -275,22 +220,20 @@
                 self.setLayout(result.layout);
                 return;
             }
-            if (button) {
-                button.disabled = !self.overlayCompatible;
-                button.title = self.overlayCompatible
-                    ? "Наложение DWG/PDF"
-                    : "Совмещение недоступно: " + ((result && result.reason) || "нет границы");
+            if (self.overlayCompatible) {
+                if (!self._suppressOverlayFit) self.fit();
+            } else {
+                self._suppressOverlayFit = false;
+                self.draw();
             }
-            if (self.overlayCompatible) self.fit(); else self.draw();
+            self._suppressOverlayFit = false;
+            self._notifyToolbar();
         }).catch(function () {
             if (self.destroyed) return;
             self.overlayCompatible = false;
             self.overlayCrop = null;
             self.overlayPage = null;
-            if (button) {
-                button.disabled = true;
-                button.title = "Совмещение недоступно";
-            }
+            self._suppressOverlayFit = false;
             self.draw();
             self._notifyToolbar();
         });
@@ -298,37 +241,14 @@
 
     Preview.prototype._restoreGray = function () {
         try { this.gray = window.localStorage.getItem(this._grayKey()) === "1"; } catch (e) { this.gray = false; }
-        this._updateGrayButton();
         this.draw();
-    };
-
-    Preview.prototype._updateGrayButton = function () {
-        var button = this.root && this.root.querySelector('[data-tool="gray"]');
-        if (!button) return;
-        button.classList.toggle("is-active", this.gray);
-        window.DdsControlState.setPressed(button, this.gray, {
-            onTitle: "Цветное изображение",
-            offTitle: "Серое изображение",
-        });
     };
 
     Preview.prototype.setGray = function (value) {
         this.gray = !!value;
         try { window.localStorage.setItem(this._grayKey(), this.gray ? "1" : "0"); } catch (e) { /* ignore */ }
-        this._updateGrayButton();
         this.draw();
         this._notifyToolbar();
-    };
-
-    Preview.prototype._updateFullButton = function () {
-        var button = this.root && this.root.querySelector('[data-tool="full"]');
-        if (!button) return;
-        var full = document.body.classList.contains("doc-fullscreen-active");
-        button.innerHTML = icon(full ? "fullExit" : "full");
-        window.DdsControlState.setPressed(button, full, {
-            onTitle: "Выйти из полного экрана",
-            offTitle: "Полный экран",
-        });
     };
 
     Preview.prototype.ensure = function () {
@@ -339,8 +259,6 @@
             if (self.destroyed) return null;
             self.meta = payload;
             self.layout = self.opts.layout || defaultLayout(payload);
-            self._fillLayouts(payload.layouts || []);
-            self.footer.value = self.layout;
             self._resetLayers(payload.layers || []);
             self.opts.onMeta && self.opts.onMeta(payload);
             return scene(self.docId, self.layout).then(function (payload) {
@@ -350,7 +268,7 @@
                 self._prepareColors();
                 self._initLayerOrder(payload);
                 self.publishLayers();
-                self.fit();
+                self.restoreViewState();
                 self.setStatus("");
                 self._checkOverlay();
                 self.opts.onScene && self.opts.onScene(payload);
@@ -487,25 +405,13 @@
         this.draw();
     };
 
-    Preview.prototype._fillLayouts = function (layouts) {
-        this._layouts = (layouts || []).map(function (layout) { return layout.name; });
-        if (!this.footer) return;
-        this.footer.innerHTML = "";
-        (layouts || []).forEach(function (layout) {
-            var option = document.createElement("option");
-            option.value = layout.name;
-            option.textContent = layout.name;
-            this.footer.appendChild(option);
-        }, this);
-    };
-
     Preview.prototype.setLayout = function (layout) {
         if (!layout || layout === this.layout) return;
         var self = this;
+        this._saveViewState();
         this.layout = layout;
         var request = (this._layoutRequest || 0) + 1;
         this._layoutRequest = request;
-        if (this.footer) this.footer.value = layout;
         this.setStatus("Загрузка листа…");
         scene(this.docId, layout).then(function (payload) {
             if (self.destroyed || self._layoutRequest !== request) return;
@@ -513,7 +419,7 @@
             if (window.DDSDwgSceneContract) window.DDSDwgSceneContract.assertScene(payload);
             self._prepareColors();
             self._initLayerOrder(payload);
-            self.fit();
+            self.restoreViewState();
             self.setStatus("");
             self._checkOverlay();
             self.publishLayers();
@@ -617,8 +523,78 @@
         return Math.round(this.view.scale / this._fitScale * 100);
     };
 
+    Preview.prototype.getViewState = function () {
+        return {
+            fitMode: this._fitMode,
+            zoomPercent: this.getZoomPercent(),
+            scale: this.view.scale,
+            ox: this.view.ox,
+            oy: this.view.oy,
+            fitScale: this._fitScale,
+            canvasW: this.canvas ? this.canvas.clientWidth : 0,
+            canvasH: this.canvas ? this.canvas.clientHeight : 0,
+            layout: this.layout,
+            gray: !!this.gray,
+            overlay: !!this.overlay
+        };
+    };
+
+    Preview.prototype._saveViewState = function () {
+        if (!window.DdsViewerState || !this.scene || !this.meta) return;
+        window.DdsViewerState.save(this.docId, "dwg", "", this.getViewState());
+    };
+
+    Preview.prototype.restoreViewState = function (saved) {
+        if (!this.scene) return;
+        if (saved === undefined || saved === null) {
+            saved = window.DdsViewerState
+                ? window.DdsViewerState.get(this.docId, "dwg", "") : null;
+        }
+        if (!saved) {
+            this._suppressOverlayFit = false;
+            this.fit();
+            return;
+        }
+        this._suppressOverlayFit = true;
+        var layoutChanged = saved.layout !== this.layout;
+        var sizeChanged = saved.canvasW !== (this.canvas && this.canvas.clientWidth) ||
+            saved.canvasH !== (this.canvas && this.canvas.clientHeight);
+        this.gray = !!saved.gray;
+        this.overlay = !!saved.overlay;
+        if (this.overlaySlider) this.overlaySlider.hidden = !this.overlay;
+        if (this.overlay) this._pdf();
+        if (saved.fitMode === "width") {
+            this.fitWidth();
+        } else if (saved.fitMode === "page" || saved.fitMode !== "custom") {
+            this.fit();
+        } else if (!layoutChanged && !sizeChanged &&
+            Number.isFinite(saved.scale) && Number.isFinite(saved.ox) &&
+            Number.isFinite(saved.oy)) {
+            this._fitMode = "custom";
+            this.view.scale = saved.scale;
+            this.view.ox = saved.ox;
+            this.view.oy = saved.oy;
+            this.userAdjusted = true;
+            this.draw();
+            this._notifyToolbar();
+        } else {
+            // A different layout/canvas: preserve zoom semantics and reset
+            // the arbitrary old pan by centring the new content.
+            var percent = Number(saved.zoomPercent) || 100;
+            this.fit();
+            var base = this._fitScale || this.view.scale;
+            this.view.scale = base * percent / 100;
+            this._fitMode = "custom";
+            this.userAdjusted = true;
+            this.draw();
+            this._notifyToolbar();
+        }
+        this._updateToolbar();
+    };
+
     Preview.prototype._notifyToolbar = function () {
         if (this._toolbar && this._toolbar.parentNode) this._updateToolbar();
+        this._saveViewState();
         document.dispatchEvent(new CustomEvent("dds:viewer-state", {
             detail: { docId: this.docId, mode: "dwg" }
         }));
@@ -685,9 +661,11 @@
             'title="Вся страница">Страница</button></div>' +
             '<div class="doc-viewer-tools" role="group" aria-label="DWG">' +
             '<button type="button" class="doc-nav-btn" data-dwg-toolbar="gray" ' +
-            'title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">Серый</button>' +
+            'title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">' +
+            icon("gray") + "</button>" +
             '<button type="button" class="doc-nav-btn" data-dwg-toolbar="overlay" ' +
-            'title="Совмещение недоступно" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>Совмещение</button>' +
+            'title="Совмещение недоступно" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>' +
+            icon("overlay") + "</button>" +
             "</div>";
         host.appendChild(toolbar);
         this._toolbar = toolbar;
@@ -976,9 +954,6 @@
     Preview.prototype.destroy = function () {
         this.destroyed = true;
         if (this.resizeObserver) this.resizeObserver.disconnect();
-        if (this._fullscreenListener) {
-            document.removeEventListener("dds:fullscreen-change", this._fullscreenListener);
-        }
         if (this.loading && this.loading.abort) this.loading.abort();
         this.container.innerHTML = "";
         delete previews[this.docId];

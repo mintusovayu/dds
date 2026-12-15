@@ -2703,6 +2703,67 @@
     window.DocumentLoader = DocumentLoader;
 })();
 
+/* ---- viewer_state.js ---- */
+/**
+ * Viewer state shared by PDF, DWG and embedded Office viewers.
+ *
+ * State is kept in memory for the life of the document tab. Mode switches
+ * restore the exact view; page/layout/content changes are resolved by the
+ * mode adapters before they save the next state.
+ */
+(function () {
+    "use strict";
+
+    var states = Object.create(null);
+
+    function selectedKey(docId) {
+        var selected = window.DdsEditableFormat &&
+            window.DdsEditableFormat.getSelected
+            ? window.DdsEditableFormat.getSelected(docId)
+            : null;
+        if (!selected) return "";
+        if (selected.kind === "file") {
+            return "file:" + String(selected.file && selected.file.id);
+        }
+        return "entry:" + String(selected.archive && selected.archive.id) +
+            ":" + String(selected.entry && selected.entry.path);
+    }
+
+    function contentKey(docId, mode) {
+        // Office content is selected independently; PDF/DWG keep their
+        // document-scoped view even when another editable source is chosen.
+        return mode === "office" ? selectedKey(docId) : "";
+    }
+
+    function keyFor(docId, mode, content) {
+        var resolved = content === undefined ? contentKey(docId, mode) : content;
+        return String(docId) + "|" + String(mode) + "|" + String(resolved || "");
+    }
+
+    function get(docId, mode, content) {
+        var state = states[keyFor(docId, mode, content)];
+        return state ? Object.assign({}, state) : null;
+    }
+
+    function save(docId, mode, content, state) {
+        if (!docId || !mode || !state) return;
+        states[keyFor(docId, mode, content)] = Object.assign({}, state);
+    }
+
+    function clearDocument(docId) {
+        Object.keys(states).forEach(function (key) {
+            if (key.indexOf(String(docId) + "|") === 0) delete states[key];
+        });
+    }
+
+    window.DdsViewerState = {
+        get: get,
+        save: save,
+        clearDocument: clearDocument,
+        contentKey: contentKey,
+    };
+}());
+
 /* ---- document.js ---- */
 /**
  * Логика просмотра документов веб-приложения DDS.
@@ -3376,8 +3437,11 @@
             _docId: docId,
             _blobUrl: null,
             _zoom: 1.0,
+            _fitMode: "width",
             _fitPagePending: false,
+            _fitWidthPending: false,
             _userZoomed: false,
+            _page: null,
             _readingMode: false,
             _container: null,
             _wrapper: null,
@@ -3401,6 +3465,18 @@
             return self._zoom;
         };
 
+        self._saveViewState = function () {
+            if (!window.DdsViewerState || self._page === null) return;
+            window.DdsViewerState.save(docId, "pdf", "", {
+                fitMode: self._fitMode,
+                zoom: self._zoom,
+                panX: self._panX,
+                panY: self._panY,
+                page: self._page,
+                readingMode: self._readingMode
+            });
+        };
+
         self.setZoomChangeHandler = function (handler) {
             self._onZoomChange = typeof handler === "function" ? handler : null;
             self._notifyZoom();
@@ -3420,7 +3496,9 @@
             if (!self._img || !self._scroll) return;
             var next = self._computeFitWidthZoom(self._scroll, self._img);
             self._userZoomed = true;
+            self._fitMode = "width";
             self._fitPagePending = false;
+            self._fitWidthPending = false;
             self._zoom = next;
             // Fit-width overrides any previous pan/scroll state: the page
             // must start at the left content edge and end at the right one.
@@ -3430,17 +3508,21 @@
             self._scroll.scrollLeft = 0;
             self._scroll.scrollTop = 0;
             self._applyZoom();
+            self._saveViewState();
         };
 
         self.fitPage = function () {
             if (!self._img || !self._scroll) return;
             self._userZoomed = true;
+            self._fitMode = "page";
             self._fitPagePending = false;
+            self._fitWidthPending = false;
             self._zoom = self._computeFitPageZoom(self._scroll, self._img);
             self._panX = 0;
             self._panY = 0;
             self._applyPanOffset();
             self._applyZoom();
+            self._saveViewState();
         };
 
         /**
@@ -3610,14 +3692,27 @@
             var record = window.DDSApp && window.DDSApp.getDocumentRecord
                 ? window.DDSApp.getDocumentRecord(docId) : null;
             self._readingMode = !!(record && record.readingMode);
-            self._panX = 0;
-            self._panY = 0;
-            // При смене страницы без ручного zoom — сбросить zoom
-            // и запланировать пересчёт fit-page для новой страницы.
-            if (!self._userZoomed) {
-                self._zoom = 1.0;
-                self._fitPagePending = true;
+            var saved = window.DdsViewerState
+                ? window.DdsViewerState.get(docId, "pdf", "") : null;
+            var samePage = !!(saved && saved.page === pageNumber);
+            self._fitMode = saved && saved.fitMode ? saved.fitMode : "width";
+            if (samePage) {
+                self._zoom = Number.isFinite(saved.zoom) ? saved.zoom : self._zoom;
+                self._panX = Number.isFinite(saved.panX) ? saved.panX : 0;
+                self._panY = Number.isFinite(saved.panY) ? saved.panY : 0;
+            } else {
+                self._panX = 0;
+                self._panY = 0;
+                if (saved && saved.fitMode === "custom" && Number.isFinite(saved.zoom)) {
+                    self._zoom = saved.zoom;
+                } else {
+                    self._zoom = 1.0;
+                }
             }
+            self._page = pageNumber;
+            self._userZoomed = self._fitMode === "custom";
+            self._fitWidthPending = self._fitMode === "width";
+            self._fitPagePending = self._fitMode === "page";
 
             self._releaseBlob();
 
@@ -3694,12 +3789,21 @@
 
                     // Планирование fit-page.
                     var applyInitialZoomOnce = function () {
-                        if (self._userZoomed) return;
-                        if (!self._fitPagePending) return;
                         if (img.naturalWidth <= 0) return;
-                        self._zoom = self._computeFitPageZoom(scroll, img);
-                        self._fitPagePending = false;
+                        if (self._fitMode === "width" && self._fitWidthPending) {
+                            self._zoom = self._computeFitWidthZoom(scroll, img);
+                            self._fitWidthPending = false;
+                        } else if (self._fitMode === "page" && self._fitPagePending) {
+                            self._zoom = self._computeFitPageZoom(scroll, img);
+                            self._fitPagePending = false;
+                        } else if (self._fitMode === "custom") {
+                            self._userZoomed = true;
+                        } else {
+                            return;
+                        }
+                        self._applyPanOffset();
                         self._applyZoom();
+                        self._saveViewState();
                     };
 
                     if (img.complete && img.naturalWidth > 0) {
@@ -3949,7 +4053,12 @@
                     self._panX = self._panStartX + dx;
                     self._panY = self._panStartY + dy;
                 }
-                if (!self._readingMode) self._applyPanOffset();
+                if (!self._readingMode) {
+                    self._fitMode = "custom";
+                    self._userZoomed = true;
+                    self._applyPanOffset();
+                    self._saveViewState();
+                }
             };
 
             var onMouseUp = function (e) {
@@ -4128,7 +4237,9 @@
          */
         self._applyZoomValue = function (value) {
             self._userZoomed = true;
+            self._fitMode = "custom";
             self._fitPagePending = false;
+            self._fitWidthPending = false;
             self._zoom = Math.max(0.05, Math.min(4.0, value));
             self._applyZoom();
         };
@@ -4154,6 +4265,7 @@
                 rect.top + rect.height / 2
             );
             self._centerScroll();
+            self._saveViewState();
         };
 
         /**
@@ -4213,6 +4325,7 @@
             if (self._readingMode) {
                 self._scroll.scrollLeft += newRect.left - wantedLeft;
                 self._scroll.scrollTop += newRect.top - wantedTop;
+                self._saveViewState();
                 return;
             }
             // Transform moves the image with pan in the same direction:
@@ -4221,6 +4334,7 @@
             self._panX += wantedLeft - newRect.left;
             self._panY += wantedTop - newRect.top;
             self._applyPanOffset();
+            self._saveViewState();
         };
 
         /**
@@ -4242,16 +4356,7 @@
          * применяется только в режиме рендера.
          */
         self.resetZoom = function () {
-            if (!self._userZoomed) {
-                if (!self._img || !self._scroll) return;
-                self._zoom = self._computeFitPageZoom(
-                    self._scroll, self._img
-                );
-                self._fitPagePending = false;
-                self._applyZoom();
-                return;
-            }
-            self.setZoom(1.0);
+            self.fitWidth();
         };
 
         /**
@@ -4409,9 +4514,16 @@
             if (typeof ResizeObserver !== "function") return;
             if (self._resizeObserver) self._resizeObserver.disconnect();
             self._resizeObserver = new ResizeObserver(function () {
-                if (!self._img || !self._scroll || self._userZoomed) return;
-                self._zoom = self._computeFitPageZoom(self._scroll, self._img);
+                if (!self._img || !self._scroll) return;
+                if (self._fitMode === "width") {
+                    self._zoom = self._computeFitWidthZoom(self._scroll, self._img);
+                } else if (self._fitMode === "page") {
+                    self._zoom = self._computeFitPageZoom(self._scroll, self._img);
+                } else {
+                    return;
+                }
                 self._applyZoom();
+                self._saveViewState();
             });
             self._resizeObserver.observe(scroll);
         };
@@ -12486,10 +12598,6 @@ var API = "/api/documents/";
 
     function icon(name) {
         var paths = {
-            plus: '<path d="M12 4v16M4 12h16"/>',
-            minus: '<path d="M4 12h16"/>',
-            full: '<path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5"/>',
-            fullExit: '<path d="M9 3v6H3M15 3v6h6M21 15h-6v6M3 15h6v6"/>',
             gray: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
             overlay: '<rect x="3" y="4" width="11" height="14"/><rect x="9" y="2" width="11" height="14" opacity=".65"/>',
         };
@@ -12528,7 +12636,6 @@ var API = "/api/documents/";
         this._fitScale = 1;
         this._fitMode = "page";
         this._toolbar = null;
-        this._layouts = [];
         this.gray = false;
         this.overlay = false;
         this.overlayCompatible = null;
@@ -12553,29 +12660,13 @@ var API = "/api/documents/";
         this.root = document.createElement("div");
         this.root.className = "dwg-embed";
         this.root.innerHTML =
-            '<div class="dwg-embed__tools">' +
-            '<button type="button" data-tool="zoomin" title="Приблизить" aria-label="Приблизить">' + icon("plus") + "</button>" +
-            '<button type="button" data-tool="zoomout" title="Отдалить" aria-label="Отдалить">' + icon("minus") + "</button>" +
-            '<button type="button" data-tool="full" title="Полный экран" aria-label="Полный экран" aria-pressed="false">' + icon("full") + "</button>" +
-            '<button type="button" data-tool="gray" title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">' + icon("gray") + "</button>" +
-            '<button type="button" data-tool="overlay" title="Проверка совмещения DWG/PDF" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>' + icon("overlay") + "</button>" +
-            "</div>" +
             '<div class="dwg-embed__canvas-wrap"><canvas class="dwg-embed__canvas" tabindex="0" ' +
             'role="img" aria-label="Просмотр DWG. Стрелки — панорама, плюс и минус — масштаб."></canvas>' +
-            '<div class="dwg-embed__status" role="status"></div></div>' +
-            '<div class="dwg-embed__footer"><select class="dwg-embed__layout-select" aria-label="Лист DWG"></select></div>';
+            '<div class="dwg-embed__status" role="status"></div></div>';
         this.container.innerHTML = "";
         this.container.appendChild(this.root);
         this.canvas = this.root.querySelector(".dwg-embed__canvas");
         this.statusEl = this.root.querySelector(".dwg-embed__status");
-        this.footer = this.root.querySelector(".dwg-embed__layout-select");
-        this.footer.addEventListener("change", function () { self.setLayout(self.footer.value); });
-        var grayButton = this.root.querySelector('[data-tool="gray"]');
-        grayButton.addEventListener("click", function () { self.setGray(!self.gray); });
-        var overlayButton = this.root.querySelector('[data-tool="overlay"]');
-        if (overlayButton) overlayButton.addEventListener("click", function () {
-            if (self.overlayCompatible) self.setOverlay(!self.overlay);
-        });
         var slider = document.createElement("input");
         slider.type = "range"; slider.min = "0"; slider.max = "100"; slider.value = "50";
         slider.className = "dwg-embed__overlay-slider"; slider.hidden = true;
@@ -12600,6 +12691,7 @@ var API = "/api/documents/";
             self.view.ox = drag.ox + event.clientX - drag.x;
             self.view.oy = drag.oy + event.clientY - drag.y;
             self.userAdjusted = true;
+            self._fitMode = "custom";
             self.draw();
             self._notifyToolbar();
         });
@@ -12614,30 +12706,15 @@ var API = "/api/documents/";
             else if (event.key === "ArrowUp") { self.view.oy -= step; self.userAdjusted = true; self.draw(); }
             else if (event.key === "ArrowDown") { self.view.oy += step; self.userAdjusted = true; self.draw(); }
             else return;
+            if (event.key.indexOf("Arrow") === 0) self._fitMode = "custom";
             event.preventDefault();
             self._notifyToolbar();
-        });
-        this.root.querySelectorAll("[data-tool]").forEach(function (button) {
-            button.addEventListener("click", function () {
-                var tool = button.dataset.tool;
-                if (tool === "zoomin") self.zoom(1.2);
-                else if (tool === "zoomout") self.zoom(1 / 1.2);
-                else if (tool === "full") self.opts.onFullscreen && self.opts.onFullscreen();
-            });
         });
         this.resizeObserver = new ResizeObserver(function () {
             if (self.userAdjusted) self.draw();
             else self.fit();
         });
         this.resizeObserver.observe(this.root);
-        this._fullscreenListener = function (event) {
-            var detail = event.detail || {};
-            if (detail.fullscreen !== false && detail.docId &&
-                    detail.docId !== self.docId) return;
-            self._updateFullButton();
-        };
-        document.addEventListener("dds:fullscreen-change", this._fullscreenListener);
-        this._updateFullButton();
         this.ensure();
     };
 
@@ -12656,11 +12733,6 @@ var API = "/api/documents/";
 
     Preview.prototype.setOverlay = function (value) {
         this.overlay = !!value;
-        var button = this.root.querySelector('[data-tool="overlay"]');
-        if (button) {
-            button.classList.toggle("is-active", this.overlay);
-            button.setAttribute("aria-pressed", this.overlay ? "true" : "false");
-        }
         if (this.overlaySlider) this.overlaySlider.hidden = !this.overlay;
         if (this.overlay) this._pdf();
         this.draw();
@@ -12669,41 +12741,26 @@ var API = "/api/documents/";
 
     Preview.prototype._checkOverlay = function () {
         var self = this;
-        var button = this.root.querySelector('[data-tool="overlay"]');
         var precomputed = this.overlayResult;
         this.overlayCompatible = null;
         this.overlayCrop = null;
         this.overlayPage = null;
         this.overlayResult = null;
         if (!this.opts.pdfUrl) {
-            if (button) {
-                button.disabled = true;
-                button.title = "PDF недоступен";
-            }
+            this.overlayCompatible = false;
+            this._notifyToolbar();
             return;
         }
         if (precomputed && (!precomputed.layout || precomputed.layout === this.layout)) {
             this.overlayCompatible = !!precomputed.compatible;
             this.overlayCrop = this.overlayCompatible && precomputed.crop ? precomputed.crop : null;
             this.overlayPage = this.overlayCompatible && precomputed.page_rect ? precomputed.page_rect : null;
-            if (button) {
-                button.disabled = !this.overlayCompatible;
-                button.title = this.overlayCompatible
-                    ? "Наложение DWG/PDF"
-                    : "Совмещение недоступно: " + (precomputed.reason || "нет границы");
-            }
             if (this.overlayCompatible) self.fit(); else self.draw();
+            self._notifyToolbar();
             return;
         }
-        if (button) {
-            button.disabled = true;
-            button.title = "Проверка совмещения…";
-        }
         if (!this.opts.overlayCheck) {
-            if (button) {
-                button.disabled = true;
-                button.title = "Совмещение недоступно";
-            }
+            this._notifyToolbar();
             return;
         }
         this.overlayCheckPromise = this.opts.overlayCheck(this.layout).then(function (result) {
@@ -12718,22 +12775,20 @@ var API = "/api/documents/";
                 self.setLayout(result.layout);
                 return;
             }
-            if (button) {
-                button.disabled = !self.overlayCompatible;
-                button.title = self.overlayCompatible
-                    ? "Наложение DWG/PDF"
-                    : "Совмещение недоступно: " + ((result && result.reason) || "нет границы");
+            if (self.overlayCompatible) {
+                if (!self._suppressOverlayFit) self.fit();
+            } else {
+                self._suppressOverlayFit = false;
+                self.draw();
             }
-            if (self.overlayCompatible) self.fit(); else self.draw();
+            self._suppressOverlayFit = false;
+            self._notifyToolbar();
         }).catch(function () {
             if (self.destroyed) return;
             self.overlayCompatible = false;
             self.overlayCrop = null;
             self.overlayPage = null;
-            if (button) {
-                button.disabled = true;
-                button.title = "Совмещение недоступно";
-            }
+            self._suppressOverlayFit = false;
             self.draw();
             self._notifyToolbar();
         });
@@ -12741,37 +12796,14 @@ var API = "/api/documents/";
 
     Preview.prototype._restoreGray = function () {
         try { this.gray = window.localStorage.getItem(this._grayKey()) === "1"; } catch (e) { this.gray = false; }
-        this._updateGrayButton();
         this.draw();
-    };
-
-    Preview.prototype._updateGrayButton = function () {
-        var button = this.root && this.root.querySelector('[data-tool="gray"]');
-        if (!button) return;
-        button.classList.toggle("is-active", this.gray);
-        window.DdsControlState.setPressed(button, this.gray, {
-            onTitle: "Цветное изображение",
-            offTitle: "Серое изображение",
-        });
     };
 
     Preview.prototype.setGray = function (value) {
         this.gray = !!value;
         try { window.localStorage.setItem(this._grayKey(), this.gray ? "1" : "0"); } catch (e) { /* ignore */ }
-        this._updateGrayButton();
         this.draw();
         this._notifyToolbar();
-    };
-
-    Preview.prototype._updateFullButton = function () {
-        var button = this.root && this.root.querySelector('[data-tool="full"]');
-        if (!button) return;
-        var full = document.body.classList.contains("doc-fullscreen-active");
-        button.innerHTML = icon(full ? "fullExit" : "full");
-        window.DdsControlState.setPressed(button, full, {
-            onTitle: "Выйти из полного экрана",
-            offTitle: "Полный экран",
-        });
     };
 
     Preview.prototype.ensure = function () {
@@ -12782,8 +12814,6 @@ var API = "/api/documents/";
             if (self.destroyed) return null;
             self.meta = payload;
             self.layout = self.opts.layout || defaultLayout(payload);
-            self._fillLayouts(payload.layouts || []);
-            self.footer.value = self.layout;
             self._resetLayers(payload.layers || []);
             self.opts.onMeta && self.opts.onMeta(payload);
             return scene(self.docId, self.layout).then(function (payload) {
@@ -12793,7 +12823,7 @@ var API = "/api/documents/";
                 self._prepareColors();
                 self._initLayerOrder(payload);
                 self.publishLayers();
-                self.fit();
+                self.restoreViewState();
                 self.setStatus("");
                 self._checkOverlay();
                 self.opts.onScene && self.opts.onScene(payload);
@@ -12930,25 +12960,13 @@ var API = "/api/documents/";
         this.draw();
     };
 
-    Preview.prototype._fillLayouts = function (layouts) {
-        this._layouts = (layouts || []).map(function (layout) { return layout.name; });
-        if (!this.footer) return;
-        this.footer.innerHTML = "";
-        (layouts || []).forEach(function (layout) {
-            var option = document.createElement("option");
-            option.value = layout.name;
-            option.textContent = layout.name;
-            this.footer.appendChild(option);
-        }, this);
-    };
-
     Preview.prototype.setLayout = function (layout) {
         if (!layout || layout === this.layout) return;
         var self = this;
+        this._saveViewState();
         this.layout = layout;
         var request = (this._layoutRequest || 0) + 1;
         this._layoutRequest = request;
-        if (this.footer) this.footer.value = layout;
         this.setStatus("Загрузка листа…");
         scene(this.docId, layout).then(function (payload) {
             if (self.destroyed || self._layoutRequest !== request) return;
@@ -12956,7 +12974,7 @@ var API = "/api/documents/";
             if (window.DDSDwgSceneContract) window.DDSDwgSceneContract.assertScene(payload);
             self._prepareColors();
             self._initLayerOrder(payload);
-            self.fit();
+            self.restoreViewState();
             self.setStatus("");
             self._checkOverlay();
             self.publishLayers();
@@ -13060,8 +13078,78 @@ var API = "/api/documents/";
         return Math.round(this.view.scale / this._fitScale * 100);
     };
 
+    Preview.prototype.getViewState = function () {
+        return {
+            fitMode: this._fitMode,
+            zoomPercent: this.getZoomPercent(),
+            scale: this.view.scale,
+            ox: this.view.ox,
+            oy: this.view.oy,
+            fitScale: this._fitScale,
+            canvasW: this.canvas ? this.canvas.clientWidth : 0,
+            canvasH: this.canvas ? this.canvas.clientHeight : 0,
+            layout: this.layout,
+            gray: !!this.gray,
+            overlay: !!this.overlay
+        };
+    };
+
+    Preview.prototype._saveViewState = function () {
+        if (!window.DdsViewerState || !this.scene || !this.meta) return;
+        window.DdsViewerState.save(this.docId, "dwg", "", this.getViewState());
+    };
+
+    Preview.prototype.restoreViewState = function (saved) {
+        if (!this.scene) return;
+        if (saved === undefined || saved === null) {
+            saved = window.DdsViewerState
+                ? window.DdsViewerState.get(this.docId, "dwg", "") : null;
+        }
+        if (!saved) {
+            this._suppressOverlayFit = false;
+            this.fit();
+            return;
+        }
+        this._suppressOverlayFit = true;
+        var layoutChanged = saved.layout !== this.layout;
+        var sizeChanged = saved.canvasW !== (this.canvas && this.canvas.clientWidth) ||
+            saved.canvasH !== (this.canvas && this.canvas.clientHeight);
+        this.gray = !!saved.gray;
+        this.overlay = !!saved.overlay;
+        if (this.overlaySlider) this.overlaySlider.hidden = !this.overlay;
+        if (this.overlay) this._pdf();
+        if (saved.fitMode === "width") {
+            this.fitWidth();
+        } else if (saved.fitMode === "page" || saved.fitMode !== "custom") {
+            this.fit();
+        } else if (!layoutChanged && !sizeChanged &&
+            Number.isFinite(saved.scale) && Number.isFinite(saved.ox) &&
+            Number.isFinite(saved.oy)) {
+            this._fitMode = "custom";
+            this.view.scale = saved.scale;
+            this.view.ox = saved.ox;
+            this.view.oy = saved.oy;
+            this.userAdjusted = true;
+            this.draw();
+            this._notifyToolbar();
+        } else {
+            // A different layout/canvas: preserve zoom semantics and reset
+            // the arbitrary old pan by centring the new content.
+            var percent = Number(saved.zoomPercent) || 100;
+            this.fit();
+            var base = this._fitScale || this.view.scale;
+            this.view.scale = base * percent / 100;
+            this._fitMode = "custom";
+            this.userAdjusted = true;
+            this.draw();
+            this._notifyToolbar();
+        }
+        this._updateToolbar();
+    };
+
     Preview.prototype._notifyToolbar = function () {
         if (this._toolbar && this._toolbar.parentNode) this._updateToolbar();
+        this._saveViewState();
         document.dispatchEvent(new CustomEvent("dds:viewer-state", {
             detail: { docId: this.docId, mode: "dwg" }
         }));
@@ -13128,9 +13216,11 @@ var API = "/api/documents/";
             'title="Вся страница">Страница</button></div>' +
             '<div class="doc-viewer-tools" role="group" aria-label="DWG">' +
             '<button type="button" class="doc-nav-btn" data-dwg-toolbar="gray" ' +
-            'title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">Серый</button>' +
+            'title="Серое изображение" aria-label="Серое изображение" aria-pressed="false">' +
+            icon("gray") + "</button>" +
             '<button type="button" class="doc-nav-btn" data-dwg-toolbar="overlay" ' +
-            'title="Совмещение недоступно" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>Совмещение</button>' +
+            'title="Совмещение недоступно" aria-label="Наложение DWG/PDF" aria-pressed="false" disabled>' +
+            icon("overlay") + "</button>" +
             "</div>";
         host.appendChild(toolbar);
         this._toolbar = toolbar;
@@ -13419,9 +13509,6 @@ var API = "/api/documents/";
     Preview.prototype.destroy = function () {
         this.destroyed = true;
         if (this.resizeObserver) this.resizeObserver.disconnect();
-        if (this._fullscreenListener) {
-            document.removeEventListener("dds:fullscreen-change", this._fullscreenListener);
-        }
         if (this.loading && this.loading.abort) this.loading.abort();
         this.container.innerHTML = "";
         delete previews[this.docId];
@@ -13655,6 +13742,14 @@ var API = "/api/documents/";
         viewport.className = "native-office-pdf__viewport";
         var stage = document.createElement("div");
         stage.className = "native-office-pdf__stage";
+        var savedState = window.DdsViewerState
+            ? window.DdsViewerState.get(docId, "office") : null;
+        var currentPage = savedState && Number.isInteger(savedState.page)
+            ? Math.max(0, Math.min(pages.length - 1, savedState.page)) : 0;
+        var fitMode = savedState && savedState.fitMode ? savedState.fitMode : "width";
+        var zoom = savedState && Number.isFinite(savedState.zoom) ? savedState.zoom : 100;
+        var panX = savedState && Number.isFinite(savedState.panX) ? savedState.panX : 0;
+        var panY = savedState && Number.isFinite(savedState.panY) ? savedState.panY : 0;
         var images = [];
         pages.forEach(function (page, index) {
             var image = document.createElement("img");
@@ -13662,7 +13757,7 @@ var API = "/api/documents/";
             image.decoding = "async";
             image.alt = "Страница " + (Number(page.page) + 1);
             image.src = page.url;
-            image.hidden = index !== 0;
+            image.hidden = index !== currentPage;
             image.addEventListener("load", function () {
                 if (index === currentPage) applyWidth();
             });
@@ -13683,14 +13778,27 @@ var API = "/api/documents/";
         document.dispatchEvent(new CustomEvent("dds:native-page-count", {
             detail: { docId: docId, pageCount: totalPages }
         }));
-        var currentPage = 0;
-        var fitMode = "width";
-        var zoom = 100;
         var resolutionTimer = null;
         var pageInput = toolbar.querySelector(".native-office-pdf__page-input");
         var pageTotal = toolbar.querySelector("[data-office-page-total]");
         var zoomValue = toolbar.querySelector("[data-office-zoom-value]");
         pageTotal.textContent = String(pages.length);
+        pageInput.value = String(currentPage + 1);
+
+        function applyPan() {
+            stage.style.transform = "translate(" + panX + "px, " + panY + "px)";
+        }
+
+        function saveState() {
+            if (!window.DdsViewerState) return;
+            window.DdsViewerState.save(docId, "office", undefined, {
+                fitMode: fitMode,
+                zoom: zoom,
+                panX: panX,
+                panY: panY,
+                page: currentPage
+            });
+        }
 
         function applyWidth() {
             var image = images[currentPage];
@@ -13734,16 +13842,29 @@ var API = "/api/documents/";
         }
 
         function showPage(index) {
-            currentPage = Math.max(0, Math.min(pages.length - 1, index));
+            var nextIndex = Math.max(0, Math.min(pages.length - 1, index));
+            if (nextIndex !== currentPage) {
+                panX = 0;
+                panY = 0;
+                applyPan();
+            }
+            currentPage = nextIndex;
             images.forEach(function (image, offset) { image.hidden = offset !== currentPage; });
             pageInput.value = String(currentPage + 1);
-            window.requestAnimationFrame(applyWidth);
+            window.requestAnimationFrame(function () {
+                applyWidth();
+                saveState();
+            });
         }
 
         function setFit(mode) {
             fitMode = mode;
-            zoom = mode === "custom" ? zoom : 100;
+            zoom = 100;
+            panX = 0;
+            panY = 0;
+            applyPan();
             applyWidth();
+            saveState();
         }
 
         toolbar.querySelector('[data-office-page="first"]').addEventListener("click", function () {
@@ -13765,11 +13886,13 @@ var API = "/api/documents/";
             fitMode = "custom";
             zoom = Math.max(25, zoom - 10);
             applyWidth();
+            saveState();
         });
         toolbar.querySelector('[data-office-zoom="in"]').addEventListener("click", function () {
             fitMode = "custom";
             zoom = Math.min(400, zoom + 10);
             applyWidth();
+            saveState();
         });
         toolbar.querySelector('[data-office-zoom="reset"]').addEventListener("click", function () {
             setFit("width");
@@ -13784,17 +13907,17 @@ var API = "/api/documents/";
         function setZoomAt(percent, clientX, clientY) {
             var image = images[currentPage];
             if (!image) return;
-            var oldWidth = image.clientWidth || image.naturalWidth || 1;
+            var oldRect = image.getBoundingClientRect();
+            var anchorX = oldRect.width > 0 ? (clientX - oldRect.left) / oldRect.width : 0.5;
+            var anchorY = oldRect.height > 0 ? (clientY - oldRect.top) / oldRect.height : 0.5;
             fitMode = "custom";
             zoom = Math.max(25, Math.min(400, percent));
             applyWidth();
-            var newWidth = image.clientWidth || oldWidth;
-            var ratio = newWidth / oldWidth;
-            var rect = viewport.getBoundingClientRect();
-            var px = clientX - rect.left;
-            var py = clientY - rect.top;
-            viewport.scrollLeft = (viewport.scrollLeft + px) * ratio - px;
-            viewport.scrollTop = (viewport.scrollTop + py) * ratio - py;
+            var newRect = image.getBoundingClientRect();
+            panX += clientX - (newRect.left + anchorX * newRect.width);
+            panY += clientY - (newRect.top + anchorY * newRect.height);
+            applyPan();
+            saveState();
         }
 
         viewport.tabIndex = 0;
@@ -13807,20 +13930,23 @@ var API = "/api/documents/";
         viewport.addEventListener("pointerdown", function (event) {
             if (event.button !== 0) return;
             viewport.focus();
-            pan = { x: event.clientX, y: event.clientY,
-                left: viewport.scrollLeft, top: viewport.scrollTop };
+            pan = { x: event.clientX, y: event.clientY, panX: panX, panY: panY };
             viewport.classList.add("is-panning");
             if (viewport.setPointerCapture) viewport.setPointerCapture(event.pointerId);
             event.preventDefault();
         });
         viewport.addEventListener("pointermove", function (event) {
             if (!pan) return;
-            viewport.scrollLeft = pan.left - (event.clientX - pan.x);
-            viewport.scrollTop = pan.top - (event.clientY - pan.y);
+            panX = pan.panX + (event.clientX - pan.x);
+            panY = pan.panY + (event.clientY - pan.y);
+            fitMode = "custom";
+            applyPan();
         });
         function endPan() {
+            if (!pan) return;
             pan = null;
             viewport.classList.remove("is-panning");
+            saveState();
         }
         viewport.addEventListener("pointerup", endPan);
         viewport.addEventListener("pointercancel", endPan);
@@ -13835,13 +13961,25 @@ var API = "/api/documents/";
             } else if (event.key === "0") {
                 setFit("width");
             } else if (event.key === "ArrowLeft") {
-                viewport.scrollLeft -= step;
+                panX -= step;
+                fitMode = "custom";
+                applyPan();
+                saveState();
             } else if (event.key === "ArrowRight") {
-                viewport.scrollLeft += step;
+                panX += step;
+                fitMode = "custom";
+                applyPan();
+                saveState();
             } else if (event.key === "ArrowUp") {
-                viewport.scrollTop -= step;
+                panY -= step;
+                fitMode = "custom";
+                applyPan();
+                saveState();
             } else if (event.key === "ArrowDown") {
-                viewport.scrollTop += step;
+                panY += step;
+                fitMode = "custom";
+                applyPan();
+                saveState();
             } else if (event.key === "PageUp") {
                 showPage(currentPage - 1);
             } else if (event.key === "PageDown") {
@@ -13856,13 +13994,16 @@ var API = "/api/documents/";
             event.preventDefault();
         });
         if (window.ResizeObserver) {
-            var observer = new ResizeObserver(function () { applyWidth(); });
+            var observer = new ResizeObserver(function () {
+                if (fitMode === "custom") return;
+                applyWidth();
+            });
             observer.observe(viewport);
             viewer._officeResizeObserver = observer;
         }
-        // Fit width is the initial view, matching LibreOffice's page view.
-        setFit("width");
-        window.requestAnimationFrame(applyWidth);
+        applyPan();
+        applyWidth();
+        saveState();
         (payload.warnings || []).forEach(function (warning) {
             showNotice(container, String(warning));
         });
@@ -17841,8 +17982,7 @@ var API = "/api/documents/";
                     updateRail(docId, layersFromMeta(meta), "ready");
                     if (getMode(docId) === "dwg") renderDwgToolbar(docId);
                 },
-                onScene: function () { setDwgAvailable(docId, true); },
-                onFullscreen: function () { toggleFullscreen(docId); }
+                onScene: function () { setDwgAvailable(docId, true); }
             });
         controllers[docId] = preview;
         return preview;
@@ -17879,11 +18019,11 @@ var API = "/api/documents/";
         var preview = controllers[docId];
         if (preview) {
             if (!preview.scene) preview.ensure();
-            // Layer/solo/focus events call activateDwg too. Only fit when
-            // actually entering DWG, not on every layer visibility change.
+            // Layer/solo/focus events call activateDwg too. Restore the
+            // saved view only when entering the mode, not on layer updates.
             if (!wasActive) {
                 window.requestAnimationFrame(function () {
-                    if (preview.scene) preview.fit();
+                    if (preview.scene) preview.restoreViewState();
                 });
             }
         }
@@ -17937,14 +18077,6 @@ var API = "/api/documents/";
         if (!preview || !preview.meta) return;
         preview._resetLayers(preview.meta.layers || []);
         preview.draw();
-    }
-
-    function toggleFullscreen(docId) {
-        if (!app()) return;
-        if (typeof app().enterFullscreen !== "function") return;
-        var isFull = document.body.classList.contains("doc-fullscreen-active");
-        if (isFull && app().exitFullscreen) app().exitFullscreen();
-        else app().enterFullscreen(docId);
     }
 
     function ensurePrefetch(docId, opts) {
@@ -18116,10 +18248,10 @@ var API = "/api/documents/";
         ensurePrefetch: ensurePrefetch,
         ensureCompatibility: ensureCompatibility,
         getCompatibility: getCompatibility,
-        toggleFullscreen: toggleFullscreen,
         getRailState: getRailState,
         updateRail: updateRail,
         destroy: function (docId) {
+            if (window.DdsViewerState) window.DdsViewerState.clearDocument(docId);
             if (window.DdsDwgPreview) window.DdsDwgPreview.destroy(docId);
             if (window.DdsDocumentRail) window.DdsDocumentRail.clearState(docId);
             delete controllers[docId];

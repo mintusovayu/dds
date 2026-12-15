@@ -670,8 +670,11 @@
             _docId: docId,
             _blobUrl: null,
             _zoom: 1.0,
+            _fitMode: "width",
             _fitPagePending: false,
+            _fitWidthPending: false,
             _userZoomed: false,
+            _page: null,
             _readingMode: false,
             _container: null,
             _wrapper: null,
@@ -695,6 +698,18 @@
             return self._zoom;
         };
 
+        self._saveViewState = function () {
+            if (!window.DdsViewerState || self._page === null) return;
+            window.DdsViewerState.save(docId, "pdf", "", {
+                fitMode: self._fitMode,
+                zoom: self._zoom,
+                panX: self._panX,
+                panY: self._panY,
+                page: self._page,
+                readingMode: self._readingMode
+            });
+        };
+
         self.setZoomChangeHandler = function (handler) {
             self._onZoomChange = typeof handler === "function" ? handler : null;
             self._notifyZoom();
@@ -714,7 +729,9 @@
             if (!self._img || !self._scroll) return;
             var next = self._computeFitWidthZoom(self._scroll, self._img);
             self._userZoomed = true;
+            self._fitMode = "width";
             self._fitPagePending = false;
+            self._fitWidthPending = false;
             self._zoom = next;
             // Fit-width overrides any previous pan/scroll state: the page
             // must start at the left content edge and end at the right one.
@@ -724,17 +741,21 @@
             self._scroll.scrollLeft = 0;
             self._scroll.scrollTop = 0;
             self._applyZoom();
+            self._saveViewState();
         };
 
         self.fitPage = function () {
             if (!self._img || !self._scroll) return;
             self._userZoomed = true;
+            self._fitMode = "page";
             self._fitPagePending = false;
+            self._fitWidthPending = false;
             self._zoom = self._computeFitPageZoom(self._scroll, self._img);
             self._panX = 0;
             self._panY = 0;
             self._applyPanOffset();
             self._applyZoom();
+            self._saveViewState();
         };
 
         /**
@@ -904,14 +925,27 @@
             var record = window.DDSApp && window.DDSApp.getDocumentRecord
                 ? window.DDSApp.getDocumentRecord(docId) : null;
             self._readingMode = !!(record && record.readingMode);
-            self._panX = 0;
-            self._panY = 0;
-            // При смене страницы без ручного zoom — сбросить zoom
-            // и запланировать пересчёт fit-page для новой страницы.
-            if (!self._userZoomed) {
-                self._zoom = 1.0;
-                self._fitPagePending = true;
+            var saved = window.DdsViewerState
+                ? window.DdsViewerState.get(docId, "pdf", "") : null;
+            var samePage = !!(saved && saved.page === pageNumber);
+            self._fitMode = saved && saved.fitMode ? saved.fitMode : "width";
+            if (samePage) {
+                self._zoom = Number.isFinite(saved.zoom) ? saved.zoom : self._zoom;
+                self._panX = Number.isFinite(saved.panX) ? saved.panX : 0;
+                self._panY = Number.isFinite(saved.panY) ? saved.panY : 0;
+            } else {
+                self._panX = 0;
+                self._panY = 0;
+                if (saved && saved.fitMode === "custom" && Number.isFinite(saved.zoom)) {
+                    self._zoom = saved.zoom;
+                } else {
+                    self._zoom = 1.0;
+                }
             }
+            self._page = pageNumber;
+            self._userZoomed = self._fitMode === "custom";
+            self._fitWidthPending = self._fitMode === "width";
+            self._fitPagePending = self._fitMode === "page";
 
             self._releaseBlob();
 
@@ -988,12 +1022,21 @@
 
                     // Планирование fit-page.
                     var applyInitialZoomOnce = function () {
-                        if (self._userZoomed) return;
-                        if (!self._fitPagePending) return;
                         if (img.naturalWidth <= 0) return;
-                        self._zoom = self._computeFitPageZoom(scroll, img);
-                        self._fitPagePending = false;
+                        if (self._fitMode === "width" && self._fitWidthPending) {
+                            self._zoom = self._computeFitWidthZoom(scroll, img);
+                            self._fitWidthPending = false;
+                        } else if (self._fitMode === "page" && self._fitPagePending) {
+                            self._zoom = self._computeFitPageZoom(scroll, img);
+                            self._fitPagePending = false;
+                        } else if (self._fitMode === "custom") {
+                            self._userZoomed = true;
+                        } else {
+                            return;
+                        }
+                        self._applyPanOffset();
                         self._applyZoom();
+                        self._saveViewState();
                     };
 
                     if (img.complete && img.naturalWidth > 0) {
@@ -1243,7 +1286,12 @@
                     self._panX = self._panStartX + dx;
                     self._panY = self._panStartY + dy;
                 }
-                if (!self._readingMode) self._applyPanOffset();
+                if (!self._readingMode) {
+                    self._fitMode = "custom";
+                    self._userZoomed = true;
+                    self._applyPanOffset();
+                    self._saveViewState();
+                }
             };
 
             var onMouseUp = function (e) {
@@ -1422,7 +1470,9 @@
          */
         self._applyZoomValue = function (value) {
             self._userZoomed = true;
+            self._fitMode = "custom";
             self._fitPagePending = false;
+            self._fitWidthPending = false;
             self._zoom = Math.max(0.05, Math.min(4.0, value));
             self._applyZoom();
         };
@@ -1448,6 +1498,7 @@
                 rect.top + rect.height / 2
             );
             self._centerScroll();
+            self._saveViewState();
         };
 
         /**
@@ -1507,6 +1558,7 @@
             if (self._readingMode) {
                 self._scroll.scrollLeft += newRect.left - wantedLeft;
                 self._scroll.scrollTop += newRect.top - wantedTop;
+                self._saveViewState();
                 return;
             }
             // Transform moves the image with pan in the same direction:
@@ -1515,6 +1567,7 @@
             self._panX += wantedLeft - newRect.left;
             self._panY += wantedTop - newRect.top;
             self._applyPanOffset();
+            self._saveViewState();
         };
 
         /**
@@ -1536,16 +1589,7 @@
          * применяется только в режиме рендера.
          */
         self.resetZoom = function () {
-            if (!self._userZoomed) {
-                if (!self._img || !self._scroll) return;
-                self._zoom = self._computeFitPageZoom(
-                    self._scroll, self._img
-                );
-                self._fitPagePending = false;
-                self._applyZoom();
-                return;
-            }
-            self.setZoom(1.0);
+            self.fitWidth();
         };
 
         /**
@@ -1703,9 +1747,16 @@
             if (typeof ResizeObserver !== "function") return;
             if (self._resizeObserver) self._resizeObserver.disconnect();
             self._resizeObserver = new ResizeObserver(function () {
-                if (!self._img || !self._scroll || self._userZoomed) return;
-                self._zoom = self._computeFitPageZoom(self._scroll, self._img);
+                if (!self._img || !self._scroll) return;
+                if (self._fitMode === "width") {
+                    self._zoom = self._computeFitWidthZoom(self._scroll, self._img);
+                } else if (self._fitMode === "page") {
+                    self._zoom = self._computeFitPageZoom(self._scroll, self._img);
+                } else {
+                    return;
+                }
                 self._applyZoom();
+                self._saveViewState();
             });
             self._resizeObserver.observe(scroll);
         };

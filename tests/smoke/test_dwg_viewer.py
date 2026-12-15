@@ -1865,8 +1865,8 @@ def test_embedded_dwg_unified_toolbar_preserves_tools(admin_page: Page) -> None:
     admin_page.wait_for_timeout(300)
     assert layout.input_value() == "Alt"
     assert admin_page.evaluate("id => window.DdsDwgPreview.get(id).layout", doc_id) == "Alt"
-    assert admin_page.locator(".dwg-embed__tools").is_visible() is False
-    assert admin_page.locator(".dwg-embed__footer").is_visible() is False
+    assert admin_page.locator(".dwg-embed__tools").count() == 0
+    assert admin_page.locator(".dwg-embed__footer").count() == 0
     assert admin_page.locator(f"#doc-page-fullscreen-{doc_id}").is_visible()
 
     zoom_label = toolbar.locator("[data-dwg-zoom-label]")
@@ -1885,6 +1885,8 @@ def test_embedded_dwg_unified_toolbar_preserves_tools(admin_page: Page) -> None:
     assert toolbar.locator('[data-dwg-action="fit-page"]').get_attribute("aria-pressed") == "true"
 
     gray = toolbar.locator('[data-dwg-toolbar="gray"]')
+    assert gray.inner_text().strip() == ""
+    assert gray.locator("svg").count() == 1
     assert gray.get_attribute("aria-pressed") == "false"
     gray.click()
     admin_page.wait_for_timeout(100)
@@ -1894,6 +1896,8 @@ def test_embedded_dwg_unified_toolbar_preserves_tools(admin_page: Page) -> None:
     assert gray.get_attribute("aria-pressed") == "false"
     overlay = toolbar.locator('[data-dwg-toolbar="overlay"]')
     assert overlay.count() == 1
+    assert overlay.inner_text().strip() == ""
+    assert overlay.locator("svg").count() == 1
     assert overlay.get_attribute("aria-label") == "Наложение DWG/PDF"
     assert admin_page.locator("[data-layer='0']").count() == 1
 
@@ -1924,6 +1928,24 @@ def test_embedded_dwg_unified_toolbar_preserves_tools(admin_page: Page) -> None:
         doc_id,
     )
     assert panned["ox"] != zoomed["ox"] or panned["oy"] != zoomed["oy"]
+    zoom_before_layout = admin_page.evaluate(
+        "id => window.DdsDwgPreview.get(id).getZoomPercent()", doc_id
+    )
+    admin_page.locator(".doc-nav select[data-dwg-layout]").select_option("Model")
+    admin_page.wait_for_timeout(350)
+    layout_state = admin_page.evaluate(
+        """id => {
+            const p = window.DdsDwgPreview.get(id);
+            return {layout: p.layout, zoom: p.getZoomPercent(), fitMode: p._fitMode,
+                    ox: p.view.ox, oy: p.view.oy,
+                    state: window.DdsViewerState.get(id, 'dwg', '')};
+        }""",
+        doc_id,
+    )
+    assert layout_state["layout"] == "Model", layout_state
+    assert layout_state["fitMode"] == "custom", layout_state
+    assert abs(layout_state["zoom"] - zoom_before_layout) < 0.01, layout_state
+    assert layout_state["ox"] != panned["ox"] or layout_state["oy"] != panned["oy"], layout_state
     admin_page.evaluate(f"window.DdsWorkspace.destroy('{doc_id}')")
 
 
@@ -2158,7 +2180,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     assert admin_page.locator("[data-view-mode='dwg']").count() == 0
     assert admin_page.locator("[data-view-mode='native'].active").count() == 1
     assert admin_page.locator("[data-view-mode='native']").inner_text() == "DWG"
-    assert admin_page.locator('.dwg-embed__tools [title="3D shaded view"]').count() == 0
+    assert admin_page.locator('[title="3D shaded view"]').count() == 0
     assert admin_page.locator("[data-reset-layers]").count() == 0
     assert admin_page.locator("[data-all-layers]").inner_text().strip() == ""
     assert admin_page.locator(".doc-rail__title").count() == 0
@@ -2261,7 +2283,7 @@ def test_dwg_workspace_rail_solo_and_inline_mode(admin_page: Page) -> None:
     assert admin_page.locator(".dwg-embed [data-tool='pan']").count() == 0
     assert admin_page.locator(".dwg-embed [data-tool='fit']").count() == 0
     assert admin_page.locator(".dwg-embed [data-tool='layers']").count() == 0
-    assert admin_page.locator(".dwg-embed [data-tool='full']").is_visible() is False
+    assert admin_page.locator(".dwg-embed [data-tool='full']").count() == 0
 
     # Gray/color and overlay are stateful controls in the shared toolbar.
     gray_button = admin_page.locator('.doc-nav [data-dwg-toolbar="gray"]')
@@ -2312,7 +2334,7 @@ def test_toolbar_switches_between_pdf_and_dwg(admin_page: Page) -> None:
                     "doc_id": doc_id,
                     "file_path": "TDM/doc.pdf",
                     "file_size": 1000,
-                    "page_count": 1,
+                    "page_count": 2,
                     "last_modified": "",
                 }
             ),
@@ -2375,29 +2397,96 @@ def test_toolbar_switches_between_pdf_and_dwg(admin_page: Page) -> None:
         f"**/api/documents/{doc_id}/pages/0/render*",
         lambda r: r.fulfill(status=200, content_type="image/png", body=png),
     )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/pages/1/render*",
+        lambda r: r.fulfill(status=200, content_type="image/png", body=png),
+    )
     admin_page.evaluate(
         "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'render'})",
         [doc_id, "doc.pdf"],
     )
     admin_page.wait_for_selector(f"#doc-page-input-{doc_id}", timeout=10000)
+    admin_page.wait_for_selector(".page-render-container img", timeout=10000)
     assert admin_page.locator(".doc-nav-checks").is_visible()
+
+    # Build a non-default PDF state, then verify it survives both switches.
+    admin_page.locator('.doc-nav [data-doc-zoom="in"]').click()
+    admin_page.wait_for_timeout(200)
+    pdf_box = admin_page.locator(".page-render-container").bounding_box()
+    assert pdf_box is not None
+    admin_page.mouse.move(pdf_box["x"] + 160, pdf_box["y"] + 120)
+    admin_page.mouse.down()
+    admin_page.mouse.move(pdf_box["x"] + 120, pdf_box["y"] + 85, steps=4)
+    admin_page.mouse.up()
+    admin_page.wait_for_timeout(200)
+    pdf_state = admin_page.evaluate("id => window.DdsViewerState.get(id, 'pdf', '')", doc_id)
+    assert pdf_state and pdf_state["fitMode"] == "custom", pdf_state
+    assert pdf_state["panX"] or pdf_state["panY"], pdf_state
 
     admin_page.wait_for_selector("[data-view-mode='native']:not([hidden])", timeout=10000)
     admin_page.locator("[data-view-mode='native']").click()
-    admin_page.wait_for_timeout(2500)
-    print(
-        "STATE",
-        admin_page.evaluate(
-            """() => { const p=window.DdsDwgPreview.get('dwg-toolbar-switch'); return {mode: window.ViewModeManager.getMode('dwg-toolbar-switch'), preview: !!p, meta: !!(p&&p.meta), scene: !!(p&&p.scene), host: document.getElementById('doc-nav-dwg-toolbar-switch')?.innerHTML.slice(0,160), disp: getComputedStyle(document.querySelector('.doc-nav')).display}; }"""
-        ),
-    )
     admin_page.wait_for_selector(".doc-nav select[data-dwg-layout]", timeout=10000)
     assert admin_page.locator(".doc-nav-checks").is_visible() is False
+    admin_page.locator('.doc-nav [data-dwg-action="zoom-in"]').click()
+    admin_page.wait_for_timeout(150)
+    dwg_box = admin_page.locator(".dwg-embed__canvas").bounding_box()
+    assert dwg_box is not None
+    admin_page.mouse.move(dwg_box["x"] + 180, dwg_box["y"] + 150)
+    admin_page.mouse.down()
+    admin_page.mouse.move(dwg_box["x"] + 145, dwg_box["y"] + 120, steps=4)
+    admin_page.mouse.up()
+    admin_page.wait_for_timeout(150)
+    dwg_state = admin_page.evaluate("id => window.DdsViewerState.get(id, 'dwg', '')", doc_id)
+    assert dwg_state and dwg_state["fitMode"] == "custom", dwg_state
 
     admin_page.locator("[data-view-mode='render']").click()
     admin_page.wait_for_selector(f"#doc-page-input-{doc_id}", timeout=10000)
+    admin_page.wait_for_timeout(500)
+    restored = admin_page.evaluate(
+        """id => {
+            const r = window.DDSApp.getDocumentRecord(id).renderer;
+            return {
+                state: window.DdsViewerState.get(id, 'pdf', ''),
+                zoom: r ? r.getZoom() : null,
+                pos: r ? [r._panX, r._panY] : null,
+                fit: r ? r._fitMode : null,
+            };
+        }""",
+        doc_id,
+    )
+    assert restored["state"] == pdf_state, restored
+    assert restored["fit"] == "custom", restored
+    assert restored["zoom"] > 1.0, restored
+    assert restored["pos"] == [pdf_state["panX"], pdf_state["panY"]], restored
     assert admin_page.locator(".doc-nav-checks").is_visible()
     assert admin_page.locator(".doc-nav select[data-dwg-layout]").count() == 0
+
+    admin_page.locator("[data-view-mode='native']").click()
+    admin_page.wait_for_selector(".doc-nav select[data-dwg-layout]", timeout=10000)
+    restored_dwg = admin_page.evaluate(
+        """id => {
+            const p = window.DdsDwgPreview.get(id);
+            return {state: window.DdsViewerState.get(id, 'dwg', ''),
+                    view: p ? {scale:p.view.scale, ox:p.view.ox, oy:p.view.oy} : null};
+        }""",
+        doc_id,
+    )
+    assert restored_dwg["state"] == dwg_state, restored_dwg
+    assert restored_dwg["view"]["scale"] == dwg_state["scale"], restored_dwg
+    assert restored_dwg["view"]["ox"] == dwg_state["ox"], restored_dwg
+    assert restored_dwg["view"]["oy"] == dwg_state["oy"], restored_dwg
+
+    # Returning to PDF and changing page preserves the fit/zoom but resets pan.
+    admin_page.locator("[data-view-mode='render']").click()
+    admin_page.wait_for_selector(".page-render-container img", timeout=10000)
+    admin_page.locator(f"#doc-page-input-{doc_id}").fill("2")
+    admin_page.locator(f"#doc-page-input-{doc_id}").press("Enter")
+    admin_page.wait_for_timeout(400)
+    page_state = admin_page.evaluate("id => window.DdsViewerState.get(id, 'pdf', '')", doc_id)
+    assert page_state["page"] == 1, page_state
+    assert page_state["panX"] == 0 and page_state["panY"] == 0, page_state
+    assert page_state["fitMode"] == pdf_state["fitMode"], page_state
+    assert abs(page_state["zoom"] - pdf_state["zoom"]) < 0.001, page_state
 
 
 def test_document_card_prefetches_layers_and_switches_from_layer(admin_page: Page) -> None:
@@ -3210,6 +3299,19 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
             ),
         ),
     )
+    admin_page.route(
+        f"**/api/documents/{doc_id}/pages/0/render*",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="image/png",
+            body=(
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
+                b"\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+                b"\x00\x00\x00\rIDATx\x9cc\xf8\xcf\xc0\xf0\x1f\x00\x05\x00"
+                b"\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82"
+            ),
+        ),
+    )
     admin_page.evaluate(
         "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'render'})",
         [doc_id, "archive.pdf"],
@@ -3281,7 +3383,16 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
         "image => image.style.width"
     )
     assert wheel_width != after_width
-    before_scroll = viewport.evaluate("element => [element.scrollLeft, element.scrollTop]")
+    pan_style = admin_page.evaluate(
+        """() => {
+            const v = document.querySelector('.native-office-pdf__viewport');
+            const s = document.querySelector('.native-office-pdf__stage');
+            return {overflow: getComputedStyle(v).overflow,
+                    transform: s ? s.style.transform : ''};
+        }"""
+    )
+    assert pan_style["overflow"] == "hidden"
+    before_transform = pan_style["transform"]
     admin_page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
     admin_page.mouse.down()
     admin_page.mouse.move(
@@ -3291,8 +3402,49 @@ def test_native_archive_entry_uses_libreoffice_pdf(admin_page: Page) -> None:
     )
     admin_page.mouse.up()
     admin_page.wait_for_timeout(150)
-    after_scroll = viewport.evaluate("element => [element.scrollLeft, element.scrollTop]")
-    assert after_scroll != before_scroll
+    after_transform = admin_page.locator(".native-office-pdf__stage").evaluate(
+        "stage => stage.style.transform"
+    )
+    assert after_transform != before_transform
+    office_state = admin_page.evaluate("id => window.DdsViewerState.get(id, 'office')", doc_id)
+    assert office_state and office_state["fitMode"] == "custom", office_state
+    assert office_state["page"] == 1, office_state
+
+    # Office state survives a round-trip through the PDF mode.
+    admin_page.locator("[data-view-mode='render']").click()
+    admin_page.wait_for_selector(f"#doc-page-input-{doc_id}", timeout=10000)
+    admin_page.locator("[data-view-mode='native']").click()
+    admin_page.wait_for_selector(".native-office-pdf__page:not([hidden])", timeout=10000)
+    admin_page.wait_for_timeout(400)
+    restored_office = admin_page.evaluate(
+        """id => ({
+            state: window.DdsViewerState.get(id, 'office'),
+            page: document.querySelector('.native-office-pdf__page-input')?.value,
+            transform: document.querySelector('.native-office-pdf__stage')?.style.transform,
+        })""",
+        doc_id,
+    )
+    assert restored_office["state"] == office_state, restored_office
+    assert restored_office["page"] == "2", restored_office
+    transform_values = [
+        float(part)
+        for part in restored_office["transform"]
+        .replace("translate(", "")
+        .replace(")", "")
+        .replace("px", "")
+        .split(",")
+    ]
+    assert abs(transform_values[0] - office_state["panX"]) < 0.01, restored_office
+    assert abs(transform_values[1] - office_state["panY"]) < 0.01, restored_office
+
+    # Page change keeps fit/zoom and resets pan.
+    admin_page.locator("[data-office-page='next']").click()
+    admin_page.wait_for_timeout(250)
+    page_state = admin_page.evaluate("id => window.DdsViewerState.get(id, 'office')", doc_id)
+    assert page_state["page"] == 2, page_state
+    assert page_state["panX"] == 0 and page_state["panY"] == 0, page_state
+    assert abs(page_state["zoom"] - office_state["zoom"]) < 0.01, page_state
+    assert page_state["fitMode"] == office_state["fitMode"], page_state
 
 
 def test_native_doc_preview_has_no_download_chrome(admin_page: Page) -> None:
@@ -3475,7 +3627,12 @@ def test_overlay_button_is_disabled_without_pdf(admin_page: Page) -> None:
             const preview = window.DdsDwgPreview.mount(
                 host, 'overlay-no-pdf', 'no-pdf.dwg', {}
             );
-            const button = host.querySelector('[data-tool="overlay"]');
+            preview.meta = {layouts: []};
+            const nav = document.createElement('div');
+            nav.className = 'doc-nav';
+            host.appendChild(nav);
+            preview.renderToolbar(nav);
+            const button = nav.querySelector('[data-dwg-toolbar="overlay"]');
             const result = {
                 exists: !!button,
                 disabled: button ? button.disabled : false,

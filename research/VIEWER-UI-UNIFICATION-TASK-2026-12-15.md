@@ -462,3 +462,27 @@ Ctrl+колесо = zoom; это должно быть явно отражено
 - Office PDF direct/archive: toolbar host, page nav, zoom/fit/reset,
   wheel/pan, header page count, high-DPI request, одна страница;
 - static guardrails: `tests/test_dwg_viewer_surface_contract.py`.
+
+## 15. Доработка 1.4.55: единое состояние, free-pan и dead-code аудит
+
+По результатам пользовательского тестирования 1.4.54:
+
+- введён `DdsViewerState` (`dds_web/static/js/viewer_state.js`) — tab-scoped
+  состояние PDF/DWG/Office, ключ «документ + режим + выбранный Office-контент»;
+- PDF: режим возврата больше не сбрасывает pan/zoom, initial default —
+  fit-width; page change сохраняет fit/zoom и сбрасывает pan;
+- DWG: mode switch восстанавливает zoom/fit/pan/layout, layout change
+  сохраняет zoom и центрирует новый лист; `Серый`/`Совмещение` снова
+  icon-only;
+- Office PDF: нативный scrollbar заменён transform free-pan, добавлены
+  wheel zoom вокруг курсора, drag-pan, keyboard и восстановление состояния;
+- dead-code аудит: удалены скрытый `.dwg-embed__tools`/footer, старые
+  обработчики full/gray/overlay, `_updateFullButton`, `_fullscreenListener`,
+  `onFullscreen`, `toggleFullscreen`, `_fillLayouts/_layouts`, старые
+  native-toolbar CSS-селекторы и неиспользуемые части `DdsViewerState`.
+  Полноэкранный `DwgViewer`/3D backend не удалялись.
+
+Обязательные контракты: `ui_optimization` (`viewer-state-roundtrip`,
+`viewer-free-pan`), `documents_preview` (`viewer-state-scope`),
+`dwg_viewer` (`embedded-view-state`, `embedded-toolbar-icons`),
+`ui_experience` (`stateful-icon-contract`).

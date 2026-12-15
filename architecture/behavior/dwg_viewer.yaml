@@ -98,6 +98,18 @@ invariants:
   tests:
   - tests/smoke/test_dwg_viewer.py
   - tests/test_dwg_viewer_surface_contract.py
+- id: embedded-view-state
+  statement: embedded DWG restores zoom, fit mode, pan and layout after a mode switch; changing a layout keeps zoom and resets pan
+  enforcement: viewer_state_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
+- id: embedded-toolbar-icons
+  statement: embedded DWG gray and overlay controls are icon-only, stateful and keep accessible labels
+  enforcement: viewer_icon_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: viewer-controls-parity
   statement: DWG uses the shared toolbar host for zoom, fit, layout and mode tools while preserving layers and fullscreen tools
   enforcement: viewer_toolbar_contract

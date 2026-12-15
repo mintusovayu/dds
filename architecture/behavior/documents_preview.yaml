@@ -84,8 +84,14 @@ invariants:
   tests:
   - tests/smoke/test_dwg_viewer.py
   - tests/test_dwg_viewer_surface_contract.py
+- id: viewer-state-scope
+  statement: viewer state is tab-scoped, keyed by document, mode and selected Office content; mode switch restores the view, page change keeps fit/zoom and resets pan, and new Office content starts fit-width
+  enforcement: viewer_state_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: office-pdf-gestures
-  statement: native Office PDF supports wheel zoom, drag pan, keyboard and fit gestures including archive entries
+  statement: native Office PDF supports wheel zoom, free drag pan, keyboard and fit gestures without a native scrollbar, including archive entries and high-DPI refresh
   enforcement: office_pdf_gesture_contract
   tests:
   - tests/smoke/test_dwg_viewer.py

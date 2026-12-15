@@ -46,42 +46,6 @@
     background: var(--bg-editor);
 }
 
-.dwg-embed__tools {
-    position: absolute;
-    z-index: 3;
-    top: 10px;
-    left: 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 3px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--bg-sidebar) 92%, transparent);
-    box-shadow: var(--shadow-low);
-}
-
-.dwg-embed__tools button {
-    width: 32px;
-    height: 32px;
-    display: grid;
-    place-items: center;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--fg-primary);
-    cursor: pointer;
-}
-
-.dwg-embed__tools button:hover,
-.dwg-embed__tools button.is-active {
-    background: var(--bg-selected);
-    color: var(--fg-accent);
-}
-
-.dwg-embed__tools .icon { width: 17px; height: 17px; }
-.dwg-embed__sep { height: 1px; margin: 3px 4px; background: var(--border-color); }
-
 .dwg-embed__canvas-wrap {
     position: relative;
     flex: 1 1 auto;
@@ -114,28 +78,6 @@
 }
 
 .dwg-embed__status[hidden] { display: none; }
-
-.dwg-embed__layout-select {
-    min-height: 32px;
-    padding: 4px 8px;
-}
-.dwg-embed__footer {
-    position: absolute;
-    right: 12px;
-    top: 10px;
-    display: flex;
-    gap: 10px;
-    padding: 4px 7px;
-    border: 1px solid color-mix(in srgb, var(--border-color) 70%, transparent);
-    border-radius: var(--radius-sm);
-    background: color-mix(in srgb, var(--bg-sidebar) 88%, transparent);
-    color: var(--fg-muted);
-    font: 10px var(--font-mono);
-    pointer-events: none;
-}
-
-.dwg-embed__layout { color: var(--fg-secondary); }
-.dwg-embed__hint { color: var(--fg-muted); }
 
 /* Right rail */
 .doc-set-panel {
@@ -330,28 +272,12 @@
 @media (max-width: 760px) {
     .doc-dwg-surface { height: 65vh; min-height: 360px; }
     .doc-rail__layer { grid-template-columns: 24px 22px 9px minmax(0,1fr) auto 20px; }
-    .dwg-embed__hint { display: none; }
 }
 
 .tab-panel.is-dwg-mode .doc-nav-checks,
 .tab-panel.is-native-mode .doc-nav-checks { display: none; }
 .tab-panel.is-dwg-mode .doc-page-area,
 .tab-panel.is-native-mode .doc-page-area { flex: 1 1 auto; }
-.dwg-embed__tools,
-.dwg-embed__footer { display: none; }
-
-
-.dwg-embed__layout-select {
-    max-width: 230px;
-    height: 22px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-sm);
-    background: var(--bg-input);
-    color: var(--fg-secondary);
-    font: 10px var(--font-mono);
-    pointer-events: auto;
-}
-
 /* Editable-format tree: same rail typography and row rhythm as the set tree. */
 .editable-tree { display: grid; gap: 1px; padding: 2px 0 1px; }
 .editable-tree__row {
@@ -421,49 +347,6 @@
     width: 100%;
     padding: 0 16px 24px;
 }
-.doc-native-surface .native-office-pdf__toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    width: 100%;
-    max-width: 1100px;
-    margin: 8px auto 0;
-    padding: 6px 8px;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--bg-editor) 94%, transparent);
-}
-.doc-native-surface .native-office-pdf__pager,
-.doc-native-surface .native-office-pdf__zoom {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-.doc-native-surface .native-office-pdf__summary {
-    color: var(--fg-secondary);
-    font: 11px var(--font-mono);
-    white-space: nowrap;
-}
-.doc-native-surface .native-office-pdf__page-input {
-    width: 44px;
-    height: 20px;
-    padding: 0 4px;
-    border: 1px solid var(--border-color);
-    border-radius: 3px;
-    background: var(--bg-input);
-    color: var(--fg-primary);
-    font: 11px var(--font-mono);
-}
-.doc-native-surface .native-office-pdf__zoom-value {
-    min-width: 52px;
-    color: var(--fg-secondary);
-    font: 11px var(--font-mono);
-    text-align: center;
-}
 .doc-native-surface .native-office-pdf__viewport {
     display: flex;
     justify-content: center;
@@ -473,7 +356,7 @@
     height: calc(100vh - 330px);
     min-height: 280px;
     margin: 12px auto 0;
-    overflow: auto;
+    overflow: hidden;
     cursor: grab;
     touch-action: none;
 }
@@ -485,6 +368,7 @@
     display: flex;
     justify-content: center;
     width: 100%;
+    will-change: transform;
 }
 .doc-native-surface .native-office-pdf__page {
     display: block;
@@ -548,6 +432,58 @@
 }
 
 
+.tab-panel .doc-nav:empty {
+    display: none;
+}
+
+
+/* Unified viewer toolbar host: one `.doc-nav` shape for PDF, DWG and Office. */
+.tab-panel .doc-nav-controls > .doc-nav {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.tab-panel .doc-nav .viewer-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    padding: 4px 8px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+}
+.tab-panel .doc-nav .viewer-toolbar .doc-pager,
+.tab-panel .doc-nav .viewer-toolbar .doc-zoom-controls,
+.tab-panel .doc-nav .doc-viewer-tools {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+.tab-panel .doc-nav .doc-pager .doc-viewer-layout {
+    height: 24px;
+    max-width: 220px;
+    padding: 0 6px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--fg-primary);
+    font: 11px var(--font-mono);
+}
+.tab-panel .doc-nav .doc-viewer-tools .doc-nav-btn.is-active {
+    border-color: var(--fg-accent);
+    color: var(--fg-accent);
+}
+.tab-panel .doc-nav .doc-viewer-tools .doc-nav-btn .icon {
+    width: 14px;
+    height: 14px;
+}
+.tab-panel .doc-nav .doc-pager .doc-page-jump {
+    font-size: var(--font-size-xs);
+}
 .tab-panel .doc-nav:empty {
     display: none;
 }

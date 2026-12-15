@@ -99,6 +99,8 @@ def test_native_office_pdf_pager_contract() -> None:
     assert "wheel" in preview
     assert "scheduleHighResolution" in preview
     assert "dpi=" in preview
+    assert "applyPan" in preview
+    assert "overflow: hidden" in css
 
 
 def test_shared_viewer_toolbar_contract() -> None:
@@ -120,6 +122,44 @@ def test_shared_viewer_toolbar_contract() -> None:
     assert "data-dwg-layout" in dwg
     assert "refreshNavigation" in workspace
     assert ".tab-panel .doc-nav .viewer-toolbar" in css
+
+
+def test_viewer_state_roundtrip_contract() -> None:
+    """PDF, DWG and Office share the tab-scoped viewer state."""
+    state = _source("dds_web/static/js/viewer_state.js")
+    document = _source("dds_web/static/js/document.js")
+    native = _source("dds_web/static/js/native_preview.js")
+    dwg = _source("dds_web/static/js/dwg_preview.js")
+    workspace = _source("dds_web/static/js/document_workspace.js")
+    bundle = _source("tools/build_frontend_bundle.py")
+    for marker in ("DdsViewerState", "contentKey", "clearDocument"):
+        assert marker in state, f"viewer state lost {marker}"
+    assert "viewer_state.js" in bundle
+    assert "clearDocument" in workspace
+    for source, name in ((document, "pdf"), (native, "office"), (dwg, "dwg")):
+        for marker in ("DdsViewerState", "fitMode", "panX", "panY"):
+            assert marker in source, f"{name} viewer lost state field {marker}"
+    assert "restoreViewState" in dwg
+    assert "_fitMode" in document
+    assert "setFit" in native
+    assert "applyPan" in native
+
+
+def test_dead_embedded_dwg_toolbar_code_removed() -> None:
+    """The old hidden toolbar must not remain as duplicate dead UI."""
+    dwg = _source("dds_web/static/js/dwg_preview.js")
+    css = _source("dds_web/static/css/dwg_workspace.css")
+    for marker in (
+        "dwg-embed__tools",
+        "dwg-embed__footer",
+        "data-tool",
+        "_updateFullButton",
+        "_fullscreenListener",
+        "onFullscreen",
+    ):
+        assert marker not in dwg, f"embedded DWG still contains dead {marker}"
+    for marker in ("dwg-embed__tools", "dwg-embed__footer", "dwg-embed__layout-select"):
+        assert marker not in css, f"workspace CSS still contains dead {marker}"
 
 
 def test_pdf_viewer_keeps_wheel_pan_fit_and_page_contracts() -> None:

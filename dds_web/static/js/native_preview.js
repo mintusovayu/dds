@@ -178,6 +178,14 @@
         viewport.className = "native-office-pdf__viewport";
         var stage = document.createElement("div");
         stage.className = "native-office-pdf__stage";
+        var savedState = window.DdsViewerState
+            ? window.DdsViewerState.get(docId, "office") : null;
+        var currentPage = savedState && Number.isInteger(savedState.page)
+            ? Math.max(0, Math.min(pages.length - 1, savedState.page)) : 0;
+        var fitMode = savedState && savedState.fitMode ? savedState.fitMode : "width";
+        var zoom = savedState && Number.isFinite(savedState.zoom) ? savedState.zoom : 100;
+        var panX = savedState && Number.isFinite(savedState.panX) ? savedState.panX : 0;
+        var panY = savedState && Number.isFinite(savedState.panY) ? savedState.panY : 0;
         var images = [];
         pages.forEach(function (page, index) {
             var image = document.createElement("img");
@@ -185,7 +193,7 @@
             image.decoding = "async";
             image.alt = "Страница " + (Number(page.page) + 1);
             image.src = page.url;
-            image.hidden = index !== 0;
+            image.hidden = index !== currentPage;
             image.addEventListener("load", function () {
                 if (index === currentPage) applyWidth();
             });
@@ -206,14 +214,27 @@
         document.dispatchEvent(new CustomEvent("dds:native-page-count", {
             detail: { docId: docId, pageCount: totalPages }
         }));
-        var currentPage = 0;
-        var fitMode = "width";
-        var zoom = 100;
         var resolutionTimer = null;
         var pageInput = toolbar.querySelector(".native-office-pdf__page-input");
         var pageTotal = toolbar.querySelector("[data-office-page-total]");
         var zoomValue = toolbar.querySelector("[data-office-zoom-value]");
         pageTotal.textContent = String(pages.length);
+        pageInput.value = String(currentPage + 1);
+
+        function applyPan() {
+            stage.style.transform = "translate(" + panX + "px, " + panY + "px)";
+        }
+
+        function saveState() {
+            if (!window.DdsViewerState) return;
+            window.DdsViewerState.save(docId, "office", undefined, {
+                fitMode: fitMode,
+                zoom: zoom,
+                panX: panX,
+                panY: panY,
+                page: currentPage
+            });
+        }
 
         function applyWidth() {
             var image = images[currentPage];
@@ -257,16 +278,29 @@
         }
 
         function showPage(index) {
-            currentPage = Math.max(0, Math.min(pages.length - 1, index));
+            var nextIndex = Math.max(0, Math.min(pages.length - 1, index));
+            if (nextIndex !== currentPage) {
+                panX = 0;
+                panY = 0;
+                applyPan();
+            }
+            currentPage = nextIndex;
             images.forEach(function (image, offset) { image.hidden = offset !== currentPage; });
             pageInput.value = String(currentPage + 1);
-            window.requestAnimationFrame(applyWidth);
+            window.requestAnimationFrame(function () {
+                applyWidth();
+                saveState();
+            });
         }
 
         function setFit(mode) {
             fitMode = mode;
-            zoom = mode === "custom" ? zoom : 100;
+            zoom = 100;
+            panX = 0;
+            panY = 0;
+            applyPan();
             applyWidth();
+            saveState();
         }
 
         toolbar.querySelector('[data-office-page="first"]').addEventListener("click", function () {
@@ -288,11 +322,13 @@
             fitMode = "custom";
             zoom = Math.max(25, zoom - 10);
             applyWidth();
+            saveState();
         });
         toolbar.querySelector('[data-office-zoom="in"]').addEventListener("click", function () {
             fitMode = "custom";
             zoom = Math.min(400, zoom + 10);
             applyWidth();
+            saveState();
         });
         toolbar.querySelector('[data-office-zoom="reset"]').addEventListener("click", function () {
             setFit("width");
@@ -307,17 +343,17 @@
         function setZoomAt(percent, clientX, clientY) {
             var image = images[currentPage];
             if (!image) return;
-            var oldWidth = image.clientWidth || image.naturalWidth || 1;
+            var oldRect = image.getBoundingClientRect();
+            var anchorX = oldRect.width > 0 ? (clientX - oldRect.left) / oldRect.width : 0.5;
+            var anchorY = oldRect.height > 0 ? (clientY - oldRect.top) / oldRect.height : 0.5;
             fitMode = "custom";
             zoom = Math.max(25, Math.min(400, percent));
             applyWidth();
-            var newWidth = image.clientWidth || oldWidth;
-            var ratio = newWidth / oldWidth;
-            var rect = viewport.getBoundingClientRect();
-            var px = clientX - rect.left;
-            var py = clientY - rect.top;
-            viewport.scrollLeft = (viewport.scrollLeft + px) * ratio - px;
-            viewport.scrollTop = (viewport.scrollTop + py) * ratio - py;
+            var newRect = image.getBoundingClientRect();
+            panX += clientX - (newRect.left + anchorX * newRect.width);
+            panY += clientY - (newRect.top + anchorY * newRect.height);
+            applyPan();
+            saveState();
         }
 
         viewport.tabIndex = 0;
@@ -330,20 +366,23 @@
         viewport.addEventListener("pointerdown", function (event) {
             if (event.button !== 0) return;
             viewport.focus();
-            pan = { x: event.clientX, y: event.clientY,
-                left: viewport.scrollLeft, top: viewport.scrollTop };
+            pan = { x: event.clientX, y: event.clientY, panX: panX, panY: panY };
             viewport.classList.add("is-panning");
             if (viewport.setPointerCapture) viewport.setPointerCapture(event.pointerId);
             event.preventDefault();
         });
         viewport.addEventListener("pointermove", function (event) {
             if (!pan) return;
-            viewport.scrollLeft = pan.left - (event.clientX - pan.x);
-            viewport.scrollTop = pan.top - (event.clientY - pan.y);
+            panX = pan.panX + (event.clientX - pan.x);
+            panY = pan.panY + (event.clientY - pan.y);
+            fitMode = "custom";
+            applyPan();
         });
         function endPan() {
+            if (!pan) return;
             pan = null;
             viewport.classList.remove("is-panning");
+            saveState();
         }
         viewport.addEventListener("pointerup", endPan);
         viewport.addEventListener("pointercancel", endPan);
@@ -358,13 +397,25 @@
             } else if (event.key === "0") {
                 setFit("width");
             } else if (event.key === "ArrowLeft") {
-                viewport.scrollLeft -= step;
+                panX -= step;
+                fitMode = "custom";
+                applyPan();
+                saveState();
             } else if (event.key === "ArrowRight") {
-                viewport.scrollLeft += step;
+                panX += step;
+                fitMode = "custom";
+                applyPan();
+                saveState();
             } else if (event.key === "ArrowUp") {
-                viewport.scrollTop -= step;
+                panY -= step;
+                fitMode = "custom";
+                applyPan();
+                saveState();
             } else if (event.key === "ArrowDown") {
-                viewport.scrollTop += step;
+                panY += step;
+                fitMode = "custom";
+                applyPan();
+                saveState();
             } else if (event.key === "PageUp") {
                 showPage(currentPage - 1);
             } else if (event.key === "PageDown") {
@@ -379,13 +430,16 @@
             event.preventDefault();
         });
         if (window.ResizeObserver) {
-            var observer = new ResizeObserver(function () { applyWidth(); });
+            var observer = new ResizeObserver(function () {
+                if (fitMode === "custom") return;
+                applyWidth();
+            });
             observer.observe(viewport);
             viewer._officeResizeObserver = observer;
         }
-        // Fit width is the initial view, matching LibreOffice's page view.
-        setFit("width");
-        window.requestAnimationFrame(applyWidth);
+        applyPan();
+        applyWidth();
+        saveState();
         (payload.warnings || []).forEach(function (warning) {
             showNotice(container, String(warning));
         });

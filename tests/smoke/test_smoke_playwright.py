@@ -3541,10 +3541,10 @@ def test_document_dual_state_icon_controls(
     )
 
 
-def test_pdf_canvas_free_pan_when_page_fits(
+def test_pdf_canvas_free_pan_with_tall_page(
     admin_page: Page, seeded_document: dict[str, str]
 ) -> None:
-    """R-UI-17: canvas mode pans freely even when the page fits."""
+    """R-UI-17: canvas mode pans freely and reading mode clears the transform."""
     page = admin_page
     page.fill("#search-input", seeded_document["search_term"])
     page.click("#search-form button[type=submit]")
@@ -3596,7 +3596,6 @@ def test_pdf_canvas_free_pan_when_page_fits(
     )
     assert after_toggle["pan"] == "matrix(1, 0, 0, 1, 0, 0)", after_toggle
     assert abs(after_toggle["dx"]) < 1.5, after_toggle
-    assert abs(after_toggle["dy"]) < 1.5, after_toggle
     reading.click()
 
 
@@ -3737,10 +3736,10 @@ def test_pdf_reading_mode_controls(admin_page: Page, seeded_document: dict[str, 
     )
 
 
-def test_pdf_initial_fit_page_is_centered(
+def test_pdf_initial_fit_width_is_centered(
     admin_page: Page, seeded_document: dict[str, str]
 ) -> None:
-    """R-UI-15: initial PDF render fits the page and is centered."""
+    """R-UI-15: initial PDF render fits the page width and is centered."""
     page = admin_page
     page.fill("#search-input", seeded_document["search_term"])
     page.click("#search-form button[type=submit]")
@@ -3767,11 +3766,9 @@ def test_pdf_initial_fit_page_is_centered(
         }"""
     )
     assert values["imageW"] <= values["clientW"] - 8, values
-    assert values["imageH"] <= values["clientH"] - 8, values
+    assert values["imageH"] > values["clientH"], values
     assert abs(values["dx"]) <= 2, values
-    assert abs(values["dy"]) <= 2, values
     assert values["overflowY"] == "hidden", values
-    assert 8 <= values["pageBottomGap"] <= 24, values
 
     page.locator("[data-doc-zoom='in']").first.click()
     page.wait_for_timeout(200)
@@ -3836,10 +3833,13 @@ def test_pdf_refits_after_viewport_resize(
             const s = document.querySelector('.page-render-container');
             const i = s.querySelector('img');
             return {height: i.getBoundingClientRect().height,
-                    client: s.clientHeight};
+                    client: s.clientHeight,
+                    width: i.getBoundingClientRect().width,
+                    clientWidth: s.clientWidth};
         }"""
     )
-    assert after["height"] <= after["client"] - 8, after
+    assert after["width"] <= after["clientWidth"], after
+    assert after["width"] >= after["clientWidth"] - 24, after
     assert after["height"] != before, (before, after)
 
 

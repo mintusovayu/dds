@@ -62,6 +62,18 @@ invariants:
   tests:
   - tests/smoke/test_dwg_viewer.py
   - tests/smoke/test_smoke_playwright.py
+- id: viewer-state-roundtrip
+  statement: PDF, DWG and Office previews keep their own view state in the document tab; mode switches restore exact zoom, fit mode and pan, page/layout changes keep fit/zoom and reset pan, and selected Office content resets to fit-width
+  enforcement: viewer_state_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
+- id: viewer-free-pan
+  statement: every page-based viewer pans with a viewport transform without a native scrollbar
+  enforcement: viewer_free_pan_contract
+  tests:
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: control-label-state
   statement: controls have label/aria state
   enforcement: JS contract

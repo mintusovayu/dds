@@ -148,13 +148,34 @@ PDF, что и для прямых файлов; native HTML/таблица — 
 Office PDF, полученный через LibreOffice (включая архивные записи), открывается
 во встроенном просмотрщике постранично: одна страница за раз, в общем toolbar
 `.doc-nav` с навигацией, масштабом и режимами «По ширине»/«Страница». Wheel
-zoom и drag-pan обязательны для Office PDF. PDF-специфичные проверки
+zoom и свободный transform drag-pan обязательны для Office PDF; нативный
+scrollbar в viewport не показывается. PDF-специфичные проверки
 (`doc-nav-checks`) в native-режиме скрываются; общий toolbar остаётся.
 Заголовочное число страниц показывает число страниц выбранного Office-файла,
 а при возврате к PDF восстанавливается. Белое поле страницы отделено от тёмного
 фона просмотрщика. Тесты: `tests/smoke/test_dwg_viewer.py`,
 `tests/test_dwg_viewer_surface_contract.py`; контракты `documents_preview.yaml` ->
 `office-pdf-page-controls`, `office-pdf-gestures`.
+
+## Viewer state (normative)
+
+PDF, встроенный DWG и Office PDF используют общий `DdsViewerState`
+(`dds_web/static/js/viewer_state.js`). Состояние живёт в памяти вкладки и
+ключается по документу, режиму и выбранному Office-контенту.
+
+- переключение режимов сохраняет точные zoom, fit-mode, pan (и layout/page);
+- смена страницы/листа сохраняет fit/zoom и сбрасывает pan;
+- смена выбранного Office-файла/записи архива сбрасывает в fit-width;
+- первое открытие PDF/Office — fit-width, DWG — fit;
+- fullscreen и возврат из него состояние не меняют;
+- явные fit/reset действия обновляют состояние, старые async-рендеры не
+  должны применять устаревший pan.
+
+Панель DWG `Серый`/`Совмещение` — icon-only, с `title`, `aria-label` и
+`aria-pressed`; подписи в shared toolbar не дублируются. Встроенный старый
+toolbar/footer после переноса в `.doc-nav` удалён, как мёртвый код.
+Контракты: `architecture/behavior/ui_optimization.yaml`,
+`documents_preview.yaml`, `dwg_viewer.yaml`.
 
 ## DWG 3D backend: сохранить на будущее
 

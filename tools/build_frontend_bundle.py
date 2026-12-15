@@ -20,6 +20,7 @@ CORE_FILES = (
     "dds_control_state.js",
     "document_view_mode.js",
     "document_loader.js",
+    "viewer_state.js",
     "document.js",
     "autocomplete.js",
     "filter_coordinator.js",
