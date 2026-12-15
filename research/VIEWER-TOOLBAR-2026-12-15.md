@@ -32,3 +32,25 @@
   и правила геометрии.
 
 Полный прогон и релиз — см. итоговый отчёт 1.4.56.
+
+## Проверки 1.4.56
+
+```text
+full pytest: 1936 passed
+quality gates: PASS
+aspects: 34/34
+behavior: 34/34
+version consistency: PASS
+release verify: PASS
+```
+
+## Релиз 1.4.56
+
+```text
+release:
+192f5cb1e3b4a736d4837f66170923dff48a5d3451891775f1452091eb388fea
+
+target:
+dist/dds-1.4.56-target-deploy.zip
+02b7fab4a5cc87a672d0fe1eb642d8612d3c9d9a6ad82e36e322dbc32e775c25
+```
