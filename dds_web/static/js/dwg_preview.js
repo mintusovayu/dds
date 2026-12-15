@@ -615,17 +615,24 @@
         var gray = this._toolbar.querySelector('[data-dwg-toolbar="gray"]');
         if (gray) {
             gray.classList.toggle("is-active", !!this.gray);
-            gray.setAttribute("aria-pressed", this.gray ? "true" : "false");
-            gray.title = this.gray ? "Цветное изображение" : "Серое изображение";
+            window.DdsControlState.setPressed(gray, this.gray, {
+                onTitle: "Цветное изображение",
+                offTitle: "Серое изображение",
+                onLabel: "Цветное изображение",
+                offLabel: "Серое изображение",
+            });
         }
         var overlay = this._toolbar.querySelector('[data-dwg-toolbar="overlay"]');
         if (overlay) {
             overlay.disabled = !this.overlayCompatible;
             overlay.classList.toggle("is-active", !!this.overlay);
-            overlay.setAttribute("aria-pressed", this.overlay ? "true" : "false");
-            overlay.title = this.overlayCompatible
-                ? (this.overlay ? "Выключить наложение DWG/PDF" : "Проверка совмещения DWG/PDF")
-                : "Совмещение недоступно";
+            window.DdsControlState.setPressed(overlay, this.overlay, {
+                onTitle: "Выключить наложение DWG/PDF",
+                offTitle: this.overlayCompatible
+                    ? "Проверка совмещения DWG/PDF" : "Совмещение недоступно",
+                onLabel: "Выключить наложение DWG/PDF",
+                offLabel: "Наложение DWG/PDF",
+            });
         }
     };
 
