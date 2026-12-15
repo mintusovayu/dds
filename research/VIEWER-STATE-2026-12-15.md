@@ -56,3 +56,26 @@
 - static guardrails: state markers, absence of old embedded toolbar/dead code.
 
 Полный прогон: см. итоговый отчёт релиза 1.4.55.
+
+## Проверки 1.4.55
+
+```text
+full pytest: 1936 passed
+full smoke: 174 passed
+quality gates: PASS
+aspects: 34/34
+behavior: 34/34
+version consistency: PASS
+release verify: PASS
+```
+
+## Релиз 1.4.55
+
+```text
+release:
+bb8a82371c1883d27b573ef7c72d4f923c34c5774b043ee5fc4ab6cafb3dc5a5
+
+target:
+dist/dds-1.4.55-target-deploy.zip
+3b4e2c07e02b07b174ed250d1031bca74d11edd85b2d22b501247293b23ff2ee
+```

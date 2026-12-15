@@ -486,3 +486,8 @@ Ctrl+колесо = zoom; это должно быть явно отражено
 `viewer-free-pan`), `documents_preview` (`viewer-state-scope`),
 `dwg_viewer` (`embedded-view-state`, `embedded-toolbar-icons`),
 `ui_experience` (`stateful-icon-contract`).
+
+
+Полный прогон 1.4.55: **1936 passed**, full smoke **174 passed**,
+quality gates PASS, aspects 34/34, behavior 34/34.
+Релиз: `bb8a82371c1883d27b573ef7c72d4f923c34c5774b043ee5fc4ab6cafb3dc5a5`.
