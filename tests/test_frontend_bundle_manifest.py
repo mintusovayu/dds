@@ -11,8 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 JS_DIR = ROOT / "dds_web" / "static" / "js"
 EXTERNAL_SOURCES = {
     "dwg_scene_worker.js",  # Web Worker, loaded by URL
-    "supervisor.js",       # separate maintenance page
-    "theme_manager.js",    # loaded in base.html before main.html
+    "supervisor.js",  # separate maintenance page
+    "theme_manager.js",  # loaded in base.html before main.html
+    "vendor/pdfjs/6.5.438/wasm/jbig2_nowasm_fallback.js",  # PDF.js wasm fallback
+    "vendor/pdfjs/6.5.438/wasm/openjpeg_nowasm_fallback.js",  # PDF.js wasm fallback
+    "vendor/pdfjs/6.5.438/wasm/quickjs-eval.js",  # PDF.js wasm support
 }
 
 
@@ -38,8 +41,8 @@ def test_every_frontend_source_has_a_bundle_or_explicit_external_owner() -> None
         if ".bundle." not in path.name
     }
     assert listed <= sources, f"manifest references missing files: {sorted(listed - sources)}"
-    assert sources - listed == EXTERNAL_SOURCES, (
-        "unowned frontend sources: " + str(sorted(sources - listed - EXTERNAL_SOURCES))
+    assert sources - listed == EXTERNAL_SOURCES, "unowned frontend sources: " + str(
+        sorted(sources - listed - EXTERNAL_SOURCES)
     )
 
 
@@ -55,9 +58,9 @@ def test_frontend_sources_are_bundled_once() -> None:
 def test_external_frontend_sources_are_loaded_by_templates() -> None:
     base = (ROOT / "dds_web" / "templates" / "base.html").read_text(encoding="utf-8")
     main = (ROOT / "dds_web" / "templates" / "main.html").read_text(encoding="utf-8")
-    supervisor = (
-        ROOT / "dds_web" / "templates" / "supervisor_maintenance.html"
-    ).read_text(encoding="utf-8")
+    supervisor = (ROOT / "dds_web" / "templates" / "supervisor_maintenance.html").read_text(
+        encoding="utf-8"
+    )
     worker = (JS_DIR / "dwg_viewer.js").read_text(encoding="utf-8")
     assert "theme_manager.js" in base
     assert "dwg_scene_worker.js" in worker

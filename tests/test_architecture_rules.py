@@ -191,7 +191,7 @@ def test_module_size_budgets_do_not_grow() -> None:
         "dds_web/auth_service.py": 851,  # get_user_role gate for auto-login
         "dds_web/routers/document_pages.py": 608,
         "dds_web/routers/document_preview.py": 539,
-        "dds_web/pages.py": 805,
+        "dds_web/pages.py": 808,  # vector viewport feature flag
         "dds_web/context.py": 521,
         "dds_web/bootstrap/components.py": 545,
         "dds_core/infrastructure/fts5_search_backend.py": 804,

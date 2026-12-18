@@ -343,6 +343,12 @@
     overflow: hidden;
     background: var(--bg-editor);
 }
+.doc-native-surface .native-office-pdf__mount {
+    display: flex;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+}
 .doc-native-surface .native-office-pdf {
     display: flex;
     flex: 1 1 auto;
@@ -352,6 +358,12 @@
     width: 100%;
     min-height: 0;
     padding: 0;
+}
+.doc-native-surface .native-office-pdf__viewport.page-render-container {
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 0;
+    margin: 0;
 }
 .doc-native-surface .native-office-pdf__viewport {
     display: flex;
