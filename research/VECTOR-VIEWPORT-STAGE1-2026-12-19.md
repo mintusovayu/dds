@@ -78,3 +78,14 @@ release verify: PASS
 - Office: PDF.js direct/archive path (mock LO PDF), page navigation,
   selection, zoom, state, image fallback;
 - static: vendored PDF.js assets/licenses, feature flag, adapter wiring.
+
+## Релиз 1.5.0
+
+```text
+release:
+8a358803734f649a8cc3c023ba69693db53576bffca4bc6bdd40b52a49180370
+
+target:
+dist/dds-1.5.0-target-deploy.zip
+46bc0fe1c3c2dfe6353f5b3c7b24de9bcc4eb715be0ce81a2c8ab074b9a35428
+```

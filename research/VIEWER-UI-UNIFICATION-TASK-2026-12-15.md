@@ -553,3 +553,6 @@ behavior 34/34. Релиз: `c9ec208f73a9be048b0722b730a49b684b0941ce266c75c755c
 - vector tests: PDF selection/zoom/pan/highlight/fallback, Office
   vector/fallback;
 - stage 2 (WordCraft/GridCraft) не реализован — только adapter boundary.
+
+Полный прогон 1.5.0: **1948 passed**, quality PASS, aspects 34/34,
+behavior 34/34. Релиз: `8a358803734f649a8cc3c023ba69693db53576bffca4bc6bdd40b52a49180370`.
