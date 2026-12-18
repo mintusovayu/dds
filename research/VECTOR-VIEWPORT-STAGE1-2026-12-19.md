@@ -60,3 +60,21 @@
 - semantic selection ячеек/объектов Office — stage 2;
 - сканы без текста не получают текстовый слой;
 - DWG viewer не переписывался.
+
+## Проверки 1.5.0
+
+```text
+full pytest: 1948 passed
+quality gates: PASS
+aspects: 34/34
+behavior: 34/34
+version consistency: PASS
+release verify: PASS
+```
+
+Добавлены проверки:
+- PDF: mouse selection, zoom, pan, highlights, reading mode, fit,
+  fullscreen, PNG fallback;
+- Office: PDF.js direct/archive path (mock LO PDF), page navigation,
+  selection, zoom, state, image fallback;
+- static: vendored PDF.js assets/licenses, feature flag, adapter wiring.
