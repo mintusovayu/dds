@@ -84,6 +84,13 @@ invariants:
   tests:
   - tests/smoke/test_dwg_viewer.py
   - tests/test_dwg_viewer_surface_contract.py
+- id: pdf-vector-viewport
+  statement: PDF and LibreOffice-generated Office PDF use PDF.js with a selectable text layer, local worker/CMaps/fonts, preserved highlights/state and a raster fallback
+  enforcement: pdf_vector_viewport
+  tests:
+  - tests/smoke/test_smoke_playwright.py
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: office-pdf-canvas-boundary
   statement: the Office PDF viewport fills the visible native canvas exactly; free-pan clipping occurs only at the real canvas edge and there is no inner 1100px/fixed-height boundary or outer scrollbar
   enforcement: office_canvas_boundary

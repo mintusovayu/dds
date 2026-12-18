@@ -135,7 +135,167 @@
     }
 
 
+    function officePdfToolbarHtml() {
+        return '<div class="doc-pager" role="group" aria-label="Навигация по страницам">' +
+            '<button type="button" class="doc-nav-btn" data-office-page="first" ' +
+            'title="Первая страница" aria-label="Первая страница">|‹</button>' +
+            '<button type="button" class="doc-nav-btn" data-office-page="prev" ' +
+            'title="Предыдущая страница" aria-label="Предыдущая страница">‹</button>' +
+            '<span class="native-office-pdf__summary doc-page-jump">Стр. ' +
+            '<input type="number" class="native-office-pdf__page-input doc-page-input" min="1" ' +
+            'value="1" aria-label="Номер страницы"> из ' +
+            '<span data-office-page-total></span></span>' +
+            '<button type="button" class="doc-nav-btn" data-office-page="next" ' +
+            'title="Следующая страница" aria-label="Следующая страница">›</button>' +
+            '<button type="button" class="doc-nav-btn" data-office-page="last" ' +
+            'title="Последняя страница" aria-label="Последняя страница">›|</button>' +
+            '</div>' +
+            '<div class="doc-zoom-controls" role="group" aria-label="Масштаб">' +
+            '<button type="button" class="doc-nav-btn" data-office-zoom="out" ' +
+            'title="Уменьшить" aria-label="Уменьшить">−</button>' +
+            '<button type="button" class="doc-nav-btn doc-zoom-value" data-office-zoom="reset" ' +
+            'title="Сбросить масштаб"><span data-office-zoom-value>100%</span></button>' +
+            '<button type="button" class="doc-nav-btn" data-office-zoom="in" ' +
+            'title="Увеличить" aria-label="Увеличить">+</button>' +
+            '<button type="button" class="doc-nav-btn doc-zoom-fit" data-office-zoom="width" ' +
+            'title="По ширине окна" aria-pressed="true">По ширине</button>' +
+            '<button type="button" class="doc-nav-btn doc-zoom-fit" data-office-zoom="page" ' +
+            'title="Вся страница" aria-pressed="false">Страница</button>' +
+            '</div>';
+    }
+
+    var pdfVectorViewports = Object.create(null);
+
+    function renderPdfVector(container, payload, docId, selected) {
+        var vectorRoot = document.createElement("div");
+        var viewer = document.createElement("div");
+        viewer.className = "native-office-pdf";
+        var toolbar = document.createElement("div");
+        toolbar.className = "viewer-toolbar native-office-pdf__toolbar";
+        toolbar.innerHTML = officePdfToolbarHtml();
+        vectorRoot.className = "native-office-pdf__mount";
+        viewer.appendChild(vectorRoot);
+        container.innerHTML = "";
+        container.classList.add("is-office-pdf");
+        container.appendChild(viewer);
+        var navHost = document.getElementById("doc-nav-" + docId);
+        if (navHost) {
+            navHost.innerHTML = "";
+            navHost.appendChild(toolbar);
+        } else {
+            viewer.insertBefore(toolbar, vectorRoot);
+        }
+        var totalPages = Number(payload.page_count) || 0;
+        var pageInput = toolbar.querySelector(".native-office-pdf__page-input");
+        var pageTotal = toolbar.querySelector("[data-office-page-total]");
+        var zoomValue = toolbar.querySelector("[data-office-zoom-value]");
+        function setPageCount(count) {
+            if (!count) return;
+            totalPages = count;
+            pageTotal.textContent = String(count);
+            pageInput.max = String(count);
+            document.dispatchEvent(new CustomEvent("dds:native-page-count", {
+                detail: { docId: docId, pageCount: count }
+            }));
+        }
+        setPageCount(totalPages);
+        if (!totalPages) pageTotal.textContent = "…";
+
+        var component = null;
+        var failed = false;
+        function fallback() {
+            if (failed) return;
+            failed = true;
+            if (component) {
+                component.cleanup();
+                component = null;
+            }
+            delete pdfVectorViewports[docId];
+            renderPdfImages(container, payload, docId, selected);
+        }
+        try {
+            component = window.DdsPdfViewport.createViewport({
+                docId: docId,
+                container: vectorRoot,
+                pdfUrl: payload.pdf_url,
+                stateMode: "office",
+                initialPage: 0,
+                rootClass: "native-office-pdf__viewport page-render-container",
+                wrapperClass: "native-office-pdf__stage page-render-wrapper",
+                canvasClass: "native-office-pdf__page page-render-canvas",
+                fitPageFactor: 1.0,
+                onPageCount: setPageCount,
+                onPageChange: function (pageNumber) {
+                    if (pageInput) pageInput.value = String(pageNumber + 1);
+                },
+                onZoomChange: function () {
+                    if (!component) return;
+                    zoomValue.textContent = component.getZoomPercent() + "%";
+                    var currentFit = component.getFitMode();
+                    toolbar.querySelectorAll("[data-office-zoom]").forEach(function (button) {
+                        var kind = button.dataset.officeZoom;
+                        if (kind === "width" || kind === "page") {
+                            button.setAttribute("aria-pressed",
+                                (kind === currentFit) ? "true" : "false");
+                        }
+                    });
+                },
+                onError: fallback,
+                onReady: function () {
+                    if (component) {
+                        pageInput.value = String(component.getPage() + 1);
+                        zoomValue.textContent = component.getZoomPercent() + "%";
+                    }
+                }
+            });
+            pdfVectorViewports[docId] = component;
+        } catch (error) {
+            fallback();
+            return Promise.resolve();
+        }
+        toolbar.querySelector('[data-office-page="first"]').addEventListener("click", function () {
+            component && component.goToPage(0);
+        });
+        toolbar.querySelector('[data-office-page="prev"]').addEventListener("click", function () {
+            if (component) component.goToPage(component.getPage() - 1);
+        });
+        toolbar.querySelector('[data-office-page="next"]').addEventListener("click", function () {
+            if (component) component.goToPage(component.getPage() + 1);
+        });
+        toolbar.querySelector('[data-office-page="last"]').addEventListener("click", function () {
+            if (component) component.goToPage(component.getPageCount() - 1);
+        });
+        pageInput.addEventListener("change", function () {
+            if (component) component.goToPage(Number(pageInput.value) - 1);
+        });
+        toolbar.querySelector('[data-office-zoom="out"]').addEventListener("click", function () {
+            if (component) component.setZoomPercent(component.getZoomPercent() - 10);
+        });
+        toolbar.querySelector('[data-office-zoom="in"]').addEventListener("click", function () {
+            if (component) component.setZoomPercent(component.getZoomPercent() + 10);
+        });
+        toolbar.querySelector('[data-office-zoom="reset"]').addEventListener("click", function () {
+            if (component) component.fitWidth();
+        });
+        toolbar.querySelector('[data-office-zoom="width"]').addEventListener("click", function () {
+            if (component) component.fitWidth();
+        });
+        toolbar.querySelector('[data-office-zoom="page"]').addEventListener("click", function () {
+            if (component) component.fitPage();
+        });
+        return component.open().catch(function () {
+            fallback();
+        });
+    }
+
     function renderPdfPages(container, payload, docId, selected) {
+        if (window.DdsPdfViewport && window.DdsPdfViewport.isEnabled() && payload.pdf_url) {
+            return renderPdfVector(container, payload, docId, selected);
+        }
+        return renderPdfImages(container, payload, docId, selected);
+    }
+
+    function renderPdfImages(container, payload, docId, selected) {
         container.innerHTML = "";
         container.classList.add("is-office-pdf");
         var pages = payload.pages || [];
@@ -514,6 +674,10 @@
 
     function show(container, docId, signal) {
         if (!container) return Promise.resolve();
+        if (pdfVectorViewports[docId]) {
+            pdfVectorViewports[docId].cleanup();
+            delete pdfVectorViewports[docId];
+        }
         if (controllers[docId]) controllers[docId].abort();
         var controller = new AbortController();
         controllers[docId] = controller;
@@ -560,6 +724,10 @@
     }
 
     function clear(docId) {
+        if (pdfVectorViewports[docId]) {
+            pdfVectorViewports[docId].cleanup();
+            delete pdfVectorViewports[docId];
+        }
         if (controllers[docId]) {
             controllers[docId].abort();
             delete controllers[docId];

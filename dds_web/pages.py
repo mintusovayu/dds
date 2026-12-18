@@ -307,6 +307,9 @@ templates = Jinja2Templates(directory=_TEMPLATES_DIR)
 # регистрации: при изменении источника данных для cache-busting
 # правится только этот модуль. См. ADR-006.
 templates.env.globals["build_hash"] = _compute_build_hash()
+templates.env.globals["vector_viewport_disabled"] = os.environ.get(
+    "DDS_VECTOR_VIEWPORT", "1"
+).strip().lower() in {"0", "false", "no", "off"}
 
 # Типизированная зависимость для страничных handler-ов
 

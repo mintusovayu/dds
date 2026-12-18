@@ -26,6 +26,7 @@ def test_known_dwg_defect_smoke_tests_exist() -> None:
         "test_native_archive_entry_uses_libreoffice_pdf",
         "test_native_office_pdf_requests_high_resolution_on_zoom",
         "test_toolbar_switches_between_pdf_and_dwg",
+        "test_native_office_pdf_vector_viewport",
     ]
     missing = [name for name in required if f"def {name}(" not in smoke]
     assert not missing, f"missing DWG regression smoke tests: {missing}"
@@ -160,6 +161,45 @@ def test_tag_card_collapse_uses_influence_pattern() -> None:
     assert "transition: transform 160ms ease" in css
     assert ".tag-card:not(.is-open) > .tag-card__body" in css
     assert ".tag-card__summary[hidden]" in css
+
+
+def test_pdf_vector_viewport_smoke_tests_exist() -> None:
+    smoke = _source("tests/smoke/test_smoke_playwright.py")
+    assert "def test_pdf_vector_viewport_selects_text_and_zooms(" in smoke
+    assert "def test_pdf_vector_viewport_falls_back_to_raster(" in smoke
+
+
+def test_pdf_vector_viewport_contract() -> None:
+    """Stage 1 vector PDF/Office viewport keeps PDF.js local and licensed."""
+    viewport = _source("dds_web/static/js/pdf_viewport.js")
+    workspace = _source("dds_web/static/js/document.js")
+    native = _source("dds_web/static/js/native_preview.js")
+    template = _source("dds_web/templates/base.html")
+    build = _source("tools/build_frontend_bundle.py")
+    pages = _source("dds_web/pages.py")
+    for marker in (
+        "DdsPdfViewport",
+        "loadPdfJs",
+        "pdfjs.TextLayer",
+        "currentPage.render",
+        "DDS_VECTOR_VIEWPORT",
+        "DdsViewerState",
+    ):
+        assert marker in viewport, f"PDF viewport lost {marker}"
+    assert "DdsPdfViewport.createRenderer" in workspace
+    assert "DdsPdfViewport.isEnabled" in native
+    assert "pdf_viewport.js" in build
+    assert "/static/css/pdf_viewport.css" in template
+    assert "DDS_VECTOR_VIEWPORT" in pages
+    vendor = ROOT / "dds_web/static/js/vendor/pdfjs/6.5.438"
+    assert (vendor / "pdf.min.mjs").is_file()
+    assert (vendor / "pdf.worker.min.mjs").is_file()
+    assert (vendor / "LICENSE").is_file()
+    assert (vendor / "cmaps/LICENSE").is_file()
+    assert (vendor / "standard_fonts/LICENSE_FOXIT").is_file()
+    assert (vendor / "wasm/LICENSE_JBIG2").is_file()
+    assert "cdn" not in viewport.lower()
+    assert "DDS_VECTOR_VIEWPORT" in _source("AGENTS.md")
 
 
 def test_viewer_state_roundtrip_contract() -> None:

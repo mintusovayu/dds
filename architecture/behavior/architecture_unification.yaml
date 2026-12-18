@@ -38,6 +38,18 @@ state_machines:
     tests:
     - tests/test_architecture_rules.py
 invariants:
+- id: pdf-viewport-adapter
+  statement: PDF/Office PDF render through one DdsPdfViewport adapter; LibreOffice remains the Office converter and stage 2 native adapters can replace the source without changing toolbar/state
+  enforcement: pdf_viewport_adapter
+  tests:
+  - tests/smoke/test_smoke_playwright.py
+  - tests/smoke/test_dwg_viewer.py
+  - tests/test_dwg_viewer_surface_contract.py
+- id: pdfjs-local-license
+  statement: PDF.js worker/CMaps/fonts/wasm are vendored locally with license notices and no CDN dependency
+  enforcement: pdfjs_vendor_audit
+  tests:
+  - tests/test_dwg_viewer_surface_contract.py
 - id: layer-direction
   statement: dependencies point inward only
   enforcement: lint_imports

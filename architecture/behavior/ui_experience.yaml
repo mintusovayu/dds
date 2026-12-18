@@ -57,6 +57,12 @@ invariants:
   enforcement: css_tokens
   tests:
   - tests/smoke/**/*.py
+- id: pdf-selection-pan
+  statement: PDF/Office vector text layers support selection/copy while pan remains available through right/middle/Space or background drag
+  enforcement: pdf_selection_pan_contract
+  tests:
+  - tests/smoke/test_smoke_playwright.py
+  - tests/smoke/test_dwg_viewer.py
 - id: panel-build-pattern
   statement: collapsible panels use the shared DdsPanelToggle icon/chevron, 160ms rotation animation, aria-expanded, explicit body hidden state and keyboard-operable toggle buttons
   enforcement: panel_toggle_contract

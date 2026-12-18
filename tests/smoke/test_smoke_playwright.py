@@ -3409,6 +3409,115 @@ def test_fullscreen_settings_keeps_10px_gap(
     assert int(values["z"]) >= 2000
 
 
+def test_pdf_vector_viewport_selects_text_and_zooms(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """Stage 1: PDF.js renders vector canvas + selectable text layer."""
+    page = admin_page
+    page.evaluate("window.DDS_VECTOR_VIEWPORT = true")
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container canvas.page-render-canvas", timeout=20000)
+    page.wait_for_selector(".dds-pdf-text-layer span", timeout=20000)
+    page.wait_for_function(
+        """() => {
+            const c = document.querySelector('.page-render-canvas');
+            return !!(c && c.width > 1 && c.height > 1);
+        }""",
+        timeout=20000,
+    )
+    page.wait_for_selector(".page-render-highlight", timeout=15000)
+    assert page.locator(".page-render-highlight").count() > 0
+    text = page.evaluate(
+        """() => {
+            const span = document.querySelector('.dds-pdf-text-layer span');
+            if (!span) return '';
+            const range = document.createRange();
+            range.selectNodeContents(span);
+            const selection = window.getSelection();
+            if (selection) {
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
+            return selection ? selection.toString() : '';
+        }"""
+    )
+    assert text.strip(), "PDF vector text layer must be selectable"
+    page.evaluate("window.getSelection().removeAllRanges()")
+    span_box = page.locator(".dds-pdf-text-layer span").first.bounding_box()
+    assert span_box
+    page.mouse.move(span_box["x"] + 1, span_box["y"] + span_box["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(
+        span_box["x"] + span_box["width"] - 1,
+        span_box["y"] + span_box["height"] / 2,
+        steps=4,
+    )
+    page.mouse.up()
+    mouse_selection = page.evaluate("() => window.getSelection().toString()")
+    assert mouse_selection.strip(), "mouse drag on text layer must select text"
+    width_before = page.locator(".page-render-canvas").evaluate("el => el.style.width")
+    page.locator('[data-doc-zoom="in"]').click()
+    page.wait_for_timeout(500)
+    width_after = page.locator(".page-render-canvas").evaluate("el => el.style.width")
+    assert width_after != width_before
+    state = page.evaluate(
+        "id => window.DdsViewerState.get(id, 'pdf', '')", seeded_document["doc_id"]
+    )
+    assert state and state["fitMode"] == "custom", state
+    box = page.locator(".page-render-canvas").bounding_box()
+    assert box
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.down(button="right")
+    page.mouse.move(
+        box["x"] + box["width"] / 2 + 40,
+        box["y"] + box["height"] / 2 + 30,
+        steps=4,
+    )
+    page.mouse.up(button="right")
+    page.wait_for_timeout(100)
+    transform = page.locator(".page-render-wrapper").evaluate(
+        "el => getComputedStyle(el).transform"
+    )
+    assert transform != "none"
+    page.locator("[data-doc-reading]").first.click()
+    page.wait_for_timeout(200)
+    assert page.locator(".page-render-container").evaluate(
+        "el => el.classList.contains('is-reading')"
+    )
+    page.locator("[data-doc-reading]").first.click()
+    page.locator('[data-doc-zoom="fit-width"]').click()
+    page.wait_for_timeout(400)
+    state = page.evaluate(
+        "id => window.DdsViewerState.get(id, 'pdf', '')", seeded_document["doc_id"]
+    )
+    assert state and state["fitMode"] == "width", state
+    page.locator(f"#doc-page-fullscreen-{seeded_document['doc_id']}").click()
+    page.wait_for_selector(".tab-panel.is-fullscreen", timeout=5000)
+    assert page.locator(".tab-panel.is-fullscreen .doc-nav .viewer-toolbar").is_visible()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(200)
+
+
+def test_pdf_vector_viewport_falls_back_to_raster(
+    admin_page: Page, seeded_document: dict[str, str]
+) -> None:
+    """If the PDF source fails, the existing raster renderer remains usable."""
+    page = admin_page
+    page.evaluate("window.DDS_VECTOR_VIEWPORT = true")
+    page.route(
+        "**/api/documents/" + seeded_document["doc_id"] + "/preview.pdf*",
+        lambda route: route.fulfill(status=500, content_type="application/json", body="{}"),
+    )
+    page.fill("#search-input", seeded_document["search_term"])
+    page.click("#search-form button[type=submit]")
+    page.wait_for_selector(".search-result-link", timeout=15000)
+    page.locator(".search-result-link").first.click()
+    page.wait_for_selector(".page-render-container img", timeout=20000)
+
+
 def test_pdf_free_pan_does_not_stick_at_canvas_edge(
     admin_page: Page, seeded_document: dict[str, str]
 ) -> None:

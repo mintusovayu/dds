@@ -241,6 +241,31 @@ async def download_document(
     )
 
 
+@router.get("/documents/{doc_id}/preview.pdf")
+async def preview_document_pdf(
+    doc_id: str,
+    *,
+    deps: DocumentDepsDep,
+) -> FileResponse:
+    """Return the source PDF inline for the vector PDF.js viewport."""
+    loop = asyncio.get_running_loop()
+    doc = await loop.run_in_executor(
+        deps.api_executor,
+        deps.search_engine.get_document_info,
+        doc_id,
+    )
+    if doc is None:
+        raise ApiError(status_code=404, detail=f"Документ не найден: {doc_id}")
+    file_path = resolve_document_file(deps, doc)
+    media_type, _ = mimetypes.guess_type(str(file_path))
+    return FileResponse(
+        path=str(file_path),
+        media_type=media_type or "application/pdf",
+        filename=file_path.name,
+        content_disposition_type="inline",
+    )
+
+
 @router.get("/documents/{doc_id}/pages/{page_number}/thumbnail")
 async def thumbnail_document_page(
     doc_id: str,

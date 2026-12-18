@@ -925,6 +925,9 @@ def page(context: BrowserContext, request: pytest.FixtureRequest) -> Iterator[Pa
         :class:`Page`.
     """
     p = context.new_page()
+    # Existing regression tests exercise the product fallback; vector tests
+    # explicitly opt in before opening a document.
+    p.add_init_script("window.DDS_VECTOR_VIEWPORT = false;")
     try:
         yield p
     finally:
@@ -974,11 +977,5 @@ def _release_playwright_event_loop():
     """Playwright sync API leaves a running loop; reset it for later tests."""
     yield
     import asyncio
-    policy = asyncio.get_event_loop_policy()
-    try:
-        loop = policy.get_event_loop()
-    except RuntimeError:
-        loop = None
-    if loop is not None and loop.is_running():
-        loop.stop()
-    policy.set_event_loop(None)
+
+    asyncio.set_event_loop(None)

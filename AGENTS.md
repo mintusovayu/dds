@@ -157,7 +157,16 @@ scrollbar в viewport не показывается. PDF-специфичные 
 `tests/test_dwg_viewer_surface_contract.py`; контракты `documents_preview.yaml` ->
 `office-pdf-page-controls`, `office-pdf-gestures`.
 
-## Tag card and Office canvas (normative)
+## Vector PDF viewport (normative)
+
+PDF and LibreOffice-generated Office PDF use the PDF.js viewport
+(`dds_web/static/js/pdf_viewport.js`, vendored PDF.js under
+`dds_web/static/js/vendor/pdfjs/6.5.438/`). LibreOffice remains the Office
+conversion backend on stage 1; WordCraft/GridCraft are stage 2. The viewport
+must keep selectable text, highlights, zoom/fit/pan, fullscreen, viewer state,
+and a raster/HTML fallback. The old page-image endpoints remain. PDF.js and
+its CMaps/fonts/wasm must stay local and license/attribution files must ship.
+`DDS_VECTOR_VIEWPORT=0` disables the vector path.
 
 `#tag-card` сворачивается до sticky-заголовка кнопкой с общим
 `DdsPanelToggle` (иконка/шеврон/160 ms анимация, как у панели

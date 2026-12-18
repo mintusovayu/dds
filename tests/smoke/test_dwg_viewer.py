@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import Page
@@ -3614,6 +3615,182 @@ def test_native_doc_preview_has_no_download_chrome(admin_page: Page) -> None:
         "download": False,
         "pageBorder": "0px",
     }
+
+
+def test_native_office_pdf_vector_viewport(admin_page: Page) -> None:
+    """Office PDF via LibreOffice uses the shared PDF.js viewport."""
+    doc_id = "native-vector"
+    pdf_path = (
+        Path(__file__).resolve().parents[2] / "testdata/stage7-red/АР-01-2026_Тестовая записка.pdf"
+    )
+    pdf_bytes = pdf_path.read_bytes()
+    card = _dwg_card(doc_id)
+    card["document"]["native_file_path"] = "TDM/vector.docx"
+    card["document"]["native_file_name"] = "vector.docx"
+    card["document"]["native_extension"] = ".docx"
+    admin_page.route(
+        "**/api/documents/native-vector/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        "**/api/documents/native-vector/editable/files",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "files": [
+                        {
+                            "id": 6,
+                            "doc_id": doc_id,
+                            "file_path": "TDM/vector.docx",
+                            "file_name": "vector.docx",
+                            "extension": ".docx",
+                            "role": "primary_native",
+                            "variant": "",
+                            "is_primary": True,
+                            "file_size": 10,
+                            "match_kind": "exact",
+                            "confidence": 0.99,
+                            "updated_at": "",
+                        }
+                    ]
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/native-vector/editable/preview*",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "kind": "office_pdf",
+                    "provider": "libreoffice",
+                    "page_count": 2,
+                    "pages": [],
+                    "pdf_url": "/api/documents/native-vector/editable/preview.pdf?file_id=6",
+                    "warnings": [],
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/native-vector/editable/preview.pdf*",
+        lambda r: r.fulfill(status=200, content_type="application/pdf", body=pdf_bytes),
+    )
+    admin_page.evaluate("window.DDS_VECTOR_VIEWPORT = true")
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'native'})",
+        [doc_id, "vector.docx"],
+    )
+    admin_page.wait_for_selector(
+        "#doc-native-native-vector .native-office-pdf__viewport.page-render-container canvas",
+        timeout=20000,
+    )
+    admin_page.wait_for_selector(
+        "#doc-native-native-vector .dds-pdf-text-layer span", timeout=20000
+    )
+    assert "2" in admin_page.locator(".doc-nav .native-office-pdf__toolbar").inner_text()
+    selected = admin_page.evaluate(
+        """() => {
+            const span = document.querySelector('#doc-native-native-vector .dds-pdf-text-layer span');
+            if (!span) return '';
+            const r = document.createRange();
+            r.selectNodeContents(span);
+            const s = window.getSelection();
+            s.removeAllRanges();
+            s.addRange(r);
+            return s.toString();
+        }"""
+    )
+    assert selected.strip(), "Office PDF text layer must be selectable"
+    admin_page.locator('.doc-nav [data-office-page="next"]').click()
+    admin_page.wait_for_timeout(500)
+    assert admin_page.locator(".native-office-pdf__page-input").input_value() == "2"
+    admin_page.locator('.doc-nav [data-office-zoom="in"]').click()
+    admin_page.wait_for_timeout(400)
+    state = admin_page.evaluate("id => window.DdsViewerState.get(id, 'office')", doc_id)
+    assert state and state["fitMode"] == "custom", state
+    assert state["page"] == 1, state
+    assert admin_page.locator(".native-office-pdf__page-input").input_value() == "2"
+
+
+def test_native_office_pdf_vector_falls_back_to_images(admin_page: Page) -> None:
+    """A PDF.js failure in Office mode falls back to the existing page images."""
+    doc_id = "native-vector-fallback"
+    card = _dwg_card(doc_id)
+    card["document"]["native_file_path"] = "TDM/fallback.docx"
+    card["document"]["native_file_name"] = "fallback.docx"
+    card["document"]["native_extension"] = ".docx"
+    admin_page.route(
+        "**/api/documents/native-vector-fallback/card",
+        lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(card)),
+    )
+    admin_page.route(
+        "**/api/documents/native-vector-fallback/editable/files",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "files": [
+                        {
+                            "id": 6,
+                            "doc_id": doc_id,
+                            "file_path": "TDM/fallback.docx",
+                            "file_name": "fallback.docx",
+                            "extension": ".docx",
+                            "role": "primary_native",
+                            "variant": "",
+                            "is_primary": True,
+                            "file_size": 10,
+                            "match_kind": "exact",
+                            "confidence": 0.99,
+                            "updated_at": "",
+                        }
+                    ]
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/native-vector-fallback/editable/preview*",
+        lambda r: r.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "kind": "office_pdf",
+                    "provider": "libreoffice",
+                    "page_count": 1,
+                    "pages": [
+                        {
+                            "page": 0,
+                            "url": "data:image/png;base64,"
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+                        }
+                    ],
+                    "pdf_url": "/api/documents/native-vector-fallback/editable/preview.pdf?file_id=6",
+                    "warnings": [],
+                }
+            ),
+        ),
+    )
+    admin_page.route(
+        "**/api/documents/native-vector-fallback/editable/preview.pdf*",
+        lambda r: r.fulfill(status=500, content_type="application/json", body="{}"),
+    )
+    admin_page.evaluate("window.DDS_VECTOR_VIEWPORT = true")
+    admin_page.evaluate(
+        "([id, name]) => window.DDSApp.openDocumentTab(id, name, 0, {previewMode: 'native'})",
+        [doc_id, "fallback.docx"],
+    )
+    admin_page.wait_for_selector(
+        "#doc-native-native-vector-fallback img.native-office-pdf__page",
+        timeout=20000,
+    )
 
 
 def test_native_office_pdf_requests_high_resolution_on_zoom(admin_page: Page) -> None:

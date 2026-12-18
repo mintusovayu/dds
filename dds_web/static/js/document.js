@@ -665,7 +665,7 @@
      *   ``cleanup``, ``getZoom``, ``getTransformForPage``,
      *   ``setTransformForPage``.
      */
-    function createPageRenderer(docId) {
+    function createRasterPageRenderer(docId) {
         var self = {
             _docId: docId,
             _blobUrl: null,
@@ -2084,8 +2084,21 @@
        7. Экспорт для внешних модулей
        ============================================================== */
 
+    function createPageRenderer(docId) {
+        if (window.DdsPdfViewport && window.DdsPdfViewport.isEnabled()) {
+            return window.DdsPdfViewport.createRenderer(
+                docId, function () { return createRasterPageRenderer(docId); }
+            );
+        }
+        return createRasterPageRenderer(docId);
+    }
+
     if (typeof window !== "undefined") {
         window.DocumentRenderer = DocumentRenderer;
         window.createPageRenderer = createPageRenderer;
+        window.DdsDocumentTransform = {
+            update: _updateTransformCheckboxState,
+            sync: _syncTransformCheckbox,
+        };
     }
 })();

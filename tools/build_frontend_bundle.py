@@ -21,6 +21,7 @@ CORE_FILES = (
     "document_view_mode.js",
     "document_loader.js",
     "viewer_state.js",
+    "pdf_viewport.js",
     "document.js",
     "autocomplete.js",
     "filter_coordinator.js",

@@ -47,6 +47,11 @@ state_machines:
     tests:
     - tests/smoke/**/*.py
 invariants:
+- id: pdfjs-local-assets
+  statement: PDF.js assets are served from the application static tree, include license files and use a pinned versioned path
+  enforcement: pdfjs_asset_audit
+  tests:
+  - tests/test_dwg_viewer_surface_contract.py
 - id: cache-busting
   statement: All static assets are linked with build_hash cache busting
   enforcement: template_global

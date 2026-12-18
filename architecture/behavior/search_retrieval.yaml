@@ -74,6 +74,12 @@ invariants:
   tests:
   - tests/test_fts*.py
   - tests/test_system_api.py
+- id: vector-highlight-mapping
+  statement: server highlight boxes remain the canonical search mapping and are overlaid on PDF.js pages for PDF/Office vector previews
+  enforcement: pdf_highlight_mapping
+  tests:
+  - tests/smoke/test_smoke_playwright.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: filter-dedup
   statement: module filters do not duplicate documents or inflate totals
   enforcement: distinct_query

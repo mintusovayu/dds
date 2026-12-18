@@ -62,6 +62,12 @@ invariants:
   tests:
   - tests/smoke/test_dwg_viewer.py
   - tests/smoke/test_smoke_playwright.py
+- id: pdf-vector-render
+  statement: PDF.js rendering uses a local worker, cancels stale renders, renders one current page and preserves fallback performance behavior
+  enforcement: pdf_vector_render_contract
+  tests:
+  - tests/smoke/test_smoke_playwright.py
+  - tests/test_dwg_viewer_surface_contract.py
 - id: tag-card-collapsible
   statement: the tag card can be collapsed to its sticky header with a compact source/relation/context summary; the collapsed state is remembered per tag
   enforcement: tag_card_collapse

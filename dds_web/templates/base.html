@@ -107,6 +107,8 @@ Cache-busting статических ресурсов (Фаза 6, ADR-006):
         <link rel="stylesheet" href="/static/css/dwg_viewer.css?v={{ build_hash }}-3">
         <link rel="stylesheet" href="/static/css/fonts.css?v={{ build_hash }}-1">
         <link rel="stylesheet" href="/static/css/dwg_workspace.css?v={{ build_hash }}-1">
+        <link rel="stylesheet" href="/static/css/pdf_viewport.css?v={{ build_hash }}-1">
+        {% if vector_viewport_disabled %}<script>window.DDS_VECTOR_VIEWPORT = false;</script>{% endif %}
         <link id="theme-stylesheet" rel="stylesheet" href="/static/css/theme-dark.css">
         <link rel="stylesheet" href="/static/css/responsive.css?v={{ build_hash }}-3">
         <!-- Ранняя установка темы для предотвращения мигания -->
